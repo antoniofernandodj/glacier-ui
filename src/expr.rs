@@ -1063,8 +1063,11 @@ mod tests {
         // O `@x == "true"` do rustploy: com o tipo à mão, o teste é direto.
         assert_eq!(evt("@ativo", &[("ativo", Valor::Bool(true))]), Valor::Bool(true));
         assert!(!evt("@ativo", &[("ativo", Valor::Bool(false))]).verdadeiro());
-        assert!(evt("@nao_digitado", &[("nao_digitado", Valor::Texto("não".into()))])
-            .verdadeiro());
+        // Texto continua texto: com a regra textual (o padrão até a tela migrar)
+        // "não" é falso; com a tipada, verdadeiro (`regra_de_verdade_tipada`).
+        let nao = evt("@nao_digitado", &[("nao_digitado", Valor::Texto("não".into()))]);
+        assert_eq!(nao, Valor::Texto("não".into()));
+        assert!(texto_verdadeiro_tipado("não"));
         assert_eq!(evt("@n > 3", &[("n", Valor::Num(4.0))]), Valor::Bool(true));
         assert_eq!(evt("@n > 3", &[("n", Valor::Num(3.0))]), Valor::Bool(false));
     }
@@ -1089,16 +1092,10 @@ mod tests {
 
     #[test]
     fn regra_de_verdade_tipada() {
-        let textual = |s: &str| {
-            set_verdade_tipada(false);
-            texto_verdadeiro(s)
-        };
-        let tipada = |s: &str| {
-            set_verdade_tipada(true);
-            let r = texto_verdadeiro(s);
-            set_verdade_tipada(false);
-            r
-        };
+        // Sem mexer na marca global: os testes rodam em paralelo, e ligar a regra
+        // tipada aqui mudaria o `verdade_de_texto` no meio dele.
+        let textual = texto_verdadeiro;
+        let tipada = texto_verdadeiro_tipado;
         // A regra de hoje: palavra negativa é falsa.
         assert!(!textual("não"));
         assert!(!textual("off"));

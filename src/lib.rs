@@ -3283,6 +3283,10 @@ impl GlacierUI {
             },
         };
 
+        // `salvar()` — a forma canônica de uma ação sem argumento (Frente 6) — chega
+        // ao componente como `salvar`, o nome que um `update` Rust casa e que o
+        // despacho Luau chama sem argumento nenhum (nem um `""`).
+        let bare_action = sem_parenteses_vazios(&bare_action).to_string();
         self.run_on_owner(&owner, false, move |comp, ctx| {
             route(comp, &bare_action, ctx)
         })
@@ -6763,4 +6767,13 @@ fn fetch_task(mut req: component::PendingFetch, id: u64, owner: String) -> iced:
         EngineMessage::LuauResume { owner, id, result }
     });
     iced::Task::stream(futures::stream::select(andamento, fim))
+}
+
+/// `nome()` → `nome`: a ação sem argumento na forma de chamada. Qualquer outra
+/// coisa (com argumentos, com prefixo `a:b`, interpolada) volta como está.
+pub(crate) fn sem_parenteses_vazios(acao: &str) -> &str {
+    match acao.strip_suffix("()") {
+        Some(nome) if !nome.is_empty() && nome.chars().all(|c| c.is_alphanumeric() || c == '_') => nome,
+        _ => acao,
+    }
 }

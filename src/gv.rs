@@ -1231,6 +1231,10 @@ impl Parser {
             }
             return Ok(Some(out));
         }
+        if args.is_empty() {
+            // `salvar()`: zero argumentos, e o despacho chama sem nenhum.
+            return Ok(Some(format!("{nome}()")));
+        }
         Ok(Some(format!("{nome}({{json({})}})", args.join(", "))))
     }
 
@@ -2185,8 +2189,9 @@ mod tests {
     #[test]
     fn dois_pontos_sao_uma_via_e_dobres_sao_o_vinculo() {
         // `:attr = expr` — o atributo recebe o valor da expressão.
-        let x = d(r#"progressbar(:value = @a + @b)"#);
-        assert!(x.contains(r#"value="{a + b}""#), "{x}");
+        // (a linguagem não tem aritmética: a expressão é de escolha.)
+        let x = d(r#"progressbar(:value = @ok ? @a : @b)"#);
+        assert!(x.contains(r#"value="{@ok ? @a : @b}""#), "{x}");
         assert!(!x.contains(":value"), "{x}");
         // `::attr = @chave` — a ligação nos dois sentidos, pelo NOME.
         let y = d(r#"textinput(::value = @form.nome)"#);
@@ -2248,7 +2253,7 @@ mod tests {
     fn bool_como_texto_e_verdade_tipada_avisadas() {
         for (src, forma) in [
             (r#"text("a", if = @x == "true")"#, "bool-como-texto"),
-            (r#"text("a", if = "{x|nenhum"}")"#, "padrao-barra"),
+            (r#"text("a", if = "{x|nenhum}")"#, "padrao-barra"),
             (r#"button("S", disabled = @a && @b)"#, "expressao-sem-dos-pontos"),
         ] {
             let mut p = Parser::new(src);

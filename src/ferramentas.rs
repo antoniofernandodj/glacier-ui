@@ -695,6 +695,9 @@ declare ctx: {
     for origem in ["ctx", "prop", "estado"] {
         let itens: Vec<String> = chaves
             .iter()
+            // Só as tipadas: a chave que só o markup leu vai no bloco do fim — uma
+            // chave repetida num tipo de tabela é erro do luau-lsp.
+            .filter(|k| pan.chaves.tipos.contains_key(k.as_str()))
             .filter(|k| pan.chaves.origem.get(k.as_str()).copied().unwrap_or("ctx") == origem)
             .map(|k| {
                 let t = match pan.chaves.tipos.get(k.as_str()) {
@@ -731,7 +734,7 @@ declare ctx: {
     }
     out.push_str("    [string]: any,\n}\n");
     out.push_str(&format!(
-        "\n// {} chave(s) em {} vista(s) pelo scanner da árvore.\n",
+        "\n-- {} chave(s) em {} vista(s) pelo scanner da árvore.\n",
         vistas,
         pan.chaves.tipos.len()
     ));
@@ -1016,7 +1019,7 @@ pub fn migrar_gv_com(src: &str, bools: Option<&std::collections::HashSet<String>
     // 7. Frente 6: ação é sempre chamada. `on_x = nome` → `nome()`; os embutidos
     //    vão à forma de chamada deles (`window:minimize` → `window.minimize()`,
     //    `field:nome` → `field("nome")`).
-    let re_nua = Regex::new(r"(on_\w+\s*=\s*)([A-Za-z_][A-Za-z0-9_.]*)(\s*[,)\n])").unwrap();
+    let re_nua = Regex::new(r"(on_\w+\s*=\s*)([A-Za-z_][A-Za-z0-9_.:]*)(\s*[,)\n])").unwrap();
     s = re_nua
         .replace_all(&s, |c: &regex::Captures| {
             let nome = &c[2];
@@ -1129,24 +1132,22 @@ pub fn migrar_gv_com(src: &str, bools: Option<&std::collections::HashSet<String>
 /// `check` acusa o handler ausente).
 fn acao_de_chamada(nome: &str) -> Option<String> {
     let partes: Vec<&str> = nome.split(':').collect();
-    if partes.len() < 2 || partes[0].is_empty() {
+    let (pre, resto) = partes.split_first()?;
+    if pre.is_empty() || resto.is_empty() || resto.iter().any(|p| p.is_empty()) {
         return None;
     }
-    let metodo_de_args = matches!(
-        partes[0],
-        "field" | "textarea_end" | "textarea_top" | "clipboard" | "whatsthis" | "audio" | "open"
-    );
-    let sem_metodo = partes.len() == 2 && !metodo_de_args;
-    if !ACOES_DO_MOTOR.contains(&partes[0]) && !crate::gv::ACOES_EMBUTIDAS_COM_PREFIXO.contains(&partes[0])
-    {
+    if !ACOES_DO_MOTOR.contains(pre) {
         return None;
     }
-    Some(if sem_metodo {
-        format!("{}.{}()", partes[0], partes[1])
-    } else {
-        let args = [&partes[1..]].concat().join(":");
-        format!("{}({})", partes[0], if partes[0] == "field" || partes[0] == "open" || partes[0] == "whatsthis" || partes[0] == "clipboard" || partes[0] == "textarea_end" || partes[0] == "textarea_top" { format!("\"{args}\"") } else { args })
-    })
+    let aspas = |ps: &[&str]| ps.iter().map(|p| format!("\"{p}\"")).collect::<Vec<_>>().join(", ");
+    // Os de argumento (`field:nome`, `clipboard:k`): o que vem depois do `:` é o
+    // argumento, não um método.
+    if *pre == "field" || crate::gv::ACOES_EMBUTIDAS_COM_PREFIXO.contains(pre) {
+        return Some(format!("{pre}({})", aspas(resto)));
+    }
+    // Os de método (`window:resize:nw`, `tray:open`).
+    let (metodo, args) = resto.split_first()?;
+    Some(format!("{pre}.{metodo}({})", aspas(args)))
 }
 
 /// Os atributos que o `.gv` já trata como booleanos e que, com um `:`, dizem por
@@ -1843,7 +1844,8 @@ text("b", if = @resposta == "true")"#;
         // O corpo do `script` sai byte a byte: `local  a   = 1` com os espaços dele.
         assert!(s.contains("local  a   = 1"), "{s}");
         assert!(s.contains("  screen(s) {"), "{s}");
-        assert!(s.contains("    text(\"oi\") // ola"), "{s}");
+        // O espaço antes do comentário é do autor (alinhamento): fica como está.
+        assert!(s.contains("    text(\"oi\")  // ola"), "{s}");
         // Nem uma vírgula dentro de string muda o aninhamento.
         let t = reindentar_gv("row {\ntext(\"a, b ) ( c\")\ntext(\"fim\")\n}\n");
         assert!(t.contains("  text(\"a, b ) ( c\")"), "{t}");

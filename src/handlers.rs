@@ -586,7 +586,8 @@ impl Chaves {
             self.origem.entry(n).or_insert("prop");
         }
         // `state { aberto = false }`: o tipo é o do literal inicial.
-        let re = regex::Regex::new(r"(?m)^\s*([\w.\-]+)\s*=\s*([^,\n}]+)").unwrap();
+        // Um campo por linha ou vários numa linha só (`state { a = 1, b = 2 }`).
+        let re = regex::Regex::new(r"(?:^|[,\n{])\s*([\w.\-]+)\s*=\s*([^,\n}]+)").unwrap();
         for bloco in blocos_state(src) {
             for c in re.captures_iter(&bloco) {
                 let n = c[1].to_string();
@@ -661,10 +662,15 @@ pub fn conferir(acao: &Acao, funcoes: &[Funcao], chaves: &Chaves) -> Option<Prob
         return Some(Problema::Ausente);
     }
     let dada = acao.args.len();
-    let boa = candidatas.iter().any(|f| {
+    // Num evento com valor (`on_change`, `on_select`…) o motor acrescenta o `value`
+    // depois dos argumentos do markup: ele pode preencher o último obrigatório. Num
+    // clique não há valor nenhum — faltar argumento é faltar.
+    let folga = usize::from(leva_valor(&acao.attr));
+    let cabe = |f: &&Funcao| {
         let max = if f.variadica { usize::MAX } else { f.params.len() + 1 };
-        dada >= f.obrigatorios() && dada <= max
-    });
+        dada + folga >= f.obrigatorios() && dada <= max
+    };
+    let boa = candidatas.iter().any(|f| cabe(&f));
     if !boa {
         let f = &candidatas[0];
         let esperada = if f.variadica {
@@ -679,10 +685,7 @@ pub fn conferir(acao: &Acao, funcoes: &[Funcao], chaves: &Chaves) -> Option<Prob
     for (i, arg) in acao.args.iter().enumerate() {
         // `+1` de folga: num `on_change` o motor acrescenta o `value` depois dos
         // argumentos do markup — o parâmetro conferido é o da posição dada.
-        let Some(f) = candidatas.iter().find(|f| {
-            let max = if f.variadica { usize::MAX } else { f.params.len() + 1 };
-            dada >= f.obrigatorios() && dada <= max
-        }) else {
+        let Some(f) = candidatas.iter().find(|f| cabe(f)) else {
             continue;
         };
         let Some((_, Some(esperado))) = f.params.get(i).cloned() else { continue };
@@ -706,6 +709,20 @@ pub fn conferir(acao: &Acao, funcoes: &[Funcao], chaves: &Chaves) -> Option<Prob
     None
 }
 
+/// Se o evento entrega um valor ao handler (o motor o acrescenta depois dos
+/// argumentos do markup). Os de clique não entregam nada.
+fn leva_valor(attr: &str) -> bool {
+    !matches!(
+        attr,
+        "on_click"
+            | "on_press"
+            | "on_release"
+            | "on_double_click"
+            | "on_right_click"
+            | "on_middle_click"
+    )
+}
+
 /// O nome mais próximo de um handler inexistente — a sugestão do erro.
 pub fn sugerir(nome: &str, funcoes: &[Funcao]) -> Option<String> {
     let teto = (nome.chars().count() / 3).max(1);
@@ -726,9 +743,11 @@ fn distancia(a: &str, b: &str) -> usize {
         let mut anterior = linhas[0];
         linhas[0] = i;
         for j in 1..=tb.len() {
-            let custo = if ta[i - 1] == tb[j - 1] { anterior } else { anterior + 1 };
+            // `anterior` é a diagonal; `linhas[j]` ainda é a de cima; `linhas[j - 1]`
+            // já é a da esquerda desta linha.
+            let diagonal = if ta[i - 1] == tb[j - 1] { anterior } else { anterior + 1 };
             anterior = linhas[j];
-            linhas[j] = custo.min(linhas[j] + 1).min(anterior + 1);
+            linhas[j] = diagonal.min(linhas[j] + 1).min(linhas[j - 1] + 1);
         }
     }
     linhas[tb.len()]
@@ -859,9 +878,15 @@ campo = function(v: number) end
         };
         assert_eq!(conferir(&acao("on_click", "salvar", &[]), &f, &c), None);
         assert_eq!(conferir(&acao("on_click", "salvr", &[]), &f, &c), Some(Problema::Ausente));
+        // Um argumento a menos: num `on_change` o `value` do evento completa; num
+        // clique não há valor, e falta mesmo.
+        assert!(matches!(
+            conferir(&acao("on_change", "exportar", &["\"a\"".into()]), &f, &c),
+            None
+        ));
         assert!(matches!(
             conferir(&acao("on_click", "exportar", &["\"a\"".into()]), &f, &c),
-            None
+            Some(Problema::Aride { .. })
         ));
         assert!(matches!(
             conferir(&acao("on_click", "exportar", &["\"a\"".into(), "3".into()]), &f, &c),

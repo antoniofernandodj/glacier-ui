@@ -688,8 +688,7 @@ impl LuauComponent {
             if let Some(v) = value {
                 items.push(Value::String(self.luau.create_string(v)?));
             }
-            self.drive(thread.clone(), MultiValue::from_iter(items), ctx)?;
-            self.marca_ocupado(&thread, nome, ctx);
+            self.roda_ocupando(thread, MultiValue::from_iter(items), nome, ctx)?;
             return Ok(true);
         }
         let (f, lead) = match globals.get::<Function>(func) {
@@ -715,8 +714,7 @@ impl LuauComponent {
             items.push(Value::String(self.luau.create_string(v)?));
         }
         let args = MultiValue::from_iter(items);
-        self.drive(thread.clone(), args, ctx)?;
-        self.marca_ocupado(&thread, crate::eval::nome_do_handler(func), ctx);
+        self.roda_ocupando(thread, args, crate::eval::nome_do_handler(func), ctx)?;
         Ok(true)
     }
 
@@ -760,46 +758,84 @@ impl LuauComponent {
             });
             nomes
         };
-        let ainda = self.ocupados.borrow();
-        for nome in liberados {
-            if !ainda.iter().any(|(_, n)| *n == nome) {
-                ctx.set_bool(&format!("{}{nome}", crate::eval::BUSY_PREFIX), false);
-            }
+        let livres: Vec<String> = {
+            let ainda = self.ocupados.borrow();
+            liberados.into_iter().filter(|nome| !ainda.iter().any(|(_, n)| n == nome)).collect()
+        };
+        for nome in livres {
+            self.grava_ocupado(ctx, &nome, false);
         }
     }
 
-    /// Depois de rodar um handler: se a corrotina dele ficou suspensa (esperando
-    /// um `fetch` ou a resposta de um diálogo), o handler está **ocupado** até
-    /// ela terminar — `__busy.<handler> = true` no contexto.
-    fn marca_ocupado(&self, thread: &Thread, nome: &str, ctx: &mut Context) {
-        if thread.status() != ThreadStatus::Resumable || nome.is_empty() {
-            return;
+    /// Roda a corrotina de um handler com ela **já registrada** como dona de
+    /// `nome`: um `toast`/`busy.release()` antes da primeira suspensão tem o que
+    /// liberar (antes, o registro vinha depois do primeiro `drive`, e a liberação
+    /// precoce não achava nada — o botão ficava preso até o fim da corrotina).
+    ///
+    /// Se ela ficou suspensa (um `fetch`, a resposta de um diálogo) e ninguém a
+    /// liberou no caminho, o handler está **ocupado** até ela terminar:
+    /// `__busy.<handler> = true`. Se terminou de uma vez, sai do registro sem
+    /// tocar no contexto.
+    fn roda_ocupando(
+        &self,
+        thread: Thread,
+        args: MultiValue,
+        nome: &str,
+        ctx: &mut Context,
+    ) -> mlua::Result<()> {
+        if nome.is_empty() {
+            return self.drive(thread, args, ctx);
         }
         self.ocupados.borrow_mut().push((thread.clone(), nome.to_string()));
+        let r = self.drive(thread.clone(), args, ctx);
+        let id = thread.state();
+        let ainda = self.ocupados.borrow().iter().any(|(t, _)| t.state() == id);
+        if ainda {
+            if thread.status() == ThreadStatus::Resumable {
+                self.grava_ocupado(ctx, nome, true);
+            } else {
+                self.ocupados.borrow_mut().retain(|(t, _)| t.state() != id);
+            }
+        }
+        r
+    }
+
+    /// `__busy.<nome>` no contexto **e** no espelho `ctx` do Luau: só no contexto,
+    /// o próximo `sync_from_luau` da mesma corrotina devolvia o valor antigo da
+    /// tabela e desfazia a liberação. Um `false` só é escrito sobre um `true` — um
+    /// handler que nunca ficou ocupado não ganha chave nenhuma.
+    fn grava_ocupado(&self, ctx: &mut Context, nome: &str, valor: bool) {
+        let chave = format!("{}{nome}", crate::eval::BUSY_PREFIX);
+        if !valor && ctx.data.get(&chave).map(String::as_str) != Some("true") {
+            return;
+        }
         // Bool tipado (Frente 1): o template lê `spinner(if = @__busy.salvar)`,
         // sem `== "true"` e sem a regra textual de verdade.
-        ctx.set_bool(&format!("{}{nome}", crate::eval::BUSY_PREFIX), true);
+        ctx.set_bool(&chave, valor);
+        let _ = self.ctx_table.raw_set(chave.as_str(), valor);
     }
 
     /// A cada retomada: as corrotinas registradas que terminaram saem da lista,
     /// e o handler que ficou sem nenhuma volta a `__busy.<handler> = false`.
     fn solta_ocupados(&self, ctx: &mut Context) {
-        let mut ocupados = self.ocupados.borrow_mut();
-        if ocupados.is_empty() {
-            return;
-        }
-        let mut terminados = Vec::new();
-        ocupados.retain(|(t, nome)| {
-            let vivo = t.status() == ThreadStatus::Resumable;
-            if !vivo {
-                terminados.push(nome.clone());
+        let livres: Vec<String> = {
+            let mut ocupados = self.ocupados.borrow_mut();
+            if ocupados.is_empty() {
+                return;
             }
-            vivo
-        });
-        for nome in terminados {
-            if !ocupados.iter().any(|(_, n)| *n == nome) {
-                ctx.set_bool(&format!("{}{nome}", crate::eval::BUSY_PREFIX), false);
-            }
+            let mut terminados = Vec::new();
+            ocupados.retain(|(t, nome)| {
+                let vivo = t.status() == ThreadStatus::Resumable;
+                if !vivo {
+                    terminados.push(nome.clone());
+                }
+                vivo
+            });
+            terminados.retain(|nome| !ocupados.iter().any(|(_, n)| n == nome));
+            terminados
+        };
+        for nome in livres {
+            self.grava_ocupado(ctx, &nome, false);
         }
     }
 
@@ -931,7 +967,14 @@ impl LuauComponent {
     /// Só `fetch` suspende de verdade; stream-open/cmd continuam o mesmo turno.
     fn drive(&self, thread: Thread, mut args: MultiValue, ctx: &mut Context) -> mlua::Result<()> {
         loop {
-            let yielded: MultiValue = thread.resume(args)?;
+            let yielded: MultiValue = match thread.resume(args) {
+                Ok(v) => v,
+                Err(e) => {
+                    // A corrotina morreu: o handler dela não está mais ocupado.
+                    self.solta_ocupados(ctx);
+                    return Err(e);
+                }
+            };
             self.sync_from_luau(ctx)?;
             self.solta_ocupados(ctx);
 
@@ -3295,6 +3338,10 @@ pub(crate) fn acao_com_argumentos(func: &str) -> Option<(&str, Vec<serde_json::V
     if nome.is_empty() || !nome.chars().all(|c| c.is_alphanumeric() || c == '_') {
         return None;
     }
+    // `salvar()` — a ação sem argumento na forma de chamada.
+    if abre + 2 == func.len() {
+        return Some((nome, Vec::new()));
+    }
     match serde_json::from_str::<serde_json::Value>(&func[abre + 1..func.len() - 1]).ok()? {
         serde_json::Value::Array(a) => Some((nome, a)),
         _ => None,
@@ -3683,16 +3730,16 @@ mod tests {
     #[test]
     fn busy_release_libera_antes_de_a_corrotina_terminar() {
         let _b = BusyGuarda::ligar(false);
-        // `toast` → `busy.release()` → `after(ms)`: depois de liberado, a corrotina
-        // ainda está viva suspensa no timer — é exatamente o caso do rustploy, em
+        // `toast` → `busy.release()` → outro `confirm`: depois de liberado, a
+        // corrotina ainda está viva suspensa — é exatamente o caso do rustploy, em
         // que o handler continua trabalhando depois de mostrar a resposta.
         let mut comp = LuauComponent::from_source(
             "function salvar()\n\
              local ok = confirm({ title='T', message='M' })\n\
              toast('pronto')\n\
              busy.release()\n\
-             after(50)\n\
-             ctx.r = if ok then 'ok' else 'não' end\n\
+             confirm({ title='T2', message='M' })\n\
+             ctx.r = if ok then 'ok' else 'não'\n\
              end",
             "t.gv",
             "c",
@@ -3712,9 +3759,9 @@ mod tests {
             let mut ctx = Context::new(&mut data);
             comp.resume_dialog(id, DialogOutcome::Confirmed(true), &mut ctx);
         }
-        // Liberado pelo `busy.release()`, com o handler ainda suspenso no timer.
+        // Liberado pelo `busy.release()`, com o handler ainda suspenso.
         assert_eq!(data.get("__busy.salvar").map(String::as_str), Some("false"));
-        assert_eq!(data.get("r"), None, "o timer ainda não voltou");
+        assert_eq!(data.get("r"), None, "o segundo confirm ainda não voltou");
     }
 
     #[test]
