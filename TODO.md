@@ -80,8 +80,10 @@ diferentes exigem trocar o prefixo à mão (o mesmo vale para os nomes importado
       local, depois em `props`, e só então no global.
 - [x] Acesso ao global explícito e visível: `@app.x` (ou outro prefixo a decidir). O
       `glacier check` avisa componente que lê global sem declarar.
-- [ ] *(parcial — ver "Pendências por frente")* O script do componente (`script(src = …)`) recebe o estado da **instância**
-      (`self.x` / `ctx.x` local) — duas instâncias não se veem.
+- [x] O script do componente (`script(src = …)`) recebe o estado da **instância**
+      (`self.x` / `ctx.x` local) — duas instâncias não se veem. *(2026-11-30: chave
+      `__estado.<inst>.<k>`, inst = o `path` do `EvalCtx`; vínculo reescrito no `.gv`;
+      dono `Comp@@inst::acao`; a corrotina guarda a instância através de suspensões)*
 - [x] Vínculo único em formulário: substitui `form_control` + `:value` +
       `on_change = field:x`, resolvido contra o estado do `form`/componente. A escrita é
       `::value = @x` (duas vias, como o `v-model` do Vue / `[( )]` do Angular), definida na
@@ -208,11 +210,11 @@ por herança. A forma única passa a ser `on_click = salvar()`, com ou sem argum
 - [x] Os embutidos (`window:*`, `field:*`, `tray:*`, `notifications:*`) entram com
       assinatura própria no mesmo verificador. *(`handlers::ASSINATURAS_EMBUTIDAS`: método,
       aridade e o literal quando o conjunto é fechado — `window.resize("ne")`)*
-- [ ] Ação passada como `prop(type = action)` é conferida no ponto em que o componente
-      a dispara, contra o handler que quem usou o componente passou.
-- [ ] O dono da ação (`Comp::handler`, hoje resolvido em silêncio para a tela atual quando
+- [x] Ação passada como `prop(type = action)` é conferida no ponto em que o componente
+      a dispara, contra o handler que quem usou o componente passou. *(no `check`, no uso)*
+- [x] O dono da ação (`Comp::handler`, hoje resolvido em silêncio para a tela atual quando
       o prefixo não é um componente com script) também é verificado: prefixo que não
-      resolve é erro.
+      resolve é erro. *(achado do `check`; aviso no despacho — a ação ainda vai à tela)*
 - [x] Substitui o `tools/busy_actions.py --check` do rustploy na parte de "o handler do
       template existe no script".
 
@@ -387,7 +389,7 @@ Implementado no motor, com o `glacier check`/`fmt` acompanhando cada frente:
 | Frente | O que está no código | O que ainda falta |
 |---|---|---|
 | 1 — tipos | `expr::avalia_tipado` + `EvalCtx::valor` (a tag do `ctx_types` chega ao avaliador: `if @bool`, `@n > 3`, `@lista is empty`, `json(@lista)` com o tipo); `app(truthy = typed)` (`expr::set_verdade_tipada`); `check` lista `== "true"` e os testes cuja chave recebe texto; `fmt --migrate` troca `@x == "true"` → `@x` **só** em bool conhecido e liga a marca no `app` | o `Value` próprio como armazenamento (a tag continua ao lado do texto, agora lida pelo avaliador); a `feat!` que inverte o padrão |
-| 2 — estado local | `state { … }` no `component` (`gv.rs` → `prop(..., estado)`), default semeado no contexto **com tipo** no registro (`GlacierUI::semeia_estado`), `@app.x` (`EvalCtx::lookup`), vínculo `::attr = @x` no lugar do trio | **separação por instância**: dois componentes do mesmo nome compartilham a chave. O passo é levar o id da instância até o despacho (`LuauComponent` + `route_to_owner`) e namespacear a chave |
+| 2 — estado local | `state { … }` no `component`, `@app.x`, vínculo `::attr = @x`; **2026-11-30: por instância** (`__estado.<inst>.<k>`, dono `Comp@@inst`, `LuauComponent::drive` liga o `ctx.k` da corrotina à instância) | `after`/stream aberto pelo handler roda sem instância; identidade por posição, não por `key` |
 | 3 — componentes | `prop(type = action)` documentado e conferido; `on_abrir = "app:..."` como forma de emitir ao pai | `slot` repassável (`forward`) — hoje o caso continua sem atravessar; o erro de montagem que substitui a página em branco; `spread` conferindo campo a campo |
 | 4 — ocupado | `button(type = submit)` ocupado pelo `on_submit`; guarda de reentrada no despacho (`run_inner`), com opt-out `busy = false`; `busy.release()` (prelúdio) e `app(busy_release = toast)`, por corrotina; `__busy.<handler>` bool tipado; testes do rustploy portados (`src/luau/mod.rs`) | nada estrutural; falta **rodar** os testes e conferir em janela |
 | 5 — recursos | decisão registrada: `letter_spacing` continua erro (o iced 0.14 não desenha — ver abaixo) | `keyed_column` real (hoje `key =` é `reorder_key`), `:hover` em ancestral |
@@ -410,15 +412,14 @@ em janela e corrigido até carregar limpo. Os 12 vermelhos estão listados em
 
 **Pendências por frente (o que sobrou, com o motivo):**
 
-- *Frente 2* — `state` é **por tipo de componente**, não por instância: falta o id
-  de instância chegar ao despacho (`LuauComponent` + `route_to_owner`) e o `ctx`
-  passado por parâmetro ao handler.
+- *Frente 2* — feito (2026-11-30). Sobra: identidade por `key` em vez de posição;
+  `after`/stream do handler herdarem a instância.
 - *Frente 3* — `slot` não atravessa componente aninhado (sem `forward`, sem o erro
   de montagem); slot preenchido que o componente não declarar ainda não é erro.
 - *Frente 5* — `keyed_column` e `:hover` em ancestral; `letter_spacing` fica erro
   (decisão registrada acima).
-- *Frente 6* — assinatura própria dos embutidos no verificador; conferição da ação
-  passada por prop no ponto do disparo; o dono `Comp::handler` como erro de carga.
+- *Frente 6* — feito (2026-11-30): embutidos com assinatura, prop de ação conferida
+  no `check`, dono `Comp::` desconhecido avisado no `check` e no despacho.
 - *Frente 7* — a CST (só ela permite quebrar um atributo por linha quando a linha
   passa de 100); o teste de corpus sobre todo o repositório.
 - *Frente 8/10/11* — inverter os padrões (`gss_color = css`, `truthy = typed`,

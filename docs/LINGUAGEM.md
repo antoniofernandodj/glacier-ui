@@ -152,9 +152,16 @@ component(name = Cartao) {
 }
 ```
 
-`state` declara a chave, o tipo e o valor inicial; o widget (`::checked = @aberto`)
-e o script do componente escrevem nela. A separação por **instância** ainda não
-existe (dois `Cartao` compartilham a chave) — é o próximo passo do `TODO.md`.
+`state` declara a chave, o tipo e o valor inicial, **por instância**: dois `Cartao`
+na mesma tela (ou um por item de um `each`) têm cada um o seu `aberto`. Dentro do
+componente, `@aberto` lê o da instância; o vínculo (`::checked = @aberto`) grava
+nele; e no script, `ctx.aberto` de um handler disparado pela instância é o dela —
+inclusive depois de um `fetch`/`confirm` no meio do handler. Fora do componente a
+chave não existe (`@app.aberto` é outra coisa).
+
+Limites: a identidade é a **posição** na árvore (reordenar uma lista leva o estado
+junto da posição, não do item); um `after`/`every`/stream aberto pelo handler roda
+sem instância (o `ctx.aberto` dele é o global).
 
 ### Import local ao arquivo
 

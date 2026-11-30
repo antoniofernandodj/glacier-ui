@@ -684,6 +684,10 @@ pub struct Context<'a> {
     /// `Context::viewport` (a camada Lua expõe isto via `viewport()`). Só o
     /// motor escreve aqui (ver [`Context::set_viewport`]); um componente lê.
     pub(crate) viewport: (f32, f32),
+    /// A instância do componente que disparou esta ação (Frente 2 do
+    /// `TODO.md`): o motor a tira do dono `Comp@@<inst>::acao`, e o runtime Luau
+    /// liga o `ctx.<chave de state>` dela à chave `__estado.<inst>.<chave>`.
+    pub(crate) instancia: Option<String>,
 }
 
 /// Uma notificação **nativa do sistema operacional**, pedida via
@@ -764,6 +768,7 @@ impl<'a> Context<'a> {
             editor_appends: Vec::new(),
             style: None,
             viewport: (0.0, 0.0),
+            instancia: None,
         }
     }
 

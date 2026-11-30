@@ -2659,7 +2659,7 @@ fn eval_owned(
         //    subárvore que está sendo avaliada é o próprio componente que a tag
         //    invoca. Pega no primeiro nível, sem gastar pilha, e é exato — não
         //    depende de teto nenhum.
-        if owner == Some(name.as_str()) {
+        if owner.map(|o| o.split_once("@@").map_or(o, |(c, _)| c)) == Some(name.as_str()) {
             return Err(crate::error::GlacierError::ComponentRecursion {
                 name: name.clone(),
                 limite: PROFUNDIDADE_MAXIMA,
@@ -2834,6 +2834,14 @@ fn eval_owned(
         // como antes.
         let mut layer = Layer::new(context.layer());
 
+        // Frente 2: a identidade desta INSTÂNCIA — o caminho dela na árvore (a
+        // posição de cada `each` e de cada componente de fora) mais o nó do uso.
+        // Estável entre reavaliações; muda se a lista for reordenada.
+        let tem_estado = declaradas.is_some_and(|d| d.iter().any(|x| x.estado));
+        let instancia = tem_estado.then(|| format!("{:x}", mix(context.path, node.node_id)));
+        let dono_da_instancia = instancia.as_ref().map(|i| format!("{name}@@{i}"));
+        let mut assinatura_estado = 0u64;
+
         // `spread="{c}"`: o objeto inteiro no lugar de um atributo por campo.
         // Existe porque o call-site de um card em lista era uma parede de
         // mapeamentos IDENTIDADE (`id="{c.id}" nome="{c.nome}" …`) — ruído de
@@ -2907,7 +2915,22 @@ fn eval_owned(
                 // @aberto)` do componente gravando num lugar que ele mesmo não lê.
                 // O default do estado é semeado no contexto ao registrar o
                 // componente (`GlacierUI::semeia_estado`, em `lib.rs`).
+                // Estado local (`state { … }`): o valor é o DESTA instância, na
+                // chave `__estado.<inst>.<nome>` — que é onde o vínculo do widget
+                // grava (o `.gv` reescreveu o `::checked = @aberto` para ela) e
+                // onde o script do componente escreve. Sem valor ainda, o default.
                 if decl.estado {
+                    let inst = instancia.as_deref().unwrap_or_default();
+                    let chave = format!("{}{inst}.{}", crate::gv::PREFIXO_ESTADO, decl.name);
+                    let valor = match context.get(&chave) {
+                        Some(v) => v.into_owned(),
+                        None => decl.default.as_deref().map(|d| process_tpl(d, context)).unwrap_or_default(),
+                    };
+                    for b in chave.bytes().chain(valor.bytes()) {
+                        assinatura_estado ^= b as u64;
+                        assinatura_estado = assinatura_estado.wrapping_mul(0x100_0000_01b3);
+                    }
+                    layer.set(decl.name.clone(), valor);
                     continue;
                 }
                 // O spread entra ANTES do default, e depois do atributo escrito
@@ -3042,7 +3065,16 @@ fn eval_owned(
                 assinatura_estilo = assinatura_estilo.wrapping_mul(0x100_0000_01b3);
             }
         }
-        let local_context = context.with(&layer, styles.salt(mix(node.node_id, assinatura_estilo)));
+        if let Some(i) = &instancia {
+            layer.set("__inst".to_string(), i.clone());
+        }
+        // O valor do estado foi lido FORA do quadro da expansão (como a classe do
+        // uso): entra na chave do cache, senão um `aberto` que mudasse serviria a
+        // árvore velha.
+        let local_context = context.with(
+            &layer,
+            styles.salt(mix(mix(node.node_id, assinatura_estilo), assinatura_estado)),
+        );
 
         // O uso de um componente é uma fronteira natural de cache: é uma
         // subárvore inteira com uma entrada de dados bem definida (as props). É
@@ -3127,7 +3159,9 @@ fn eval_owned(
             templates,
             styles,
             Some(name),
-            Some(name),
+            // Com estado, o dono das ações carrega a instância (`Cartao@@3f2a::bater`):
+            // é como o handler acha o estado DESTA instância.
+            Some(dono_da_instancia.as_deref().unwrap_or(name)),
             Some(&underlay_rule),
             Some(&underlay_st),
             overlay_rule.as_ref(),

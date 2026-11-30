@@ -1425,7 +1425,6 @@ impl GlacierUI {
         let globais = parser::empty_node(NodeType::Fragment, manifest.decls.clone());
         self.aliases_do_app = self.aliases_locais(&globais, Some(path), true);
         self.load_defines(&globais);
-        self.semeia_estado(&globais);
         self.load_imports(&globais, Some(path))?;
         self.process_links_from(APP_SCOPE, &globais, Some(path.to_string()))?;
 
@@ -3282,6 +3281,19 @@ impl GlacierUI {
         action: &str,
         route: impl FnOnce(&mut dyn component::Component, &str, &mut component::Context),
     ) -> iced::Task<EngineMessage> {
+        // `Cartao@@3f2a::bater`: o dono é o `Cartao`, e a ação é DESTA instância
+        // (Frente 2) — o estado dela é o que o handler lê e escreve.
+        let mut instancia: Option<String> = None;
+        let action_sem_instancia;
+        let action = match action.split_once("::") {
+            Some((prefixo, rest)) if prefixo.contains("@@") => {
+                let (comp, inst) = prefixo.split_once("@@").unwrap_or((prefixo, ""));
+                instancia = Some(inst.to_string());
+                action_sem_instancia = format!("{comp}::{rest}");
+                action_sem_instancia.as_str()
+            }
+            _ => action,
+        };
         let (owner, bare_action) = match action.split_once("::") {
             Some((prefix, rest)) if self.components.contains_key(prefix) => {
                 (prefix.to_string(), rest.to_string())
@@ -3296,7 +3308,7 @@ impl GlacierUI {
                 // esperado. Um dono que não é NADA registrado é engano de escrita
                 // — a ação ainda vai para a tela, mas não calada (Frente 6).
                 if !prefixo.contains(':')
-                    && !self.inputs.has_template(prefixo)
+                    && !self.inputs.has_template(prefixo.split_once("@@").map_or(prefixo, |(c, _)| c))
                     && prefixo != "app"
                 {
                     avisa_dono_desconhecido(prefixo, rest);
@@ -3317,6 +3329,7 @@ impl GlacierUI {
         // despacho Luau chama sem argumento nenhum (nem um `""`).
         let bare_action = sem_parenteses_vazios(&bare_action).to_string();
         self.run_on_owner(&owner, false, move |comp, ctx| {
+            ctx.instancia = instancia;
             route(comp, &bare_action, ctx)
         })
     }
@@ -3783,48 +3796,6 @@ impl GlacierUI {
     }
 
     /// Parses and stores a component plus its imports, without re-evaluating.
-    /// Frente 2 do `TODO.md`: o default de um `state { … }` entra no contexto uma
-    /// vez, no registro do componente. É o que faz a chave **existir** (com o tipo
-    /// declarado), poder ser escrita pelo widget (`::checked = @x`) e pelo script do
-    /// componente, e continuar legível por todos eles — sem o trio de formulário.
-    ///
-    /// O que ainda não existe é a separação por **instância**: dois cartões do mesmo
-    /// nome compartilham a chave (o próximo passo está descrito no `TODO.md`).
-    fn semeia_estado(&mut self, ast: &parser::UiNode) {
-        use crate::ctx_types::{Tag, Tipado};
-        for filho in &ast.children {
-            let parser::NodeType::Props(decls) = &filho.kind else {
-                if !filho.children.is_empty() {
-                    self.semeia_estado(filho);
-                }
-                continue;
-            };
-            for d in decls.iter().filter(|d| d.estado) {
-                let Some(v) = &d.default else { continue };
-                if self.context_data.contains_key(&d.name) {
-                    continue;
-                }
-                let v = v.trim().to_string();
-                let tag = match d.tipo {
-                    Some(parser::TipoProp::Bool) => Some(Tag::Bool),
-                    Some(parser::TipoProp::Numero) => Some(Tag::Number),
-                    Some(parser::TipoProp::Lista) | Some(parser::TipoProp::Objeto) => {
-                        Some(Tag::Json)
-                    }
-                    _ => None,
-                };
-                let chave = d.name.clone();
-                self.context_data.insert(chave.clone(), v.clone());
-                if let Some(tag) = tag {
-                    self.context_types.insert(chave, Tipado { tag, snapshot: v });
-                }
-            }
-            if !filho.children.is_empty() {
-                self.semeia_estado(filho);
-            }
-        }
-    }
-
     fn register_component_inner(&mut self, name: &str, path: &str) -> Result<()> {
         let content = asset_source::read_markup(self.assets.as_ref(), path)
             .map_err(|e| GlacierError::io("template", path, e))?;
@@ -3841,7 +3812,6 @@ impl GlacierUI {
         self.file_mod_times.insert(name.to_string(), mod_time);
         // An explicit registration overrides any lib builtin of this name.
         self.builtin_component_names.remove(name);
-        self.semeia_estado(&ast);
 
         // Componentes declarados no próprio arquivo (`component(name = "…")`),
         // depois os trazidos de fora (`import`).
@@ -3860,6 +3830,7 @@ impl GlacierUI {
         // componentes importados também podem ser scriptados.
         if luau::has_script(&content) {
             let comp = luau::LuauComponent::from_file_with(path, name, self.assets.clone())?;
+            comp.set_estado(estado_do_template(&ast));
             self.install_component(name, Box::new(comp));
             self.script_only_components.insert(name.to_string());
         }
@@ -5244,6 +5215,9 @@ impl GlacierUI {
             if pode_instalar_script && luau::has_script(&content) {
                 match luau::LuauComponent::from_file_with(&path, &name, self.assets.clone()) {
                     Ok(comp) => {
+                        if let Some(t) = self.inputs.templates().get(&name) {
+                            comp.set_estado(estado_do_template(t));
+                        }
                         self.active_streams.retain(|(owner, _), _| owner != &name);
                         self.install_component(&name, Box::new(comp));
                         self.script_only_components.insert(name.clone());
@@ -6883,6 +6857,38 @@ pub(crate) fn sem_parenteses_vazios(acao: &str) -> &str {
     }
 }
 
+/// As chaves de `state { … }` de um template (Frente 2): o nome, o default e o
+/// tipo. É o que o runtime Luau usa para ligar o `ctx.<chave>` de um handler à
+/// chave da instância que o disparou.
+fn estado_do_template(ast: &UiNode) -> Vec<luau::EstadoDecl> {
+    use crate::ctx_types::Tag;
+    let mut out = Vec::new();
+    fn anda(n: &UiNode, out: &mut Vec<luau::EstadoDecl>) {
+        if let NodeType::Props(decls) = &n.kind {
+            for d in decls.iter().filter(|d| d.estado) {
+                out.push(luau::EstadoDecl {
+                    nome: d.name.clone(),
+                    default: d.default.clone().unwrap_or_default().trim().to_string(),
+                    tag: match d.tipo {
+                        Some(parser::TipoProp::Bool) => Some(Tag::Bool),
+                        Some(parser::TipoProp::Numero) => Some(Tag::Number),
+                        Some(parser::TipoProp::Lista) | Some(parser::TipoProp::Objeto) => {
+                            Some(Tag::Json)
+                        }
+                        _ => None,
+                    },
+                });
+            }
+        }
+        // Um `component` aninhado tem o estado dele.
+        for c in n.children.iter().filter(|c| !matches!(c.kind, NodeType::Define { .. })) {
+            anda(c, out);
+        }
+    }
+    anda(ast, &mut out);
+    out
+}
+
 /// O aviso de um `Dono::acao` cujo dono não é componente, tela nem `app` — uma
 /// vez por dono.
 fn avisa_dono_desconhecido(dono: &str, acao: &str) {
@@ -7097,5 +7103,69 @@ mod testes_slot_aninhado {
         textos(&arvore, &mut t);
         assert!(t.contains(&"corpo".to_string()), "o anônimo não chegou: {t:?}\n{arvore:#?}");
         assert!(t.contains(&"fim".to_string()), "o rodapé não chegou: {t:?}");
+    }
+}
+
+#[cfg(test)]
+mod testes_estado_instancia {
+    use super::*;
+
+    static ARQ: &[(&str, &[u8])] = &[
+        (
+            "v/Cartao.gv",
+            b"component {\n  props {\n    prop(name = titulo, type = string)\n  }\n  state {\n    aberto = false,\n    toques = 0,\n  }\n  column {\n    button(\"{@titulo}\", on_click = bater())\n    text(\"{@titulo}:{@aberto}:{@toques}\")\n    toggle(::checked = @aberto)\n  }\n  script \"\"\"\n    function bater()\n      ctx.aberto = not ctx.aberto\n      ctx.toques = ctx.toques + 1\n    end\n  \"\"\"\n}",
+        ),
+        (
+            "v/tela.gv",
+            b"screen(title = \"t\") {\n  resources {\n    link(rel = import, href = \"Cartao.gv\", as = Cartao)\n  }\n  column {\n    Cartao(titulo = \"A\")\n    Cartao(titulo = \"B\")\n  }\n}",
+        ),
+    ];
+
+    fn anda<'a>(n: &'a UiNode, f: &mut dyn FnMut(&'a UiNode)) {
+        f(n);
+        for c in &n.children {
+            anda(c, f);
+        }
+    }
+
+    fn estado(g: &mut GlacierUI) -> (Vec<String>, Vec<String>, Vec<String>) {
+        let arvore = g.evaluated("tela").unwrap().clone();
+        let (mut textos, mut acoes, mut vinculos) = (Vec::new(), Vec::new(), Vec::new());
+        anda(&arvore, &mut |n| match &n.kind {
+            NodeType::Text { content, .. } => textos.push(content.clone()),
+            NodeType::Button { on_click: Some(a), .. } => acoes.push(a.clone()),
+            NodeType::Toggle { checked_var, .. } => vinculos.push(checked_var.clone()),
+            _ => {}
+        });
+        (textos, acoes, vinculos)
+    }
+
+    #[test]
+    fn duas_instancias_nao_se_veem() {
+        let mut g = GlacierUI::new()
+            .with_asset_source(Arc::new(asset_source::EmbeddedAssets::new(ARQ)));
+        g.register_component("tela", "v/tela.gv").unwrap();
+        g.set_initial_screen("tela");
+        let (t, acoes, vinculos) = estado(&mut g);
+        assert_eq!(t, vec!["A:false:0", "B:false:0"], "{t:?}");
+        // Cada instância tem a sua chave de vínculo e o seu dono de ação.
+        assert_eq!(vinculos.len(), 2);
+        assert_ne!(vinculos[0], vinculos[1], "{vinculos:?}");
+        assert!(vinculos[0].starts_with("__estado."), "{vinculos:?}");
+        assert!(acoes[0].contains("@@") && acoes[0] != acoes[1], "{acoes:?}");
+
+        // O script da instância A: só ela muda, duas vezes seguidas.
+        let _ = g.dispatch(&EngineMessage::UiClick(acoes[0].clone()));
+        let _ = g.dispatch(&EngineMessage::UiClick(acoes[0].clone()));
+        let _ = g.dispatch(&EngineMessage::UiClick(acoes[0].clone()));
+        let (t, _, _) = estado(&mut g);
+        assert_eq!(t, vec!["A:true:3", "B:false:0"], "{t:?}");
+        // E nada vaza para o global.
+        assert!(g.get_data("aberto").is_none(), "{:?}", g.get_data("aberto"));
+
+        // O vínculo do widget grava na chave da instância B.
+        g.define_data(&vinculos[1], "true");
+        let (t, _, _) = estado(&mut g);
+        assert_eq!(t, vec!["A:true:3", "B:true:0"], "{t:?}");
     }
 }

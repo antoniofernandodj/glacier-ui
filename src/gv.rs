@@ -457,6 +457,7 @@ impl Parser {
             match self.peek() {
                 None => {
                     fundir_estado(&mut out);
+                    vincular_estado(&mut out);
                     check_else_positions(&out)?;
                     return Ok(out);
                 }
@@ -1766,6 +1767,55 @@ fn fundir_estado(nodes: &mut Vec<Node>) {
     }
 }
 
+/// O prefixo da chave de contexto do estado de uma instância: o motor põe
+/// `__inst` na camada do componente (o caminho da instância na árvore), e o
+/// vínculo de um widget passa pelo interpolador — então `{__inst}` vira o id.
+pub(crate) const PREFIXO_ESTADO: &str = "__estado.";
+
+/// Frente 2: dentro de um `component` com `state`, o vínculo de um widget a uma
+/// chave do estado (`toggle(::checked = @aberto)`, que vira `:checked="aberto"`)
+/// passa a apontar para a chave DA INSTÂNCIA, `__estado.{__inst}.aberto`. A
+/// leitura (`@aberto`) não muda: o motor põe o valor da instância na camada.
+/// Um `component` aninhado tem o seu próprio estado e não é tocado aqui.
+fn vincular_estado(nodes: &mut [Node]) {
+    for n in nodes.iter_mut() {
+        if n.tag == "component" {
+            let estado: Vec<String> = n
+                .children
+                .iter()
+                .filter(|c| c.tag == "props")
+                .flat_map(|p| p.children.iter())
+                .filter(|pr| pr.attrs.iter().any(|a| a.name == "estado"))
+                .filter_map(|pr| pr.attrs.iter().find(|a| a.name == "name").map(|a| a.value.clone()))
+                .collect();
+            if !estado.is_empty() {
+                for c in n.children.iter_mut().filter(|c| c.tag != "props") {
+                    reescreve_vinculos(c, &estado);
+                }
+            }
+        }
+        vincular_estado(&mut n.children);
+    }
+}
+
+fn reescreve_vinculos(n: &mut Node, estado: &[String]) {
+    if n.tag == "component" {
+        return;
+    }
+    for a in &mut n.attrs {
+        if a.name.starts_with(':')
+            && a.name != ":for_each"
+            && !a.name.starts_with(":class")
+            && estado.iter().any(|k| *k == a.value)
+        {
+            a.value = format!("{PREFIXO_ESTADO}{{__inst}}.{}", a.value);
+        }
+    }
+    for c in &mut n.children {
+        reescreve_vinculos(c, estado);
+    }
+}
+
 /// O que pode vir no lugar da lista de um `each`: uma `@chave` ou um literal
 /// (que é erro).
 enum Operand {
@@ -2248,6 +2298,21 @@ mod tests {
         assert!(x.contains(r#"estado="""#), "{x}");
         // O `state` não desenha nada: vira declaração do componente.
         assert!(!x.contains("<state>"), "{x}");
+    }
+
+    #[test]
+    fn vinculo_ao_estado_aponta_para_a_instancia() {
+        let x = d(r#"component(name = Cartao) {
+  state { aberto = false }
+  column {
+    toggle(::checked = @aberto)
+    textinput(::value = @nome)
+    text("@aberto")
+  }
+}"#);
+        assert!(x.contains(r#":checked="__estado.{__inst}.aberto""#), "{x}");
+        // Chave que não é do estado continua global.
+        assert!(x.contains(r#":value="nome""#), "{x}");
     }
 
     #[test]

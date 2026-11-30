@@ -117,6 +117,14 @@ pub mod testing;
 /// `onSubmit`) roda como uma **corrotina**: chama a função Luau homônima, que
 /// lê/escreve o contexto via a tabela global `ctx` e pode chamar `fetch` para
 /// rede sem bloquear a UI.
+/// Uma chave de `state { … }`: o nome, o default (texto) e o tipo.
+#[derive(Debug, Clone)]
+pub(crate) struct EstadoDecl {
+    pub nome: String,
+    pub default: String,
+    pub tag: Option<Tag>,
+}
+
 pub struct LuauComponent {
     name: String,
     path: String,
@@ -134,6 +142,13 @@ pub struct LuauComponent {
     /// do handler: enquanto uma delas vive, `__busy.<handler>` fica `true` no
     /// contexto — o botão ocupado automático (`app(busy_buttons = true)`).
     ocupados: RefCell<Vec<(Thread, String)>>,
+    /// As chaves de `state { … }` do template deste componente (Frente 2).
+    estado: RefCell<Vec<EstadoDecl>>,
+    /// A instância de cada corrotina disparada por uma instância com estado: é
+    /// o que liga o `ctx.<chave>` dela a `__estado.<inst>.<chave>` também depois
+    /// de uma suspensão (`fetch`, `confirm`), quando a retomada não sabe mais
+    /// quem disparou.
+    instancias: RefCell<Vec<(Thread, String)>>,
     /// Streams de vida longa abertos (`sse`/`websocket`), por `id`: os handlers
     /// Lua registrados (`on_message`, …) que o motor chama a cada evento.
     streams: RefCell<HashMap<u64, StreamRegistration>>,
@@ -407,6 +422,8 @@ impl LuauComponent {
             json,
             pending: RefCell::new(HashMap::default()),
             ocupados: RefCell::new(Vec::new()),
+            estado: RefCell::new(Vec::new()),
+            instancias: RefCell::new(Vec::new()),
             streams: RefCell::new(HashMap::default()),
             timers: RefCell::new(HashMap::default()),
             progress_handlers: RefCell::new(HashMap::default()),
@@ -681,6 +698,7 @@ impl LuauComponent {
             && let Ok(f) = globals.get::<Function>(nome)
         {
             let thread = self.luau.create_thread(f)?;
+            self.prende_instancia(&thread, ctx);
             let mut items: Vec<Value> = Vec::with_capacity(args.len() + 1);
             for a in &args {
                 items.push(self.luau.to_value(a)?);
@@ -703,6 +721,7 @@ impl LuauComponent {
         };
 
         let thread = self.luau.create_thread(f)?;
+        self.prende_instancia(&thread, ctx);
         // Args na ordem: [sufixo?, value?]. Para `nome:sufixo` o sufixo vem
         // primeiro; o `value` de um onChange/onToggle segue (permite
         // `field(chave, texto)`). Sem sufixo, só o `value` (comportamento antigo).
@@ -965,7 +984,68 @@ impl LuauComponent {
     ///   **retoma na hora**.
     ///
     /// Só `fetch` suspende de verdade; stream-open/cmd continuam o mesmo turno.
-    fn drive(&self, thread: Thread, mut args: MultiValue, ctx: &mut Context) -> mlua::Result<()> {
+    /// As chaves de `state` do template — o motor as passa ao registrar.
+    pub(crate) fn set_estado(&self, decls: Vec<EstadoDecl>) {
+        *self.estado.borrow_mut() = decls;
+    }
+
+    /// Prende a corrotina à instância que disparou a ação (`ctx.instancia`).
+    fn prende_instancia(&self, thread: &Thread, ctx: &Context) {
+        if let Some(i) = &ctx.instancia
+            && !self.estado.borrow().is_empty()
+        {
+            self.instancias.borrow_mut().push((thread.clone(), i.clone()));
+        }
+    }
+
+    /// [`Self::drive_inner`] com o estado da instância no lugar: antes de retomar,
+    /// `ctx.<chave>` passa a ser o valor de `__estado.<inst>.<chave>`; depois, o
+    /// que o handler escreveu volta para a chave da instância e a global de mesmo
+    /// nome é restaurada. Uma corrotina sem instância roda como sempre.
+    fn drive(&self, thread: Thread, args: MultiValue, ctx: &mut Context) -> mlua::Result<()> {
+        let id = thread.state();
+        let inst = self
+            .instancias
+            .borrow()
+            .iter()
+            .find(|(t, _)| t.state() == id)
+            .map(|(_, i)| i.clone());
+        let Some(inst) = inst else {
+            return self.drive_inner(thread, args, ctx);
+        };
+        let decls = self.estado.borrow().clone();
+        let chave = |k: &str| format!("{}{inst}.{k}", crate::gv::PREFIXO_ESTADO);
+        let mut salvo = Vec::with_capacity(decls.len());
+        for d in &decls {
+            salvo.push(ctx.data.get(&d.nome).map(|v| (v.clone(), ctx.tag_of(&d.nome))));
+            let (v, tag) = match ctx.data.get(&chave(&d.nome)) {
+                Some(v) => (v.clone(), ctx.tag_of(&chave(&d.nome))),
+                None => (d.default.clone(), d.tag),
+            };
+            ctx.set_tagged(&d.nome, v, tag);
+        }
+        self.sync_to_luau(ctx)?;
+        let r = self.drive_inner(thread.clone(), args, ctx);
+        for (d, antes) in decls.iter().zip(salvo) {
+            if let Some(v) = ctx.data.get(&d.nome).cloned() {
+                let tag = ctx.tag_of(&d.nome);
+                ctx.set_tagged(&chave(&d.nome), v, tag);
+            }
+            match antes {
+                Some((v, tag)) => ctx.set_tagged(&d.nome, v, tag),
+                None => {
+                    ctx.data.remove(&d.nome);
+                    ctx.types.map_mut().remove(&d.nome);
+                }
+            }
+        }
+        if thread.status() != ThreadStatus::Resumable {
+            self.instancias.borrow_mut().retain(|(t, _)| t.state() != id);
+        }
+        r
+    }
+
+    fn drive_inner(&self, thread: Thread, mut args: MultiValue, ctx: &mut Context) -> mlua::Result<()> {
         loop {
             let yielded: MultiValue = match thread.resume(args) {
                 Ok(v) => v,
@@ -3804,6 +3884,37 @@ mod tests {
             comp.resume_dialog(idb, DialogOutcome::Confirmed(true), &mut ctx);
         }
         assert_eq!(data.get("__busy.b").map(String::as_str), Some("false"));
+    }
+
+    #[test]
+    fn estado_da_instancia_sobrevive_a_suspensao() {
+        let mut comp = LuauComponent::from_source(
+            "function lento()\n ctx.n = ctx.n + 1\n local ok = confirm({ title='T', message='M' })\n ctx.n = ctx.n + 10\n end",
+            "t.gv",
+            "c",
+        )
+        .unwrap();
+        comp.set_estado(vec![EstadoDecl { nome: "n".into(), default: "0".into(), tag: Some(Tag::Number) }]);
+        let mut data = HashMap::default();
+        data.insert("n".to_string(), "global".to_string());
+        let id = {
+            let mut ctx = Context::new(&mut data);
+            ctx.instancia = Some("i1".into());
+            comp.run("lento", None, &mut ctx);
+            match ctx.dialog {
+                Some(crate::component::DialogAction::ShowResumable(_, id, _)) => id,
+                _ => panic!("esperava suspender no confirm"),
+            }
+        };
+        assert_eq!(data.get("__estado.i1.n").map(String::as_str), Some("1"));
+        assert_eq!(data.get("n").map(String::as_str), Some("global"), "a global fica");
+        // A retomada não sabe quem disparou — a corrotina sabe.
+        {
+            let mut ctx = Context::new(&mut data);
+            comp.resume_dialog(id, DialogOutcome::Confirmed(true), &mut ctx);
+        }
+        assert_eq!(data.get("__estado.i1.n").map(String::as_str), Some("11"));
+        assert_eq!(data.get("n").map(String::as_str), Some("global"));
     }
 
     #[test]
