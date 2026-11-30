@@ -458,6 +458,7 @@ impl Parser {
                 None => {
                     fundir_estado(&mut out);
                     vincular_estado(&mut out);
+                    chave_do_each_curto(&mut out);
                     check_else_positions(&out)?;
                     return Ok(out);
                 }
@@ -1813,6 +1814,21 @@ fn reescreve_vinculos(n: &mut Node, estado: &[String]) {
     }
     for c in &mut n.children {
         reescreve_vinculos(c, estado);
+    }
+}
+
+/// `row(each = @l as v, key = id)`: na forma curta o `key` é do laço — a mesma
+/// identidade por item do `each … (key = id)` de bloco (Frente 5).
+fn chave_do_each_curto(nodes: &mut [Node]) {
+    for n in nodes.iter_mut() {
+        if n.attrs.iter().any(|a| a.name == ":for_each") {
+            for a in &mut n.attrs {
+                if a.name == "key" {
+                    a.name = "reorder_key".into();
+                }
+            }
+        }
+        chave_do_each_curto(&mut n.children);
     }
 }
 

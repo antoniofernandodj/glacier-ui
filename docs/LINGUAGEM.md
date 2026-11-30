@@ -59,6 +59,10 @@ funções := t num date len lower upper trim json
 
 `if =` na raiz de um componente vale (a raiz é embrulhada num `Fragment`).
 
+`key = campo` num `each` (nas duas formas) dá a cada item uma identidade estável:
+a coluna em volta casa os widgets pela chave, então inserir ou remover um item no
+meio não leva o foco, o texto digitado ou a rolagem de um item para o vizinho.
+
 ### Classe e atributo condicionais
 
 ```gv

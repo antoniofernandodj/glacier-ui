@@ -6950,6 +6950,48 @@ pub fn render_node<'a>(
             }
             rv.into()
         }
+        NodeType::Column if node.virtualize.is_none() && node.children.iter().any(|c| c.item_key().is_some()) => {
+            // Frente 5: um `each` com `key` dentro. O `keyed_column` casa o estado
+            // dos widgets pela chave, não pela posição — inserir ou remover um item
+            // no meio não leva o foco/texto/rolagem de um item para o vizinho. Um
+            // filho sem chave (o cabeçalho escrito ao lado do `each`) usa o nó do
+            // AST, que é estável entre avaliações.
+            use std::hash::{Hash, Hasher};
+            let chave_de = |c: &UiNode, i: usize| {
+                let mut h = std::collections::hash_map::DefaultHasher::new();
+                match c.item_key() {
+                    Some(k) => ("item", k).hash(&mut h),
+                    None => ("no", c.node_id, i).hash(&mut h),
+                }
+                h.finish()
+            };
+            let mut col = iced::widget::keyed::Column::<u64, EngineMessage>::new();
+            if let Some(align_val) = parse_alignment(node.align_x()) {
+                col = col.align_items(align_val);
+            }
+            if let Some(sp) = node.spacing {
+                col = col.spacing(sp);
+            }
+            col = col.padding(parse_padding(&node.padding));
+            let mut vistas = std::collections::HashSet::new();
+            for (i, child) in node.children.iter().filter(|c| c.hidden != Some(true)).enumerate() {
+                let mut k = chave_de(child, 0);
+                // Chave repetida (dois itens com o mesmo `key`, ou o mesmo nó
+                // estático duas vezes): desempata pela posição.
+                if !vistas.insert(k) {
+                    k = chave_de(child, i + 1);
+                    vistas.insert(k);
+                }
+                col = col.push(k, render_node(child, context, editors, combos, assets, view));
+            }
+            if node.width.is_some() {
+                col = col.width(parse_length(&node.width));
+            }
+            if node.height.is_some() {
+                col = col.height(parse_length(&node.height));
+            }
+            col.into()
+        }
         NodeType::Column => {
             let mut col = column![];
 

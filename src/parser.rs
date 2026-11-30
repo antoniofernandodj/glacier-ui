@@ -4012,6 +4012,12 @@ pub struct Drag {
     /// to reorder the context's JSON array by identity as the drag moves.
     pub drag_reorder_key: Option<String>,
     pub drag_order: Option<Vec<String>>,
+    /// A identidade estável do item de um `each` com `key` (Frente 5 do
+    /// `TODO.md`): o valor do campo `key` do item. Só da avaliação. A coluna que
+    /// tem filhos com ela é desenhada com o `keyed_column` do iced — inserir ou
+    /// remover um item no meio não recria os widgets de baixo (foco, texto
+    /// digitado e rolagem ficam com o item, não com a posição).
+    pub item_key: Option<String>,
 }
 
 /// Ligação a um [`crate::forms::Form`] — só nos nós de entrada dentro de um
@@ -4481,6 +4487,16 @@ impl UiNode {
         self.drag.get_or_insert_with(Default::default).drag_list = v;
     }
     /// Ver [`Drag::drag_item_key`].
+    pub fn item_key(&self) -> Option<&str> {
+        self.drag.as_ref()?.item_key.as_deref()
+    }
+    /// Escreve [`Drag::item_key`], alocando o grupo se preciso.
+    pub fn set_item_key(&mut self, v: Option<String>) {
+        if v.is_none() && self.drag.is_none() {
+            return;
+        }
+        self.drag.get_or_insert_with(Default::default).item_key = v;
+    }
     pub fn drag_item_key(&self) -> Option<&str> {
         self.drag.as_ref()?.drag_item_key.as_deref()
     }

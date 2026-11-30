@@ -1826,6 +1826,7 @@ fn expand_children(
                         slot,
                         cache,
                     )?;
+                    marca_chave_de_item(&mut item_out, this_key.as_deref());
                     if cacheable {
                         store(&item_ctx, cache, &item_out);
                     }
@@ -2030,6 +2031,7 @@ fn expand_children(
                             slot,
                             cache,
                         )?;
+                        marca_chave_de_item(&mut item_out, this_key.as_deref());
                         if cacheable {
                             store(&item_ctx, cache, &item_out);
                         }
@@ -4723,6 +4725,7 @@ fn eval_owned(
             drag_order: node.drag_order().map(<[String]>::to_vec),
             drag_on_reorder: node.drag_on_reorder().map(str::to_string),
             drag_reorder_key: node.drag_reorder_key().map(str::to_string),
+            item_key: node.item_key().map(str::to_string),
         }),
         form: crate::parser::caixa(crate::parser::FormBits {
             form_control: node.form_control().map(|s| process_tpl(s, context)),
@@ -4865,6 +4868,17 @@ fn hydrate_form_controls(
             validate_on,
             context,
         );
+    }
+}
+
+/// Frente 5: o nó (ou os nós) de um item de `each` com `key` levam a identidade
+/// do item — é o que deixa a coluna em volta ser um `keyed_column`. Com mais de
+/// um nó por item, cada um ganha um sufixo de posição dentro do item.
+fn marca_chave_de_item(nodes: &mut [UiNode], chave: Option<&str>) {
+    let Some(chave) = chave else { return };
+    let varios = nodes.len() > 1;
+    for (i, n) in nodes.iter_mut().enumerate() {
+        n.set_item_key(Some(if varios { format!("{chave}#{i}") } else { chave.to_string() }));
     }
 }
 

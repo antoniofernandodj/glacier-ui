@@ -7169,3 +7169,40 @@ mod testes_estado_instancia {
         assert_eq!(t, vec!["A:true:3", "B:true:0"], "{t:?}");
     }
 }
+
+#[cfg(test)]
+mod testes_keyed {
+    use super::*;
+
+    static ARQ: &[(&str, &[u8])] = &[(
+        "v/tela.gv",
+        b"screen(title = \"t\") {\n  column {\n    text(\"topo\")\n    each @itens as i (key = id) {\n      text(\"{@i.nome}\")\n    }\n  }\n  column {\n    text(\"{@j.nome}\", each = @itens as j, key = id)\n  }\n}",
+    )];
+
+    #[test]
+    fn item_de_each_com_key_leva_a_identidade() {
+        let mut g = GlacierUI::new()
+            .with_asset_source(Arc::new(asset_source::EmbeddedAssets::new(ARQ)));
+        g.define_data("itens", r#"[{"id":"a","nome":"A"},{"id":"b","nome":"B"}]"#);
+        g.register_component("tela", "v/tela.gv").unwrap();
+        let arvore = g.evaluated("tela").unwrap().clone();
+        let mut achados = Vec::new();
+        fn anda(n: &UiNode, out: &mut Vec<(String, Option<String>)>) {
+            if let NodeType::Text { content, .. } = &n.kind {
+                out.push((content.clone(), n.item_key().map(str::to_string)));
+            }
+            for c in &n.children {
+                anda(c, out);
+            }
+        }
+        anda(&arvore, &mut achados);
+        let esperado: Vec<(String, Option<String>)> = vec![
+            ("topo".into(), None),
+            ("A".into(), Some("a".into())),
+            ("B".into(), Some("b".into())),
+            ("A".into(), Some("a".into())),
+            ("B".into(), Some("b".into())),
+        ];
+        assert_eq!(achados, esperado);
+    }
+}

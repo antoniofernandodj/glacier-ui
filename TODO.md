@@ -154,7 +154,8 @@ porque o do motor faz menos:
 
 ## Frente 5 — Recursos que faltam
 
-- [ ] **`keyed_column` de verdade.** Hoje `key =` no `each` é só apelido de `reorder_key`
+- [x] **`keyed_column` de verdade.** *(2026-11-30: o item leva `Drag::item_key`; a coluna com
+      filho de `each` com `key` é um `keyed::Column` — forma de bloco e forma curta)* Hoje `key =` no `each` é só apelido de `reorder_key`
       (desvio 5 do plano anterior); inserir ou remover um item no meio recria os widgets
       de baixo e perde estado por item (foco, texto digitado, scroll). Trocar a coluna do
       `each` por `keyed_column` do iced quando houver `key`.
