@@ -33,7 +33,7 @@ centenas de scripts Luau) e projetos gerados pelo `glacier new` que ninguém vai
 
 ## Antes de começar
 
-Leia: `CLAUDE.md` (convenção de `.gv`/`.gss`), `docs/BUILTINS.md` e `docs/PRIMITIVAS.md` (como se
+Leia: `CLAUDE.md` (convenção de `.gv`/`.gss`), `docs/LINGUAGEM.md` (a gramática inteira), `docs/BUILTINS.md` e `docs/PRIMITIVAS.md` (como se
 escreve widget), o doc de tema do assunto (`DIALOGS`, `ANIMACOES`, `REDE`, `TEXTO`, `I18N`,
 `ACESSIBILIDADE`, `WEB`, `DAEMON`…), `crates/glacier-cli/templates/_comum/AGENTS.md` (regras de
 estilo e desempenho — **todo exemplo novo segue ele**, não só o `CLAUDE.md`) e o `TODO.md` /
@@ -73,7 +73,8 @@ só acontece com a CI verde (passo 7). Localmente vale `cargo fmt`, `cargo clipp
    - **Segunda linguagem de script:** se a feature é de script, decida se o MicroPython
      (feature `micropython`) ganha o mesmo e registre no plano o que ficou de fora.
    - **Ferramentas da linguagem**: sintaxe nova tem de passar pelo `glacier fmt` / `glacier check`
-     (`src/ferramentas.rs` e afins) sem ser reescrita nem acusada à toa.
+     (`src/ferramentas.rs` e afins) sem ser reescrita nem acusada à toa; forma antiga que vira
+     depreciada ganha aviso no `check` e reescrita no `fmt --migrate`.
    - Alvos que não são desktop: a feature compila em `wasm32` (preset `wasm32`, `docs/WEB.md`) e
      não depende de algo que o Android não tem? Se não, `cfg` e anote no plano.
    - Toda ação nova num exemplo/preset que apaga ou sobrescreve algo pede confirmação (diálogo).
@@ -95,7 +96,8 @@ só acontece com a CI verde (passo 7). Localmente vale `cargo fmt`, `cargo clipp
    - Segue o `AGENTS.md`: nada de área grande pintada/arredondada, Luau `--!strict`, listas com
      `json.encode(json.array(t))`, todo botão com `on_click` (sem ação ele aparece apagado e o dono
      lê como bug), estilo no `.gss` com nome de papel.
-   - `cargo build --example <nome>` tem de passar. Rode-o com `WGPU_BACKEND=gl` em background por
+   - `glacier check --strict` e `glacier fmt --check` no diretório do exemplo; `glacier test --layout`
+     quando ele desenha algo novo. `cargo build --example <nome>` tem de passar. Rode-o com `WGPU_BACKEND=gl` em background por
      alguns segundos só para ver que carrega sem erro no log; **o visual só o dono confere** (memória
      `visual-so-o-usuario-confere`) — diga no relatório que ficou pendente a captura dele.
    - Linha nova na tabela "Exemplos" do `README.md`.
