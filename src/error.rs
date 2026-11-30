@@ -252,6 +252,13 @@ pub enum GlacierError {
         tipo: &'static str,
         value: String,
     },
+    /// O uso etiquetou conteúdo para um slot (`text("x", slot = rodape)`) que o
+    /// template do componente não declara. Antes o conteúdo sumia, sem erro.
+    UnknownSlot {
+        component: String,
+        slot: String,
+        declarados: Vec<String>,
+    },
 }
 
 impl fmt::Display for GlacierError {
@@ -355,6 +362,20 @@ impl fmt::Display for GlacierError {
                 "a prop '{prop}' de '{component}' recebe um componente (<prop component>), e \
                  '{value}' não é um componente registrado: confira o nome no <resources>, no \
                  <import> ou no register"
+            ),
+            Self::UnknownSlot {
+                component,
+                slot,
+                declarados,
+            } => write!(
+                f,
+                "'{component}' não tem o slot '{slot}' — o conteúdo etiquetado `slot = {slot}` \
+                 não iria a lugar nenhum. O template declara: {}",
+                if declarados.is_empty() {
+                    "nenhum slot nomeado".to_string()
+                } else {
+                    declarados.join(", ")
+                }
             ),
         }
     }

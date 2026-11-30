@@ -6841,3 +6841,64 @@ mod testes_import {
         g.register_component("mesmo", "v/mesmo.gv").unwrap();
     }
 }
+
+#[cfg(test)]
+mod testes_slot_aninhado {
+    use super::*;
+
+    // `Externo` repassa o que recebeu ao `Interno`: o anônimo no anônimo, e o
+    // `rodape` dele no `rodape` do de dentro (`slot(name = rodape, slot = rodape)`,
+    // a escrita do Vue: o slot de fora é o conteúdo etiquetado do de dentro).
+    static ARQUIVOS: &[(&str, &[u8])] = &[
+        (
+            "v/Interno.gv",
+            b"component {\n  column {\n    slot()\n    row {\n      slot(name = rodape)\n    }\n  }\n}",
+        ),
+        (
+            "v/Externo.gv",
+            b"component {\n  resources {\n    link(rel = import, href = \"Interno.gv\", as = Interno)\n  }\n  Interno {\n    slot()\n    slot(name = rodape, slot = rodape)\n  }\n}",
+        ),
+        (
+            "v/tela.gv",
+            b"screen(title = \"t\") {\n  resources {\n    link(rel = import, href = \"Externo.gv\", as = Externo)\n  }\n  Externo {\n    text(\"corpo\")\n    text(\"fim\", slot = rodape)\n  }\n}",
+        ),
+    ];
+
+    static SLOT_ERRADO: &[(&str, &[u8])] = &[
+        ("v/Interno.gv", b"component {\n  column {\n    slot()\n    slot(name = rodape)\n  }\n}"),
+        (
+            "v/tela.gv",
+            b"screen(title = \"t\") {\n  resources {\n    link(rel = import, href = \"Interno.gv\", as = Interno)\n  }\n  Interno {\n    text(\"x\", slot = rodap)\n  }\n}",
+        ),
+    ];
+
+    #[test]
+    fn slot_que_o_componente_nao_declara_e_erro() {
+        let mut g = GlacierUI::new()
+            .with_asset_source(Arc::new(asset_source::EmbeddedAssets::new(SLOT_ERRADO)));
+        g.register_component("tela", "v/tela.gv").unwrap();
+        let e = g.evaluated("tela").map(|_| ()).unwrap_err().to_string();
+        assert!(e.contains("'rodap'") && e.contains("rodape"), "{e}");
+    }
+
+    fn textos(n: &UiNode, out: &mut Vec<String>) {
+        if let NodeType::Text { content, .. } = &n.kind {
+            out.push(content.clone());
+        }
+        for c in &n.children {
+            textos(c, out);
+        }
+    }
+
+    #[test]
+    fn o_slot_atravessa_o_componente_de_dentro() {
+        let mut g = GlacierUI::new()
+            .with_asset_source(Arc::new(asset_source::EmbeddedAssets::new(ARQUIVOS)));
+        g.register_component("tela", "v/tela.gv").unwrap();
+        let arvore = g.evaluated("tela").unwrap().clone();
+        let mut t = Vec::new();
+        textos(&arvore, &mut t);
+        assert!(t.contains(&"corpo".to_string()), "o anônimo não chegou: {t:?}\n{arvore:#?}");
+        assert!(t.contains(&"fim".to_string()), "o rodapé não chegou: {t:?}");
+    }
+}

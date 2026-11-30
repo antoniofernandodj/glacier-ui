@@ -2490,6 +2490,40 @@ impl SlotContent {
     }
 }
 
+/// Os nomes de `slot` que um template declara. `dinamico` quando algum nome
+/// interpola (`slot(name = @aba)`): aí qualquer etiqueta pode casar.
+fn nomes_de_slot(n: &UiNode, out: &mut Vec<String>, dinamico: &mut bool) {
+    if let NodeType::Slot { name: Some(nome) } = &n.kind {
+        if nome.contains('{') {
+            *dinamico = true;
+        } else if !out.contains(nome) {
+            out.push(nome.clone());
+        }
+    }
+    for c in &n.children {
+        nomes_de_slot(c, out, dinamico);
+    }
+}
+
+/// O aviso de um campo do `spread` que não é prop do componente — uma vez por
+/// par componente/campo, para uma lista de mil itens não repetir mil vezes.
+fn avisa_campo_de_spread(componente: &str, campo: &str) {
+    use std::sync::{Mutex, OnceLock};
+    static VISTOS: OnceLock<Mutex<std::collections::HashSet<String>>> = OnceLock::new();
+    let chave = format!("{componente}.{campo}");
+    let novo = VISTOS
+        .get_or_init(Default::default)
+        .lock()
+        .map(|mut v| v.insert(chave))
+        .unwrap_or(false);
+    if novo {
+        eprintln!(
+            "glacier-ui: o spread de '{componente}' traz o campo '{campo}', que o props dele não \
+             declara — ignorado (declare a prop para usá-lo, ou tire o campo do objeto)"
+        );
+    }
+}
+
 /// Core of [`evaluate_node`]. `owner` is the name of the nearest enclosing
 /// `Component`/`Include` reference, used to namespace its actions. `scope`
 /// is the component whose `link`-scoped stylesheets are currently in effect
@@ -2649,9 +2683,10 @@ fn eval_owned(
         // `GroupBoxButton(on_click = salvar)` despache `salvar`
         // para a tela, e não `GroupBox::salvar` para o `update` do builtin.
         //
-        // Nada de `slot` do nível de fora atravessa: um `slot` escrito no
-        // uso pertence ao componente que envolve ESTE uso, e já foi resolvido
-        // pela chamada que nos trouxe até aqui.
+        // Um `slot` escrito no uso pertence ao componente que envolve ESTE uso:
+        // resolve-se contra o conteúdo DELE (o `slot` desta chamada), e o que
+        // sai entra no balde deste uso — `Interno { slot() }` repassa o anônimo,
+        // `slot(name = x, slot = y)` repassa o `x` de fora para o `y` de dentro.
         //
         // A partição por destino roda sobre os filhos **crus**, porque é neles
         // que o atributo `slot="footer"` ainda existe (a avaliação o consome).
@@ -2704,6 +2739,27 @@ fn eval_owned(
                     None => baldes.push((destino, vec![filho])),
                 }
             }
+            // Um balde nomeado que o template não declara: o conteúdo não iria a
+            // lugar nenhum (Frente 3 do `TODO.md`). Só com os nomes do template
+            // todos fixos — um `slot(name = @aba)` pode casar com qualquer um.
+            if baldes.iter().any(|(d, _)| d.as_deref().is_some_and(|n| !n.is_empty())) {
+                let mut declarados = Vec::new();
+                let mut dinamico = false;
+                nomes_de_slot(template_ast, &mut declarados, &mut dinamico);
+                if !dinamico {
+                    for (destino, _) in &baldes {
+                        if let Some(n) = destino.as_deref().filter(|n| !n.is_empty())
+                            && !declarados.iter().any(|d| d == n)
+                        {
+                            return Err(crate::error::GlacierError::UnknownSlot {
+                                component: name.clone(),
+                                slot: n.to_string(),
+                                declarados,
+                            });
+                        }
+                    }
+                }
+            }
             for (destino, filhos) in baldes {
                 let crus: Vec<UiNode> = filhos
                     .into_iter()
@@ -2720,8 +2776,13 @@ fn eval_owned(
                 if let Some(el) = &uso_el {
                     styles.ancestors.borrow_mut().push(el.clone());
                 }
+                // `slot` (o do componente que ENVOLVE este uso), não `None`: um
+                // `slot()` escrito entre as tags deste uso é o repasse — o
+                // conteúdo de quem usou o de fora vira o conteúdo do de dentro
+                // (Frente 3 do `TODO.md`). Antes ele não achava balde nenhum e
+                // a página saía em branco, sem erro.
                 let r = expand_children(
-                    &crus, context, templates, styles, scope, owner, &mut saida, None, cache,
+                    &crus, context, templates, styles, scope, owner, &mut saida, slot, cache,
                 );
                 if uso_el.is_some() {
                     styles.ancestors.borrow_mut().pop();
@@ -2781,6 +2842,11 @@ fn eval_owned(
         };
 
         if let Some(declaradas) = declaradas {
+            for campo in spread.keys() {
+                if !declaradas.iter().any(|d| &d.name == campo) {
+                    avisa_campo_de_spread(name, campo);
+                }
+            }
             // Prop passada que não existe no contrato: é aqui que um typo para
             // de ser invisível. Sem isto, `labl="CPU"` não casa com nada, o
             // `{label}` do template atravessa a camada e pega o `label` do

@@ -700,24 +700,34 @@ Duas peças tornam isso barato, e as duas já existiam:
    Sumir faria a fileira dançar a cada passo, com o `Avançar` mudando de lugar
    debaixo do cursor.
 
-### Um `slot` não atravessa a fronteira de um componente aninhado
+### Um `slot` atravessa a fronteira de um componente aninhado (0.170)
 
-A armadilha da Onda 8, e ela falha **em silêncio**. O `wizard` deveria
-delegar as páginas ao `stackview`:
+Até a 0.169 não atravessava, e falhava **em silêncio**: o `slot()` escrito entre
+as tags de um componente usado **dentro** de outro não achava balde nenhum, e a
+página saía em branco. Desde a 0.170 ele se resolve contra o conteúdo do
+componente de fora — é o repasse, com a escrita do Vue:
 
 ```gv
-stackview(active = @active) {
-  slot(name = @active)
+// Externo.gv — repassa o que recebeu ao Interno
+component {
+  Interno {
+    slot()                              // o anônimo de fora → o anônimo de dentro
+    slot(name = rodape, slot = rodape)  // o `rodape` de fora → o `rodape` de dentro
+  }
 }
 ```
 
-Não funciona. A partição do `slot` acontece **uma vez**, sobre os filhos crus
-de quem escreveu a tag; o que chega ao `stackview` é um filho **já resolvido e
-sem etiqueta**, e o `slot(name = @active)` do template dele não acha etiqueta
-com que casar. O resultado é uma página em branco, sem erro nenhum.
+Duas regras que fecham o resto do silêncio:
 
-Quem precisa do conteúdo repassa o markup, não o slot — ou monta a coluna ele
-mesmo, que foi o que o `wizard` fez.
+- **slot nomeado que o componente não declara é erro** (`UnknownSlot`), com a
+  lista dos que ele declara. Antes, `text("x", slot = rodap)` sumia. Não vale
+  quando o template escolhe o slot por valor (`slot(name = @active)`, o caso de
+  `tabs`/`stackview`/`wizard`): aí qualquer etiqueta pode casar.
+- **o conteúdo repassado chega sem etiqueta**: o `stackview` dentro de um
+  `wizard` que fizesse `stackview { slot(name = @active) }` recebe a página
+  ativa como conteúdo **anônimo** — o `slot(name = @active)` do template do
+  `stackview` não a acha pelo nome. Repasse para o slot certo
+  (`slot(name = @active, slot = …)`) ou monte a coluna, como o `wizard` faz.
 
 ## Quatro armadilhas que falham EM SILÊNCIO (0.94)
 
