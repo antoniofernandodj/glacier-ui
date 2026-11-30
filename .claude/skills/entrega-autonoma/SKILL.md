@@ -182,10 +182,18 @@ só acontece com a CI verde (passo 7). Localmente vale `cargo fmt`, `cargo clipp
     submódulos; o app é o `rustploy-gui`). Toda entrega termina aqui — o motor ganhar o recurso e o
     maior app em cima dele continuar com a solução caseira é exatamente o problema que estes planos
     existem para resolver. Antes de mexer, leia o `AGENTS.md` do agregador (Convenções, a seção
-    "glacier-ui: nunca `path`, nunca `[patch]`" e "Publish"), o `docs/indice/INDEX.md` e a skill
-    `.claude/skills/entrega-autonoma/SKILL.md` de lá: **as regras dela valem para esta parte**
-    (a versão nova não quebra a anterior, os dois clientes, confirmação em ação destrutiva, publish
-    assinado, instalação local por comando).
+    "glacier-ui: nunca `path`, nunca `[patch]`" e "Publish") e o `docs/indice/INDEX.md`.
+
+    **Esta parte É uma entrega autônoma do rustploy**, não um bump solto: leia
+    `~/Development/rust/rustploy/.claude/skills/entrega-autonoma/SKILL.md` inteira e execute o
+    pipeline dela **do passo 1 ao 10**, sem pular nenhum, tendo como "feature" a adoção desta versão
+    do glacier-ui. A autorização desta skill cobre a dela (commit, push, publish, assinatura com o
+    `minisign.pass`, docs no ar, instalação local do app e do daemon). Vale tudo o que ela exige:
+    plano em `docs/plano-<assunto>.md` do agregador com a seção "Atualizar um servidor em produção",
+    a regra de não quebrar a versão anterior (conferindo a produção pelo MCP, só leitura), os dois
+    clientes quando a mudança for de interface, testes que provam, publish completo, docs pt/en,
+    índice, notas da versão e relatório. Se ela e os subpassos abaixo divergirem, **vale a dela**;
+    os subpassos abaixo são só o que é específico de vir do glacier-ui.
     1. **Estado limpo** nos repos do rustploy (`git status`, `git fetch` nos dois sentidos, nos
        submódulos também). Trabalho alheio não commitado no `rustploy-gui`: não misture com o seu;
        se não der para separar, pare esta parte e relate.
