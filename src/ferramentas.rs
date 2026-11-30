@@ -383,7 +383,13 @@ fn verificar_handlers(gvs: &[PathBuf], pan: &Panorama) -> Vec<Achado> {
         let nome = p.display().to_string();
         let Ok(src) = std::fs::read_to_string(p) else { continue };
         for a in h::acoes(&src) {
-            if h::EMBUTIDAS.contains(&a.handler.as_str()) {
+            let prefixo = a.handler.split('.').next().unwrap_or("");
+            if h::EMBUTIDAS.contains(&prefixo) {
+                if !a.nua
+                    && let Some(msg) = h::conferir_embutida(&a)
+                {
+                    out.push(Achado { arquivo: nome.clone(), linha: a.linha, msg });
+                }
                 continue;
             }
             let linha = a.linha;
@@ -1179,7 +1185,7 @@ fn acao_de_chamada(nome: &str) -> Option<String> {
     let aspas = |ps: &[&str]| ps.iter().map(|p| format!("\"{p}\"")).collect::<Vec<_>>().join(", ");
     // Os de argumento (`field:nome`, `clipboard:k`): o que vem depois do `:` é o
     // argumento, não um método.
-    if *pre == "field" || crate::gv::ACOES_EMBUTIDAS_COM_PREFIXO.contains(pre) {
+    if *pre == "field" || (*pre != "audio" && crate::gv::ACOES_EMBUTIDAS_COM_PREFIXO.contains(pre)) {
         return Some(format!("{pre}({})", aspas(resto)));
     }
     // Os de método (`window:resize:nw`, `tray:open`).

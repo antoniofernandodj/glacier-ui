@@ -401,7 +401,14 @@ pub fn acoes(src: &str) -> Vec<Acao> {
                 continue;
             }
             let (handler, args, nua) = desfazer_chamada(v);
-            if handler.is_empty() || !handler.chars().all(|c| eh_ident(c)) {
+            // `window.minimize()`: o ponto só vale num embutido com método.
+            let valido = match handler.split_once('.') {
+                Some((p, m)) => {
+                    EMBUTIDAS.contains(&p) && !m.is_empty() && m.chars().all(eh_ident)
+                }
+                None => !handler.is_empty() && handler.chars().all(eh_ident),
+            };
+            if !valido {
                 continue;
             }
             out.push(Acao { attr, handler, args, linha: (n + 1) as u32, nua });
@@ -812,6 +819,106 @@ pub const EMBUTIDAS: &[&str] = &[
     "form",
 ];
 
+/// A assinatura de um embutido: o prefixo, o método (`None` nos de argumento,
+/// `field("nome")`), quantos argumentos e, quando o conjunto é fechado, os
+/// literais aceitos no primeiro (a direção do `window.resize`, o modo do
+/// `whatsthis`). Espelha o despacho em Rust (`lib.rs`, `daemon.rs`, `audio.rs`):
+/// um método que não está aqui é um botão que não faz nada, sem erro.
+pub struct Embutida {
+    pub prefixo: &'static str,
+    pub metodo: Option<&'static str>,
+    pub args: usize,
+    pub valores: &'static [&'static str],
+}
+
+const DIRECOES: &[&str] = &[
+    "n", "north", "top", "s", "south", "bottom", "e", "east", "right", "w", "west", "left", "ne",
+    "northeast", "north-east", "nw", "northwest", "north-west", "se", "southeast", "south-east",
+    "sw", "southwest", "south-west",
+];
+
+const fn m(prefixo: &'static str, metodo: &'static str, args: usize) -> Embutida {
+    Embutida { prefixo, metodo: Some(metodo), args, valores: &[] }
+}
+
+const fn a(prefixo: &'static str) -> Embutida {
+    Embutida { prefixo, metodo: None, args: 1, valores: &[] }
+}
+
+pub const ASSINATURAS_EMBUTIDAS: &[Embutida] = &[
+    m("window", "minimize", 0),
+    m("window", "maximize", 0),
+    m("window", "toggle_maximize", 0),
+    m("window", "close", 0),
+    m("window", "drag", 0),
+    Embutida { prefixo: "window", metodo: Some("resize"), args: 1, valores: DIRECOES },
+    m("tray", "open", 0),
+    m("tray", "quit", 0),
+    m("notifications", "toggle", 0),
+    m("audio", "toggle", 1),
+    m("audio", "play", 1),
+    m("audio", "pause", 1),
+    m("audio", "stop", 1),
+    m("audio", "seek", 1),
+    m("audio", "volume", 1),
+    a("field"),
+    a("clipboard"),
+    a("open"),
+    a("textarea_end"),
+    a("textarea_top"),
+    Embutida { prefixo: "whatsthis", metodo: None, args: 1, valores: &["on", "off", "toggle"] },
+];
+
+/// Confere uma ação embutida na forma de chamada (`window.resize("nw")`,
+/// `field("nome")`): o método existe, o número de argumentos, e o literal quando
+/// o conjunto é fechado. `None` = certo, ou um prefixo que o verificador não
+/// cobre (`app`, `dialog`, `style`, `form`, `rules`: o resto é do app).
+pub fn conferir_embutida(acao: &Acao) -> Option<String> {
+    let (prefixo, metodo) = match acao.handler.split_once('.') {
+        Some((p, m)) => (p, Some(m)),
+        None => (acao.handler.as_str(), None),
+    };
+    let do_prefixo: Vec<&Embutida> =
+        ASSINATURAS_EMBUTIDAS.iter().filter(|e| e.prefixo == prefixo).collect();
+    if do_prefixo.is_empty() {
+        return None;
+    }
+    let Some(e) = do_prefixo.iter().find(|e| e.metodo == metodo) else {
+        let conhecidos: Vec<String> = do_prefixo
+            .iter()
+            .map(|e| match e.metodo {
+                Some(m) => format!("`{prefixo}.{m}()`"),
+                None => format!("`{prefixo}(…)`"),
+            })
+            .collect();
+        return Some(format!(
+            "`{}` não é um embutido — os de `{prefixo}` são {}",
+            acao.handler,
+            conhecidos.join(", ")
+        ));
+    };
+    if acao.args.len() != e.args {
+        return Some(format!(
+            "`{}` recebe {} argumento(s), e recebeu {}",
+            acao.handler,
+            e.args,
+            acao.args.len()
+        ));
+    }
+    if !e.valores.is_empty()
+        && let Some(arg) = acao.args.first()
+        && let Some(lit) = arg.trim().strip_prefix('"').and_then(|x| x.strip_suffix('"'))
+        && !e.valores.contains(&lit)
+    {
+        return Some(format!(
+            "`{}(\"{lit}\")`: o valor é um de {}",
+            acao.handler,
+            e.valores.iter().map(|v| format!("\"{v}\"")).collect::<Vec<_>>().join(", ")
+        ));
+    }
+    None
+}
+
 #[cfg(test)]
 mod tests {
     use super::*;
@@ -959,6 +1066,29 @@ campo = function(v: number) end
         assert_eq!(k.agora, (Tipo::Str, "b.luau".to_string(), 2));
         // O primeiro tipo fica: é o que o `ctx.d.luau` declara e o editor cobra.
         assert_eq!(c.ver("total"), Some(Tipo::Num));
+    }
+
+    #[test]
+    fn embutidos_conferidos_pela_assinatura() {
+        let um = |src: &str| {
+            let a = acoes(src);
+            assert_eq!(a.len(), 1, "{src}: {a:?}");
+            conferir_embutida(&a[0])
+        };
+        assert_eq!(um("button(on_click = window.minimize())"), None);
+        assert_eq!(um(r#"area(on_press = window.resize("nw"))"#), None);
+        assert_eq!(um(r#"textinput(on_change = field("nome"))"#), None);
+        assert_eq!(um(r#"button(on_click = audio.play("tema"))"#), None);
+        let e = um("button(on_click = window.minimzie())").unwrap();
+        assert!(e.contains("não é um embutido") && e.contains("window.minimize()"), "{e}");
+        let e = um(r#"area(on_press = window.resize("nordeste"))"#).unwrap();
+        assert!(e.contains("\"ne\""), "{e}");
+        let e = um("button(on_click = window.close(1))").unwrap();
+        assert!(e.contains("recebe 0"), "{e}");
+        let e = um("textinput(on_change = field())").unwrap();
+        assert!(e.contains("recebe 1"), "{e}");
+        // Prefixo que o verificador não cobre: é do app.
+        assert_eq!(um("button(on_click = salvar())"), None);
     }
 
     #[test]
