@@ -149,6 +149,9 @@ pub struct LuauComponent {
     /// de uma suspensão (`fetch`, `confirm`), quando a retomada não sabe mais
     /// quem disparou.
     instancias: RefCell<Vec<(Thread, String)>>,
+    /// O `after` pedido por uma corrotina de instância: o disparo herda a
+    /// instância (e um `every`, que se reagenda por `after`, também).
+    timer_instancia: RefCell<HashMap<u64, String>>,
     /// Streams de vida longa abertos (`sse`/`websocket`), por `id`: os handlers
     /// Lua registrados (`on_message`, …) que o motor chama a cada evento.
     streams: RefCell<HashMap<u64, StreamRegistration>>,
@@ -424,6 +427,7 @@ impl LuauComponent {
             ocupados: RefCell::new(Vec::new()),
             estado: RefCell::new(Vec::new()),
             instancias: RefCell::new(Vec::new()),
+            timer_instancia: RefCell::new(HashMap::default()),
             streams: RefCell::new(HashMap::default()),
             timers: RefCell::new(HashMap::default()),
             progress_handlers: RefCell::new(HashMap::default()),
@@ -937,6 +941,9 @@ impl LuauComponent {
         let func: Function = self.luau.registry_value(&key)?;
         self.sync_to_luau(ctx)?;
         let thread = self.luau.create_thread(func)?;
+        if let Some(i) = self.timer_instancia.borrow_mut().remove(&id) {
+            self.instancias.borrow_mut().push((thread.clone(), i));
+        }
         self.drive(thread, MultiValue::new(), ctx)
     }
 
@@ -1002,14 +1009,14 @@ impl LuauComponent {
     /// `ctx.<chave>` passa a ser o valor de `__estado.<inst>.<chave>`; depois, o
     /// que o handler escreveu volta para a chave da instância e a global de mesmo
     /// nome é restaurada. Uma corrotina sem instância roda como sempre.
+    fn instancia_de(&self, thread: &Thread) -> Option<String> {
+        let id = thread.state();
+        self.instancias.borrow().iter().find(|(t, _)| t.state() == id).map(|(_, i)| i.clone())
+    }
+
     fn drive(&self, thread: Thread, args: MultiValue, ctx: &mut Context) -> mlua::Result<()> {
         let id = thread.state();
-        let inst = self
-            .instancias
-            .borrow()
-            .iter()
-            .find(|(t, _)| t.state() == id)
-            .map(|(_, i)| i.clone());
+        let inst = self.instancia_de(&thread);
         let Some(inst) = inst else {
             return self.drive_inner(thread, args, ctx);
         };
@@ -1244,6 +1251,9 @@ impl LuauComponent {
                 let ms: u64 = req.get("ms")?;
                 if let Some(key) = self.resolve_handler_value(req.get("fn")?)? {
                     self.timers.borrow_mut().insert(id, key);
+                    if let Some(i) = self.instancia_de(&thread) {
+                        self.timer_instancia.borrow_mut().insert(id, i);
+                    }
                 }
                 ctx.timers.push(PendingTimer::new(id, ms));
                 // Retoma devolvendo o id como handle (cancelável) — não bloqueia
@@ -1255,6 +1265,7 @@ impl LuauComponent {
             if req.get::<bool>("__glacier_after_cancel").unwrap_or(false) {
                 let id: u64 = req.get("id")?;
                 self.timers.borrow_mut().remove(&id);
+                self.timer_instancia.borrow_mut().remove(&id);
                 args = MultiValue::new();
                 continue;
             }
@@ -3915,6 +3926,30 @@ mod tests {
         }
         assert_eq!(data.get("__estado.i1.n").map(String::as_str), Some("11"));
         assert_eq!(data.get("n").map(String::as_str), Some("global"));
+    }
+
+    #[test]
+    fn after_de_instancia_herda_a_instancia() {
+        let mut comp = LuauComponent::from_source(
+            "function abre()\n after(10, function() ctx.n = ctx.n + 5 end)\n end",
+            "t.gv",
+            "c",
+        )
+        .unwrap();
+        comp.set_estado(vec![EstadoDecl { nome: "n".into(), default: "1".into(), tag: Some(Tag::Number) }]);
+        let mut data = HashMap::default();
+        let timer = {
+            let mut ctx = Context::new(&mut data);
+            ctx.instancia = Some("i9".into());
+            comp.run("abre", None, &mut ctx);
+            ctx.timers[0].id
+        };
+        {
+            let mut ctx = Context::new(&mut data);
+            comp.resume_timer(timer, &mut ctx);
+        }
+        assert_eq!(data.get("__estado.i9.n").map(String::as_str), Some("6"));
+        assert!(data.get("n").is_none(), "{:?}", data.get("n"));
     }
 
     #[test]
