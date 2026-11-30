@@ -246,6 +246,7 @@ pub fn check(raiz: &Path, estrito: bool) -> std::io::Result<Vec<Achado>> {
     achados.extend(verificar_verdade(&gvs, &pan));
     achados.extend(verificar_imports(&gvs, &pan));
     achados.extend(verificar_sombra(&gvs, &pan));
+    achados.extend(verificar_conflitos(&pan));
     achados.extend(verificar_cor(&gvs, &gsss));
 
     crate::stylesheet::set_estrito(false);
@@ -307,7 +308,7 @@ fn panorama(raiz: &Path) -> std::io::Result<Panorama> {
             }
         }
         p.funcoes.extend(funcoes);
-        p.chaves.do_script(&src);
+        p.chaves.do_script_em(&src, &f.display().to_string());
     }
     for f in arquivos(raiz, &["gv"]) {
         let src = std::fs::read_to_string(&f)?;
@@ -575,30 +576,66 @@ fn imports_globais(gvs: &[PathBuf]) -> std::collections::HashSet<String> {
     out
 }
 
-/// Frente 11: uma chave de `state`/`prop` com o mesmo nome de uma chave global que
-/// o app escreve esconde a global em silêncio.
+/// Frente 11: um nome que esconde outro em silêncio.
+///
+/// - `state`/`prop` com o nome de uma chave global que o app escreve (silenciável
+///   por `prop(name = x, shadow = true)`);
+/// - a variável de um `each` que esconde uma chave global, uma prop/estado do
+///   componente em volta ou a variável de um `each` de fora.
 fn verificar_sombra(gvs: &[PathBuf], pan: &Panorama) -> Vec<Achado> {
+    use crate::gv::TipoDeNome;
     let mut out = Vec::new();
-    let re = Regex::new(r"(?m)^\s*([\w\-]+)\s*=\s*").unwrap();
     for p in gvs {
         let nome = p.display().to_string();
         let Ok(src) = std::fs::read_to_string(p) else { continue };
-        for bloco in crate::handlers::blocos_state(&src) {
-            for c in re.captures_iter(&bloco) {
-                let chave = &c[1];
-                if pan.globais.contains(chave) {
-                    out.push(Achado {
-                        arquivo: nome.clone(),
-                        linha: linha_do(&src, chave),
-                        msg: format!(
-                            "o estado `{chave}` esconde a chave global `{chave}`, que o app também escreve — renomeie ou declare `prop(name = {chave}, shadow = true)`",
-                        ),
-                    });
+        // Um `.gv` que não parseia já é acusado pelo resto do `check`.
+        let Ok(nomes) = crate::gv::nomes_declarados(&src) else { continue };
+        for d in nomes {
+            let k = &d.nome;
+            let msg = match d.tipo {
+                TipoDeNome::Prop | TipoDeNome::Estado if d.sombra_ok => continue,
+                TipoDeNome::Prop | TipoDeNome::Estado if pan.globais.contains(k) => {
+                    let o_que = if d.tipo == TipoDeNome::Estado { "o estado" } else { "a prop" };
+                    format!(
+                        "{o_que} `{k}` esconde a chave global `{k}`, que o app também escreve — renomeie, leia a global como `@app.{k}`, ou declare `prop(name = {k}, shadow = true)` se a sombra é de propósito"
+                    )
                 }
-            }
+                TipoDeNome::Each => match &d.esconde {
+                    Some(o_que) => format!(
+                        "a variável `{k}` do `each` esconde {o_que} — dentro do laço `@{k}` é o item, não o que estava fora; renomeie a variável"
+                    ),
+                    None if pan.globais.contains(k) => format!(
+                        "a variável `{k}` do `each` esconde a chave global `{k}` — dentro do laço `@{k}` é o item; renomeie a variável ou leia a global como `@app.{k}`"
+                    ),
+                    None => continue,
+                },
+                _ => continue,
+            };
+            out.push(Achado { arquivo: nome.clone(), linha: d.linha, msg });
         }
     }
     out
+}
+
+/// Frente 2: a mesma chave global gravada com dois tipos. O aviso sai no segundo
+/// lugar, com o primeiro na mensagem.
+fn verificar_conflitos(pan: &Panorama) -> Vec<Achado> {
+    pan.chaves
+        .conflitos
+        .iter()
+        .map(|c| Achado {
+            arquivo: c.agora.1.clone(),
+            linha: c.agora.2.max(1),
+            msg: format!(
+                "`ctx.{}` é gravada como {} aqui e como {} em {}:{} — o template lê um tipo só; escolha um (com a regra tipada, `\"0\"` é verdadeiro e `0` é falso)",
+                c.chave,
+                c.agora.0.nome(),
+                c.antes.0.nome(),
+                c.antes.1,
+                c.antes.2
+            ),
+        })
+        .collect()
 }
 
 // ───────────────── Frente 8: cor do CSS como padrão ─────────────────

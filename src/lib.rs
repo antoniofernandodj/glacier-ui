@@ -438,6 +438,12 @@ pub struct GlacierUI {
     /// guard in [`GlacierUI::load_imports`]. A name is dropped from the set once
     /// the app overrides it.
     builtin_component_names: std::collections::HashSet<String>,
+    /// `nome → arquivo` de cada `link(rel = import)` já registrado. Um segundo
+    /// import do mesmo nome apontando para OUTRO arquivo é erro (Frente 2 do
+    /// `TODO.md`): antes vencia quem importou primeiro, em silêncio.
+    /// Guarda também QUEM importou: o mesmo arquivo trocando o próprio `href` (um
+    /// hot-reload) não é colisão.
+    import_origem: HashMap<String, (String, String)>,
     /// Nomes de componentes 100%-script — instalados via
     /// [`luau::LuauComponent::from_file_with`]
     /// em [`GlacierUI::register_component_inner`] (registro inicial) ou em
@@ -773,6 +779,7 @@ impl GlacierUI {
             init_pendente: Vec::new(),
             stream_senders: HashMap::default(),
             builtin_component_names: std::collections::HashSet::new(),
+            import_origem: HashMap::new(),
             script_only_components: std::collections::HashSet::new(),
             defined_components: std::collections::HashSet::new(),
             dialog_defs: HashMap::new(),
@@ -3882,8 +3889,9 @@ impl GlacierUI {
                     // passou a ser engolido em silêncio, com o builtin
                     // renderizando no lugar do componente importado.
                     let is_builtin = self.builtin_component_names.contains(&comp_name);
+                    let resolved = self.resolve_import_href(href, importer_path.as_deref());
+                    self.confere_import(&comp_name, &resolved, importer_path.as_deref())?;
                     if !self.inputs.has_template(&comp_name) || is_builtin {
-                        let resolved = self.resolve_import_href(href, importer_path.as_deref());
                         self.register_component_inner(&comp_name, &resolved)?;
                         self.builtin_component_names.remove(&comp_name);
                     }
@@ -4001,6 +4009,29 @@ impl GlacierUI {
         Ok(())
     }
 
+    /// Frente 2 do `TODO.md`: o mesmo nome importado de **dois arquivos** por
+    /// importadores diferentes é erro — antes vencia quem importou primeiro, em
+    /// silêncio. O mesmo arquivo por caminhos diferentes (`a/../b/X.gv`) é o mesmo
+    /// import; o mesmo importador trocando o próprio `href` (hot-reload) também.
+    fn confere_import(&mut self, name: &str, resolved: &str, importer_path: Option<&str>) -> Result<()> {
+        let arquivo = asset_source::normalize_key(Path::new(resolved));
+        let quem = importer_path.unwrap_or("template inline").to_string();
+        if let Some((antes, de)) = self.import_origem.get(name)
+            && *antes != arquivo
+            && *de != quem
+        {
+            return Err(GlacierError::Link {
+                component: name.to_string(),
+                message: format!(
+                    "`{name}` é importado de dois arquivos diferentes: `{antes}` (em `{de}`) e \
+                     `{arquivo}` (em `{quem}`) — um nome, um componente; renomeie um deles com `as = …`"
+                ),
+            });
+        }
+        self.import_origem.insert(name.to_string(), (arquivo, quem));
+        Ok(())
+    }
+
     /// Walks a parsed tree and registers every `import`ed component not yet
     /// loaded. `importer_path` is the `.gv` file `node` itself came from
     /// (`None` for an inline template, which has no file to resolve a
@@ -4014,9 +4045,10 @@ impl GlacierUI {
             // lib builtin). Once overridden, the name is a normal component and
             // later imports of it are skipped as before.
             let is_builtin = self.builtin_component_names.contains(name);
+            let resolved = self.resolve_import_href(from, importer_path);
+            self.confere_import(name, &resolved, importer_path)?;
             if !self.inputs.has_template(name) || is_builtin {
                 let name = name.clone();
-                let resolved = self.resolve_import_href(from, importer_path);
                 self.register_component_inner(&name, &resolved)?;
                 self.builtin_component_names.remove(&name);
             }
@@ -6775,5 +6807,37 @@ pub(crate) fn sem_parenteses_vazios(acao: &str) -> &str {
     match acao.strip_suffix("()") {
         Some(nome) if !nome.is_empty() && nome.chars().all(|c| c.is_alphanumeric() || c == '_') => nome,
         _ => acao,
+    }
+}
+
+#[cfg(test)]
+mod testes_import {
+    use super::*;
+
+    static DOIS_CARDS: &[(&str, &[u8])] = &[
+        ("v/a/Card.gv", b"component {\n  text(\"a\")\n}"),
+        ("v/b/Card.gv", b"component {\n  text(\"b\")\n}"),
+        ("v/um.gv", b"screen(title = \"t\") {\n  resources {\n    link(rel = import, href = \"a/Card.gv\", as = Card)\n  }\n  column {\n    Card()\n  }\n}"),
+        ("v/outro.gv", b"screen(title = \"t\") {\n  resources {\n    link(rel = import, href = \"./b/../b/Card.gv\", as = Card)\n  }\n  column {\n    Card()\n  }\n}"),
+        ("v/mesmo.gv", b"screen(title = \"t\") {\n  resources {\n    link(rel = import, href = \"b/../a/Card.gv\", as = Card)\n  }\n  column {\n    Card()\n  }\n}"),
+    ];
+
+    fn ui() -> GlacierUI {
+        GlacierUI::new().with_asset_source(Arc::new(asset_source::EmbeddedAssets::new(DOIS_CARDS)))
+    }
+
+    #[test]
+    fn o_mesmo_nome_de_dois_arquivos_e_erro() {
+        let mut g = ui();
+        g.register_component("um", "v/um.gv").unwrap();
+        let e = g.register_component("outro", "v/outro.gv").unwrap_err().to_string();
+        assert!(e.contains("dois arquivos diferentes") && e.contains("v/b/Card.gv"), "{e}");
+    }
+
+    #[test]
+    fn o_mesmo_arquivo_por_outro_caminho_nao_e() {
+        let mut g = ui();
+        g.register_component("um", "v/um.gv").unwrap();
+        g.register_component("mesmo", "v/mesmo.gv").unwrap();
     }
 }

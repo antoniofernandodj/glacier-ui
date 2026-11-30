@@ -123,6 +123,85 @@ pub fn script_do_gv(src: &str) -> String {
     }
 }
 
+/// Um nome que um `.gv` declara no escopo de um componente ou de um laço — o que
+/// o aviso de sombra do `glacier check` confere (Frente 11 do `TODO.md`).
+#[derive(Debug, Clone, PartialEq)]
+pub struct NomeDeclarado {
+    pub nome: String,
+    pub linha: u32,
+    pub tipo: TipoDeNome,
+    /// `prop(name = x, shadow = true)`: a sombra é intencional.
+    pub sombra_ok: bool,
+    /// O que o nome esconde **dentro do arquivo** (a variável de um `each` de
+    /// fora, uma prop do componente), já descrito para a mensagem.
+    pub esconde: Option<String>,
+}
+
+#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+pub enum TipoDeNome {
+    Prop,
+    Estado,
+    Each,
+}
+
+/// Os nomes declarados por um `.gv` — props, `state` e variáveis de `each` — com
+/// o que cada um esconde no próprio arquivo. Lido da árvore do parser: um `each`
+/// dentro de outro, ou dentro de um componente com prop do mesmo nome, é sombra.
+pub fn nomes_declarados(src: &str) -> std::result::Result<Vec<NomeDeclarado>, Diagnostic> {
+    let mut p = Parser::new(src);
+    let nodes = p.file().map_err(|e| e.into_diagnostic())?;
+    let mut out = Vec::new();
+    let mut escopo: Vec<(String, String)> = Vec::new();
+    nomes_em(&nodes, &mut escopo, &mut out);
+    Ok(out)
+}
+
+fn attr_de<'a>(n: &'a Node, nome: &str) -> Option<&'a str> {
+    n.attrs.iter().find(|a| a.name == nome).map(|a| a.value.as_str())
+}
+
+fn nomes_em(nodes: &[Node], escopo: &mut Vec<(String, String)>, out: &mut Vec<NomeDeclarado>) {
+    for n in nodes {
+        let base = escopo.len();
+        if n.tag == "component" {
+            let comp = attr_de(n, "name").unwrap_or("?").to_string();
+            for props in n.children.iter().filter(|c| c.tag == "props") {
+                for pr in props.children.iter().filter(|c| c.tag == "prop") {
+                    let Some(nome) = attr_de(pr, "name").filter(|x| !x.is_empty()) else { continue };
+                    let estado = attr_de(pr, "estado").is_some() || attr_de(pr, "state").is_some();
+                    let sombra_ok = matches!(
+                        attr_de(pr, "shadow").or(attr_de(pr, "sombra")),
+                        Some("true" | "1" | "")
+                    );
+                    out.push(NomeDeclarado {
+                        nome: nome.to_string(),
+                        linha: pr.line,
+                        tipo: if estado { TipoDeNome::Estado } else { TipoDeNome::Prop },
+                        sombra_ok,
+                        esconde: None,
+                    });
+                    let o_que = if estado { "o estado" } else { "a prop" };
+                    escopo.push((nome.to_string(), format!("{o_que} `{nome}` do componente `{comp}`")));
+                }
+            }
+        }
+        let laco = n.tag == "foreach" || attr_de(n, ":for_each").is_some();
+        if laco && let Some(var) = attr_de(n, "var").filter(|v| !v.is_empty()) {
+            let esconde = escopo.iter().rev().find(|(k, _)| k == var).map(|(_, d)| d.clone());
+            out.push(NomeDeclarado {
+                nome: var.to_string(),
+                linha: n.line,
+                tipo: TipoDeNome::Each,
+                sombra_ok: false,
+                esconde,
+            });
+            escopo.push((var.to_string(), format!("a variável `{var}` do `each` da linha {}", n.line)));
+        }
+        nomes_em(&n.children, escopo, out);
+        escopo.truncate(base);
+    }
+}
+
 /// As formas depreciadas de um `.gv`: (linha, mensagem), na ordem do arquivo. É o
 /// que o `glacier check` lista.
 pub fn formas_depreciadas(src: &str) -> std::result::Result<Vec<(u32, &'static str)>, Diagnostic> {
@@ -2234,6 +2313,41 @@ mod tests {
     fn lista_de_classes() {
         let x = d(r#"row(class = [btn, btn--primary, @extra]) { text("oi") }"#);
         assert!(x.contains(r#"class="btn btn--primary {extra}""#), "{x}");
+    }
+
+    #[test]
+    fn sombra_de_each_e_de_prop_pela_arvore() {
+        let src = r#"component(name = Lista) {
+  props {
+    prop(name = item, type = string)
+    prop(name = titulo, type = string, shadow = true)
+  }
+  state { aberto = false }
+  column {
+    each @grupos as g {
+      each @g.itens as g {
+        text("@g")
+      }
+    }
+    text("x", each = @outros as item)
+    each @soltos as livre {
+      text("@livre")
+    }
+  }
+}"#;
+        let ns = nomes_declarados(src).unwrap();
+        let ach = |n: &str, linha: u32| {
+            ns.iter().find(|d| d.nome == n && d.linha == linha).unwrap_or_else(|| panic!("{n}@{linha}: {ns:?}"))
+        };
+        assert_eq!(ach("item", 3).tipo, TipoDeNome::Prop);
+        assert!(ach("titulo", 4).sombra_ok);
+        assert_eq!(ach("aberto", 6).tipo, TipoDeNome::Estado);
+        assert!(ach("g", 8).esconde.is_none());
+        // O `each` de dentro esconde o de fora — a linha do de fora vai na mensagem.
+        assert!(ach("g", 9).esconde.as_deref().is_some_and(|e| e.contains("linha 8")), "{ns:?}");
+        // A forma curta também é laço, e esconde a prop do componente.
+        assert!(ach("item", 13).esconde.as_deref().is_some_and(|e| e.contains("prop `item`")), "{ns:?}");
+        assert!(ach("livre", 14).esconde.is_none());
     }
 
     #[test]

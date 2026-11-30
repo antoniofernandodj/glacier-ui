@@ -530,6 +530,19 @@ pub struct Chaves {
     /// De onde a chave veio: `"ctx"` (escrita por um script), `"prop"` ou
     /// `"estado"` (declarada pelo componente). É o comentário do `ctx.d.luau`.
     pub origem: HashMap<String, &'static str>,
+    /// Onde cada chave gravada por script apareceu primeiro: `(arquivo, linha)`.
+    pub onde: HashMap<String, (String, u32)>,
+    /// A mesma chave global gravada com tipos diferentes (Frente 2 do `TODO.md`):
+    /// `ctx.x = 0` num lugar e `ctx.x = "0"` noutro. O template lê um, o outro
+    /// muda o que o `if`/`>` faz.
+    pub conflitos: Vec<Conflito>,
+}
+
+#[derive(Debug, Clone, PartialEq)]
+pub struct Conflito {
+    pub chave: String,
+    pub antes: (Tipo, String, u32),
+    pub agora: (Tipo, String, u32),
 }
 
 impl Chaves {
@@ -539,7 +552,13 @@ impl Chaves {
 
     /// `ctx.flag = true`, `ctx.n = 3`, `ctx.lista = {}` num script Luau.
     pub fn do_script(&mut self, src: &str) {
-        for linha in src.lines() {
+        self.do_script_em(src, "");
+    }
+
+    /// [`Self::do_script`] sabendo de que arquivo o script veio — para o aviso de
+    /// tipo divergente apontar os dois lugares.
+    pub fn do_script_em(&mut self, src: &str, arquivo: &str) {
+        for (n, linha) in src.lines().enumerate() {
             let l = linha.trim();
             let Some(resto) = l
                 .strip_prefix("ctx.")
@@ -553,15 +572,36 @@ impl Chaves {
             if chave.is_empty() || !chave.chars().all(|c| eh_ident(c) || c == '.') {
                 continue;
             }
-            let valor = resto[eq + 1..].split("//").next().unwrap_or("").trim();
+            // `==` é comparação, não escrita (`ctx.x == 1` numa expressão solta).
+            if resto[eq + 1..].starts_with('=') {
+                continue;
+            }
+            let valor = resto[eq + 1..].split("--").next().unwrap_or("").trim();
             let t = match valor.chars().next() {
                 Some('{') | Some('[') => Some(Tipo::Tabela),
                 Some('"') | Some('\'') => Some(Tipo::Str),
                 _ => Tipo::do_literal(valor),
             };
             if let Some(t) = t {
-                self.tipos.insert(chave.to_string(), t);
-                self.origem.insert(chave.to_string(), "ctx");
+                let aqui = (arquivo.to_string(), n as u32 + 1);
+                match self.tipos.get(chave) {
+                    Some(&antes) if antes != t && self.origem.get(chave) == Some(&"ctx") => {
+                        let (a, l) = self.onde.get(chave).cloned().unwrap_or_default();
+                        if !self.conflitos.iter().any(|c| c.chave == chave) {
+                            self.conflitos.push(Conflito {
+                                chave: chave.to_string(),
+                                antes: (antes, a, l),
+                                agora: (t, aqui.0, aqui.1),
+                            });
+                        }
+                    }
+                    Some(_) => {}
+                    None => {
+                        self.tipos.insert(chave.to_string(), t);
+                        self.origem.insert(chave.to_string(), "ctx");
+                        self.onde.insert(chave.to_string(), aqui);
+                    }
+                }
             }
         }
     }
@@ -905,6 +945,20 @@ campo = function(v: number) end
             conferir(&acao("on_click", "exportar", &[]), &f, &c),
             Some(Problema::Aride { .. })
         ));
+    }
+
+    #[test]
+    fn a_mesma_chave_com_dois_tipos_e_conflito() {
+        let mut c = Chaves::default();
+        c.do_script_em("ctx.total = 0\nctx.ok = true -- bool\n", "a.luau");
+        c.do_script_em("if ctx.total == 1 then end\nctx.total = \"0\"\nctx.ok = false\n", "b.luau");
+        assert_eq!(c.conflitos.len(), 1, "{:?}", c.conflitos);
+        let k = &c.conflitos[0];
+        assert_eq!(k.chave, "total");
+        assert_eq!(k.antes, (Tipo::Num, "a.luau".to_string(), 1));
+        assert_eq!(k.agora, (Tipo::Str, "b.luau".to_string(), 2));
+        // O primeiro tipo fica: é o que o `ctx.d.luau` declara e o editor cobra.
+        assert_eq!(c.ver("total"), Some(Tipo::Num));
     }
 
     #[test]
