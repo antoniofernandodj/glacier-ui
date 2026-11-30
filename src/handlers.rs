@@ -376,19 +376,32 @@ pub struct Acao {
     pub linha: u32,
     /// A forma de sempre, sem os parênteses (`on_click = salvar`) — depreciada.
     pub nua: bool,
+    /// O dono escrito (`Painel::fechar()` → `Painel`), quando há.
+    pub dono: Option<String>,
 }
 
 /// As ações de um `.gv`: todo `on_* = …`, com a linha do arquivo.
 pub fn acoes(src: &str) -> Vec<Acao> {
+    acoes_com(src, &std::collections::HashSet::new())
+}
+
+/// [`acoes`] mais os atributos de `extras` — as props `type = action` dos
+/// componentes da árvore (`Cartao(abrir = abrir_detalhe(@id))`), que não começam
+/// por `on_` e mesmo assim levam uma ação ao componente (Frente 6).
+pub fn acoes_com(src: &str, extras: &std::collections::HashSet<String>) -> Vec<Acao> {
     let mut out = Vec::new();
     for (n, linha) in src.lines().enumerate() {
         let limpa = sem_comentario(linha);
         let cs: Vec<char> = limpa.chars().collect();
-        for i in indices_de_on(&cs) {
+        for i in indices_de_on(&cs, extras) {
             let resto: String = cs[i..].iter().collect();
             let Some(eq) = resto.find('=') else { continue };
+            if resto[eq + 1..].starts_with('=') {
+                continue;
+            }
             let attr = resto[..eq].trim().to_string();
-            if !attr.starts_with("on_") {
+            let de_prop = !attr.starts_with("on_");
+            if de_prop && !extras.contains(&attr) {
                 continue;
             }
             let valor = resto[eq + 1..].trim_start();
@@ -408,10 +421,13 @@ pub fn acoes(src: &str) -> Vec<Acao> {
                 }
                 None => !handler.is_empty() && handler.chars().all(eh_ident),
             };
-            if !valido {
+            // Numa prop de ação, uma palavra solta pode ser um literal (o
+            // `default = ""` de quem não liga): só a chamada é ação com certeza.
+            if !valido || (de_prop && nua) {
                 continue;
             }
-            out.push(Acao { attr, handler, args, linha: (n + 1) as u32, nua });
+            let dono = v.split_once("::").map(|(d, _)| d.trim().to_string()).filter(|d| !d.is_empty());
+            out.push(Acao { attr, handler, args, linha: (n + 1) as u32, nua, dono });
         }
     }
     out
@@ -470,7 +486,7 @@ pub(crate) fn fim_do_valor(cs: &[char]) -> usize {
 }
 
 /// Os índices de um `on_` que começa atributo (não dentro de string).
-fn indices_de_on(cs: &[char]) -> Vec<usize> {
+fn indices_de_on(cs: &[char], extras: &std::collections::HashSet<String>) -> Vec<usize> {
     let mut out = Vec::new();
     let mut aspas: Option<char> = None;
     let mut i = 0;
@@ -487,12 +503,18 @@ fn indices_de_on(cs: &[char]) -> Vec<usize> {
             i += 1;
             continue;
         }
-        let eh = cs[i] == 'o'
-            && cs.get(i + 1) == Some(&'n')
-            && cs.get(i + 2) == Some(&'_')
-            && (i == 0 || !(eh_ident(cs[i - 1]) || cs[i - 1] == '.'));
-        if eh {
+        let inicio = i == 0 || !(eh_ident(cs[i - 1]) || cs[i - 1] == '.' || cs[i - 1] == ':');
+        let eh_on = cs[i] == 'o' && cs.get(i + 1) == Some(&'n') && cs.get(i + 2) == Some(&'_');
+        if inicio && eh_on {
             out.push(i);
+        } else if inicio && !extras.is_empty() && eh_ident(cs[i]) {
+            let fim = (i..cs.len()).find(|&k| !eh_ident(cs[k])).unwrap_or(cs.len());
+            let nome: String = cs[i..fim].iter().collect();
+            if extras.contains(&nome) {
+                out.push(i);
+            }
+            i = fim;
+            continue;
         }
         i += 1;
     }
@@ -649,6 +671,18 @@ impl Chaves {
 
     pub fn vazio(&self) -> bool {
         self.tipos.is_empty()
+    }
+
+    /// Os nomes das props `type = action` declaradas num `.gv`.
+    pub fn props_de_acao(src: &str) -> Vec<String> {
+        let re = regex::Regex::new(r"(?s)prop\s*\(([^)]*)\)").unwrap();
+        let nome = regex::Regex::new(r"name\s*=\s*\x22?([\w]+)").unwrap();
+        let tipo = regex::Regex::new(r"type\s*=\s*\x22?action\b").unwrap();
+        re.captures_iter(src)
+            .filter(|c| tipo.is_match(&c[1]))
+            .filter_map(|c| nome.captures(&c[1]).map(|n| n[1].to_string()))
+            .filter(|n| !n.starts_with("on_"))
+            .collect()
     }
 }
 
@@ -1022,6 +1056,7 @@ campo = function(v: number) end
             args: args.iter().map(|s| s.to_string()).collect(),
             linha: 1,
             nua: false,
+            dono: None,
         };
         assert_eq!(conferir(&acao("on_click", "salvar", &[]), &f, &c), None);
         assert_eq!(conferir(&acao("on_click", "salvr", &[]), &f, &c), Some(Problema::Ausente));
@@ -1089,6 +1124,20 @@ campo = function(v: number) end
         assert!(e.contains("recebe 1"), "{e}");
         // Prefixo que o verificador não cobre: é do app.
         assert_eq!(um("button(on_click = salvar())"), None);
+    }
+
+    #[test]
+    fn prop_de_acao_e_conferida_como_acao() {
+        let comp = "component(name = Cartao) {\n  props {\n    prop(name = abrir, type = action, default = \"\")\n  }\n}";
+        let extras: std::collections::HashSet<String> = Chaves::props_de_acao(comp).into_iter().collect();
+        assert!(extras.contains("abrir"), "{extras:?}");
+        let a = acoes_com(
+            "Cartao(titulo = \"x\", abrir = abrir_detalhe(@id))\ntext(\"abrir = nao(1)\")\nCartao(abrir = \"\")\nrow(reabrir = x(1))",
+            &extras,
+        );
+        let h: Vec<&str> = a.iter().map(|x| x.handler.as_str()).collect();
+        assert_eq!(h, vec!["abrir_detalhe"], "{a:?}");
+        assert_eq!(a[0].attr, "abrir");
     }
 
     #[test]

@@ -3291,10 +3291,21 @@ impl GlacierUI {
             Some(("app", rest)) if self.components.contains_key(APP_SCRIPT) => {
                 (APP_SCRIPT.to_string(), rest.to_string())
             }
-            Some((_, rest)) => match &self.current_screen {
-                Some(screen) => (screen.clone(), rest.to_string()),
-                None => return iced::Task::none(),
-            },
+            Some((prefixo, rest)) => {
+                // Um dono sem script (componente só de UI) cai na tela, e é o
+                // esperado. Um dono que não é NADA registrado é engano de escrita
+                // — a ação ainda vai para a tela, mas não calada (Frente 6).
+                if !prefixo.contains(':')
+                    && !self.inputs.has_template(prefixo)
+                    && prefixo != "app"
+                {
+                    avisa_dono_desconhecido(prefixo, rest);
+                }
+                match &self.current_screen {
+                    Some(screen) => (screen.clone(), rest.to_string()),
+                    None => return iced::Task::none(),
+                }
+            }
             None => match &self.current_screen {
                 Some(screen) => (screen.clone(), action.to_string()),
                 None => return iced::Task::none(),
@@ -6869,6 +6880,24 @@ pub(crate) fn sem_parenteses_vazios(acao: &str) -> &str {
     match acao.strip_suffix("()") {
         Some(nome) if !nome.is_empty() && nome.chars().all(|c| c.is_alphanumeric() || c == '_') => nome,
         _ => acao,
+    }
+}
+
+/// O aviso de um `Dono::acao` cujo dono não é componente, tela nem `app` — uma
+/// vez por dono.
+fn avisa_dono_desconhecido(dono: &str, acao: &str) {
+    use std::sync::{Mutex, OnceLock};
+    static VISTOS: OnceLock<Mutex<std::collections::HashSet<String>>> = OnceLock::new();
+    let novo = VISTOS
+        .get_or_init(Default::default)
+        .lock()
+        .map(|mut v| v.insert(dono.to_string()))
+        .unwrap_or(false);
+    if novo {
+        eprintln!(
+            "glacier-ui: a ação `{dono}::{acao}` tem um dono que não é componente, tela nem `app` — \
+             foi para a tela atual; confira o nome antes do `::`"
+        );
     }
 }
 

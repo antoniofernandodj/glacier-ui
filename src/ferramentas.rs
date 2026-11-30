@@ -275,6 +275,12 @@ pub(crate) struct Panorama {
     /// Os nomes de componente registrados na árvore (por `component(name = …)` ou
     /// por arquivo `.component.gv`).
     pub componentes: std::collections::HashSet<String>,
+    /// Os nomes que podem ser dono de uma ação (`Dono::acao()`): componentes, telas
+    /// (`screen(name = x)`, o nome do arquivo) e `app`.
+    pub donos: std::collections::HashSet<String>,
+    /// As props `type = action` de algum componente da árvore: o valor delas é
+    /// ação, e é conferido como uma (Frente 6).
+    pub props_de_acao: std::collections::HashSet<String>,
     /// `(arquivo, handler, linha)` dos scripts de um diretório de handler — onde
     /// "definido e nunca chamado por `.gv` nenhum" é um aviso honesto.
     pub nunca_chamados: Vec<(String, String, u32)>,
@@ -290,6 +296,8 @@ fn panorama(raiz: &Path) -> std::io::Result<Panorama> {
         textos: HashSet::new(),
         globais: HashSet::new(),
         componentes: HashSet::new(),
+        props_de_acao: HashSet::new(),
+        donos: HashSet::new(),
         nunca_chamados: Vec::new(),
     };
     for f in arquivos(raiz, &["luau", "lua"]) {
@@ -313,6 +321,13 @@ fn panorama(raiz: &Path) -> std::io::Result<Panorama> {
     for f in arquivos(raiz, &["gv"]) {
         let src = std::fs::read_to_string(&f)?;
         p.chaves.do_gv(&src);
+        p.props_de_acao.extend(crate::handlers::Chaves::props_de_acao(&src));
+        for c in Regex::new(r"(?m)\bscreen\s*\([^)]*\bname\s*=\s*\x22?(\w+)").unwrap().captures_iter(&src) {
+            p.donos.insert(c[1].to_string());
+        }
+        if let Some(stem) = f.file_stem().and_then(|n| n.to_str()) {
+            p.donos.insert(stem.strip_suffix(".component").unwrap_or(stem).to_string());
+        }
         for a in crate::handlers::acoes(&src) {
             p.chamados.insert(a.handler.clone());
         }
@@ -359,6 +374,18 @@ fn panorama(raiz: &Path) -> std::io::Result<Panorama> {
         p.globais.insert(k.clone());
     }
     p.componentes.remove("");
+    p.donos.extend(p.componentes.iter().cloned());
+    p.donos.insert("app".to_string());
+    // Agora que as props de ação da árvore são conhecidas: o handler passado a um
+    // componente (`Cartao(abrir = abrir_detalhe())`) é chamado, sim.
+    if !p.props_de_acao.is_empty() {
+        for f in arquivos(raiz, &["gv"]) {
+            let src = std::fs::read_to_string(&f)?;
+            for a in crate::handlers::acoes_com(&src, &p.props_de_acao) {
+                p.chamados.insert(a.handler);
+            }
+        }
+    }
     Ok(p)
 }
 
@@ -389,7 +416,7 @@ fn verificar_handlers(gvs: &[PathBuf], pan: &Panorama) -> Vec<Achado> {
     for p in gvs {
         let nome = p.display().to_string();
         let Ok(src) = std::fs::read_to_string(p) else { continue };
-        for a in h::acoes(&src) {
+        for a in h::acoes_com(&src, &pan.props_de_acao) {
             let prefixo = a.handler.split('.').next().unwrap_or("");
             if h::EMBUTIDAS.contains(&prefixo) {
                 if !a.nua
@@ -400,6 +427,18 @@ fn verificar_handlers(gvs: &[PathBuf], pan: &Panorama) -> Vec<Achado> {
                 continue;
             }
             let linha = a.linha;
+            if let Some(d) = &a.dono
+                && !pan.donos.contains(d)
+            {
+                out.push(Achado {
+                    arquivo: nome.clone(),
+                    linha,
+                    msg: format!(
+                        "`{d}::{}` — `{d}` não é componente, tela nem `app`: a ação cairia na tela atual em silêncio",
+                        a.handler
+                    ),
+                });
+            }
             if a.nua {
                 out.push(Achado {
                     arquivo: nome.clone(),
@@ -2183,6 +2222,8 @@ text("b", if = @resposta == "true")"#;
             textos: Default::default(),
             globais: ["contagem".to_string()].into_iter().collect(),
             componentes: Default::default(),
+            props_de_acao: Default::default(),
+            donos: Default::default(),
             nunca_chamados: Vec::new(),
         };
         let t = tipos_do_ctx(&pan);
