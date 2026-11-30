@@ -4018,6 +4018,10 @@ pub struct Drag {
     /// remover um item no meio não recria os widgets de baixo (foco, texto
     /// digitado e rolagem ficam com o item, não com a posição).
     pub item_key: Option<String>,
+    /// A chave `__hover.<inst>` de um nó cujo ponteiro o `.gss` quer saber (um
+    /// `:hover` em ancestral, Frente 5). Só da avaliação; o desenho o embrulha
+    /// num `mouse_area` que grava `true`/`false` nela.
+    pub hover_key: Option<String>,
 }
 
 /// Ligação a um [`crate::forms::Form`] — só nos nós de entrada dentro de um
@@ -4487,6 +4491,9 @@ impl UiNode {
         self.drag.get_or_insert_with(Default::default).drag_list = v;
     }
     /// Ver [`Drag::drag_item_key`].
+    pub fn hover_key(&self) -> Option<&str> {
+        self.drag.as_ref()?.hover_key.as_deref()
+    }
     pub fn item_key(&self) -> Option<&str> {
         self.drag.as_ref()?.item_key.as_deref()
     }

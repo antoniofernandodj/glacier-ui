@@ -591,6 +591,9 @@ pub struct Element {
     /// seletor estrutural casa. Num `foreach`, é a posição do item **na lista**; fora
     /// dele, a do filho entre os escritos no markup do pai (um `foreach` conta um).
     pub posicao: Option<(usize, usize)>,
+    /// O ponteiro está sobre este nó — só rastreado (e só verdadeiro) num nó que
+    /// casa o composto de um `:hover` em ancestral (`.cartao:hover .titulo`).
+    pub hover: bool,
 }
 
 impl Element {
@@ -609,6 +612,7 @@ impl Element {
                 .map(|i| vec![i.to_string()])
                 .unwrap_or_default(),
             posicao: None,
+            hover: false,
         }
     }
 
@@ -620,6 +624,7 @@ impl Element {
         if other.posicao.is_some() {
             self.posicao = other.posicao;
         }
+        self.hover |= other.hover;
     }
 }
 
@@ -688,11 +693,15 @@ pub struct Compound {
     pub estrutural: Vec<Estrutural>,
     /// `:not(.a, .b)` — o nó NÃO pode casar nenhum destes compostos.
     pub nao: Vec<Compound>,
+    /// `:hover` num composto que NÃO é o sujeito (`.cartao:hover .titulo`): o
+    /// ancestral precisa estar sob o ponteiro. Frente 5 do `TODO.md`.
+    pub hover: bool,
 }
 
 impl Compound {
-    fn matches(&self, el: &Element) -> bool {
-        self.tag.as_ref().is_none_or(|t| el.tags.contains(t))
+    pub(crate) fn matches(&self, el: &Element) -> bool {
+        (!self.hover || el.hover)
+            && self.tag.as_ref().is_none_or(|t| el.tags.contains(t))
             && self.classes.iter().all(|c| el.classes.contains(c))
             && self.ids.iter().all(|i| el.ids.contains(i))
             && self
@@ -899,6 +908,24 @@ impl StyleSheet {
     /// — que nenhum outro seletor precisa.
     pub fn has_complex_rules(&self) -> bool {
         !self.complex.is_empty() || self.media.iter().any(|m| !m.complex.is_empty())
+    }
+
+    /// Os compostos de ancestral com `:hover` (`.cartao` de `.cartao:hover
+    /// .titulo`), sem a marca: o nó que casa um deles tem o ponteiro rastreado.
+    pub fn compostos_de_hover(&self) -> Vec<Compound> {
+        let mut out: Vec<Compound> = Vec::new();
+        for c in self.complex.iter().chain(self.media.iter().flat_map(|m| m.complex.iter())) {
+            for (_, comp) in &c.selector.ancestors {
+                if comp.hover {
+                    let mut sem = comp.clone();
+                    sem.hover = false;
+                    if !out.contains(&sem) {
+                        out.push(sem);
+                    }
+                }
+            }
+        }
+        out
     }
 
     /// `true` se algum seletor (em qualquer composto) usa `:first-child`, `:last-child`,
@@ -1856,11 +1883,19 @@ fn parse_selector(selector: &str) -> std::result::Result<ComplexSelector, Select
         }
 
         // Um composto.
+        // `:hover` num ancestral vira condição do composto (o motor rastreia o
+        // ponteiro sobre esse nó); os outros estados seguem só no sujeito.
+        if let Some((_, comp, st)) = partes.last_mut()
+            && *st == Some(PseudoState::Hover)
+        {
+            comp.hover = true;
+            *st = None;
+        }
         if partes.last().is_some_and(|(_, _, st)| st.is_some()) {
             return Err((
                 format!("pseudo-estado num ancestral em '{selector}'"),
                 Some(
-                    "o `:estado` só vale no último seletor (`row > button:hover`), não num ancestral: o estado vem do próprio widget no desenho, e um contêiner não tem hover. Para reagir ao hover de um cartão, faça do cartão um `button` e estilize `.cartao:hover`",
+                    "num ancestral só vale o `:hover` (`.cartao:hover .titulo`): `:focus`, `:active` e os outros vêm do próprio widget no desenho, e só o último seletor os tem (`row > button:focus`)",
                 ),
             ));
         }
@@ -2024,7 +2059,10 @@ fn parse_selector(selector: &str) -> std::result::Result<ComplexSelector, Select
     let mut spec = (0u32, 0u32, 0u32);
     for comp in std::iter::once(&subject).chain(ancestors.iter().map(|(_, c)| c)) {
         spec.0 += comp.ids.len() as u32;
-        spec.1 += comp.classes.len() as u32 + comp.estrutural.len() as u32 + comp.nao.len() as u32;
+        spec.1 += comp.classes.len() as u32
+            + comp.estrutural.len() as u32
+            + comp.nao.len() as u32
+            + comp.hover as u32;
         spec.2 += comp.tag.is_some() as u32;
     }
     spec.1 += state.is_some() as u32;
@@ -3242,7 +3280,7 @@ mod tests {
             // `:not(.a)` é suportado desde a 0.169; uma pseudo-classe funcional
             // desconhecida continua erro.
             ("text:has(.a) { padding: 1; }", "não suportada"),
-            ("row:hover > text { padding: 1; }", "ancestral"),
+            ("row:focus > text { padding: 1; }", "ancestral"),
             ("row .  { padding: 1; }", "classe vazio"),
             ("row @x { padding: 1; }", "inesperado"),
         ] {

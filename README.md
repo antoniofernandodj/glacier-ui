@@ -1772,7 +1772,8 @@ conteúdo de slot tem o **uso** como pai (`Caixa(class = c) { text }` →
 
 Fora da gramática, e **erro** de parse em vez de regra ignorada, com o motivo e
 a alternativa: os combinadores de irmão (`+`, `~`), `[atributo]` (use uma
-classe condicional no `.gv`), `::pseudo-elemento` e `:estado` num ancestral.
+classe condicional no `.gv`), `::pseudo-elemento` e `:focus`/`:active` num ancestral
+(`:hover` num ancestral vale: `.cartao:hover .titulo`).
 
 Exemplo: uma lista de serviços estilizada só pelo lugar de cada nó, com uma
 classe vinda do dado e outra dinâmica num ancestral, em

@@ -4876,6 +4876,7 @@ impl GlacierUI {
                 has_tag_rules: self.inputs.has_tag_rules(),
                 has_complex_rules: self.inputs.has_complex_rules(),
                 has_structural: self.inputs.has_structural(),
+                hover_ancestral: self.inputs.compostos_de_hover(),
                 posicao: Default::default(),
                 posicao_fixa: Default::default(),
                 ancestors: Default::default(),

@@ -7547,8 +7547,16 @@ pub fn render_node<'a>(
         || node.on_double_click().is_some()
         || node.cursor().is_some()
         || node.drag_item_key().is_some()
+        || node.hover_key().is_some()
     {
         let mut ma = mouse_area(element);
+        // `:hover` num ancestral (Frente 5): entrar e sair gravam o estado, e a
+        // reavaliação recolore os descendentes pelo `.gss`.
+        if let Some(chave) = node.hover_key() {
+            ma = ma
+                .on_enter(EngineMessage::ContextPatch(vec![(chave.to_string(), "true".to_string())]))
+                .on_exit(EngineMessage::ContextPatch(vec![(chave.to_string(), "false".to_string())]));
+        }
         if let Some(action) = node.on_press() {
             ma = ma.on_press(EngineMessage::UiClick(action.to_string()));
         }

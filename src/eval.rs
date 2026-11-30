@@ -1628,6 +1628,10 @@ pub struct StyleContext<'a> {
     /// `true` se algum sheet usa `:first-child`/`:last-child`/`:nth-child()`: só então a
     /// avaliação calcula a posição de cada nó entre os irmãos.
     pub has_structural: bool,
+    /// Os compostos de um `:hover` em ancestral (Frente 5): o nó que casa um
+    /// deles tem o ponteiro rastreado (`__hover.<inst>`), e o `Element` dele
+    /// leva o estado para os seletores dos descendentes.
+    pub hover_ancestral: Vec<crate::stylesheet::Compound>,
     /// A posição `(de 1 a n, n)` do **próximo** nó a avaliar entre os irmãos, posta por
     /// `expand_children` e retirada pelo `eval_owned` (como [`Self::pending_root`]).
     pub posicao: std::cell::Cell<Option<(usize, usize)>>,
@@ -1666,6 +1670,9 @@ impl<'a> StyleContext<'a> {
         for el in self.ancestors.borrow().iter() {
             for parte in el.tags.iter().chain(&el.classes).chain(&el.ids) {
                 h = mix(h, hash_str(parte));
+            }
+            if el.hover {
+                h = mix(h, 0x48);
             }
             h = mix(h, 0x2f);
         }
@@ -3200,6 +3207,7 @@ fn eval_owned(
     let mut subject: Option<Element> = styles
         .has_complex_rules
         .then(|| pendente.unwrap_or_default());
+    let mut hover_key: Option<String> = None;
     let (style, state_styles): (StyleRule, StateStyles) = {
         let mut base = underlay.cloned().unwrap_or_default();
         let mut states = underlay_states.cloned().unwrap_or_default();
@@ -3222,6 +3230,16 @@ fn eval_owned(
         // componente quando este nó é a raiz de um template.
         if let Some(el) = subject.as_mut() {
             el.absorb(Element::new(tag, &processed, id.as_deref()).com_posicao(posicao));
+            // `:hover` num ancestral: este nó é um dos que o `.gss` pergunta se
+            // está sob o ponteiro. A resposta mora no contexto (o desenho a grava
+            // ao entrar e sair) e é lida aqui — então reavaliar recolore os filhos.
+            if !styles.hover_ancestral.is_empty()
+                && styles.hover_ancestral.iter().any(|c| c.matches(el))
+            {
+                let chave = format!("__hover.{:x}", mix(context.path, node.node_id));
+                el.hover = context.get(&chave).as_deref() == Some("true");
+                hover_key = Some(chave);
+            }
         }
         let needs_lookup =
             !processed.trim().is_empty() || id.is_some() || (tag.is_some() && styles.has_tag_rules);
@@ -4726,6 +4744,7 @@ fn eval_owned(
             drag_on_reorder: node.drag_on_reorder().map(str::to_string),
             drag_reorder_key: node.drag_reorder_key().map(str::to_string),
             item_key: node.item_key().map(str::to_string),
+            hover_key: hover_key.clone(),
         }),
         form: crate::parser::caixa(crate::parser::FormBits {
             form_control: node.form_control().map(|s| process_tpl(s, context)),
@@ -5054,12 +5073,51 @@ mod tests {
             has_tag_rules: global.iter().any(|s| s.has_tag_rules()),
             has_complex_rules: global.iter().any(|s| s.has_complex_rules()),
             has_structural: global.iter().any(|s| s.has_structural()),
+            hover_ancestral: global.iter().flat_map(|s| s.compostos_de_hover()).collect(),
             posicao: Default::default(),
             posicao_fixa: Default::default(),
             ancestors: Default::default(),
             pending_root: Default::default(),
         };
         evaluate_node(&parse(xml), &HashMap::default(), templates, &styles, None).unwrap()
+    }
+
+    /// Frente 5: `.cartao:hover .titulo` — o cartão tem o ponteiro rastreado, e o
+    /// título só recolore com o estado gravado no contexto.
+    #[test]
+    fn hover_em_ancestral_recolore_o_descendente() {
+        let global = vec![StyleSheet::parse(".cartao:hover .titulo { color: #ff0000; }").unwrap()];
+        let by_component: HashMap<String, Vec<StyleSheet>> = HashMap::default();
+        let styles = || StyleContext {
+            global: &global,
+            by_component: &by_component,
+            viewport: None,
+            has_tag_rules: false,
+            has_complex_rules: true,
+            has_structural: false,
+            hover_ancestral: global.iter().flat_map(|s| s.compostos_de_hover()).collect(),
+            posicao: Default::default(),
+            posicao_fixa: Default::default(),
+            ancestors: Default::default(),
+            pending_root: Default::default(),
+        };
+        assert_eq!(styles().hover_ancestral.len(), 1);
+        let xml = parse(r#"<column class="cartao"><text class="titulo" content="t"/></column>"#);
+        let templates = HashMap::default();
+        let cor = |n: &UiNode| {
+            let d = format!("{:?}", n.children[0]);
+            d.contains("ff0000").then_some(())
+        };
+
+        let fora = evaluate_node(&xml, &HashMap::default(), &templates, &styles(), None).unwrap();
+        let chave = fora.hover_key().expect("o cartão é rastreado").to_string();
+        assert!(fora.children[0].hover_key().is_none(), "o título não precisa");
+        assert_eq!(cor(&fora), None);
+
+        let mut ctx: ContextMap = HashMap::default();
+        ctx.insert(chave, "true".into());
+        let dentro = evaluate_node(&xml, &ctx, &templates, &styles(), None).unwrap();
+        assert!(cor(&dentro).is_some(), "{:?}", dentro.children[0]);
     }
 
     /// Avalia `node` contra `ctx`, sem stylesheet nenhum.
@@ -5073,6 +5131,7 @@ mod tests {
             has_tag_rules: false,
             has_complex_rules: false,
             has_structural: false,
+            hover_ancestral: Vec::new(),
             posicao: Default::default(),
             posicao_fixa: Default::default(),
             ancestors: Default::default(),
@@ -5257,6 +5316,7 @@ mod tests {
             has_tag_rules: true,
             has_complex_rules: true,
             has_structural: false,
+            hover_ancestral: Vec::new(),
             posicao: Default::default(),
             posicao_fixa: Default::default(),
             ancestors: Default::default(),

@@ -217,8 +217,13 @@ fica desabilitado, um segundo disparo da mesma ação é descartado, o `type = s
 último), `:first-child :last-child :only-child :nth-child(an+b)`, `:not(composto, …)`,
 `:is(a, b)`.
 
-Fora, com o motivo no erro: `+`/`~` e `:estado` num ancestral (o estado vem do widget
-no desenho), `[attr]` (use classe condicional no `.gv`), `::pseudo`.
+`:hover` num ancestral (`.cartao:hover .cartao__titulo`) recolore os filhos quando o
+ponteiro está sobre o cartão. Só o nó que casa o composto do ancestral tem o ponteiro
+rastreado — sem regra assim, custo nenhum.
+
+Fora, com o motivo no erro: `+`/`~`, os outros estados num ancestral (`:focus`,
+`:active`… vêm do widget no desenho), `[attr]` (use classe condicional no `.gv`),
+`::pseudo`.
 
 ### Aninhamento
 

@@ -159,7 +159,8 @@ porque o do motor faz menos:
       (desvio 5 do plano anterior); inserir ou remover um item no meio recria os widgets
       de baixo e perde estado por item (foco, texto digitado, scroll). Trocar a coluna do
       `each` por `keyed_column` do iced quando houver `key`.
-- [ ] **`:hover` (e `:active`/`:focus`) num ancestral.** Hoje é erro de parse porque o estado
+- [x] **`:hover` (e `:active`/`:focus`) num ancestral.** *(2026-11-30: `:hover` sim — o nó que
+      casa o composto ganha `__hover.<inst>` e um `mouse_area`; `:focus`/`:active` seguem erro)* Hoje é erro de parse porque o estado
       vem do widget do iced no desenho. Fazer um embrulho que rastreia ponteiro por nó
       **só** quando o `.gss` usa estado em ancestral (sem custo no caso comum). Caso de
       uso: cartão clicável que recolore os filhos no hover.
@@ -417,8 +418,9 @@ em janela e corrigido até carregar limpo. Os 12 vermelhos estão listados em
   `after`/stream do handler herdarem a instância.
 - *Frente 3* — `slot` não atravessa componente aninhado (sem `forward`, sem o erro
   de montagem); slot preenchido que o componente não declarar ainda não é erro.
-- *Frente 5* — `keyed_column` e `:hover` em ancestral; `letter_spacing` fica erro
-  (decisão registrada acima).
+- *Frente 5* — feito (2026-11-30): `keyed_column` e `:hover` em ancestral.
+  `letter_spacing` fica erro (decisão registrada acima); `:focus`/`:active` em
+  ancestral também.
 - *Frente 6* — feito (2026-11-30): embutidos com assinatura, prop de ação conferida
   no `check`, dono `Comp::` desconhecido avisado no `check` e no despacho.
 - *Frente 7* — a CST (só ela permite quebrar um atributo por linha quando a linha
