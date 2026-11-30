@@ -328,6 +328,13 @@ fn panorama(raiz: &Path) -> std::io::Result<Panorama> {
                 p.componentes.insert(nome_de_arquivo(stem));
             }
         }
+        // O nome dado por um import (`as = StatCard`) também é componente: um
+        // arquivo `stat_card.gv` que começa por `component {` não diz o nome.
+        for l in links_de_import(&src) {
+            if let Some(n) = l.nome {
+                p.componentes.insert(n);
+            }
+        }
         // Chaves que recebem TEXTO de um widget, e o que viaja no global.
         for c in Regex::new(r"(?mi)(?:^|[(,\s])(?:textinput|input|textarea|texteditor|maskedinput|checkbox|toggle|toggler|comboedit|select|calendar|colorwheel|rating|spinbox|slider)\s*\([^)]*?::?[a-z_]+\s*=\s*@?([\w.]+)")
             .unwrap()
@@ -493,6 +500,192 @@ fn linha_do(src: &str, trecho: &str) -> u32 {
 }
 
 // ───────────────── Frente 11: import e escopo local ─────────────────
+
+/// Um `link(rel = import, href = …, as = …)` lido do texto de um `.gv`.
+pub(crate) struct LinkDeImport {
+    pub nome: Option<String>,
+    pub href: String,
+    pub global: bool,
+}
+
+pub(crate) fn links_de_import(src: &str) -> Vec<LinkDeImport> {
+    let re = Regex::new(r#"(?s)link\s*\(([^)]*)\)"#).unwrap();
+    let rel = Regex::new(r#"rel\s*=\s*"?(import|component)\b"#).unwrap();
+    let as_ = Regex::new(r#"\bas\s*=\s*"?([A-Za-z_]\w*)"#).unwrap();
+    let href = Regex::new(r#"\b(?:href|src|from)\s*=\s*(?:"([^"]+)"|([^\s,)"]+))"#).unwrap();
+    let global = Regex::new(r#"\bglobal\s*=\s*(?:true|1)\b"#).unwrap();
+    let mut out = Vec::new();
+    for c in re.captures_iter(src) {
+        let dentro = &c[1];
+        if !rel.is_match(dentro) {
+            continue;
+        }
+        let Some(h) = href.captures(dentro).and_then(|h| h.get(1).or(h.get(2))) else { continue };
+        out.push(LinkDeImport {
+            nome: as_.captures(dentro).map(|n| n[1].to_string()),
+            href: h.as_str().to_string(),
+            global: global.is_match(dentro),
+        });
+    }
+    out
+}
+
+/// O arquivo de um `href` como o motor o resolve: relativo ao importador, ou como
+/// está (relativo ao diretório de trabalho), ou relativo à raiz das views.
+fn resolve_href(importador: &Path, href: &str, raiz: &Path) -> Option<PathBuf> {
+    let dir = importador.parent().unwrap_or(Path::new(""));
+    [dir.join(href), PathBuf::from(href), raiz.join(href)]
+        .into_iter()
+        .find(|c| c.is_file())
+        .and_then(|c| c.canonicalize().ok())
+}
+
+/// `de` (um diretório) até `alvo` (um arquivo), os dois canônicos: `../x/Y.gv`.
+fn caminho_relativo(de: &Path, alvo: &Path) -> String {
+    let a: Vec<_> = de.components().collect();
+    let b: Vec<_> = alvo.components().collect();
+    let comum = a.iter().zip(&b).take_while(|(x, y)| x == y).count();
+    let mut partes: Vec<String> = vec!["..".to_string(); a.len() - comum];
+    partes.extend(b[comum..].iter().map(|c| c.as_os_str().to_string_lossy().into_owned()));
+    partes.join("/")
+}
+
+/// Frente 11: os imports que cada `.gv` precisa acrescentar — o componente que
+/// ele usa e hoje vem do registro global (alguém importou primeiro). Devolve
+/// `arquivo → [linha de link]`, cada uma pronta para entrar no `resources`.
+fn imports_faltando(
+    gvs: &[(PathBuf, String)],
+    raiz: &Path,
+) -> std::collections::HashMap<PathBuf, Vec<String>> {
+    use std::collections::{HashMap, HashSet};
+    // De onde vem cada nome: o primeiro import que resolve, ou o `.component.gv`.
+    let mut origem: HashMap<String, PathBuf> = HashMap::new();
+    let mut globais: HashSet<String> = HashSet::new();
+    for (p, src) in gvs {
+        if let Some(stem) = p.file_name().and_then(|n| n.to_str()).and_then(|n| n.strip_suffix(".component.gv"))
+            && let Ok(c) = p.canonicalize()
+        {
+            origem.entry(nome_de_arquivo(stem)).or_insert(c);
+        }
+        let eh_app = p.file_name().is_some_and(|n| n == "app.gv");
+        for l in links_de_import(src) {
+            let nome = match &l.nome {
+                Some(n) => n.clone(),
+                None => {
+                    let stem = l.href.rsplit('/').next().unwrap_or("");
+                    let stem = stem.strip_suffix(".gv").unwrap_or(stem);
+                    nome_de_arquivo(stem.strip_suffix(".component").unwrap_or(stem))
+                }
+            };
+            if eh_app && l.global {
+                globais.insert(nome.clone());
+            }
+            if let Some(alvo) = resolve_href(p, &l.href, raiz) {
+                origem.entry(nome).or_insert(alvo);
+            }
+        }
+    }
+    let re_uso = Regex::new(r"(?m)^\s*([A-Z][A-Za-z0-9_]*)\s*[({]").unwrap();
+    let mut out = HashMap::new();
+    for (p, src) in gvs {
+        if p.file_name().is_some_and(|n| n == "app.gv") {
+            continue;
+        }
+        let importados = imports_do_arquivo(src);
+        let declarados = declares_do_arquivo(src);
+        let eu = p.canonicalize().ok();
+        let dir = eu.as_deref().and_then(Path::parent).map(Path::to_path_buf).unwrap_or_default();
+        let mut linhas = Vec::new();
+        let mut vistos = HashSet::new();
+        for c in re_uso.captures_iter(src) {
+            let t = c[1].to_string();
+            if importados.contains(&t) || declarados.contains(&t) || globais.contains(&t) || !vistos.insert(t.clone()) {
+                continue;
+            }
+            let Some(alvo) = origem.get(&t) else { continue };
+            // O próprio arquivo (um componente recursivo) não se importa.
+            if eu.as_deref() == Some(alvo.as_path()) {
+                continue;
+            }
+            linhas.push(format!(
+                "link(rel = import, href = \"{}\", as = {t})",
+                caminho_relativo(&dir, alvo)
+            ));
+        }
+        if !linhas.is_empty() {
+            out.insert(p.clone(), linhas);
+        }
+    }
+    out
+}
+
+/// Põe as linhas de `link` no `resources { … }` do arquivo — o primeiro, logo
+/// depois de abrir — ou cria um `resources` logo depois do `{` da raiz.
+fn insere_imports(src: &str, links: &[String]) -> String {
+    let linhas: Vec<&str> = src.lines().collect();
+    if let Some(i) = linhas.iter().position(|l| {
+        let t = l.trim();
+        t == "resources {" || t.starts_with("resources {") && !t.contains('}')
+    }) {
+        let recuo: String = linhas[i].chars().take_while(|c| c.is_whitespace()).collect();
+        let mut out: Vec<String> = linhas[..=i].iter().map(|s| s.to_string()).collect();
+        out.extend(links.iter().map(|l| format!("{recuo}  {l}")));
+        out.extend(linhas[i + 1..].iter().map(|s| s.to_string()));
+        let mut t = out.join("\n");
+        if src.ends_with('\n') {
+            t.push('\n');
+        }
+        return t;
+    }
+    // Sem `resources`: depois do primeiro `{` fora de string, comentário e
+    // parênteses — o da raiz (`screen(…) {`, `component {`).
+    let cs: Vec<char> = src.chars().collect();
+    let (mut i, mut par) = (0usize, 0i32);
+    let mut abre = None;
+    while i < cs.len() {
+        match cs[i] {
+            '/' if cs.get(i + 1) == Some(&'/') => {
+                while i < cs.len() && cs[i] != '\n' {
+                    i += 1;
+                }
+            }
+            '"' => {
+                let triplo = cs.get(i + 1) == Some(&'"') && cs.get(i + 2) == Some(&'"');
+                i += if triplo { 3 } else { 1 };
+                while i < cs.len() {
+                    if triplo && cs[i] == '"' && cs.get(i + 1) == Some(&'"') && cs.get(i + 2) == Some(&'"') {
+                        i += 2;
+                        break;
+                    }
+                    if !triplo && cs[i] == '\\' {
+                        i += 1;
+                    } else if !triplo && cs[i] == '"' {
+                        break;
+                    }
+                    i += 1;
+                }
+            }
+            '(' => par += 1,
+            ')' => par -= 1,
+            '{' if par == 0 => {
+                abre = Some(i);
+                break;
+            }
+            _ => {}
+        }
+        i += 1;
+    }
+    let Some(abre) = abre else { return src.to_string() };
+    let fim_da_linha = cs[abre..].iter().position(|c| *c == '\n').map_or(cs.len(), |k| abre + k);
+    let antes: String = cs[..fim_da_linha].iter().collect();
+    let depois: String = cs[fim_da_linha..].iter().collect();
+    let mut bloco = String::from("\n  resources {");
+    for l in links {
+        bloco.push_str(&format!("\n    {l}"));
+    }
+    bloco.push_str("\n  }");
+    format!("{antes}{bloco}{depois}")
+}
 
 /// O nome usado sem `link(rel = import)` no arquivo. Hoje o registro é global e
 /// vence quem importou primeiro; com o escopo local por padrão, usar sem importar
@@ -1576,9 +1769,16 @@ pub fn fmt(raiz: &Path, migrar: bool, cor: bool, seco: bool) -> std::io::Result<
         .map(|p| verificar_verdade(&gvs.iter().map(|(p, _)| p.clone()).collect::<Vec<_>>(), p))
         .unwrap_or_default();
     let tem_risco = |nome: &str| riscos.iter().any(|a| a.arquivo == nome);
+    // Frente 11: o import é local ao arquivo — o `--migrate` acrescenta os que o
+    // registro global cobria em silêncio.
+    let faltam = if migrar { imports_faltando(&gvs, raiz) } else { Default::default() };
     for (p, src) in &gvs {
         let nome = p.display().to_string();
         let (mut novo, mut k) = formatar_gv(src, migrar, Some(&bools));
+        if let Some(links) = faltam.get(p) {
+            novo = insere_imports(&novo, links);
+            k += links.len();
+        }
         if migrar
             && novo.trim_start().starts_with("app(")
             && !novo.contains("truthy")
@@ -1926,6 +2126,43 @@ text("b", if = @resposta == "true")"#;
         let blocos = crate::handlers::blocos_state(src);
         assert_eq!(blocos.len(), 1, "{blocos:?}");
         assert!(blocos[0].contains("aberto = false"), "{:?}", blocos);
+    }
+
+    #[test]
+    fn insere_import_no_resources_ou_cria_o_bloco() {
+        let l = vec!["link(rel = import, href = \"../c/Card.gv\", as = Card)".to_string()];
+        let ls = links_de_import("link(rel = import, href = login.component.gv, as = Login)");
+        assert_eq!(ls[0].href, "login.component.gv");
+        let com = "screen(title = \"x\") {\n  resources {\n    link(rel = stylesheet, href = \"a.gss\")\n  }\n  Card()\n}\n";
+        let t = insere_imports(com, &l);
+        assert!(t.contains("  resources {\n    link(rel = import, href = \"../c/Card.gv\", as = Card)\n    link(rel = stylesheet"), "{t}");
+        let sem = "// cabeçalho { com chave }\nscreen(\n  title = \"a { b\",\n) {\n  Card()\n}\n";
+        let t = insere_imports(sem, &l);
+        assert!(t.contains(") {\n  resources {\n    link(rel = import"), "{t}");
+        assert!(t.ends_with("  Card()\n}\n"), "{t}");
+    }
+
+    #[test]
+    fn imports_faltando_numa_arvore() {
+        let base = std::env::temp_dir().join(format!("glacier_imp_{}", std::process::id()));
+        let _ = std::fs::remove_dir_all(&base);
+        std::fs::create_dir_all(base.join("v/shell")).unwrap();
+        std::fs::create_dir_all(base.join("v/home")).unwrap();
+        let w = |r: &str, t: &str| std::fs::write(base.join(r), t).unwrap();
+        w("v/shell/stat_card.gv", "component {\n  text(\"x\")\n}\n");
+        w("v/home/dono.gv", "screen(title = \"a\") {\n  resources {\n    link(rel = import, href = \"../shell/stat_card.gv\", as = StatCard)\n  }\n  StatCard()\n}\n");
+        w("v/home/usa.gv", "component {\n  column {\n    StatCard()\n  }\n}\n");
+        let gvs: Vec<(PathBuf, String)> = ["v/home/dono.gv", "v/home/usa.gv", "v/shell/stat_card.gv"]
+            .iter()
+            .map(|r| (base.join(r), std::fs::read_to_string(base.join(r)).unwrap()))
+            .collect();
+        let f = imports_faltando(&gvs, &base.join("v"));
+        assert_eq!(f.len(), 1, "{f:?}");
+        assert_eq!(
+            f[&base.join("v/home/usa.gv")],
+            vec!["link(rel = import, href = \"../shell/stat_card.gv\", as = StatCard)".to_string()]
+        );
+        let _ = std::fs::remove_dir_all(&base);
     }
 
     #[test]
