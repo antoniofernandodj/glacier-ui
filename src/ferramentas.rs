@@ -105,6 +105,58 @@ fn classes_usadas(src: &str) -> Vec<(String, u32)> {
         let linha = src[..m.start()].matches('\n').count() as u32 + 1;
         out.push((m.as_str().to_string(), linha));
     }
+    // As formas da 0.170: `class = [a, b--x, @extra]` e `:class.nome = expr`.
+    let lista = Regex::new(r"\bclass\s*=\s*\[([^\]]*)\]").unwrap();
+    for c in lista.captures_iter(src) {
+        let m = c.get(1).unwrap();
+        let linha = src[..m.start()].matches('\n').count() as u32 + 1;
+        for nome in m.as_str().split(',').map(str::trim) {
+            if !nome.is_empty() && !nome.contains(['@', '{', '}', '"']) {
+                out.push((nome.to_string(), linha));
+            }
+        }
+    }
+    let ponto = Regex::new(r":class\.([A-Za-z0-9_-]+)\s*=").unwrap();
+    for c in ponto.captures_iter(src) {
+        let m = c.get(1).unwrap();
+        let linha = src[..m.start()].matches('\n').count() as u32 + 1;
+        out.push((m.as_str().to_string(), linha));
+    }
+    out
+}
+
+/// Frente 11: o `style """…"""` sem marca de um arquivo cujas classes outro arquivo
+/// usa. Hoje ele vaza para o app inteiro, e é desse vazamento que a outra tela
+/// vive; quando o `style` ficar local por padrão, ela perde o estilo. O
+/// `--migrate` o marca `style(global = true)` — o que ele já é, dito por escrito.
+fn marca_styles_globais(gvs: &[(PathBuf, String)]) -> std::collections::HashMap<PathBuf, String> {
+    use std::collections::{HashMap, HashSet};
+    let usadas: Vec<HashSet<String>> = gvs
+        .iter()
+        .map(|(_, src)| classes_usadas(src).into_iter().map(|(c, _)| c).collect())
+        .collect();
+    let bloco = Regex::new(r#"(?s)\bstyle\s*"""(.*?)""""#).unwrap();
+    let mut out = HashMap::new();
+    for (i, (p, src)) in gvs.iter().enumerate() {
+        let mut mudou = false;
+        let novo = bloco.replace_all(src, |c: &regex::Captures| {
+            let definidas: HashSet<String> =
+                classes_definidas(&c[1]).into_iter().map(|(n, _)| n).collect();
+            let fora = usadas
+                .iter()
+                .enumerate()
+                .any(|(j, u)| j != i && u.iter().any(|x| definidas.contains(x)));
+            if fora {
+                mudou = true;
+                format!("style(global = true) {q}{}{q}", &c[1], q = "\"\"\"")
+            } else {
+                c[0].to_string()
+            }
+        });
+        if mudou {
+            out.insert(p.clone(), novo.into_owned());
+        }
+    }
     out
 }
 
@@ -1935,9 +1987,14 @@ pub fn fmt(raiz: &Path, migrar: bool, cor: bool, seco: bool) -> std::io::Result<
     // Frente 11: o import é local ao arquivo — o `--migrate` acrescenta os que o
     // registro global cobria em silêncio.
     let faltam = if migrar { imports_faltando(&gvs, raiz) } else { Default::default() };
+    let globais = if migrar { marca_styles_globais(&gvs) } else { Default::default() };
     for (p, src) in &gvs {
         let nome = p.display().to_string();
-        let (mut novo, mut k) = formatar_gv(src, migrar, Some(&bools));
+        let base = globais.get(p).unwrap_or(src);
+        let (mut novo, mut k) = formatar_gv(base, migrar, Some(&bools));
+        if globais.contains_key(p) {
+            k += 1;
+        }
         if let Some(links) = faltam.get(p) {
             novo = insere_imports(&novo, links);
             k += links.len();
@@ -2301,6 +2358,21 @@ text("b", if = @resposta == "true")"#;
             }
         }
         assert!(falhas.is_empty(), "{} de {}:\n{}", falhas.len(), gvs.len(), falhas.join("\n"));
+    }
+
+    #[test]
+    fn style_usado_por_outro_arquivo_vira_global() {
+        let q = "\"\"\"";
+        let a = format!("screen {{\n  style {q}\n    .cartao {{ padding: 4; }}\n  {q}\n  style {q}\n    .so-aqui {{ padding: 1; }}\n  {q}\n  text(\"x\", class = so-aqui)\n}}\n");
+        let gvs = vec![
+            (PathBuf::from("a.gv"), a),
+            (PathBuf::from("b.gv"), "screen {\n  column(class = [cartao, outra])\n}\n".to_string()),
+        ];
+        let m = marca_styles_globais(&gvs);
+        let a = &m[&PathBuf::from("a.gv")];
+        assert_eq!(a.matches("style(global = true)").count(), 1, "{a}");
+        assert!(a.contains(&format!("style(global = true) {q}\n    .cartao")), "{a}");
+        assert!(!m.contains_key(&PathBuf::from("b.gv")));
     }
 
     #[test]

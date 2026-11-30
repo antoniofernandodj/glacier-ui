@@ -321,7 +321,7 @@ de sigilos, mas quem lê precisa consultá-la.
       (`prop(name = x, shadow = true)`) quando a sombra é intencional.
 - [x] O mesmo aviso para `each @lista as v` quando `v` esconde uma chave global, um prop ou
       a variável de um `each` de fora. *(pela árvore do parser, `gv::nomes_declarados`)*
-- [ ] *(parcial: os imports sim — 41 numa cópia do rustploy; o `style(global = true)` não)*
+- [x] *(2026-11-30: os imports — 41 numa cópia do rustploy — e o `style(global = true)`)*
       `glacier fmt --migrate`: para cada arquivo, acrescenta os `link(rel = import)` dos
       componentes que ele usa e hoje vêm do registro global; `style` sem `scoped` que é
       usado fora do próprio arquivo vira `style(global = true)` (o `check` mede quais
