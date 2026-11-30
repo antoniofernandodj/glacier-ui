@@ -2673,9 +2673,31 @@ fn eval_owned(
                 limite: PROFUNDIDADE_MAXIMA,
             });
         }
-        let template_ast = templates
-            .get(name)
-            .ok_or_else(|| crate::error::GlacierError::UnknownComponent(name.clone()))?;
+        let template_ast = match templates.get(name) {
+            Some(t) => t,
+            None => {
+                // `app(imports = local)`: o nome existe, importado por OUTRO
+                // arquivo (`Nome@…`). A mensagem diz o que falta, não só "não sei".
+                let prefixo = format!("{name}@");
+                let de_outro = templates
+                    .keys()
+                    .filter_map(|k| k.strip_prefix(&prefixo))
+                    .min()
+                    .map(str::to_string);
+                return Err(match de_outro {
+                    Some(arquivo) => crate::error::GlacierError::Link {
+                        component: name.clone(),
+                        message: format!(
+                            "`{name}` é usado sem import neste arquivo — com `app(imports = local)` o \
+                             import vale só para quem importou. Acrescente no `resources`: \
+                             link(rel = import, href = \"…\", as = {name}) (outro arquivo o \
+                             importa de `{arquivo}`), ou importe com `global = true` no app.gv"
+                        ),
+                    },
+                    None => crate::error::GlacierError::UnknownComponent(name.clone()),
+                });
+            }
+        };
 
         // O conteúdo entre as tags (`GroupBoxISTO</GroupBox>`) é avaliado
         // AQUI, ainda no contexto e com o dono de quem escreveu — antes de
@@ -2715,7 +2737,10 @@ fn eval_owned(
         // no markup) e se funde à raiz avaliada do template.
         let uso_el = styles.has_complex_rules.then(|| {
             let mut el = pendente.unwrap_or_default();
-            el.absorb(Element::new(Some(name), &uso_class, uso_id.as_deref()).com_posicao(posicao));
+            el.absorb(
+                Element::new(Some(crate::nome_visivel(name)), &uso_class, uso_id.as_deref())
+                    .com_posicao(posicao),
+            );
             el
         });
 
@@ -3050,7 +3075,7 @@ fn eval_owned(
         let mut underlay_st = underlay_states.cloned().unwrap_or_default();
         if styles.has_tag_rules {
             let active = styles.active(scope);
-            let tag = name.to_lowercase();
+            let tag = crate::nome_visivel(name).to_lowercase();
             underlay_rule.merge_from(&resolve_classes(
                 Some(&tag),
                 "",

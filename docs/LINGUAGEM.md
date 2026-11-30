@@ -156,6 +156,32 @@ component(name = Cartao) {
 e o script do componente escrevem nela. A separação por **instância** ainda não
 existe (dois `Cartao` compartilham a chave) — é o próximo passo do `TODO.md`.
 
+### Import local ao arquivo
+
+`app(imports = local)`: o nome dado por `link(rel = import, href = …, as = X)` vale
+**só no arquivo que importou** — duas telas podem importar arquivos diferentes com o
+mesmo nome, e um arquivo que usa `X` sem importar não carrega (a mensagem diz o
+`link` que falta). Nome do app inteiro só com `global = true`, e só no `resources`
+do `app.gv`; um import do `app.gv` sem a marca vale para as telas escritas **dentro**
+dele. Componente declarado no arquivo (`component(name = X) { … }`) e builtin não
+mudam.
+
+```gv
+app(id = painel, imports = local) {
+  resources {
+    link(rel = import, href = "comum/stat_card.gv", as = StatCard, global = true)
+    link(rel = import, href = "comum/rodape.gv", as = Rodape)   // só neste arquivo
+  }
+  screen(name = home, src = "home.gv")   // usa StatCard; Rodape não
+}
+```
+
+Sem a marca vale o registro de sempre (o nome é do app, vence quem importou
+primeiro). Antes de ligar: `glacier fmt --migrate` acrescenta a cada arquivo os
+imports que ele usava de carona, e o `glacier check` aponta o que sobrar. Um nome
+de componente passado como **valor** (`render(component = @x)`, prop
+`component`) não é reescrito: use um `global = true` para ele.
+
 ### Verdade com tipo
 
 `app(truthy = typed)`: falso é `false`, `0`, `null`, `""`, `[]` e `{}`; **todo

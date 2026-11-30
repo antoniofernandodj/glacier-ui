@@ -120,6 +120,9 @@ repetido em cinco regras.
   import, …)` naquele arquivo.
 - **Botão ocupado**: `app(busy_buttons = true, busy_release = toast)` cobre submit,
   reentrada e `busy.release()`; `spinner(if = @__busy.salvar)`.
+- **Import local** (`app(imports = local)`): o `as = X` vale só no arquivo que
+  importou; nome do app inteiro só com `global = true` no `app.gv`. Antes de ligar,
+  `glacier fmt --migrate` acrescenta os imports que cada arquivo usava de carona.
 - **`glacier fmt` reindenta** (2 espaços, comentários e `"""` intactos,
   idempotente) e `fmt --check` é porta de CI.
 

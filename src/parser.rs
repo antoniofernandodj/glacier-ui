@@ -111,6 +111,10 @@ pub struct AppMeta {
     /// "off") é texto, e texto é verdadeiro. O padrão é `textual`, a regra de
     /// sempre. Ligado pela migração da tela, nunca por troca de padrão (Frente 1).
     pub truthy_typed: bool,
+    /// `imports = local`: o nome dado por um `link(rel = import, as = X)` vale só
+    /// no arquivo que importou (Frente 11 do `TODO.md`). Sem isto, o nome é do
+    /// app inteiro e vence quem importou primeiro.
+    pub imports_local: bool,
     /// `busy_release = toast`: o primeiro `toast` de uma corrotina libera o botão
     /// ocupado dela, em vez de esperar o handler terminar (Frente 4).
     pub busy_release_toast: bool,
@@ -430,10 +434,13 @@ const APP_BUSY_BUTTONS_ATTRS: &[&str] = &["busy_buttons"];
 const APP_GSS_COLOR_ATTRS: &[&str] = &["gss_color"];
 /// `truthy = typed | textual` — a regra de verdade (Frente 1 do `TODO.md`).
 const APP_TRUTHY_ATTRS: &[&str] = &["truthy", "verdade"];
+/// `imports = local | global` — o escopo do nome importado (Frente 11).
+const APP_IMPORTS_ATTRS: &[&str] = &["imports"];
 /// `busy_release = toast | fim` — quando o botão ocupado se libera (Frente 4).
 const APP_BUSY_RELEASE_ATTRS: &[&str] = &["busy_release", "libera_busy"];
 const APP_APPLICATION_ID_ATTRS: &[&str] = &["application_id"];
 const APP_ATTR_GROUPS: &[&[&str]] = &[
+    APP_IMPORTS_ATTRS,
     APP_ID_ATTRS,
     APP_SINGLE_INSTANCE_ATTRS,
     APP_REMEMBER_GEOMETRY_ATTRS,
@@ -2351,6 +2358,9 @@ pub enum NodeType {
         /// The `name`/`as` attribute: context key for `data`, component name
         /// for `import`/`component`.
         name: Option<String>,
+        /// `link(rel = import, …, global = true)`: com `app(imports = local)`, a
+        /// única forma de um nome importado valer para o app inteiro.
+        global: bool,
     },
     /// An inline stylesheet, e.g. `style.card { padding: 16; }`. The
     /// body is `.gss` source (the same grammar as a linked `.gss` file).
@@ -7048,7 +7058,9 @@ impl UiNode {
                 let href =
                     Self::get_attr(&node, &["href", "src", "from"]).unwrap_or_default();
                 let name = Self::get_attr(&node, &["as", "name"]);
-                NodeType::Link { rel, href, name }
+                let global = Self::get_attr(&node, &["global"])
+                    .is_some_and(|v| matches!(v.trim(), "true" | "1" | "yes" | ""));
+                NodeType::Link { rel, href, name, global }
             }
             // `slot` — ver [`NodeType::Slot`]. Os filhos escritos dentro dele
             // ficam no nó (são o conteúdo de reserva); é o `eval` que decide
@@ -7068,6 +7080,7 @@ impl UiNode {
                         rel: "stylesheet".to_string(),
                         href,
                         name: None,
+                        global: false,
                     }
                 } else {
                     // O corpo veio blindado em CDATA (ver `protect_style_bodies`),
@@ -7311,6 +7324,8 @@ impl UiNode {
                 .unwrap_or(false),
             truthy_typed: Self::get_attr(node, APP_TRUTHY_ATTRS)
                 .is_some_and(|v| matches!(v.trim(), "typed" | "tipada" | "tipado" | "true" | "1")),
+            imports_local: Self::get_attr(node, APP_IMPORTS_ATTRS)
+                .is_some_and(|v| matches!(v.trim(), "local" | "locais")),
             busy_release_toast: Self::get_attr(node, APP_BUSY_RELEASE_ATTRS)
                 .is_some_and(|v| v.trim() == "toast"),
             gss_strict: Self::get_attr(node, APP_GSS_STRICT_ATTRS)

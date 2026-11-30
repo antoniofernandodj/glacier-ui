@@ -438,12 +438,14 @@ pub struct GlacierUI {
     /// guard in [`GlacierUI::load_imports`]. A name is dropped from the set once
     /// the app overrides it.
     builtin_component_names: std::collections::HashSet<String>,
-    /// `nome → arquivo` de cada `link(rel = import)` já registrado. Um segundo
-    /// import do mesmo nome apontando para OUTRO arquivo é erro (Frente 2 do
-    /// `TODO.md`): antes vencia quem importou primeiro, em silêncio.
-    /// Guarda também QUEM importou: o mesmo arquivo trocando o próprio `href` (um
-    /// hot-reload) não é colisão.
-    import_origem: HashMap<String, (String, String)>,
+    /// `app(imports = local)` (Frente 11 do `TODO.md`): o nome dado por um import
+    /// vale só no arquivo que importou. O componente é registrado pela chave
+    /// interna `Nome@arquivo` ([`chave_de_import`]) e as tags do arquivo são
+    /// reescritas para ela; quem usa `Nome` sem importar não acha nada.
+    imports_locais: bool,
+    /// Os imports **não globais** do `resources` do `app.gv`: valem para as telas
+    /// escritas dentro dele (o mesmo arquivo), não para as de outro arquivo.
+    aliases_do_app: HashMap<String, String>,
     /// Nomes de componentes 100%-script — instalados via
     /// [`luau::LuauComponent::from_file_with`]
     /// em [`GlacierUI::register_component_inner`] (registro inicial) ou em
@@ -779,7 +781,8 @@ impl GlacierUI {
             init_pendente: Vec::new(),
             stream_senders: HashMap::default(),
             builtin_component_names: std::collections::HashSet::new(),
-            import_origem: HashMap::new(),
+            imports_locais: false,
+            aliases_do_app: HashMap::new(),
             script_only_components: std::collections::HashSet::new(),
             defined_components: std::collections::HashSet::new(),
             dialog_defs: HashMap::new(),
@@ -1415,10 +1418,12 @@ impl GlacierUI {
         eval::set_cor_css(manifest.app.gss_color_css);
         crate::expr::set_verdade_tipada(manifest.app.truthy_typed);
         eval::set_busy_release_toast(manifest.app.busy_release_toast);
+        self.imports_locais = manifest.app.imports_local;
 
         // As declarações globais (links, estilos, componentes, diálogos): o
         // mesmo caminho de um template, com o arquivo do manifesto de âncora.
         let globais = parser::empty_node(NodeType::Fragment, manifest.decls.clone());
+        self.aliases_do_app = self.aliases_locais(&globais, Some(path), true);
         self.load_defines(&globais);
         self.semeia_estado(&globais);
         self.load_imports(&globais, Some(path))?;
@@ -1594,6 +1599,12 @@ impl GlacierUI {
         ast: &UiNode,
         script: Option<&str>,
     ) -> Result<()> {
+        // Uma tela escrita no `app.gv` é do mesmo arquivo: enxerga os imports do
+        // `resources` do app, além dos dela.
+        let mut ast = ast.clone();
+        let do_app = self.aliases_do_app.clone();
+        self.localiza(&mut ast, Some(app_path), &do_app);
+        let ast = &ast;
         self.inputs.insert_template(name.to_string(), ast.clone());
         self.builtin_component_names.remove(name);
         self.load_defines(ast);
@@ -3807,8 +3818,9 @@ impl GlacierUI {
         let content = asset_source::read_markup(self.assets.as_ref(), path)
             .map_err(|e| GlacierError::io("template", path, e))?;
 
-        let (ast, _script) =
+        let (mut ast, _script) =
             parse_markup(Some(path), &content).map_err(|e| e.in_component(name))?;
+        self.localiza(&mut ast, Some(path), &HashMap::new());
 
         let mod_time = self.assets.modified(path).unwrap_or_else(SystemTime::now);
 
@@ -3870,14 +3882,14 @@ impl GlacierUI {
         let mut links = Vec::new();
         collect_links(ast, &mut links);
 
-        for (rel, href, name) in &links {
+        for (rel, href, name, global) in &links {
             match rel.as_str() {
                 // Always global — same slot a Rust-side `load_stylesheet` call
                 // would use, keyed by `href` so re-processing (hot-reload)
                 // replaces it in place instead of accumulating duplicates.
                 "stylesheet" => self.load_global_stylesheet_file(href)?,
                 "import" | "component" => {
-                    let comp_name = name.clone().unwrap_or_else(|| file_stem(href));
+                    let alias = name.clone().unwrap_or_else(|| file_stem(href));
                     // Mesma regra do `import` em `load_imports`: carrega se o
                     // nome está livre **ou** se ele hoje guarda um builtin da
                     // lib, que o app está deliberadamente sombreando.
@@ -3888,9 +3900,19 @@ impl GlacierUI {
                     // `ToolBar`: aí um `link(rel = import, as = Card)` do app
                     // passou a ser engolido em silêncio, com o builtin
                     // renderizando no lugar do componente importado.
-                    let is_builtin = self.builtin_component_names.contains(&comp_name);
                     let resolved = self.resolve_import_href(href, importer_path.as_deref());
-                    self.confere_import(&comp_name, &resolved, importer_path.as_deref())?;
+                    // `global = true` só vale no `app.gv` — é a regra que deixa o
+                    // escopo de um nome legível num lugar só.
+                    let escrito_global = *global;
+                    let global = escrito_global && component == APP_SCOPE;
+                    if self.imports_locais && escrito_global && !global {
+                        eprintln!(
+                            "glacier-ui: `link(rel = import, …, global = true)` de `{alias}` em '{component}' \
+                             é ignorado — só o `resources` do app.gv declara nome global"
+                        );
+                    }
+                    let comp_name = self.nome_de_registro(&alias, &resolved, global);
+                    let is_builtin = self.builtin_component_names.contains(&comp_name);
                     if !self.inputs.has_template(&comp_name) || is_builtin {
                         self.register_component_inner(&comp_name, &resolved)?;
                         self.builtin_component_names.remove(&comp_name);
@@ -4009,27 +4031,67 @@ impl GlacierUI {
         Ok(())
     }
 
-    /// Frente 2 do `TODO.md`: o mesmo nome importado de **dois arquivos** por
-    /// importadores diferentes é erro — antes vencia quem importou primeiro, em
-    /// silêncio. O mesmo arquivo por caminhos diferentes (`a/../b/X.gv`) é o mesmo
-    /// import; o mesmo importador trocando o próprio `href` (hot-reload) também.
-    fn confere_import(&mut self, name: &str, resolved: &str, importer_path: Option<&str>) -> Result<()> {
-        let arquivo = asset_source::normalize_key(Path::new(resolved));
-        let quem = importer_path.unwrap_or("template inline").to_string();
-        if let Some((antes, de)) = self.import_origem.get(name)
-            && *antes != arquivo
-            && *de != quem
-        {
-            return Err(GlacierError::Link {
-                component: name.to_string(),
-                message: format!(
-                    "`{name}` é importado de dois arquivos diferentes: `{antes}` (em `{de}`) e \
-                     `{arquivo}` (em `{quem}`) — um nome, um componente; renomeie um deles com `as = …`"
-                ),
-            });
+    /// O nome com que um import é registrado: o próprio `as` num app de imports
+    /// globais (ou num `global = true`); a chave interna `Nome@arquivo` num app
+    /// `imports = local`.
+    fn nome_de_registro(&self, alias: &str, resolved: &str, global: bool) -> String {
+        if self.imports_locais && !global {
+            chave_de_import(alias, resolved)
+        } else {
+            alias.to_string()
         }
-        self.import_origem.insert(name.to_string(), (arquivo, quem));
-        Ok(())
+    }
+
+    /// `alias → chave interna` dos imports não globais escritos em `ast` (em
+    /// qualquer profundidade: `resources`, `component`…). Vazio fora do modo local.
+    /// `do_app`: o `resources` do `app.gv`, o único lugar em que `global = true`
+    /// vale (fora dele o import é local mesmo marcado).
+    fn aliases_locais(&self, ast: &UiNode, importer: Option<&str>, do_app: bool) -> HashMap<String, String> {
+        let mut out = HashMap::new();
+        if !self.imports_locais {
+            return out;
+        }
+        fn anda(n: &UiNode, do_app: bool, out: &mut Vec<(String, String)>) {
+            match &n.kind {
+                NodeType::Import { name, from } if !name.is_empty() => {
+                    out.push((name.clone(), from.clone()));
+                }
+                NodeType::Link { rel, href, name, global }
+                    if !(*global && do_app)
+                        && !href.is_empty()
+                        && matches!(rel.as_str(), "import" | "component") =>
+                {
+                    out.push((name.clone().unwrap_or_else(|| file_stem(href)), href.clone()));
+                }
+                _ => {}
+            }
+            for c in &n.children {
+                anda(c, do_app, out);
+            }
+        }
+        let mut pares = Vec::new();
+        anda(ast, do_app, &mut pares);
+        for (alias, href) in pares {
+            let resolved = self.resolve_import_href(&href, importer);
+            out.insert(alias.clone(), chave_de_import(&alias, &resolved));
+        }
+        out
+    }
+
+    /// No modo `imports = local`, reescreve as tags de componente de um arquivo
+    /// para a chave interna dos imports DELE (mais `extra`, os do `app.gv` para
+    /// uma tela escrita dentro dele). Um nome que o arquivo não importou fica como
+    /// está — e só acha um componente se for builtin, declarado no arquivo ou
+    /// `global = true`.
+    fn localiza(&self, ast: &mut UiNode, importer: Option<&str>, extra: &HashMap<String, String>) {
+        if !self.imports_locais {
+            return;
+        }
+        let mut mapa = extra.clone();
+        mapa.extend(self.aliases_locais(ast, importer, false));
+        if !mapa.is_empty() {
+            renomeia_componentes(ast, &mapa);
+        }
     }
 
     /// Walks a parsed tree and registers every `import`ed component not yet
@@ -4044,11 +4106,10 @@ impl GlacierUI {
             // app is deliberately shadowing (an explicit `import` wins over a
             // lib builtin). Once overridden, the name is a normal component and
             // later imports of it are skipped as before.
-            let is_builtin = self.builtin_component_names.contains(name);
             let resolved = self.resolve_import_href(from, importer_path);
-            self.confere_import(name, &resolved, importer_path)?;
-            if !self.inputs.has_template(name) || is_builtin {
-                let name = name.clone();
+            let name = self.nome_de_registro(name, &resolved, false);
+            let is_builtin = self.builtin_component_names.contains(&name);
+            if !self.inputs.has_template(&name) || is_builtin {
                 self.register_component_inner(&name, &resolved)?;
                 self.builtin_component_names.remove(&name);
             }
@@ -5125,7 +5186,8 @@ impl GlacierUI {
         }
 
         // Apply XML template changes.
-        for (name, new_ast, modified, path, content) in updates {
+        for (name, mut new_ast, modified, path, content) in updates {
+            self.localiza(&mut new_ast, Some(&path), &HashMap::new());
             // Pick up any newly-added `import`/`link` declarations — e as
             // declarações locais (`component(name = "…")`), que o `load_defines`
             // reescreve porque o nome é dele (ver `defined_components`).
@@ -5604,11 +5666,11 @@ fn collect_inline_styles(
 
 /// Collects every `link` in a parsed tree as `(rel, href, name)`, in
 /// document order. Links with an empty `href` are skipped.
-fn collect_links(node: &UiNode, out: &mut Vec<(String, String, Option<String>)>) {
-    if let NodeType::Link { rel, href, name } = &node.kind
+fn collect_links(node: &UiNode, out: &mut Vec<(String, String, Option<String>, bool)>) {
+    if let NodeType::Link { rel, href, name, global } = &node.kind
         && !href.is_empty()
     {
-        out.push((rel.clone(), href.clone(), name.clone()));
+        out.push((rel.clone(), href.clone(), name.clone(), *global));
     }
     for child in &node.children {
         collect_links(child, out);
@@ -6810,35 +6872,141 @@ pub(crate) fn sem_parenteses_vazios(acao: &str) -> &str {
     }
 }
 
+/// A chave interna de um import local: `Nome@arquivo`. O `@` não aparece num nome
+/// de tag do `.gv`, então nenhuma tag escrita à mão casa com ela por acaso; o `:`
+/// (de um `C:` do Windows) vira `_` porque o `:` separa ação de argumento.
+pub(crate) fn chave_de_import(alias: &str, resolved: &str) -> String {
+    let arquivo = asset_source::normalize_key(Path::new(resolved)).replace(':', "_");
+    format!("{alias}@{arquivo}")
+}
+
+/// O nome que o autor escreveu, sem a parte interna de um import local: é o que
+/// casa um seletor de tag (`StatCard {}`) e o que vai numa mensagem de erro.
+pub(crate) fn nome_visivel(nome: &str) -> &str {
+    nome.split_once('@').map_or(nome, |(a, _)| a)
+}
+
+/// Troca o nome das tags de componente pelo do mapa (em toda a árvore).
+fn renomeia_componentes(n: &mut UiNode, mapa: &HashMap<String, String>) {
+    if let NodeType::Component { name, .. } = &mut n.kind
+        && let Some(novo) = mapa.get(name.as_str())
+    {
+        *name = novo.clone();
+    }
+    // `to_mut` copia a lista compartilhada: só desce onde há o que trocar.
+    fn contem(n: &UiNode, mapa: &HashMap<String, String>) -> bool {
+        matches!(&n.kind, NodeType::Component { name, .. } if mapa.contains_key(name.as_str()))
+            || n.children.iter().any(|c| contem(c, mapa))
+    }
+    if n.children.iter().any(|c| contem(c, mapa)) {
+        for c in n.children.to_mut() {
+            renomeia_componentes(c, mapa);
+        }
+    }
+}
+
 #[cfg(test)]
 mod testes_import {
     use super::*;
 
     static DOIS_CARDS: &[(&str, &[u8])] = &[
-        ("v/a/Card.gv", b"component {\n  text(\"a\")\n}"),
-        ("v/b/Card.gv", b"component {\n  text(\"b\")\n}"),
+        ("v/a/Card.gv", b"component {\n  text(\"de a\")\n}"),
+        ("v/b/Card.gv", b"component {\n  text(\"de b\")\n}"),
         ("v/um.gv", b"screen(title = \"t\") {\n  resources {\n    link(rel = import, href = \"a/Card.gv\", as = Card)\n  }\n  column {\n    Card()\n  }\n}"),
-        ("v/outro.gv", b"screen(title = \"t\") {\n  resources {\n    link(rel = import, href = \"./b/../b/Card.gv\", as = Card)\n  }\n  column {\n    Card()\n  }\n}"),
-        ("v/mesmo.gv", b"screen(title = \"t\") {\n  resources {\n    link(rel = import, href = \"b/../a/Card.gv\", as = Card)\n  }\n  column {\n    Card()\n  }\n}"),
+        ("v/outro.gv", b"screen(title = \"t\") {\n  resources {\n    link(rel = import, href = \"b/Card.gv\", as = Card)\n  }\n  column {\n    Card()\n  }\n}"),
+        ("v/sem.gv", b"screen(title = \"t\") {\n  column {\n    Card()\n  }\n}"),
     ];
 
-    fn ui() -> GlacierUI {
-        GlacierUI::new().with_asset_source(Arc::new(asset_source::EmbeddedAssets::new(DOIS_CARDS)))
+    fn ui(local: bool) -> GlacierUI {
+        let mut g = GlacierUI::new()
+            .with_asset_source(Arc::new(asset_source::EmbeddedAssets::new(DOIS_CARDS)));
+        g.imports_locais = local;
+        g
+    }
+
+    fn textos(n: &UiNode, out: &mut Vec<String>) {
+        if let NodeType::Text { content, .. } = &n.kind {
+            out.push(content.clone());
+        }
+        for c in &n.children {
+            textos(c, out);
+        }
+    }
+
+    fn texto_de(g: &mut GlacierUI, tela: &str) -> Vec<String> {
+        let mut t = Vec::new();
+        textos(g.evaluated(tela).unwrap(), &mut t);
+        t
     }
 
     #[test]
-    fn o_mesmo_nome_de_dois_arquivos_e_erro() {
-        let mut g = ui();
+    fn local_cada_tela_ve_o_proprio_import() {
+        let mut g = ui(true);
         g.register_component("um", "v/um.gv").unwrap();
-        let e = g.register_component("outro", "v/outro.gv").unwrap_err().to_string();
-        assert!(e.contains("dois arquivos diferentes") && e.contains("v/b/Card.gv"), "{e}");
+        g.register_component("outro", "v/outro.gv").unwrap();
+        assert_eq!(texto_de(&mut g, "um"), vec!["de a"]);
+        assert_eq!(texto_de(&mut g, "outro"), vec!["de b"]);
     }
 
     #[test]
-    fn o_mesmo_arquivo_por_outro_caminho_nao_e() {
-        let mut g = ui();
+    fn local_sem_import_nao_acha_o_do_vizinho() {
+        let mut g = ui(true);
         g.register_component("um", "v/um.gv").unwrap();
-        g.register_component("mesmo", "v/mesmo.gv").unwrap();
+        g.register_component("sem", "v/sem.gv").unwrap();
+        let e = g.evaluated("sem").map(|_| ()).unwrap_err().to_string();
+        assert!(e.contains("link(rel = import") && e.contains("Card"), "{e}");
+    }
+
+    #[test]
+    fn global_continua_como_antes() {
+        // Sem `imports = local`, o nome é do app: vence quem importou primeiro, e
+        // o arquivo que não importou usa o do vizinho.
+        let mut g = ui(false);
+        g.register_component("um", "v/um.gv").unwrap();
+        g.register_component("outro", "v/outro.gv").unwrap();
+        g.register_component("sem", "v/sem.gv").unwrap();
+        assert_eq!(texto_de(&mut g, "outro"), vec!["de a"]);
+        assert_eq!(texto_de(&mut g, "sem"), vec!["de a"]);
+    }
+
+    static APP: &[(&str, &[u8])] = &[
+        ("v/a/Card.gv", b"component {\n  text(\"card\")\n}"),
+        ("v/b/Selo.gv", b"component {\n  text(\"selo\")\n}"),
+        (
+            "v/app.gv",
+            b"app(id = t, imports = local) {\n  resources {\n    link(rel = import, href = \"a/Card.gv\", as = Card)\n    link(rel = import, href = \"b/Selo.gv\", as = Selo, global = true)\n  }\n  screen(name = home, initial = true, title = \"h\") {\n    column {\n      Card()\n      Selo()\n    }\n  }\n  screen(name = fora, title = \"f\", src = \"v/fora.gv\")\n  screen(name = errada, title = \"e\", src = \"v/errada.gv\")\n}",
+        ),
+        ("v/fora.gv", b"screen(title = \"f\") {\n  column {\n    Selo()\n  }\n}"),
+        ("v/errada.gv", b"screen(title = \"e\") {\n  column {\n    Card()\n  }\n}"),
+    ];
+
+    fn app() -> GlacierUI {
+        GlacierUI::new().with_asset_source(Arc::new(asset_source::EmbeddedAssets::new(APP)))
+    }
+
+    #[test]
+    fn app_local_tela_inline_ve_o_resources_do_app() {
+        let mut g = app();
+        g.register_app("v/app.gv").unwrap();
+        assert_eq!(texto_de(&mut g, "home"), vec!["card", "selo"]);
+    }
+
+    #[test]
+    fn app_local_global_vale_em_outro_arquivo_e_o_resto_nao() {
+        let mut g = app();
+        g.register_app_screen("v/app.gv", "fora").unwrap();
+        assert_eq!(texto_de(&mut g, "fora"), vec!["selo"]);
+        let mut g = app();
+        g.register_app_screen("v/app.gv", "errada").unwrap();
+        let e = g.evaluated("errada").map(|_| ()).unwrap_err().to_string();
+        assert!(e.contains("sem import") && e.contains("Card"), "{e}");
+    }
+
+    #[test]
+    fn nome_visivel_tira_a_chave_interna() {
+        assert_eq!(nome_visivel(&chave_de_import("Card", "v/./a/Card.gv")), "Card");
+        assert_eq!(chave_de_import("Card", "v/x/../a/Card.gv"), "Card@v/a/Card.gv");
+        assert_eq!(nome_visivel("Card"), "Card");
     }
 }
 

@@ -88,8 +88,9 @@ diferentes exigem trocar o prefixo à mão (o mesmo vale para os nomes importado
       Frente 10 (`docs/PLANO_SINAIS_UNICOS.md`), e não um atributo `bind = campo` à parte.
 - [x] Colisão: duas fontes escrevendo a mesma chave global com tipos diferentes é aviso;
       nome importado registrado duas vezes com arquivos diferentes é erro (hoje vence quem
-      importou primeiro, em silêncio). *(2026-11-30: `check` avisa com os dois lugares;
-      a carga erra com `GlacierError::Link`, o mesmo arquivo por outro caminho não)*
+      importou primeiro, em silêncio). *(2026-11-30: `check` avisa o tipo com os dois
+      lugares; o import duplo deixou de ser colisão — com `app(imports = local)` cada
+      arquivo tem o seu)*
 
 ## Frente 3 — Componentes que fecham a abstração
 
@@ -296,7 +297,8 @@ de sigilos, mas quem lê precisa consultá-la.
 
 **Fazer:**
 
-- [x] **Import local ao arquivo.** O nome dado por `as = Nome` vale só no arquivo que o
+- [x] **Import local ao arquivo.** *(2026-11-30: em tempo de execução também, com
+      `app(imports = local)` — chave interna `Nome@arquivo`; ver `LINGUAGEM.md`)* O nome dado por `as = Nome` vale só no arquivo que o
       importou (e no que esse arquivo declara dentro dele). Usar um componente exige
       importá-lo no arquivo que usa; nome não importado é erro com `arquivo:linha` e a
       sugestão do `link(rel = import, …)` a acrescentar.
@@ -393,7 +395,7 @@ Implementado no motor, com o `glacier check`/`fmt` acompanhando cada frente:
 | 7 — fmt | `reindentar_gv` (tokenizador: strings `"""`/`l"""` e comentários byte a byte, recuo de 2, idempotente, não muda o número de linhas) ligado ao `fmt` e ao `fmt --check` | a CST ao lado da AST (o caminho para dividir um atributo por linha quando a linha passa de 100) — hoje o `fmt` reindentou mas não quebra linha |
 | 8 — cor | `check` avisa `text_color` num app `gss_color = css` e deprecia `app(gss_color = legacy)` | migrar os 82 `.gss` de exemplo e inverter o padrão na `feat!` |
 | 10 — sinais | `:attr = expr`, `::attr = @x` (com erro quando o atributo não é campo), `:class.x = expr`, `class = [a, b]`, `size = [1280, 820]`, `@x ?? "padrão"` (`Expr::Senao`); avisos das formas antigas + `fmt --migrate` | a heurística "começa com `@`/`!`/`(` é só avisada; remover na `feat!` |
-| 11 — escopo | `check`: componente usado sem import no arquivo, sombra de `state`/prop, `link(..., global = true)` como única forma global | o registro ainda é plano em tempo de execução (o `check` é que fecha a porta); `style` local por padrão (o `check` mede, o padrão não virou) |
+| 11 — escopo | `check`: componente usado sem import no arquivo, sombra de `state`/prop, `link(..., global = true)` como única forma global; **2026-11-30:** `app(imports = local)` faz o registro local em tempo de execução | ligar `imports = local` por padrão na `feat!`; `style` local por padrão (o `check` mede, o padrão não virou) |
 | 9 — rustploy | — | **não executável aqui**: precisa da versão publicada no crates.io e do repositório do app. É a próxima entrega depois de `make test` + publicação. |
 
 **Decisão registrada (Frente 5, `letter_spacing`):** o iced 0.14 não expõe
@@ -482,7 +484,10 @@ e nada nele confere nome nem tipo de chave.
   no handler não soltava o ocupado; a sugestão de handler tinha o Levenshtein errado.
 - `salvar()` sem argumento é `salvar()` no XML (não `salvar({json()})`) e chega ao
   componente como `salvar`.
-- Feito: sombra de `each`/prop, colisão de import e de tipo de chave, assinatura dos
+- `app(imports = local)`: o import vale só no arquivo que importou (chave interna
+  `Nome@arquivo`, tags reescritas na carga). Substitui o erro de "mesmo nome de dois
+  arquivos" desta mesma rodada, que era remendo do registro global e foi retirado.
+- Feito: sombra de `each`/prop, colisão de tipo de chave, assinatura dos
   embutidos, slot repassável + `UnknownSlot`, aviso de campo do `spread`, imports no
   `fmt --migrate`.
 - **Não rodado** (fora do que foi autorizado): os testes de integração (`tests/*.rs`,
