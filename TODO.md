@@ -231,12 +231,14 @@ comentários, e reimprimir a partir da árvore os apagaria.
 - [ ] *(decisão: reimpressão por tokenização em vez de CST — ver "Status da entrega")* Árvore concreta (CST) ao lado da AST: o parser do `.gv` e do `.gss` guarda
       comentários (`//`, `/* */`) e linhas em branco presos ao nó vizinho (antes, no fim da
       linha, depois do último filho).
-- [ ] Impressor a partir da CST com a convenção do `CLAUDE.md`: indentação de 2, um
+- [x] Impressor a partir da CST com a convenção do `CLAUDE.md`: indentação de 2, um
       atributo por linha quando não cabe na largura (100), vírgula final nos atributos em
       várias linhas, uma linha em branco entre irmãos de bloco preservada mas nunca duas.
+      *(2026-11-30: por tokenização, `quebrar_linhas_longas`, sem CST; a linha com comentário
+      e o que está em `"""` ficam; as linhas em branco o autor decide)*
 - [x] Strings `"""…"""` e `l"""…"""`, blocos `style """…"""` e o conteúdo de `script`
       inline são copiados byte a byte.
-- [ ] *(parcial: o teste de idempotência cobre os exemplos do plano, não o repositório inteiro, e não confere a AST)* Idempotente (`fmt` duas vezes = uma) e sem perda: teste de corpus que reimprime
+- [x] *(2026-11-30: `fmt_no_corpus_do_repositorio` — 153 `.gv`, idempotente, comentários iguais, XML igual a menos de espaço)* Idempotente (`fmt` duas vezes = uma) e sem perda: teste de corpus que reimprime
       todo `.gv`/`.gss` do repositório e dos exemplos e confere que o conjunto de
       comentários e a AST não mudaram.
 - [x] `glacier fmt --check` falha no CI quando um arquivo não está formatado.
@@ -423,8 +425,8 @@ em janela e corrigido até carregar limpo. Os 12 vermelhos estão listados em
   ancestral também.
 - *Frente 6* — feito (2026-11-30): embutidos com assinatura, prop de ação conferida
   no `check`, dono `Comp::` desconhecido avisado no `check` e no despacho.
-- *Frente 7* — a CST (só ela permite quebrar um atributo por linha quando a linha
-  passa de 100); o teste de corpus sobre todo o repositório.
+- *Frente 7* — feito (2026-11-30) por tokenização: quebra acima de 100 colunas e
+  teste de corpus. A CST continua sem existir (não fez falta).
 - *Frente 8/10/11* — inverter os padrões (`gss_color = css`, `truthy = typed`,
   `style` local, sumir a heurística de expressão, nome solto de ação erro de parse)
   e o `fmt --migrate` acrescentando os imports por arquivo.

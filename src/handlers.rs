@@ -522,7 +522,7 @@ fn indices_de_on(cs: &[char], extras: &std::collections::HashSet<String>) -> Vec
 }
 
 /// A linha sem o comentário `//` de fora de string (o `.gv` comenta com `//`).
-fn sem_comentario(linha: &str) -> String {
+pub(crate) fn sem_comentario(linha: &str) -> String {
     let cs: Vec<char> = linha.chars().collect();
     let mut out = String::new();
     let mut aspas: Option<char> = None;

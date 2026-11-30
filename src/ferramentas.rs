@@ -1740,11 +1740,135 @@ fn formatar_gv(src: &str, migrar: bool, bools: Option<&std::collections::HashSet
     } else {
         (src.to_string(), 0)
     };
-    let re = reindentar_gv(&s);
+    let re = quebrar_linhas_longas(&reindentar_gv(&s));
     if re != s {
         n += 1;
     }
     (re, n)
+}
+
+/// A largura a partir da qual o `fmt` põe um atributo por linha (`CLAUDE.md`).
+pub const LARGURA_GV: usize = 100;
+
+/// Frente 7: uma linha de `.gv` com mais de [`LARGURA_GV`] colunas cujo primeiro
+/// `(` fecha na mesma linha vira um atributo por linha, com vírgula final:
+///
+/// ```text
+/// button("Salvar", class = primario, on_click = salvar(@item.id, true), disabled = @x) {
+/// ```
+/// →
+/// ```text
+/// button(
+///   "Salvar",
+///   class = primario,
+///   …
+/// ) {
+/// ```
+///
+/// Não toca linha com comentário, nem o que está dentro de `"""…"""`, nem a
+/// linha cujo parêntese não fecha nela (já está quebrada à mão). Idempotente: o
+/// que sai é curto, e a reindentação o deixa onde está.
+pub fn quebrar_linhas_longas(src: &str) -> String {
+    let mut out = String::with_capacity(src.len());
+    let mut em_triplo = false;
+    for linha in src.split_inclusive('\n') {
+        let triplos = linha.matches("\"\"\"").count();
+        let tocavel = !em_triplo && triplos == 0;
+        if triplos % 2 == 1 {
+            em_triplo = !em_triplo;
+        }
+        let corpo = linha.trim_end_matches('\n');
+        if tocavel
+            && corpo.chars().count() > LARGURA_GV
+            && let Some(q) = quebra_atributos(corpo)
+        {
+            out.push_str(&q);
+            if linha.ends_with('\n') {
+                out.push('\n');
+            }
+            continue;
+        }
+        out.push_str(linha);
+    }
+    out
+}
+
+fn quebra_atributos(linha: &str) -> Option<String> {
+    let cs: Vec<char> = linha.chars().collect();
+    let recuo: String = cs.iter().take_while(|c| **c == ' ').collect();
+    // O primeiro `(` de fora de string, o `)` que o fecha e as vírgulas de topo.
+    let (mut abre, mut fecha) = (None, None);
+    let mut virgulas = Vec::new();
+    let mut prof = 0i32;
+    let mut i = 0;
+    while i < cs.len() {
+        let c = cs[i];
+        match c {
+            '"' | '\'' => {
+                let mut j = i + 1;
+                while j < cs.len() && cs[j] != c {
+                    if cs[j] == '\\' {
+                        j += 1;
+                    }
+                    j += 1;
+                }
+                if j >= cs.len() {
+                    return None;
+                }
+                i = j;
+            }
+            '/' if matches!(cs.get(i + 1), Some('/' | '*')) => return None,
+            '(' | '[' | '{' => {
+                if c == '(' && abre.is_none() {
+                    abre = Some(i);
+                } else if c == '{' && abre.is_none() {
+                    return None; // `row {` sem parênteses: nada a quebrar
+                }
+                prof += 1;
+            }
+            ')' | ']' | '}' => {
+                prof -= 1;
+                if c == ')' && prof == 0 && abre.is_some() && fecha.is_none() {
+                    fecha = Some(i);
+                    break;
+                }
+            }
+            ',' if prof == 1 && abre.is_some() => virgulas.push(i),
+            _ => {}
+        }
+        i += 1;
+    }
+    let (abre, fecha) = (abre?, fecha?);
+    let mut args = Vec::new();
+    let mut ini = abre + 1;
+    for v in virgulas.into_iter().chain(std::iter::once(fecha)) {
+        let a: String = cs[ini..v].iter().collect::<String>().trim().to_string();
+        if !a.is_empty() {
+            args.push(a);
+        }
+        ini = v + 1;
+    }
+    if args.len() < 2 {
+        return None;
+    }
+    let cabeca: String = cs[..=abre].iter().collect();
+    let cauda: String = cs[fecha..].iter().collect();
+    // Um comentário (ou uma string) depois do `)`: a linha fica como o autor a deixou.
+    if cauda.contains("//") || cauda.contains("/*") || cauda.contains('"') {
+        return None;
+    }
+    let mut q = cabeca.trim_end().to_string();
+    for a in args {
+        q.push('\n');
+        q.push_str(&recuo);
+        q.push_str("  ");
+        q.push_str(&a);
+        q.push(',');
+    }
+    q.push('\n');
+    q.push_str(&recuo);
+    q.push_str(cauda.trim_end());
+    Some(q)
 }
 
 /// `GLACIER_FMT=dir` (o `glacier fmt`): migra e grava (ou, com `--check`, só lista).
@@ -2131,6 +2255,70 @@ text("b", if = @resposta == "true")"#;
         // Nem uma vírgula dentro de string muda o aninhamento.
         let t = reindentar_gv("row {\ntext(\"a, b ) ( c\")\ntext(\"fim\")\n}\n");
         assert!(t.contains("  text(\"a, b ) ( c\")"), "{t}");
+    }
+
+    /// Frente 7: o `fmt` sobre todo `.gv` do repositório — idempotente, sem perder
+    /// comentário, e com o mesmo resultado dessugarado (a menos de espaço em branco,
+    /// porque quebrar uma linha muda onde o XML quebra também).
+    #[test]
+    fn fmt_no_corpus_do_repositorio() {
+        let raiz = std::path::Path::new(env!("CARGO_MANIFEST_DIR"));
+        let mut gvs = Vec::new();
+        for d in ["examples", "templates", "crates/glacier-cli/templates"] {
+            gvs.extend(arquivos(&raiz.join(d), &["gv"]));
+        }
+        assert!(gvs.len() > 20, "{}", gvs.len());
+        let comentarios = |t: &str| -> Vec<String> {
+            // O que sobra da linha depois do código: o comentário de fora de string.
+            t.lines()
+                .filter_map(|l| {
+                    let codigo = crate::handlers::sem_comentario(l);
+                    let resto = l.get(codigo.len()..).unwrap_or("").trim_end();
+                    (!resto.is_empty()).then(|| resto.to_string())
+                })
+                .collect()
+        };
+        let sem_espaco = |t: &str| t.split_whitespace().collect::<String>();
+        let mut falhas = Vec::new();
+        for p in &gvs {
+            let Ok(src) = std::fs::read_to_string(p) else { continue };
+            let (um, _) = formatar_gv(&src, false, None);
+            let (dois, _) = formatar_gv(&um, false, None);
+            if um != dois {
+                falhas.push(format!("{}: não idempotente", p.display()));
+                continue;
+            }
+            if comentarios(&src) != comentarios(&um) {
+                falhas.push(format!("{}: comentário mudou", p.display()));
+            }
+            if let Ok(antes) = crate::gv::desugar(&src) {
+                match crate::gv::desugar(&um) {
+                    // A vírgula final que a quebra põe não aparece no XML.
+                    Ok(depois) if sem_espaco(&antes) == sem_espaco(&depois) => {}
+                    Ok(_) => falhas.push(format!("{}: o XML mudou", p.display())),
+                    Err(e) => falhas.push(format!("{}: deixou de parsear: {}", p.display(), e.message)),
+                }
+            }
+        }
+        assert!(falhas.is_empty(), "{} de {}:\n{}", falhas.len(), gvs.len(), falhas.join("\n"));
+    }
+
+    #[test]
+    fn linha_longa_vira_um_atributo_por_linha() {
+        let src = "column {\n  button(\"Salvar o formulário inteiro\", class = [primario, grande], on_click = salvar(@item.id, true), disabled = @a && @b) {\n    text(\"x\")\n  }\n  text(\"curto\", class = a)\n}\n";
+        let (um, _) = formatar_gv(src, false, None);
+        assert!(
+            um.contains("  button(\n    \"Salvar o formulário inteiro\",\n    class = [primario, grande],\n    on_click = salvar(@item.id, true),\n    disabled = @a && @b,\n  ) {\n    text(\"x\")"),
+            "{um}"
+        );
+        assert!(um.contains("  text(\"curto\", class = a)"), "{um}");
+        let (dois, _) = formatar_gv(&um, false, None);
+        assert_eq!(um, dois, "idempotente");
+        // Comentário e string tripla não são tocados.
+        let com = format!("text(\"{}\", class = a) // nota\n", "x".repeat(100));
+        assert_eq!(quebrar_linhas_longas(&com), com);
+        let tri = format!("script \"\"\"\nf({}, b)\n\"\"\"\n", "a".repeat(100));
+        assert_eq!(quebrar_linhas_longas(&tri), tri);
     }
 
     #[test]
