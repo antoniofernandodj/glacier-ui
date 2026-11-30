@@ -86,9 +86,10 @@ diferentes exigem trocar o prefixo à mão (o mesmo vale para os nomes importado
       `on_change = field:x`, resolvido contra o estado do `form`/componente. A escrita é
       `::value = @x` (duas vias, como o `v-model` do Vue / `[( )]` do Angular), definida na
       Frente 10 (`docs/PLANO_SINAIS_UNICOS.md`), e não um atributo `bind = campo` à parte.
-- [ ] Colisão: duas fontes escrevendo a mesma chave global com tipos diferentes é aviso;
+- [x] Colisão: duas fontes escrevendo a mesma chave global com tipos diferentes é aviso;
       nome importado registrado duas vezes com arquivos diferentes é erro (hoje vence quem
-      importou primeiro, em silêncio).
+      importou primeiro, em silêncio). *(2026-11-30: `check` avisa com os dois lugares;
+      a carga erra com `GlacierError::Link`, o mesmo arquivo por outro caminho não)*
 
 ## Frente 3 — Componentes que fecham a abstração
 
@@ -104,12 +105,14 @@ diferentes exigem trocar o prefixo à mão (o mesmo vale para os nomes importado
 
 **Fazer:**
 
-- [ ] `slot` repassável *(não feito: continua sem atravessar o componente aninhado)*: um componente pode encaminhar o que recebeu num slot para o
-      slot de um componente filho (`slot(name = x, forward = true)` ou equivalente). Enquanto não
-      existir, o caso de hoje vira **erro** de montagem, não página em branco.
-- [ ] Slots nomeados documentados para componente **do app** (não só builtin), com
+- [x] `slot` repassável: um componente pode encaminhar o que recebeu num slot para o
+      slot de um componente filho. *(2026-11-30: a escrita do Vue — `Interno { slot() }`
+      repassa o anônimo, `slot(name = x, slot = y)` o `x` de fora para o `y` de dentro;
+      ver `PRIMITIVAS.md`)*
+- [x] Slots nomeados documentados para componente **do app** (não só builtin), com
       `fallback` e verificação: slot preenchido que o componente não declara é erro.
-- [ ] `spread` valida contra `props`: campo do objeto que não é prop é ignorado com aviso
+      *(`GlacierError::UnknownSlot`; fora quando o template escolhe por valor)*
+- [x] `spread` valida contra `props`: campo do objeto que não é prop é ignorado com aviso
       uma vez; prop obrigatória faltando no objeto é erro.
 - [x] Eventos de saída tipados (`prop(type = action)` já existe): documentar o padrão
       "componente emite, quem usa decide" como a forma de devolver dado ao pai.
@@ -201,9 +204,9 @@ por herança. A forma única passa a ser `on_click = salvar()`, com ou sem argum
     contra o tipo anotado;
   - handler definido e nunca referenciado por nenhum `.gv` (aviso, desligável por
     handler: os chamados só do Luau).
-- [ ] Os embutidos (`window:*`, `field:*`, `tray:*`, `notifications:*`) entram com
-      assinatura própria no mesmo verificador. *(a lista `EMBUTIDAS` já existe no verificador; a
-      assinatura de cada um não)*
+- [x] Os embutidos (`window:*`, `field:*`, `tray:*`, `notifications:*`) entram com
+      assinatura própria no mesmo verificador. *(`handlers::ASSINATURAS_EMBUTIDAS`: método,
+      aridade e o literal quando o conjunto é fechado — `window.resize("ne")`)*
 - [ ] Ação passada como `prop(type = action)` é conferida no ponto em que o componente
       a dispara, contra o handler que quem usou o componente passou.
 - [ ] O dono da ação (`Comp::handler`, hoje resolvido em silêncio para a tela atual quando
@@ -308,9 +311,10 @@ de sigilos, mas quem lê precisa consultá-la.
       `state` ou prop com o mesmo nome de uma chave global que o app escreve (no Luau ou em
       outro `.gv`) → aviso com os dois lugares. Silenciável por chave
       (`prop(name = x, shadow = true)`) quando a sombra é intencional.
-- [ ] O mesmo aviso para `each @lista as v` quando `v` esconde uma chave global, um prop ou
-      a variável de um `each` de fora.
-- [ ] `glacier fmt --migrate`: para cada arquivo, acrescenta os `link(rel = import)` dos
+- [x] O mesmo aviso para `each @lista as v` quando `v` esconde uma chave global, um prop ou
+      a variável de um `each` de fora. *(pela árvore do parser, `gv::nomes_declarados`)*
+- [ ] *(parcial: os imports sim — 41 numa cópia do rustploy; o `style(global = true)` não)*
+      `glacier fmt --migrate`: para cada arquivo, acrescenta os `link(rel = import)` dos
       componentes que ele usa e hoje vêm do registro global; `style` sem `scoped` que é
       usado fora do próprio arquivo vira `style(global = true)` (o `check` mede quais
       classes de um `style` são usadas em outros arquivos para decidir).
@@ -468,3 +472,21 @@ e nada nele confere nome nem tipo de chave.
       "duas instâncias não se veem". Quebra todos os `.luau` de app, então precisa
       de `app(handler_ctx = param)` + `fmt --migrate` antes de tocar no rustploy.
 - [ ] Rodar `glacier check --tipos` no CI (o arquivo gerado deve dar diff zero).
+
+## Rodada de 2026-11-30
+
+- **Os 12 vermelhos** estão verdes (`cargo test --lib` filtrado em `gv`, `ferramentas`,
+  `handlers`, `expr`, `luau`, `eval`: 209 passam). Atrás de quatro deles havia bug real:
+  o `__busy.x = false` era desfeito pelo espelho `ctx` do Luau no `sync_from_luau` (o
+  toast não liberava); o registro da corrotina vinha depois do primeiro `drive`; um erro
+  no handler não soltava o ocupado; a sugestão de handler tinha o Levenshtein errado.
+- `salvar()` sem argumento é `salvar()` no XML (não `salvar({json()})`) e chega ao
+  componente como `salvar`.
+- Feito: sombra de `each`/prop, colisão de import e de tipo de chave, assinatura dos
+  embutidos, slot repassável + `UnknownSlot`, aviso de campo do `spread`, imports no
+  `fmt --migrate`.
+- **Não rodado** (fora do que foi autorizado): os testes de integração (`tests/*.rs`,
+  inclusive os de slot do `engine_tests.rs` e o `exemplos_gv`) — o CI ou `make test`.
+- Continua aberto: estado por instância (Frente 2), ação por prop conferida no disparo e
+  `Comp::handler` como erro (Frente 6), CST/quebra de linha (Frente 7), `keyed_column` e
+  `:hover` em ancestral (Frente 5), as `feat!` de padrão (8/10/11) e a Frente 9.
