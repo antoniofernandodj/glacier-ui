@@ -1593,7 +1593,13 @@ fn test_exemplo_componentes_locais_ponta_a_ponta() {
         }
     }
     anda(motor.evaluated("componentes_locais").unwrap(), &mut acoes);
-    let Some(reiniciar) = acoes.iter().find(|a| a.ends_with("reiniciar:api")).cloned() else {
+    // Na árvore a ação está na forma de chamada (`reiniciar(@id)` desde a
+    // 0.171); o componente em Rust a recebe no protocolo dele, `reiniciar:api`.
+    let Some(reiniciar) = acoes
+        .iter()
+        .find(|a| a.ends_with(r#"reiniciar(["api"])"#))
+        .cloned()
+    else {
         panic!("faltou o botão do cartão: {acoes:?}");
     };
     let _ = motor.dispatch(&EngineMessage::UiClick(reiniciar));
@@ -5834,7 +5840,13 @@ component {
         }
         out
     }
-    let fundos = cores(raiz, |n| n.background.clone());
+    // O fundo de um nó: o `background` do embrulho ou, num `button`, o campo
+    // `color` dele — dentro de um builtin a cor segue sempre o CSS (0.171), e o
+    // `background` de uma regra pinta o PRÓPRIO botão, não um embrulho.
+    let fundos = cores(raiz, |n| match &n.kind {
+        NodeType::Button { color, .. } => n.background.clone().or_else(|| color.clone()),
+        _ => n.background.clone(),
+    });
     let textos = cores(raiz, |n| match &n.kind {
         NodeType::Text { color, .. } => color.clone(),
         _ => None,
