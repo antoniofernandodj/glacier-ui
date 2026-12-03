@@ -1450,7 +1450,201 @@ pub fn migrar_gv_com(src: &str, bools: Option<&std::collections::HashSet<String>
     s = novo;
     n += k;
 
+    // 15. Frente 2/9: o trio de campo (`form_control` + `:value` + `on_change =
+    //     field:x`) vira o vínculo só.
+    let (novo, k) = editar_chamadas(&s, colapsa_trio);
+    s = novo;
+    n += k;
+
     (s, n)
+}
+
+/// Um atributo de uma chamada `tag(…)`: onde está no texto e o que diz.
+struct AttrDeChamada {
+    /// Do primeiro caractere não-branco ao último, no texto inteiro.
+    ini: usize,
+    fim: usize,
+    nome: String,
+    valor: String,
+}
+
+/// O que fazer com os atributos de uma chamada: os índices a apagar e as trocas
+/// de texto `(índice, texto novo do atributo inteiro)`.
+type Edicao = (Vec<usize>, Vec<(usize, String)>);
+
+/// Percorre cada `tag(…)` do `.gv` (strings, `"""` e comentários de fora) e
+/// aplica `f` à lista de atributos dela. As edições são por intervalo de texto:
+/// o que a função não toca sai como estava, inclusive a quebra de linha.
+fn editar_chamadas(src: &str, f: impl Fn(&[AttrDeChamada]) -> Edicao) -> (String, usize) {
+    let cs: Vec<char> = src.chars().collect();
+    // (início, fim) em índices de char; trocadas no fim, de trás para a frente.
+    let mut trocas: Vec<(usize, usize, String)> = Vec::new();
+    // Pilha de chamadas abertas: (posição do `(`, posições das vírgulas de topo).
+    let mut pilha: Vec<(usize, Vec<usize>)> = Vec::new();
+    let mut i = 0;
+    while i < cs.len() {
+        let c = cs[i];
+        if c == '"' {
+            let triplo = cs.get(i + 1) == Some(&'"') && cs.get(i + 2) == Some(&'"');
+            i += if triplo { 3 } else { 1 };
+            while i < cs.len() {
+                if triplo {
+                    if cs[i] == '"' && cs.get(i + 1) == Some(&'"') && cs.get(i + 2) == Some(&'"') {
+                        i += 3;
+                        break;
+                    }
+                } else if cs[i] == '\\' {
+                    i += 1;
+                } else if cs[i] == '"' {
+                    i += 1;
+                    break;
+                }
+                i += 1;
+            }
+            continue;
+        }
+        if c == '/' && cs.get(i + 1) == Some(&'/') {
+            while i < cs.len() && cs[i] != '\n' {
+                i += 1;
+            }
+            continue;
+        }
+        match c {
+            '(' | '[' | '{' => pilha.push((if c == '(' { i } else { usize::MAX }, Vec::new())),
+            ')' | ']' | '}' => {
+                if let Some((abre, virgulas)) = pilha.pop()
+                    && c == ')'
+                    && abre != usize::MAX
+                {
+                    let mut cortes = vec![abre];
+                    cortes.extend(virgulas);
+                    cortes.push(i);
+                    let mut attrs = Vec::new();
+                    for w in cortes.windows(2) {
+                        let (a, b) = (w[0] + 1, w[1]);
+                        let Some(ini) = (a..b).find(|&k| !cs[k].is_whitespace()) else { continue };
+                        let fim = (a..b).rev().find(|&k| !cs[k].is_whitespace()).unwrap() + 1;
+                        let texto: String = cs[ini..fim].iter().collect();
+                        let (nome, valor) = match texto.split_once('=') {
+                            Some((n, v)) if !v.starts_with('=') => (n.trim().to_string(), v.trim().to_string()),
+                            _ => (String::new(), texto.clone()),
+                        };
+                        attrs.push(AttrDeChamada { ini, fim, nome, valor });
+                    }
+                    let (apagar, novos) = f(&attrs);
+                    for (k, t) in novos {
+                        trocas.push((attrs[k].ini, attrs[k].fim, t));
+                    }
+                    for k in apagar {
+                        // Apaga o atributo com a vírgula de depois (ou, se for o
+                        // último sem vírgula final, com a de antes).
+                        let a = &attrs[k];
+                        let (ini, fim) = match attrs.get(k + 1) {
+                            Some(prox) => (a.ini, prox.ini),
+                            None => {
+                                let depois = (a.fim..i).find(|&j| cs[j] == ',');
+                                match (depois, k.checked_sub(1).map(|p| attrs[p].fim)) {
+                                    (Some(v), _) => (a.ini, (v + 1..=i).find(|&j| !cs[j].is_whitespace() || j == i).unwrap_or(v + 1)),
+                                    (None, Some(ant)) => (ant, a.fim),
+                                    (None, None) => (a.ini, a.fim),
+                                }
+                            }
+                        };
+                        trocas.push((ini, fim, String::new()));
+                    }
+                }
+            }
+            ',' => {
+                if let Some((_, v)) = pilha.last_mut() {
+                    v.push(i);
+                }
+            }
+            _ => {}
+        }
+        i += 1;
+    }
+    if trocas.is_empty() {
+        return (src.to_string(), 0);
+    }
+    trocas.sort_by(|a, b| b.0.cmp(&a.0));
+    let n = trocas.len();
+    let mut out = cs;
+    for (ini, fim, t) in trocas {
+        out.splice(ini..fim, t.chars());
+    }
+    (out.into_iter().collect(), n)
+}
+
+/// A chave de `field("x")`, `field:x` ou `"field:x"`.
+fn chave_de_field(v: &str) -> Option<String> {
+    let v = v.trim().trim_matches('"');
+    if let Some(r) = v.strip_prefix("field:") {
+        return Some(r.to_string());
+    }
+    let r = v.strip_prefix("field(")?.strip_suffix(')')?.trim();
+    Some(r.trim_matches('"').to_string())
+}
+
+/// O trio de campo: `::value = @x` (ou `:value = x`) com `on_change = field("x")`
+/// — o `on_change` repete o que o vínculo já grava, e sai. Um `form_control = x`
+/// ao lado sai também, a menos que a validação dele (`rules`, `msg`, `pattern`)
+/// esteja em uso: aí o form precisa saber do campo.
+fn colapsa_trio(attrs: &[AttrDeChamada]) -> Edicao {
+    let mut apagar = Vec::new();
+    let mut trocas = Vec::new();
+    let vinculo = attrs.iter().enumerate().find_map(|(i, a)| {
+        let chave = match a.nome.as_str() {
+            "::value" | "::checked" => a.valor.strip_prefix('@')?.to_string(),
+            ":value" | ":checked" if crate::expr::eh_caminho(&a.valor) || !a.valor.starts_with('@') => {
+                a.valor.trim_start_matches('@').to_string()
+            }
+            _ => return None,
+        };
+        Some((i, chave))
+    });
+    let Some((iv, chave)) = vinculo else { return (apagar, trocas) };
+    let Some(ic) = attrs
+        .iter()
+        .position(|a| a.nome == "on_change" && chave_de_field(&a.valor).as_deref() == Some(chave.as_str()))
+    else {
+        return (apagar, trocas);
+    };
+    apagar.push(ic);
+    if attrs[iv].nome.starts_with(":v") || attrs[iv].nome.starts_with(":c") {
+        let attr = attrs[iv].nome.trim_start_matches(':');
+        trocas.push((iv, format!("::{attr} = @{chave}")));
+    }
+    let valida = attrs.iter().any(|a| matches!(a.nome.as_str(), "rules" | "msg" | "error_msg" | "pattern"));
+    if !valida
+        && let Some(ifc) = attrs
+            .iter()
+            .position(|a| a.nome == "form_control" && a.valor.trim_matches('"') == chave)
+    {
+        apagar.push(ifc);
+    }
+    (apagar, trocas)
+}
+
+/// Num app com `busy_buttons = true`, o `disabled = @busy_salvar` (ou
+/// `@__busy.salvar`) do botão cujo `on_click` é `salvar(…)` é o que o motor já
+/// faz: sai. Uma combinação (`@busy_salvar || !@valido`) fica — é a regra do app.
+fn tira_disabled_de_busy(attrs: &[AttrDeChamada]) -> Edicao {
+    let handler = attrs.iter().find(|a| a.nome == "on_click").map(|a| {
+        let v = a.valor.trim_matches('"');
+        v.split(['(', ':']).next().unwrap_or(v).rsplit("::").next().unwrap_or(v).trim().to_string()
+    });
+    let Some(h) = handler.filter(|h| !h.is_empty()) else { return (Vec::new(), Vec::new()) };
+    let apagar = attrs
+        .iter()
+        .position(|a| {
+            matches!(a.nome.as_str(), "disabled" | ":disabled")
+                && matches!(a.valor.trim_matches('"').trim_start_matches('{').trim_end_matches('}'),
+                    v if v == format!("@busy_{h}") || v == format!("@__busy.{h}")
+                        || v == format!("busy_{h}") || v == format!("__busy.{h}"))
+        })
+        .into_iter()
+        .collect();
+    (apagar, Vec::new())
 }
 
 /// A forma de chamada de um embutido escrito à moda antiga: `janela:resize:nw` →
@@ -1988,12 +2182,21 @@ pub fn fmt(raiz: &Path, migrar: bool, cor: bool, seco: bool) -> std::io::Result<
     // registro global cobria em silêncio.
     let faltam = if migrar { imports_faltando(&gvs, raiz) } else { Default::default() };
     let globais = if migrar { marca_styles_globais(&gvs) } else { Default::default() };
+    let ocupado_do_motor = gvs.iter().any(|(_, s)| {
+        s.trim_start().starts_with("app") && Regex::new(r"busy_buttons\s*=\s*true").unwrap().is_match(s)
+    });
     for (p, src) in &gvs {
         let nome = p.display().to_string();
         let base = globais.get(p).unwrap_or(src);
         let (mut novo, mut k) = formatar_gv(base, migrar, Some(&bools));
         if globais.contains_key(p) {
             k += 1;
+        }
+        // Frente 4/9: com o botão ocupado do motor ligado, a trava à mão sai.
+        if migrar && ocupado_do_motor {
+            let (b, kb) = editar_chamadas(&novo, tira_disabled_de_busy);
+            novo = b;
+            k += kb;
         }
         if let Some(links) = faltam.get(p) {
             novo = insere_imports(&novo, links);
@@ -2373,6 +2576,36 @@ text("b", if = @resposta == "true")"#;
         assert_eq!(a.matches("style(global = true)").count(), 1, "{a}");
         assert!(a.contains(&format!("style(global = true) {q}\n    .cartao")), "{a}");
         assert!(!m.contains_key(&PathBuf::from("b.gv")));
+    }
+
+    #[test]
+    fn trio_de_campo_vira_o_vinculo() {
+        let (s, _) = m("textinput(:value = nome, on_change = field:nome)");
+        assert_eq!(s.trim(), "textinput(::value = @nome)", "{s}");
+        let (s, _) = m("textinput(form_control = email, ::value = @email, on_change = field(\"email\"), class = campo)");
+        assert_eq!(s.trim(), "textinput(::value = @email, class = campo)", "{s}");
+        // Com validação, o form precisa do `form_control`.
+        let (s, _) = m("textinput(form_control = email, :value = email, on_change = field:email, rules = required)");
+        assert_eq!(s.trim(), "textinput(form_control = email, ::value = @email, rules = required)", "{s}");
+        // Em várias linhas, com vírgula final.
+        let (s, _) = m("textinput(\n  ::value = @a,\n  on_change = field(\"a\"),\n)\n");
+        assert!(!s.contains("on_change"), "{s}");
+        assert!(s.contains("::value = @a,"), "{s}");
+        // Chave diferente não é trio.
+        let (s, _) = m("textinput(::value = @a, on_change = field(\"b\"))");
+        assert!(s.contains("on_change"), "{s}");
+        let (dois, k) = m(&m("textinput(:value = x, on_change = field:x)").0);
+        assert_eq!(k, 0, "idempotente: {dois}");
+    }
+
+    #[test]
+    fn disabled_de_busy_sai_do_botao_do_proprio_handler() {
+        let src = "button(\"S\", on_click = salvar(), disabled = @busy_salvar)\nbutton(\"T\", on_click = salvar(), disabled = @busy_salvar || !@ok)\nbutton(\"U\", on_click = outro(), disabled = @busy_salvar)\n";
+        let (s, n) = editar_chamadas(src, tira_disabled_de_busy);
+        assert_eq!(n, 1, "{s}");
+        assert!(s.starts_with("button(\"S\", on_click = salvar())\n"), "{s}");
+        assert!(s.contains("@busy_salvar || !@ok"), "{s}");
+        assert!(s.contains("on_click = outro(), disabled = @busy_salvar"), "{s}");
     }
 
     #[test]

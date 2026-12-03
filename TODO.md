@@ -333,7 +333,7 @@ Quando as frentes acima forem publicadas, **o rustploy migra na mesma tacada**, 
 feito com a 0.169 (`fmt --migrate` numa cópia, depois no repo). A entrega não está pronta
 enquanto o rustploy usar a solução caseira.
 
-- [ ] `glacier fmt --migrate` cobre o que é mecânico: `on_x = nome` → `on_x = nome()` e
+- [x] *(2026-12-02: tudo, inclusive o trio e o `disabled = @busy_*` — este só num app com `busy_buttons = true`)* `glacier fmt --migrate` cobre o que é mecânico: `on_x = nome` → `on_x = nome()` e
       embutidos `window:x` → `window.x()` (Frente 6), as trocas de sinal da Frente 10
       (`attr = @x` → `:attr = @x`, `:value = x` → `::value = @x`, `"@x"` → `@x`,
       `class = "a b"` → `[a, b]`…), `== "true"` em chave bool,
