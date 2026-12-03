@@ -339,19 +339,21 @@ enquanto o rustploy usar a solução caseira.
       `class = "a b"` → `[a, b]`…), `== "true"` em chave bool,
       trio de campo → `::value = @x`, `disabled = @busy_<handler>` no botão do próprio handler → nada.
 - [ ] No rustploy-gui:
-  - [ ] ligar `app(busy_buttons = true, busy_release = toast)` no `views/app.gv`;
-  - [ ] apagar `views/scripts/busy.luau`, `views/scripts/busy_actions.luau`,
+  - [x] ligar `app(busy_buttons = true, busy_release = toast)` no `views/app.gv`;
+  - [x] apagar `views/scripts/busy.luau`, `views/scripts/busy_actions.luau`,
         `tools/busy_actions.py` (no agregador `rustploy`), os testes `tests/lib/busy*.test.luau` e os `require("busy").install(…)` dos scripts de tela;
-  - [ ] apagar os `disabled = @busy_*` (as linhas que sobrarem são as que combinam
+  - [x] apagar os `disabled = @busy_*` (as linhas que sobrarem são as que combinam
         condições e ficam com `busy = expr`);
-  - [ ] portar os casos de `tests/lib/busy.test.luau` para testes do motor (Frente 4) e conferir os de `tests/windows/` que dependem de `busy_*`;
-  - [ ] trocar `json.encode` de lista para o ctx por atribuição direta;
+  - [x] portar os casos de `tests/lib/busy.test.luau` para testes do motor (Frente 4) e conferir os de `tests/windows/` que dependem de `busy_*`;
+  - [x] trocar `json.encode` de lista para o ctx por atribuição direta; *(os 9 que ficam vão
+        para janela, rede ou para um leitor com `json.decode`)*
   - [ ] `glacier fmt --migrate-color` e `app(gss_color = css)` (Frente 8), conferido em janela;
-  - [ ] `glacier fmt` (Frente 7) em todo `views/`, num commit só de formatação;
-  - [ ] imports e `style` locais (Frente 11): o `fmt --migrate` acrescenta os imports por
+  - [x] `glacier fmt` (Frente 7) em todo `views/`, num commit só de formatação;
+  - [x] imports e `style` locais (Frente 11): o `fmt --migrate` acrescenta os imports por
         arquivo; os componentes usados em muitas telas (`StatCard`, `LoadingRow`,
         `StateCell`…) podem ir como `global = true` no `app.gv`, decisão caso a caso;
-  - [ ] resolver todo aviso de sombra (renomear ou marcar `shadow = true` com motivo);
+  - [x] resolver todo aviso de sombra (renomear ou marcar `shadow = true` com motivo);
+        *(28 eram falso positivo do `check`, corrigido; duas variáveis de `each` renomeadas)*
   - [ ] converter os componentes extraídos (`views/service/*`, `views/home/*`, `views/shell/*`)
         para `props`/`state` onde hoje leem global com prefixo.
 - [ ] Critério de pronto (medido com `grep` no rustploy-gui):
@@ -461,16 +463,17 @@ e nada nele confere nome nem tipo de chave.
 
 **Vai quebrar, e é preciso adaptar o `../rustploy` quando isto for usado lá:**
 
-- [ ] **Remover o `declare ctx` do `views/scripts/glacier.d.luau` do app** (o
+- [x] **Remover o `declare ctx` do `views/scripts/glacier.d.luau` do app** (o
       preset hoje declara `ctx: { [string]: any }` lá; o `check --tipos` avisa quando
       os dois existem): dois `declare ctx` na mesma árvore de sources é erro do
       luau-lsp.
-- [ ] **Rodar `glacier check --tipos` uma vez e revisar o arquivo**: os ~500 scripts
+- [x] *(2026-12-03: zero erros — depois de tirar o `ctx` dos `globals` do `.luaurc`, que
+      anulava o tipo, e de o gerador parar de escrever `table` e chaves com ponto)* **Rodar `glacier check --tipos` uma vez e revisar o arquivo**: os ~500 scripts
       do rustploy gravam chaves que o scanner vê com um tipo e escrevem com outro
       (`ctx.x = "0"` numa chave que nasceu `ctx.x = 0` vira `number` contra
       `string`). Cada divergência é um erro NO EDITOR, não em tempo de execução —
       nada muda no app, mas a equipe passa a ver vermelho.
-- [ ] **Fechar o contrato quando o vermelho zerar**: tirar a linha
+- [x] *(2026-12-03: fechado no rustploy; regerar mantém fechado)* **Fechar o contrato quando o vermelho zerar**: tirar a linha
       `[string]: any,` do `ctx.d.luau`. A partir daí, escrever numa chave que
       nenhum `.gv`/`.luau` declara é erro de tipo — o que é justamente o fim das
       656 chaves globais soltas, e é a quebra real desta linha de trabalho.
@@ -502,3 +505,21 @@ e nada nele confere nome nem tipo de chave.
 - Continua aberto: estado por instância (Frente 2), ação por prop conferida no disparo e
   `Comp::handler` como erro (Frente 6), CST/quebra de linha (Frente 7), `keyed_column` e
   `:hover` em ancestral (Frente 5), as `feat!` de padrão (8/10/11) e a Frente 9.
+
+## Rodada de 2026-12-03 — bateria completa e migração do rustploy
+
+- **Bateria completa** (`make test-completo`): 942 testes, 0 falhas, depois de corrigir 25
+  (a principal: `:for_each = "{items}"` virava texto literal e todo builtin que itera
+  desenhava zero itens).
+- **rustploy-gui migrado** contra o glacier-ui local (`path`, só na cópia de trabalho):
+  `busy_` em `views/` = 0 (o `busy.luau` e afins saíram), `glacier fmt --check` limpo,
+  nenhuma forma depreciada no `check` (de 1805 achados para ~168), `ctx.d.luau` tipado e
+  fechado com zero erros no luau-lsp, `glacier test` 505/505, `cargo test` verde.
+- O que a migração revelou e foi corrigido no motor: `:value = nome_@v.idx` e
+  `popover(:value = @k)` (vínculo com nome dinâmico) quebrados pela regra nova do `:`;
+  regex `on_` sem fronteira; quebra de linha abrindo `t(…)`; vários falsos positivos do
+  `check` (sombra, handler nunca chamado, dono builtin, ação embutida em forma de chamada);
+  o `ctx.d.luau` que o luau-lsp recusava.
+- **Continua aberto no rustploy**: os 153 `== "true"` (pedem trocar o tipo das chaves
+  nos scripts e nos testes — o grupo seguinte), `gss_color = css` (conferência visual),
+  componentes extraídos para `props`/`state`.

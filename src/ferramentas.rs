@@ -422,11 +422,20 @@ fn panorama(raiz: &Path) -> std::io::Result<Panorama> {
                 p.componentes.insert(n);
             }
         }
-        // Chaves que recebem TEXTO de um widget, e o que viaja no global.
+        // Chaves que recebem TEXTO de um widget, e o que viaja no global. Um nome
+        // que o próprio arquivo declara como prop/estado é dele, não do global: o
+        // `@has_warm` lido dentro do componente que tem a prop `has_warm`.
+        let locais: std::collections::HashSet<String> = crate::gv::nomes_declarados(&src)
+            .map(|ns| ns.into_iter().map(|d| d.nome).collect())
+            .unwrap_or_default();
+        let raiz_de = |k: &str| k.split('.').next().unwrap_or(k).to_string();
         for c in Regex::new(r"(?mi)(?:^|[(,\s])(?:textinput|input|textarea|texteditor|maskedinput|checkbox|toggle|toggler|comboedit|select|calendar|colorwheel|rating|spinbox|slider)\s*\([^)]*?::?[a-z_]+\s*=\s*@?([\w.]+)")
             .unwrap()
             .captures_iter(&src)
         {
+            if locais.contains(&raiz_de(&c[1])) {
+                continue;
+            }
             p.textos.insert(c[1].to_string());
             p.globais.insert(c[1].to_string());
         }
@@ -434,6 +443,9 @@ fn panorama(raiz: &Path) -> std::io::Result<Panorama> {
             .unwrap()
             .captures_iter(&src)
         {
+            if locais.contains(&raiz_de(&c[1])) {
+                continue;
+            }
             p.globais.insert(c[1].to_string());
         }
     }
@@ -1024,6 +1036,12 @@ fn verificar_cor(gvs: &[PathBuf], gsss: &[PathBuf]) -> Vec<Achado> {
 /// declarada, nada fora dela — remova a linha da reserva: é o passo que quebra um
 /// app grande (ver o `TODO.md`, "adaptar o rustploy").
 pub(crate) fn tipos_do_ctx(pan: &Panorama) -> String {
+    tipos_do_ctx_com(pan, true)
+}
+
+/// [`tipos_do_ctx`] escolhendo a reserva: `false` é o contrato FECHADO — escrever
+/// numa chave que nenhum `.gv`/`.luau` declara vira erro no editor.
+pub(crate) fn tipos_do_ctx_com(pan: &Panorama, reserva: bool) -> String {
     use crate::handlers::Tipo;
     let mut chaves: Vec<&String> = pan.chaves.tipos.keys().collect();
     for k in &pan.globais {
@@ -1033,6 +1051,14 @@ pub(crate) fn tipos_do_ctx(pan: &Panorama) -> String {
     }
     chaves.sort();
     chaves.dedup();
+    // Só o que é nome de campo em Luau: `c.can_remove` é o campo de uma variável
+    // de `each` (ou de um objeto), não uma chave do `ctx` — e um ponto num tipo de
+    // tabela faz o luau-lsp recusar o arquivo inteiro.
+    chaves.retain(|k| {
+        k.chars().next().is_some_and(|c| c.is_alphabetic() || c == '_')
+            && k.chars().all(|c| c.is_alphanumeric() || c == '_')
+            && !matches!(k.as_str(), "and" | "or" | "not" | "nil" | "true" | "false" | "end" | "function" | "local" | "return" | "if" | "then" | "else" | "elseif" | "for" | "in" | "do" | "while" | "repeat" | "until" | "break")
+    });
 
     let cabecalho = r"--!strict
 -- GERADO POR `glacier check --tipos` — não edite à mão: a próxima geração apaga.
@@ -1062,7 +1088,8 @@ declare ctx: {
                     Some(Tipo::Bool) => "boolean",
                     Some(Tipo::Num) => "number",
                     Some(Tipo::Str) => "string",
-                    Some(Tipo::Tabela) => "table",
+                    // `table` não é tipo em Luau (o luau-lsp recusaria o arquivo).
+                    Some(Tipo::Tabela) => "{ [any]: any }",
                     Some(Tipo::Outro) | None => "any",
                 };
                 format!("    {k}: {t},\n")
@@ -1090,7 +1117,10 @@ declare ctx: {
             out.push_str(&i);
         }
     }
-    out.push_str("    [string]: any,\n}\n");
+    if reserva {
+        out.push_str("    [string]: any,\n");
+    }
+    out.push_str("}\n");
     out.push_str(&format!(
         "\n-- {} chave(s) em {} vista(s) pelo scanner da árvore.\n",
         vistas,
@@ -1102,6 +1132,13 @@ declare ctx: {
 /// O `glacier check --tipos`: a árvore lida e o texto do `ctx.d.luau`.
 pub fn tipos(raiz: &Path) -> std::io::Result<String> {
     Ok(tipos_do_ctx(&panorama(raiz)?))
+}
+
+/// O `ctx.d.luau` regerado mantendo a escolha de quem o fechou: um arquivo que já
+/// existe SEM a reserva `[string]: any` continua sem ela.
+fn tipos_mantendo_contrato(raiz: &Path, anterior: &str) -> std::io::Result<String> {
+    let fechado = anterior.contains("declare ctx") && !anterior.contains("    [string]: any,");
+    Ok(tipos_do_ctx_com(&panorama(raiz)?, !fechado))
 }
 
 /// `GLACIER_CHECK=dir` (o `glacier check`): roda o [`check`] e devolve o código
@@ -1117,7 +1154,8 @@ pub fn check_from_env() -> Option<i32> {
         } else {
             PathBuf::from(destino)
         };
-        match tipos(Path::new(&raiz)) {
+        let atual = std::fs::read_to_string(&caminho).unwrap_or_default();
+        match tipos_mantendo_contrato(Path::new(&raiz), &atual) {
             Ok(texto) if std::env::var(ENV_CHECK_TIPOS_CONFERE).is_ok_and(|v| v == "1") => {
                 let anterior = std::fs::read_to_string(&caminho).unwrap_or_default();
                 if anterior != texto {
@@ -1149,8 +1187,10 @@ pub fn check_from_env() -> Option<i32> {
                 // Dois `declare ctx` numa mesma árvore de sources é erro do
                 // luau-lsp: o preset declara um em `glacier.d.luau`.
                 if let Some(irmao) = caminho.parent().map(|d| d.join("glacier.d.luau")) {
+                    // A declaração de verdade, no começo da linha — não a menção
+                    // dela num comentário.
                     if std::fs::read_to_string(&irmao)
-                        .is_ok_and(|t| t.contains("declare ctx"))
+                        .is_ok_and(|t| t.lines().any(|l| l.trim_start().starts_with("declare ctx")))
                     {
                         println!(
                             "{}: tem um `declare ctx` — tire-o de lá, senão o editor vê dois",
@@ -2833,7 +2873,7 @@ text("b", if = @resposta == "true")"#;
             chaves,
             chamados: Default::default(),
             textos: Default::default(),
-            globais: ["contagem".to_string()].into_iter().collect(),
+            globais: ["contagem".to_string(), "c.can_remove".to_string()].into_iter().collect(),
             componentes: Default::default(),
             props_de_acao: Default::default(),
             donos: Default::default(),
@@ -2844,7 +2884,9 @@ text("b", if = @resposta == "true")"#;
         assert!(t.contains("declare ctx: {"), "{t}");
         assert!(t.contains("    ativo: boolean,"), "{t}");
         assert!(t.contains("    limite: number,"), "{t}");
-        assert!(t.contains("    servicos: table,"), "{t}");
+        assert!(t.contains("    servicos: { [any]: any },"), "{t}");
+        assert!(!t.contains(": table"), "{t}");
+        assert!(!t.contains("can_remove"), "campo de variável de `each` não é chave: {t}");
         assert!(t.contains("    titulo: string,"), "{t}");
         assert!(t.contains("    aberto: boolean,"), "{t}");
         assert!(t.contains("    toques: number,"), "{t}");
@@ -2852,6 +2894,10 @@ text("b", if = @resposta == "true")"#;
         assert!(t.contains("    contagem: any,"), "{t}");
         // A reserva está lá — tirar é o contrato fechado (e o que quebra o app).
         assert!(t.contains("    [string]: any,"), "{t}");
+        // Fechado: sem a reserva, e regerar um arquivo fechado o mantém fechado.
+        let f = tipos_do_ctx_com(&pan, false);
+        assert!(!f.contains("[string]: any,"), "{f}");
+        assert!(f.contains("    ativo: boolean,"), "{f}");
         // Estável: a mesma árvore dá o mesmo arquivo (CI pode exigir zero diff).
         assert_eq!(t, tipos_do_ctx(&pan));
         assert_eq!(t, tipos_do_ctx(&pan));
