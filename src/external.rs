@@ -168,13 +168,10 @@ mod tests {
     /// por defeito.
     #[test]
     fn canal_externo() {
-        // Antes de qualquer `sender()`, o daemon não deve registrar a
-        // subscription — quem não usa não paga o poll.
-        assert!(
-            !is_active(),
-            "o canal não pode existir antes de alguém pedir"
-        );
-
+        // "Não existe antes de alguém pedir" não dá para afirmar aqui: o processo
+        // de testes é um só, e outro teste (o `set_locale` do Luau, que avisa a
+        // janela pelo canal) pode tê-lo criado antes — dependia da ordem, e a CI
+        // achou a ordem ruim. O que vale sempre: depois de pedir, ele existe.
         let a = sender();
         assert!(is_active());
 
@@ -182,6 +179,11 @@ mod tests {
         // chamador mandaria para um receptor que ninguém drena e as ações
         // sumiriam sem erro nenhum.
         let b = sender();
+        // O que outro teste deixou na fila (o mesmo motivo do comentário acima).
+        {
+            let rx = RX.get().unwrap().lock().unwrap();
+            while rx.try_recv().is_ok() {}
+        }
 
         assert!(a.click("connect"));
         assert!(b.action("busca", "nginx"));
