@@ -973,6 +973,12 @@ fn item_layer<'b>(
 
     // Drag highlight: expõe se ESTE item é o que está sendo arrastado, para o
     // template poder estilizar a linha agarrada (ver `crate::DRAG_KEY_CONTEXT`).
+    // A identidade do item (`key = id`) para quem estiver dentro dele: um
+    // componente com `state` a usa no lugar da posição (Frente 2) — reordenar a
+    // lista leva o estado junto do item.
+    if let Some(key) = &this_key {
+        layer.set("__item_key".to_string(), key.clone());
+    }
     if let Some(key) = &this_key {
         let dragging = context.get(crate::DRAG_KEY_CONTEXT).as_deref() == Some(key.as_str());
         layer.set(format!("{var}.__dragging"), dragging.to_string());
@@ -2847,7 +2853,17 @@ fn eval_owned(
         // posição de cada `each` e de cada componente de fora) mais o nó do uso.
         // Estável entre reavaliações; muda se a lista for reordenada.
         let tem_estado = declaradas.is_some_and(|d| d.iter().any(|x| x.estado));
-        let instancia = tem_estado.then(|| format!("{:x}", mix(context.path, node.node_id)));
+        let instancia = tem_estado.then(|| {
+            // Dentro de um `each` com `key`, a identidade é o item (e o
+            // componente de fora), não a posição: reordenar leva o estado junto.
+            match context.get("__item_key") {
+                Some(k) => {
+                    let fora = context.get("__inst").map(|i| hash_str(&i)).unwrap_or(0);
+                    format!("{:x}", mix(mix(fora, node.node_id), hash_str(&k)))
+                }
+                None => format!("{:x}", mix(context.path, node.node_id)),
+            }
+        });
         let dono_da_instancia = instancia.as_ref().map(|i| format!("{name}@@{i}"));
         let mut assinatura_estado = 0u64;
 

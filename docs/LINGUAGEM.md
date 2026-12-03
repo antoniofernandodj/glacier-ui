@@ -163,9 +163,10 @@ nele; e no script, `ctx.aberto` de um handler disparado pela instância é o del
 inclusive depois de um `fetch`/`confirm` no meio do handler. Fora do componente a
 chave não existe (`@app.aberto` é outra coisa).
 
-Um `after`/`every` pedido pelo handler herda a instância. Limites: a identidade é a
-**posição** na árvore (reordenar uma lista leva o estado junto da posição, não do
-item), e o handler de um stream (`sse`/`websocket`) roda sem instância.
+Um `after`/`every` e um stream (`sse`/`websocket`) pedidos pelo handler herdam a
+instância. A identidade é a posição na árvore; dentro de um `each … (key = id)` é o
+**item** — reordenar a lista leva o estado junto dele. Sem `key`, o estado fica com a
+posição.
 
 ### Import local ao arquivo
 

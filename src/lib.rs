@@ -7141,6 +7141,42 @@ mod testes_estado_instancia {
         (textos, acoes, vinculos)
     }
 
+    static LISTA: &[(&str, &[u8])] = &[
+        (
+            "v/Linha.gv",
+            b"component {\n  props {\n    prop(name = nome, type = string)\n  }\n  state {\n    aberto = false,\n  }\n  column {\n    text(\"{@nome}:{@aberto}\")\n    toggle(::checked = @aberto)\n  }\n}",
+        ),
+        (
+            "v/lista.gv",
+            b"screen(title = \"t\") {\n  resources {\n    link(rel = import, href = \"Linha.gv\", as = Linha)\n  }\n  column {\n    each @itens as i (key = id) {\n      Linha(nome = @i.nome)\n    }\n  }\n}",
+        ),
+    ];
+
+    #[test]
+    fn com_key_o_estado_acompanha_o_item() {
+        let mut g = GlacierUI::new()
+            .with_asset_source(Arc::new(asset_source::EmbeddedAssets::new(LISTA)));
+        g.define_data("itens", r#"[{"id":"a","nome":"A"},{"id":"b","nome":"B"}]"#);
+        g.register_component("lista", "v/lista.gv").unwrap();
+        let ver = |g: &mut GlacierUI| {
+            let arvore = g.evaluated("lista").unwrap().clone();
+            let (mut t, mut v) = (Vec::new(), Vec::new());
+            anda(&arvore, &mut |n| match &n.kind {
+                NodeType::Text { content, .. } => t.push(content.clone()),
+                NodeType::Toggle { checked_var, .. } => v.push(checked_var.clone()),
+                _ => {}
+            });
+            (t, v)
+        };
+        let (_, v) = ver(&mut g);
+        // Abre o B.
+        g.define_data(&v[1], "true");
+        assert_eq!(ver(&mut g).0, vec!["A:false", "B:true"]);
+        // Inverte a lista: o B continua aberto, agora em cima.
+        g.define_data("itens", r#"[{"id":"b","nome":"B"},{"id":"a","nome":"A"}]"#);
+        assert_eq!(ver(&mut g).0, vec!["B:true", "A:false"]);
+    }
+
     #[test]
     fn duas_instancias_nao_se_veem() {
         let mut g = GlacierUI::new()

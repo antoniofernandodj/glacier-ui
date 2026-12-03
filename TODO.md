@@ -416,8 +416,8 @@ em janela e corrigido até carregar limpo. Os 12 vermelhos estão listados em
 
 **Pendências por frente (o que sobrou, com o motivo):**
 
-- *Frente 2* — feito (2026-11-30), e o `after`/`every` herda a instância. Sobra:
-  identidade por `key` em vez de posição; handler de stream sem instância.
+- *Frente 2* — feito: estado por instância (2026-11-30); `after`/`every`/stream herdam
+  a instância e, num `each` com `key`, a identidade é o item (2026-12-02).
 - *Frente 3* — `slot` não atravessa componente aninhado (sem `forward`, sem o erro
   de montagem); slot preenchido que o componente não declarar ainda não é erro.
 - *Frente 5* — feito (2026-11-30): `keyed_column` e `:hover` em ancestral.

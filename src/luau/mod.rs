@@ -152,6 +152,9 @@ pub struct LuauComponent {
     /// O `after` pedido por uma corrotina de instância: o disparo herda a
     /// instância (e um `every`, que se reagenda por `after`, também).
     timer_instancia: RefCell<HashMap<u64, String>>,
+    /// O mesmo para um stream (`sse`/`websocket`) aberto por uma instância: cada
+    /// evento roda com o estado dela.
+    stream_instancia: RefCell<HashMap<u64, String>>,
     /// Streams de vida longa abertos (`sse`/`websocket`), por `id`: os handlers
     /// Lua registrados (`on_message`, …) que o motor chama a cada evento.
     streams: RefCell<HashMap<u64, StreamRegistration>>,
@@ -428,6 +431,7 @@ impl LuauComponent {
             estado: RefCell::new(Vec::new()),
             instancias: RefCell::new(Vec::new()),
             timer_instancia: RefCell::new(HashMap::default()),
+            stream_instancia: RefCell::new(HashMap::default()),
             streams: RefCell::new(HashMap::default()),
             timers: RefCell::new(HashMap::default()),
             progress_handlers: RefCell::new(HashMap::default()),
@@ -1083,6 +1087,9 @@ impl LuauComponent {
             if req.get::<bool>("__glacier_stream_open").unwrap_or(false) {
                 let id = self.alloc_id();
                 self.register_stream(id, &req, ctx)?;
+                if let Some(i) = self.instancia_de(&thread) {
+                    self.stream_instancia.borrow_mut().insert(id, i);
+                }
                 // Retoma devolvendo o id como handle e segue no mesmo turno.
                 args = MultiValue::from_iter([Value::Integer(id as i64)]);
                 continue;
@@ -1394,14 +1401,19 @@ impl LuauComponent {
                 None => None,
             }
         };
+        let inst = self.stream_instancia.borrow().get(&id).cloned();
         if kind == StreamEventKind::Closed {
             self.streams.borrow_mut().remove(&id);
+            self.stream_instancia.borrow_mut().remove(&id);
         }
         let Some(func) = func else { return Ok(()) };
 
         self.sync_to_luau(ctx)?;
         self.luau.globals().set("value", data)?;
         let thread = self.luau.create_thread(func)?;
+        if let Some(i) = inst {
+            self.instancias.borrow_mut().push((thread.clone(), i));
+        }
         let args = MultiValue::from_iter([Value::String(self.luau.create_string(data)?)]);
         self.drive(thread, args, ctx)
     }
