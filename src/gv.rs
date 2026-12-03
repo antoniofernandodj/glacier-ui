@@ -316,6 +316,9 @@ struct Parser {
     /// (`:disabled = @a && @b`, Frente 10): são escolha de quem escreveu, e o
     /// `check_bindings` não pode pedir o `:` de ligação neles.
     uma_via: Vec<String>,
+    /// `(linha, atributo)` das ações escritas na forma de chamada — o aviso de
+    /// ação nua olha o valor interno, que num embutido perde os parênteses.
+    chamadas: Vec<(u32, String)>,
 }
 
 /// O que pode vir dentro de um bloco: um filho — ou uma cadeia
@@ -333,6 +336,7 @@ impl Parser {
             open: Vec::new(),
             literal: false,
             avisos: Vec::new(),
+            chamadas: Vec::new(),
             for_each_gerado: Vec::new(),
             uma_via: Vec::new(),
         }
@@ -796,13 +800,40 @@ impl Parser {
                     }
                     continue;
                 }
+                // `:value = @k` num atributo de VÍNCULO (`popover(:value = @chave_do_popover)`):
+                // o widget recebe um nome de chave, então uma via não faz sentido — é
+                // o vínculo à chave cujo NOME está em `k` (nome dinâmico), como antes
+                // da 0.170. Sem isto o widget procurava uma chave chamada pelo valor.
+                if self.peek() == Some('@') && crate::bindings::is_binding(tag, &name) {
+                    let m = self.mark();
+                    let raw = self.expression_source(&[',', ')'])?;
+                    let r = raw.trim();
+                    if crate::expr::eh_caminho(r) && r.starts_with('@') {
+                        attrs.push(Attr { name: format!(":{name}"), value: format!("{{{}}}", &r[1..]), line });
+                        self.skip_ws()?;
+                        if self.peek() == Some(',') {
+                            self.bump();
+                        }
+                        continue;
+                    }
+                    self.reset(m);
+                }
                 let nu = matches!(self.peek(), Some(c) if c.is_alphabetic() || c == '_');
                 if nu {
                     let m = self.mark();
                     let cru = self.value()?;
-                    if crate::expr::eh_caminho(&cru) && !self.starts_with("(") {
-                        // O `:for_each = x` tem aviso próprio (vira `each = @x as v`).
-                        if name != "for_each" { self.avisos.push((
+                    // `:value = campo_@v.idx` — o nome da chave montado com um pedaço
+                    // do item (`campo_{v.idx}` depois de interpolado). Continua sendo a
+                    // ligação antiga, como era antes da 0.170.
+                    let sem_buracos = regex::Regex::new(r"\{[\w.]+\}")
+                        .map(|r| r.replace_all(&cru, "x").into_owned())
+                        .unwrap_or_default();
+                    let caminho = crate::expr::eh_caminho(&cru)
+                        || (cru.contains('{') && crate::expr::eh_caminho(&sem_buracos));
+                    if caminho && !self.starts_with("(") {
+                        // O `:for_each = x` tem aviso próprio (vira `each = @x as v`); o
+                        // nome montado com o item (`campo_{v.idx}`) não tem forma nova.
+                        if name != "for_each" && !cru.contains('{') { self.avisos.push((
                             line,
                             "ligacao-nu",
                             "`:attr = nome` está depreciado — o vínculo nos dois sentidos é `::attr = @nome`, e uma via é `:attr = @nome`",
@@ -856,6 +887,9 @@ impl Parser {
                 continue;
             }
             let value = if let Some(v) = self.action_call(&name)? {
+                // Escrita na forma de chamada (`tray.open()`), mesmo que o valor
+                // interno tenha virado `tray:open`: não é ação nua.
+                self.chamadas.push((line, name.clone()));
                 v
             } else {
                 match self.expression_value(&name, tag)? {
@@ -1055,9 +1089,11 @@ impl Parser {
         // mesma coisa escrita de outro jeito — `glacier fmt --migrate` troca todos
         // por `nome()`, e numa `feat!` o nome nu passa a ser erro de parse.
         for a in &node.attrs {
-            if a.name.starts_with("on_") {
+            if a.name.starts_with("on_") && !self.chamadas.contains(&(a.line, a.name.clone())) {
                 let v = a.value.trim();
-                if !v.is_empty() && !v.contains('(') && !v.starts_with('{') {
+                // `Dono::acao` (`app:drawer::toggle:menu`) é um endereço de ação de
+                // um componente, não um handler de script: não tem forma de chamada.
+                if !v.is_empty() && !v.contains('(') && !v.starts_with('{') && !v.contains("::") {
                     self.avisos.push((
                         a.line,
                         "acao-nua",
@@ -1886,13 +1922,13 @@ fn tem_padrao_barra(v: &str) -> bool {
 
 /// As diretivas cujo valor É uma expressão sem precisar do `:` (Frente 10): o
 /// `if`/`each` de bloco já são expressão, e a forma curta num nó segue igual.
-const DIRECTIVAS_DE_EXPRESSAO: &[&str] =
+pub(crate) const DIRECTIVAS_DE_EXPRESSAO: &[&str] =
     &["if", "else_if", "else-if", "each", "key", "unless", "when"];
 
 /// Os atributos que aceitam `[…]` no lugar do texto separado por espaço
 /// (Frente 10 do `TODO.md`): os pares de tamanho e a lista de classes, que é o
 /// caso mais escrito. O `class` não está aqui porque já é tratado por nome.
-const LISTAS_DE_PALAVRAS: &[&str] = &[
+pub(crate) const LISTAS_DE_PALAVRAS: &[&str] = &[
     "size",
     "min_size",
     "max_size",
@@ -2184,7 +2220,7 @@ fn tag_inline(tag: &str) -> bool {
 /// `placeholder`…) ficam de fora de propósito: lá "o texto" é ambíguo, e
 /// `nome = valor` diz qual. O `button` (e o `choice` do `actions` de um `dialog`) entra com `text` (o rótulo);
 /// os builtins `kbd` e `alert` entram com `keys` e `title`.
-fn posicional(tag: &str) -> Option<&'static str> {
+pub(crate) fn posicional(tag: &str) -> Option<&'static str> {
     let t = tag.to_ascii_lowercase();
     if matches!(t.as_str(), "button" | "choice") {
         return Some("text");
@@ -2331,6 +2367,24 @@ mod tests {
     }
 
     #[test]
+    fn vinculo_com_nome_dinamico_continua_vinculo() {
+        // O nome da chave vem de uma prop: `popover(:value = @k)` liga à chave cujo
+        // nome está em `k` — não é uma via.
+        let x = d("popover(:value = @chave_do_popover) { text(\"x\") }");
+        assert!(x.contains(r#":value="{chave_do_popover}""#), "{x}");
+        // Num atributo que não é vínculo, `:attr = @x` segue sendo uma via.
+        let y = d("progressbar(:max = @total)");
+        assert!(!y.contains(":max"), "{y}");
+    }
+
+    #[test]
+    fn ligacao_antiga_com_nome_montado_continua_valendo() {
+        // O rustploy escreve assim, num `each`: a chave do campo leva o índice.
+        let x = d("input(:value = campo_@v.idx, on_change = field:campo_@v.idx)");
+        assert!(x.contains(r#":value="campo_{v.idx}""#), "{x}");
+    }
+
+    #[test]
     fn vinculo_ao_estado_aponta_para_a_instancia() {
         let x = d(r#"component(name = Cartao) {
   state { aberto = false }
@@ -2443,6 +2497,16 @@ mod tests {
         // A forma curta também é laço, e esconde a prop do componente.
         assert!(ach("item", 13).esconde.as_deref().is_some_and(|e| e.contains("prop `item`")), "{ns:?}");
         assert!(ach("livre", 14).esconde.is_none());
+    }
+
+    #[test]
+    fn embutido_na_forma_de_chamada_nao_e_acao_nua() {
+        let mut p = Parser::new("item(label = \"A\", on_click = tray.open())\nbutton(\"x\", on_click = window.resize(\"nw\"))");
+        p.file().unwrap();
+        assert!(!p.avisos.iter().any(|(_, f, _)| *f == "acao-nua"), "{:?}", p.avisos);
+        let mut q = Parser::new("item(label = \"A\", on_click = tray:open)");
+        q.file().unwrap();
+        assert!(q.avisos.iter().any(|(_, f, _)| *f == "acao-nua"), "a forma antiga continua avisada");
     }
 
     #[test]

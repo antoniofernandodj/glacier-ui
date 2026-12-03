@@ -426,7 +426,12 @@ pub fn acoes_com(src: &str, extras: &std::collections::HashSet<String>) -> Vec<A
             if !valido || (de_prop && nua) {
                 continue;
             }
-            let dono = v.split_once("::").map(|(d, _)| d.trim().to_string()).filter(|d| !d.is_empty());
+            // `app:drawer::toggle:menu`: o `app:` é o escape (a ação não é de quem a
+            // escreveu); o dono é o `drawer`.
+            let dono = v
+                .split_once("::")
+                .map(|(d, _)| d.trim().trim_start_matches("app:").to_string())
+                .filter(|d| !d.is_empty());
             out.push(Acao { attr, handler, args, linha: (n + 1) as u32, nua, dono });
         }
     }

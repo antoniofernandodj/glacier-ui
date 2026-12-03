@@ -88,7 +88,8 @@ fn styles_do_gv(src: &str) -> Vec<(u32, String)> {
 /// `{…}`, que são dinâmicas) e os de `class:nome = …`, com a linha.
 fn classes_usadas(src: &str) -> Vec<(String, u32)> {
     let mut out = Vec::new();
-    let attr = Regex::new(r#"\bclass\s*=\s*(?:"([^"]*)"|([^\s,)"]+))"#).unwrap();
+    // `class = [a, b]` é lida mais abaixo, item por item.
+    let attr = Regex::new(r#"\bclass\s*=\s*(?:"([^"]*)"|([^\s,)"\[]+))"#).unwrap();
     let cond = Regex::new(r"\bclass:([A-Za-z0-9_-]+)\s*=").unwrap();
     let chaves = Regex::new(r"\{[^}]*\}").unwrap();
     for c in attr.captures_iter(src) {
@@ -361,8 +362,24 @@ fn panorama(raiz: &Path) -> std::io::Result<Panorama> {
         // Um script de módulo (`utils.luau`) é chamado de dentro de outro Luau; o
         // aviso só vale onde a convenção do app põe handler de template.
         let de_handler = f.display().to_string().replace('\\', "/").contains("handler");
+        // Só o handler de verdade: função global declarada pelo nome. A função de
+        // módulo (`function M.load`, que `assinaturas` também guarda como `load`) e
+        // os ganchos de ciclo de vida (`init`, `on_error`…) não são chamados por
+        // `.gv` por natureza — avisar deles é ruído.
+        const CICLO_DE_VIDA: &[&str] =
+            &["init", "on_error", "on_broadcast", "on_close", "on_open", "on_resize", "on_message"];
+        let de_modulo: std::collections::HashSet<(String, u32)> = funcoes
+            .iter()
+            .filter_map(|f| {
+                let i = f.nome.rfind(['.', ':'])?;
+                Some((f.nome[i + 1..].to_string(), f.linha))
+            })
+            .collect();
         for fu in &funcoes {
-            if de_handler {
+            let so_luau = fu.nome.contains(['.', ':'])
+                || de_modulo.contains(&(fu.nome.clone(), fu.linha))
+                || CICLO_DE_VIDA.contains(&fu.nome.as_str());
+            if de_handler && !so_luau {
                 p.nunca_chamados.push((
                     f.display().to_string(),
                     fu.nome.clone(),
@@ -431,6 +448,10 @@ fn panorama(raiz: &Path) -> std::io::Result<Panorama> {
     p.componentes.remove("");
     p.donos.extend(p.componentes.iter().cloned());
     p.donos.insert("app".to_string());
+    // Um builtin com comportamento é dono legítimo (`app:drawer::toggle:menu`).
+    for c in crate::builtins::builtin_aliases() {
+        p.donos.insert(c.name().to_string());
+    }
     // Agora que as props de ação da árvore são conhecidas: o handler passado a um
     // componente (`Cartao(abrir = abrir_detalhe())`) é chamado, sim.
     if !p.props_de_acao.is_empty() {
@@ -468,6 +489,8 @@ fn nome_de_arquivo(stem: &str) -> String {
 fn verificar_handlers(gvs: &[PathBuf], pan: &Panorama) -> Vec<Achado> {
     use crate::handlers as h;
     let mut out = Vec::new();
+    let builtins: std::collections::HashSet<String> =
+        crate::builtins::builtin_aliases().iter().map(|c| c.name().to_string()).collect();
     for p in gvs {
         let nome = p.display().to_string();
         let Ok(src) = std::fs::read_to_string(p) else { continue };
@@ -482,6 +505,11 @@ fn verificar_handlers(gvs: &[PathBuf], pan: &Panorama) -> Vec<Achado> {
                 continue;
             }
             let linha = a.linha;
+            // Dono que é builtin (`drawer::toggle:menu`): a ação é dele, tratada em
+            // Rust — não há handler de script para conferir.
+            if a.dono.as_deref().is_some_and(|d| builtins.contains(d)) {
+                continue;
+            }
             if let Some(d) = &a.dono
                 && !pan.donos.contains(d)
             {
@@ -1318,7 +1346,7 @@ pub fn migrar_gv(src: &str) -> (String, usize) {
         .into_owned();
 
     // 5. `on_x = handler:arg` → `on_x = handler(arg)` (fora os do motor).
-    let re = Regex::new(r#"(on_\w+\s*=\s*)([A-Za-z_]\w*):(@[\w.]+|[\w.-]+)(\s*[,)\n])"#).unwrap();
+    let re = Regex::new(r#"(\bon_\w+\s*=\s*)([A-Za-z_]\w*):(@[\w.]+|[\w.-]+)(\s*[,)\n])"#).unwrap();
     s = re
         .replace_all(&s, |c: &regex::Captures| {
             if ACOES_DO_MOTOR.contains(&&c[2]) {
@@ -1332,7 +1360,7 @@ pub fn migrar_gv(src: &str) -> (String, usize) {
     // 6. A mesma coisa entre aspas: `on_x = "remover:{c.id}"` → `remover(@c.id)`,
     //    `on_x = "ir:home"` → `ir("home")`. Só o sufixo de UMA interpolação
     //    inteira ou de uma palavra: `"f:a-{x}"` (texto montado) fica como está.
-    let re = Regex::new(r#"(on_\w+\s*=\s*)"([A-Za-z_]\w*):(?:\{([A-Za-z_][\w.]*)\}|([\w.-]+))""#).unwrap();
+    let re = Regex::new(r#"(\bon_\w+\s*=\s*)"([A-Za-z_]\w*):(?:\{([A-Za-z_][\w.]*)\}|([\w.-]+))""#).unwrap();
     s = re
         .replace_all(&s, |c: &regex::Captures| {
             if ACOES_DO_MOTOR.contains(&&c[2]) {
@@ -1360,12 +1388,14 @@ pub fn migrar_gv_com(src: &str, bools: Option<&std::collections::HashSet<String>
     // 7. Frente 6: ação é sempre chamada. `on_x = nome` → `nome()`; os embutidos
     //    vão à forma de chamada deles (`window:minimize` → `window.minimize()`,
     //    `field:nome` → `field("nome")`).
-    let re_nua = Regex::new(r"(on_\w+\s*=\s*)([A-Za-z_][A-Za-z0-9_.:]*)(\s*[,)\n])").unwrap();
+    let re_nua = Regex::new(r"(\bon_\w+\s*=\s*)([A-Za-z_][A-Za-z0-9_.:@]*)(\s*[,)\n])").unwrap();
     s = re_nua
         .replace_all(&s, |c: &regex::Captures| {
             let nome = &c[2];
             let nova = if nome.contains(':') {
                 acao_de_chamada(nome)
+            } else if nome.contains('@') {
+                None
             } else if ACOES_DO_MOTOR.contains(&nome.split(['.', ':']).next().unwrap_or(nome)) {
                 None
             } else {
@@ -1439,16 +1469,6 @@ pub fn migrar_gv_com(src: &str, bools: Option<&std::collections::HashSet<String>
         })
         .into_owned();
 
-    // 12. Frente 2/10: o vínculo de duas vias. `:value = nome` era a ligação pelo
-    //     nome; a forma é `::value = @nome`.
-    let re = Regex::new(r"(?m)([\s(,]):(value|checked|items|selected|open|page|step)\s*=\s*([A-Za-z_][\w.\-]*)").unwrap();
-    s = re
-        .replace_all(&s, |c: &regex::Captures| {
-            n += 1;
-            format!("{}::{} = @{}", &c[1], &c[2], &c[3])
-        })
-        .into_owned();
-
     // 13. Frente 10: par numérico como lista.
     let re = Regex::new(r#"(?m)([\s(,])(size|min_size|max_size|fixed_size)\s*=\s*"(\d+)\s+(\d+)""#)
         .unwrap();
@@ -1459,18 +1479,71 @@ pub fn migrar_gv_com(src: &str, bools: Option<&std::collections::HashSet<String>
         })
         .into_owned();
 
-    // 14. Frente 10: atributo com expressão sem `:` ganha o `:` de uma via.
-    let (novo, k) = colonar_expressoes(&s);
+    // 12/14. Frente 10, ciente da tag: o vínculo antigo `:x = nome` vira `::x =
+    //     @nome` (o widget grava `x`) ou `:x = @nome` (uma via); o atributo com
+    //     expressão sem `:` ganha o `:`.
+    let (novo, k) = editar_chamadas(&s, sinais_da_frente_10);
     s = novo;
     n += k;
 
     // 15. Frente 2/9: o trio de campo (`form_control` + `:value` + `on_change =
     //     field:x`) vira o vínculo só.
-    let (novo, k) = editar_chamadas(&s, colapsa_trio);
+    let (novo, k) = editar_chamadas(&s, |_, a| colapsa_trio(a));
     s = novo;
     n += k;
 
     (s, n)
+}
+
+/// Os sinais da Frente 10 numa chamada — o que o parser avisa, reescrito:
+/// - `:x = nome` (o vínculo antigo, pelo nome) → `::x = @nome` quando o widget
+///   grava `x` (`bindings::is_binding`), senão `:x = @nome`. Um nome montado
+///   (`campo_@v.idx`) fica: não tem forma nova;
+/// - `x = expr` (função da linguagem, `!`, `(`, `[`, ou `@` composto) → `:x = expr`,
+///   fora das diretivas, do conteúdo posicional e das listas de palavras.
+fn sinais_da_frente_10(tag: &str, attrs: &[AttrDeChamada]) -> Edicao {
+    let mut trocas = Vec::new();
+    for (i, a) in attrs.iter().enumerate() {
+        let nome = a.nome.as_str();
+        if nome.is_empty() || nome.starts_with("on_") || nome.starts_with("::") {
+            continue;
+        }
+        let v = a.valor.trim();
+        if let Some(x) = nome.strip_prefix(':') {
+            if x.starts_with("class") || x == "for_each" || v.is_empty() {
+                continue;
+            }
+            let nome_nu = v.chars().next().is_some_and(|c| c.is_alphabetic() || c == '_')
+                && v.chars().all(|c| c.is_alphanumeric() || matches!(c, '_' | '.' | '-'));
+            if !nome_nu || v == "true" || v == "false" || v == "null" {
+                continue;
+            }
+            let novo = if crate::bindings::is_binding(tag, x) {
+                format!("::{x} = @{v}")
+            } else {
+                format!(":{x} = @{v}")
+            };
+            trocas.push((i, novo));
+            continue;
+        }
+        if crate::gv::DIRECTIVAS_DE_EXPRESSAO.contains(&nome)
+            || crate::gv::posicional(tag) == Some(nome)
+            || crate::gv::LISTAS_DE_PALAVRAS.contains(&nome)
+            || nome == "class"
+        {
+            continue;
+        }
+        let funcao = crate::expr::FUNCOES
+            .iter()
+            .any(|f| v.strip_prefix(f).is_some_and(|r| r.starts_with('(')));
+        let expressao = (funcao || v.starts_with(['@', '!', '(', '[']))
+            && !(crate::expr::eh_caminho(v) || v.starts_with("@{"))
+            && crate::expr::parse(v).is_ok();
+        if expressao {
+            trocas.push((i, format!(":{nome} = {v}")));
+        }
+    }
+    (Vec::new(), trocas)
 }
 
 /// Um atributo de uma chamada `tag(…)`: onde está no texto e o que diz.
@@ -1489,7 +1562,7 @@ type Edicao = (Vec<usize>, Vec<(usize, String)>);
 /// Percorre cada `tag(…)` do `.gv` (strings, `"""` e comentários de fora) e
 /// aplica `f` à lista de atributos dela. As edições são por intervalo de texto:
 /// o que a função não toca sai como estava, inclusive a quebra de linha.
-fn editar_chamadas(src: &str, f: impl Fn(&[AttrDeChamada]) -> Edicao) -> (String, usize) {
+fn editar_chamadas(src: &str, f: impl Fn(&str, &[AttrDeChamada]) -> Edicao) -> (String, usize) {
     let cs: Vec<char> = src.chars().collect();
     // (início, fim) em índices de char; trocadas no fim, de trás para a frente.
     let mut trocas: Vec<(usize, usize, String)> = Vec::new();
@@ -1545,7 +1618,15 @@ fn editar_chamadas(src: &str, f: impl Fn(&[AttrDeChamada]) -> Edicao) -> (String
                         };
                         attrs.push(AttrDeChamada { ini, fim, nome, valor });
                     }
-                    let (apagar, novos) = f(&attrs);
+                    // A tag: o nome colado antes do `(`.
+                    let tag: String = {
+                        let mut k = abre;
+                        while k > 0 && (cs[k - 1].is_alphanumeric() || cs[k - 1] == '_') {
+                            k -= 1;
+                        }
+                        cs[k..abre].iter().collect()
+                    };
+                    let (apagar, novos) = f(&tag, &attrs);
                     for (k, t) in novos {
                         trocas.push((attrs[k].ini, attrs[k].fim, t));
                     }
@@ -1609,7 +1690,11 @@ fn colapsa_trio(attrs: &[AttrDeChamada]) -> Edicao {
     let vinculo = attrs.iter().enumerate().find_map(|(i, a)| {
         let chave = match a.nome.as_str() {
             "::value" | "::checked" => a.valor.strip_prefix('@')?.to_string(),
-            ":value" | ":checked" if crate::expr::eh_caminho(&a.valor) || !a.valor.starts_with('@') => {
+            // Só um nome simples: `campo_@v.idx` (montado com o item) não tem forma nova.
+            ":value" | ":checked"
+                if !a.valor.contains(['@', '{', '"'])
+                    && a.valor.chars().all(|c| c.is_alphanumeric() || matches!(c, '_' | '.' | '-')) =>
+            {
                 a.valor.trim_start_matches('@').to_string()
             }
             _ => return None,
@@ -1642,7 +1727,24 @@ fn colapsa_trio(attrs: &[AttrDeChamada]) -> Edicao {
 /// Num app com `busy_buttons = true`, o `disabled = @busy_salvar` (ou
 /// `@__busy.salvar`) do botão cujo `on_click` é `salvar(…)` é o que o motor já
 /// faz: sai. Uma combinação (`@busy_salvar || !@valido`) fica — é a regra do app.
-fn tira_disabled_de_busy(attrs: &[AttrDeChamada]) -> Edicao {
+fn tira_disabled_de_busy(attrs: &[AttrDeChamada], submits: &std::collections::HashSet<String>) -> Edicao {
+    // Um `button(type = submit)` é ocupado pelo `on_submit` do `form` (Frente 4):
+    // vale qualquer handler de submit do arquivo.
+    let submit = attrs.iter().any(|a| a.nome == "type" && a.valor.trim_matches('"') == "submit");
+    if submit {
+        let apagar = attrs
+            .iter()
+            .position(|a| {
+                matches!(a.nome.as_str(), "disabled" | ":disabled")
+                    && submits.iter().any(|h| {
+                        let v = a.valor.trim_matches('"');
+                        v == format!("@busy_{h}") || v == format!("@__busy.{h}")
+                    })
+            })
+            .into_iter()
+            .collect();
+        return (apagar, Vec::new());
+    }
     let handler = attrs.iter().find(|a| a.nome == "on_click").map(|a| {
         let v = a.valor.trim_matches('"');
         v.split(['(', ':']).next().unwrap_or(v).rsplit("::").next().unwrap_or(v).trim().to_string()
@@ -1683,62 +1785,6 @@ fn acao_de_chamada(nome: &str) -> Option<String> {
     // Os de método (`window:resize:nw`, `tray:open`).
     let (metodo, args) = resto.split_first()?;
     Some(format!("{pre}.{metodo}({})", aspas(args)))
-}
-
-/// Os atributos que o `.gv` já trata como booleanos e que, com um `:`, dizem por
-/// escrito que são uma via (Frente 10).
-const ATRIBUITOS_DE_EXPRESSAO: &[&str] = &[
-    "disabled",
-    "hidden",
-    "busy",
-    "expanded",
-    "selected",
-    "visible",
-    "readonly",
-    "open",
-    "checked",
-    "ativo",
-];
-
-/// Troca `disabled = @a && @b` por `:disabled = @a && @b` — só quando o valor é
-/// mesmo uma expressão composta (nome nu e `@chave` sozinha não mudam de lado).
-fn colonar_expressoes(src: &str) -> (String, usize) {
-    let mut n = 0;
-    let mut out = String::with_capacity(src.len());
-    for linha in src.lines() {
-        let mut resto = linha.to_string();
-        for attr in ATRIBUITOS_DE_EXPRESSAO {
-            let marca = format!("{attr} = ");
-            let Some(i) = resto.find(&marca) else { continue };
-            let antes = &resto[..i];
-            if antes.contains('"') && !antes.matches('"').count().is_multiple_of(2) {
-                continue; // dentro de um texto
-            }
-            let ini = i + marca.len();
-            let cs: Vec<char> = resto[ini..].chars().collect();
-            let fim = crate::handlers::fim_do_valor(&cs);
-            let valor: String = cs[..fim].iter().collect();
-            let v = valor.trim();
-            let composto = (v.starts_with('@') || v.starts_with('!'))
-                && (v.contains("&&")
-                    || v.contains("||")
-                    || v.contains("??")
-                    || v.contains(" ? ")
-                    || v.contains(" in ")
-                    || v.contains(" is ")
-                    || v.contains("==")
-                    || v.contains("!="));
-            if !composto || antes.trim_end().ends_with(':') {
-                continue;
-            }
-            resto.replace_range(i..ini, &format!(":{attr} = "));
-            n += 1;
-            break;
-        }
-        out.push_str(&resto);
-        out.push('\n');
-    }
-    (out, n)
 }
 
 /// [`migrar_gv`] aplicado só aos blocos ` ```gv ` de um Markdown — a
@@ -2099,6 +2145,15 @@ fn quebra_atributos(linha: &str) -> Option<String> {
         i += 1;
     }
     let (abre, fecha) = (abre?, fecha?);
+    // Só a chamada de uma TAG (o primeiro nome da linha) se abre: `t(…)`, `len(…)`
+    // e afins são expressão, e uma vírgula final dentro de expressão é erro.
+    let cabeca_nome: String = cs[..abre].iter().collect::<String>().trim().to_string();
+    if cabeca_nome.is_empty()
+        || !cabeca_nome.chars().all(|c| c.is_alphanumeric() || c == '_' || c == '.')
+        || crate::expr::FUNCOES.contains(&cabeca_nome.as_str())
+    {
+        return None;
+    }
     let mut args = Vec::new();
     let mut ini = abre + 1;
     for v in virgulas.into_iter().chain(std::iter::once(fecha)) {
@@ -2191,16 +2246,17 @@ pub fn fmt(raiz: &Path, migrar: bool, cor: bool, seco: bool) -> std::io::Result<
         .as_ref()
         .map(|p| verificar_verdade(&gvs.iter().map(|(p, _)| p.clone()).collect::<Vec<_>>(), p))
         .unwrap_or_default();
-    let tem_risco = |nome: &str| riscos.iter().any(|a| a.arquivo == nome);
     // Frente 11: o import é local ao arquivo — o `--migrate` acrescenta os que o
     // registro global cobria em silêncio.
     let faltam = if migrar { imports_faltando(&gvs, raiz) } else { Default::default() };
     let globais = if migrar { marca_styles_globais(&gvs) } else { Default::default() };
-    let ocupado_do_motor = gvs.iter().any(|(_, s)| {
-        s.trim_start().starts_with("app") && Regex::new(r"busy_buttons\s*=\s*true").unwrap().is_match(s)
+    // O `busy_buttons` é do `app(...)` — que pode vir depois de um comentário de
+    // cabeçalho; nenhum outro `.gv` o declara.
+    let ocupado_do_motor = gvs.iter().any(|(p, s)| {
+        p.file_name().is_some_and(|n| n == "app.gv")
+            && Regex::new(r"(?m)^[^/\n]*busy_buttons\s*=\s*true").unwrap().is_match(s)
     });
     for (p, src) in &gvs {
-        let nome = p.display().to_string();
         let base = globais.get(p).unwrap_or(src);
         let (mut novo, mut k) = formatar_gv(base, migrar, Some(&bools));
         if globais.contains_key(p) {
@@ -2208,7 +2264,12 @@ pub fn fmt(raiz: &Path, migrar: bool, cor: bool, seco: bool) -> std::io::Result<
         }
         // Frente 4/9: com o botão ocupado do motor ligado, a trava à mão sai.
         if migrar && ocupado_do_motor {
-            let (b, kb) = editar_chamadas(&novo, tira_disabled_de_busy);
+            let submits: std::collections::HashSet<String> = Regex::new(r"on_submit\s*=\s*\x22?([A-Za-z_]\w*)")
+                .unwrap()
+                .captures_iter(&novo)
+                .map(|c| c[1].to_string())
+                .collect();
+            let (b, kb) = editar_chamadas(&novo, |_, a| tira_disabled_de_busy(a, &submits));
             novo = b;
             k += kb;
         }
@@ -2219,7 +2280,9 @@ pub fn fmt(raiz: &Path, migrar: bool, cor: bool, seco: bool) -> std::io::Result<
         if migrar
             && novo.trim_start().starts_with("app(")
             && !novo.contains("truthy")
-            && !tem_risco(&nome)
+            // A regra nova vale para o app inteiro: só com a ÁRVORE sem risco
+            // (Frente 1), não só o `app.gv`.
+            && riscos.is_empty()
             && k > 0
         {
             novo = novo.replacen("app(", "app(\n  truthy = typed,", 1);
@@ -2578,6 +2641,36 @@ text("b", if = @resposta == "true")"#;
     }
 
     #[test]
+    fn sinais_da_frente_10_pela_tag() {
+        let (s, _) = m("select(:options = opcoes, :value = escolhido)\n");
+        assert!(s.contains(":options = @opcoes"), "{s}");
+        assert!(s.contains("::value = @escolhido"), "{s}");
+        // Nome montado com o item: não tem forma nova, fica.
+        let (s, _) = m("input(:value = campo_@v.idx)\n");
+        assert!(s.contains(":value = campo_@v.idx"), "{s}");
+        assert!(!s.contains("::"), "{s}");
+        // Função da linguagem num atributo ganha o `:`; no conteúdo posicional, não.
+        let (s, _) = m("button(t(\"a\"), tooltip = t(\"b\"), title = @x)\n");
+        assert!(s.contains(":tooltip = t(\"b\")"), "{s}");
+        assert!(s.starts_with("button(t(\"a\")"), "{s}");
+        assert!(s.contains("title = @x"), "a chave simples é valor comum: {s}");
+        assert_eq!(m(&s).1, 0, "idempotente");
+    }
+
+    #[test]
+    fn migrate_nao_confunde_on_dentro_de_outro_nome() {
+        let src = "text(t(\"x\", daemon_version = daemon_version, migration_status = migration_status))\n";
+        let (s, _) = m(src);
+        assert_eq!(s, src, "nenhuma ação aqui");
+    }
+
+    #[test]
+    fn quebra_nao_abre_funcao_de_expressao() {
+        let l = format!("        t(\"{}\", a = b, c = d),", "x".repeat(90));
+        assert_eq!(quebrar_linhas_longas(&l), l);
+    }
+
+    #[test]
     fn style_usado_por_outro_arquivo_vira_global() {
         let q = "\"\"\"";
         let a = format!("screen {{\n  style {q}\n    .cartao {{ padding: 4; }}\n  {q}\n  style {q}\n    .so-aqui {{ padding: 1; }}\n  {q}\n  text(\"x\", class = so-aqui)\n}}\n");
@@ -2605,6 +2698,11 @@ text("b", if = @resposta == "true")"#;
         let (s, _) = m("textinput(\n  ::value = @a,\n  on_change = field(\"a\"),\n)\n");
         assert!(!s.contains("on_change"), "{s}");
         assert!(s.contains("::value = @a,"), "{s}");
+        // Nome montado com o item: fica na forma antiga (não há `::` para ele).
+        let (s, _) = m("input(:value = campo_@v.idx, on_change = field:campo_@v.idx)");
+        assert!(!s.contains("::value"), "{s}");
+        // E o `field:` montado vai à forma de chamada, que interpola o `@`.
+        assert!(s.contains("on_change = field(\"campo_@v.idx\")"), "{s}");
         // Chave diferente não é trio.
         let (s, _) = m("textinput(::value = @a, on_change = field(\"b\"))");
         assert!(s.contains("on_change"), "{s}");
@@ -2615,8 +2713,16 @@ text("b", if = @resposta == "true")"#;
     #[test]
     fn disabled_de_busy_sai_do_botao_do_proprio_handler() {
         let src = "button(\"S\", on_click = salvar(), disabled = @busy_salvar)\nbutton(\"T\", on_click = salvar(), disabled = @busy_salvar || !@ok)\nbutton(\"U\", on_click = outro(), disabled = @busy_salvar)\n";
-        let (s, n) = editar_chamadas(src, tira_disabled_de_busy);
+        let nenhum = std::collections::HashSet::new();
+        let (s, n) = editar_chamadas(src, |_, a| tira_disabled_de_busy(a, &nenhum));
         assert_eq!(n, 1, "{s}");
+        // O submit é ocupado pelo `on_submit` do form.
+        let submits: std::collections::HashSet<String> = ["criar".to_string()].into_iter().collect();
+        let (t, _) = editar_chamadas(
+            "form(on_submit = criar()) {\n  button(\"C\", type = submit, disabled = @busy_criar)\n}\n",
+            |_, a| tira_disabled_de_busy(a, &submits),
+        );
+        assert!(t.contains("button(\"C\", type = submit)"), "{t}");
         assert!(s.starts_with("button(\"S\", on_click = salvar())\n"), "{s}");
         assert!(s.contains("@busy_salvar || !@ok"), "{s}");
         assert!(s.contains("on_click = outro(), disabled = @busy_salvar"), "{s}");
