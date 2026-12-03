@@ -17,7 +17,7 @@ component {
     column(class = demos) {
       column(class = demo) {
         text(class = rotulo, content = "tabbar — só a barra")
-        tabbar(:value = nv_aba, active = @nv_aba, :items = nv_abas)
+        tabbar(::value = @nv_aba, active = @nv_aba, ::items = @nv_abas)
         text(class = nota, content = "nv_aba = @nv_aba")
       }
 
@@ -28,7 +28,7 @@ component {
         )
 
         tabs(
-          :value = nv_aba2, active = @nv_aba2, :items = nv_abas,
+          ::value = @nv_aba2, active = @nv_aba2, ::items = @nv_abas,
           page_spacing = 14,
         ) {
           template(slot = geral) {
@@ -55,8 +55,8 @@ component {
         )
 
         row(class = linha) {
-          button(class = btn, text = Resumo, on_click = def:nv_painel:resumo)
-          button(class = btn, text = Detalhe, on_click = def:nv_painel:detalhe)
+          button(class = btn, text = Resumo, on_click = def("nv_painel:resumo"))
+          button(class = btn, text = Detalhe, on_click = def("nv_painel:detalhe"))
         }
 
         stackview(active = @nv_painel) {
@@ -77,10 +77,10 @@ component {
         )
 
         wizard(
-          :value = nv_passo, active = @nv_passo, steps = "plano,dominio,revisao",
+          ::value = @nv_passo, active = @nv_passo, steps = "plano,dominio,revisao",
           titles = "Plano,Domínio,Revisão", valid = @nv_passo_valido,
-          on_finish = "dizer:wizard concluído",
-          on_cancel = "dizer:wizard cancelado",
+          on_finish = dizer("wizard concluído"),
+          on_cancel = dizer("wizard cancelado"),
         ) {
           template(slot = plano) {
             text(class = nota, content = "escolha um plano")
@@ -106,9 +106,9 @@ component {
         )
 
         wizardnav(
-          :value = nv_wn, steps = "dados,rede,revisao",
+          ::value = @nv_wn, steps = "dados,rede,revisao",
           titles = "Dados,Rede,Revisão",
-          valid = @nv_wn_valido, on_finish = "dizer:wizardnav concluído",
+          valid = @nv_wn_valido, on_finish = dizer("wizardnav concluído"),
         )
 
         text(
@@ -123,7 +123,7 @@ component {
           content = "swipeview — páginas deslizáveis (arraste na horizontal)",
         )
 
-        swipeview(:value = nv_pagina, threshold = 120, class = area) {
+        swipeview(::value = @nv_pagina, threshold = 120, class = area) {
           column(class = coluna) {
             text(class = nota, content = "página 0 — arraste")
           }
@@ -156,14 +156,14 @@ component {
 
         row(class = area) {
           drawer(
-            :value = nv_gaveta, open = @nv_gaveta, size = 180,
+            ::value = @nv_gaveta, open = @nv_gaveta, size = 180,
             panel_class = gaveta,
           ) {
             text(class = nota, content = "item da gaveta")
             text(class = nota, content = "outro item")
           }
 
-          column(class = "coluna coluna_2") {
+          column(class = [coluna, coluna_2]) {
             text(
               class = nota,
               content = "conteúdo principal — encolhe quando a gaveta abre",

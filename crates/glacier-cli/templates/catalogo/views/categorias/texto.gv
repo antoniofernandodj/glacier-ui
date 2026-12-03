@@ -21,13 +21,11 @@ component {
 
         row(class = linha) {
           textinput(
-            class = campo_curto, :value = ti_nome, on_change = ti_nome,
-            placeholder = Nome,
+            class = campo_curto, ::value = @ti_nome, placeholder = Nome,
           )
 
           textinput(
-            class = campo_curto, :value = ti_senha, on_change = ti_senha,
-            placeholder = Senha, secure = true,
+            class = campo_curto, ::value = @ti_senha, placeholder = Senha, secure = true,
           )
         }
 
@@ -41,7 +39,7 @@ component {
         )
 
         textarea(
-          :value = ta_notas, on_change = ta_notas, placeholder = "Anotações…",
+          ::value = @ta_notas, placeholder = "Anotações…",
           height = 90,
         )
       }
@@ -53,8 +51,8 @@ component {
         )
 
         row(class = linha) {
-          maskedinput(class = campo_curto, :value = mi_cpf, mask = cpf)
-          maskedinput(class = campo_curto, :value = mi_tel, mask = telefone)
+          maskedinput(class = campo_curto, ::value = @mi_cpf, mask = cpf)
+          maskedinput(class = campo_curto, ::value = @mi_tel, mask = telefone)
         }
 
         text(class = nota, content = "mi_cpf (cru) = @mi_cpf")
@@ -70,9 +68,8 @@ component {
         )
 
         comboedit(
-          class = campo_curto, :options = ce_hosts, :value = ce_host,
-          placeholder = "https://…", on_change = ce_host,
-        )
+          class = campo_curto, ::options = @ce_hosts, ::value = @ce_host,
+          placeholder = "https://…", )
       }
 
       column(class = demo) {
@@ -82,7 +79,7 @@ component {
         )
 
         autocomplete(
-          class = campo_curto, :value = ac_cidade, :items = ac_cidades,
+          class = campo_curto, ::value = @ac_cidade, ::items = @ac_cidades,
           placeholder = "digite: sao, rio, bel…",
         )
       }
@@ -94,7 +91,7 @@ component {
         )
 
         shortcutinput(
-          :value = si_atalho, placeholder = "clique e pressione ctrl+s",
+          ::value = @si_atalho, placeholder = "clique e pressione ctrl+s",
         )
 
         text(class = nota, content = "si_atalho = @si_atalho")
@@ -110,11 +107,11 @@ component {
         )
 
         form(
-          name = cat_form, on_submit = fm_enviar, on_validation_error = fm_erro,
+          name = cat_form, on_submit = fm_enviar(), on_validation_error = fm_erro(),
           validate_on = submit, class = formulario,
         ) {
           textinput(
-            class = campo, form_control = fm_nome, :value = fm_nome,
+            class = campo, form_control = fm_nome, ::value = @fm_nome,
             placeholder = "Nome (≥ 3 letras)", rules = "required|minlen:3",
             msg = "informe ao menos 3 letras",
           )
@@ -122,14 +119,14 @@ component {
           text(class = erro, if = @erro_fm_nome, content = "@erro_fm_nome")
 
           maskedinput(
-            class = campo, form_control = fm_cpf, :value = fm_cpf, mask = cpf,
+            class = campo, form_control = fm_cpf, ::value = @fm_cpf, mask = cpf,
             rules = "required|digits:11", msg = "o CPF precisa de 11 dígitos",
           )
 
           text(class = erro, if = @erro_fm_cpf, content = "@erro_fm_cpf")
 
           spinbox(
-            form_control = fm_idade, :value = fm_idade, min = 0, max = 120,
+            form_control = fm_idade, ::value = @fm_idade, min = 0, max = 120,
             width = 110,
             rules = gte:18, msg = "precisa ser maior de idade",
           )
@@ -138,7 +135,7 @@ component {
 
           row(class = linha) {
             button(
-              type = reset, class = btn, text = Limpar, on_click = fm_limpar,
+              type = reset, class = btn, text = Limpar, on_click = fm_limpar(),
             )
             button(type = submit, class = btn_prim, text = Enviar)
           }

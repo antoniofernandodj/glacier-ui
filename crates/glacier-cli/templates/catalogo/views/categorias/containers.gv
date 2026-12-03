@@ -26,13 +26,12 @@ component {
           template(slot = actions) {
             toolbutton(
               icon = "↻", tooltip = Recarregar,
-              on_click = "dizer:groupbox action",
+              on_click = dizer("groupbox action"),
             )
           }
 
           checkbox(
-            label = "Usar proxy", :checked = ct_proxy, on_toggle = ct_proxy,
-          )
+            label = "Usar proxy", ::checked = @ct_proxy, )
         }
       }
 
@@ -68,7 +67,7 @@ component {
           class = rotulo,
         )
 
-        row(class = "linha linha_2") {
+        row(class = [linha, linha_2]) {
           button("à esquerda", class = btn, on_click = dizer("space"))
           space
           button("à direita", class = btn, on_click = dizer("space"))
@@ -83,7 +82,7 @@ component {
           class = rotulo,
         )
 
-        splitter(:sizes = ct_split, min = 100, handle = 6, class = area) {
+        splitter(::sizes = @ct_split, min = 100, handle = 6, class = area) {
           column(class = coluna) {
             text(class = nota, content = "painel A")
           }
@@ -174,7 +173,7 @@ component {
         button(
           "mostrar/esconder detalhes",
           class = btn,
-          on_click = ct_revelar
+          on_click = ct_revelar()
         )
 
         reveal(open = @ct_revela) {
@@ -233,8 +232,8 @@ component {
         )
 
         dock(
-          :mode = ct_mode, edge = left, :size = ct_size, :float_x = ct_fx,
-          :float_y = ct_fy,
+          ::mode = @ct_mode, edge = left, ::size = @ct_size, ::float_x = @ct_fx,
+          ::float_y = @ct_fy,
           title = Explorador, class = area,
         ) {
           column(class = coluna) {

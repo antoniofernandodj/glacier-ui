@@ -1,5 +1,5 @@
 screen(
-  title = "{{titulo}} — cadastro", size = "560 640", min_size = "420 520",
+  title = "{{titulo}} — cadastro", size = [560, 640], min_size = [420, 520],
 ) {
   resources {
     link(rel = theme, href = "views/styles/theme.json")
@@ -18,8 +18,8 @@ screen(
     }
 
     form(
-      name = cadastro, class = campos, on_submit = salvar,
-      on_validation_error = apontar, validate_on = submit,
+      name = cadastro, class = campos, on_submit = salvar(),
+      on_validation_error = apontar(), validate_on = submit,
     ) {
       column(class = grupo) {
         text(class = rotulo, content = "Nome")
@@ -70,7 +70,7 @@ screen(
           text(class = rotulo, content = "Idade")
 
           spinbox(
-            :value = f_idade, form_control = f_idade, min = 14, max = 90,
+            ::value = @f_idade, form_control = f_idade, min = 14, max = 90,
             width = 110,
             rules = gte:18, msg = "precisa ser maior de idade",
           )
@@ -95,7 +95,7 @@ screen(
         text(class = rotulo, content = "UF")
 
         select(
-          class = campo, :options = f_ufs, form_control = f_uf, rules = required,
+          class = campo, ::options = @f_ufs, form_control = f_uf, rules = required,
           msg = "escolha a UF",
         )
 
@@ -117,7 +117,7 @@ screen(
       row(class = acoes) {
         button(
           "Limpar",
-          type = reset, class = btn-limpar, on_click = limpar
+          type = reset, class = btn-limpar, on_click = limpar()
         )
         button("Salvar", type = submit, class = btn-salvar)
       }

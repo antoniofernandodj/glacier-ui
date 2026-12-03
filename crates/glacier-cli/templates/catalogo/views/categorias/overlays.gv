@@ -41,7 +41,7 @@ component {
 
           button(
             "modo ajuda",
-            class = btn, on_click = whatsthis:toggle,
+            class = btn, on_click = whatsthis("toggle"),
             whats_this = "Ligue o modo e paire sobre os controles: a ajuda fica no lugar do tooltip."
           )
         }
@@ -56,7 +56,7 @@ component {
         )
 
         row(class = linha) {
-          popover(:value = ov_menu, placement = bottom, align = start) {
+          popover(::value = @ov_menu, placement = bottom, align = start) {
             button("Conta ▾", slot = anchor, class = btn)
 
             column(class = painel) {
@@ -111,7 +111,7 @@ component {
           button(
             "alternar o ponto",
             class = btn,
-            on_click = ov_alternar_notif
+            on_click = ov_alternar_notif()
           )
         }
       }
@@ -128,13 +128,13 @@ component {
         button(
           "mostrar/esconder a splash",
           class = btn,
-          on_click = ov_alternar_splash
+          on_click = ov_alternar_splash()
         )
 
         splashscreen(
           show = @ov_splash, width = fill, height = 170, background = #181825,
         ) {
-          column(class = "coluna coluna_2") {
+          column(class = [coluna, coluna_2]) {
             text(class = nota, content = "conteúdo real do app, por baixo")
           }
 
@@ -154,7 +154,7 @@ component {
         )
 
         rubberband(
-          items = ov_caixas, :selection = ov_marcados, class = arena,
+          items = ov_caixas, ::selection = @ov_marcados, class = arena,
           height = 160,
         )
 
@@ -173,7 +173,7 @@ component {
           ) {
             row(class = linha) {
               text(
-                class = "arrasta texto", drag_handle = true,
+                class = [arrasta, texto], drag_handle = true,
                 content = "⋮⋮",
               )
               text(class = nota, content = "@t.nome")
@@ -184,13 +184,13 @@ component {
 
       text(
         """
-          Há um shortcut(key = ctrl+j, on_press = "dizer:ctrl+j") ativo nesta tela —
+          Há um shortcut(key = ctrl+j, on_press = dizer("ctrl+j")) ativo nesta tela —
           sem modificador ele não roubaria a tecla de um campo focado.
         """,
         class = nota,
       )
 
-      shortcut(key = ctrl+j, on_press = "dizer:atalho ctrl+j")
+      shortcut(key = ctrl+j, on_press = dizer("atalho ctrl+j"))
     }
   }
 }

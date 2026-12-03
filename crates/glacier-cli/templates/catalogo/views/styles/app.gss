@@ -21,6 +21,7 @@
 /* A largura/altura/padding/spacing do painel da gaveta vêm das props do
  `drawer` no `.gv` (`size`, `padding`, `spacing`); aqui fica só a cor. */
 .sidebar { background: var(--surface); }
+.gaveta  { background: var(--surface); padding: 10; }
 .marca   { size: 10; bold: true; color: var(--faint); padding: 4 6 12 6; }
 
 .conteudo { width: fill; height: fill; padding: 26 30; spacing: 14; }
@@ -45,7 +46,6 @@
  que vive dentro de uma `.coluna` `shrink`. */
 .linha  { spacing: 12; align_y: center; }
 .coluna { spacing: 8; }
-.valor  { size: 12; color: var(--accent); }
 
 /* Botões dos demos. */
 .btn        { color: var(--raised); text_color: var(--text); padding: 8 16; border_radius: 6; }
@@ -53,8 +53,6 @@
 .btn:active { color: var(--accent); text_color: #11111B; }
 .btn_prim         { color: var(--accent); text_color: #11111B; bold: true; padding: 8 16; border_radius: 6; }
 .btn_prim:hover   { color: #A6C8FF; }
-.btn_danger       { color: var(--raised); text_color: var(--danger); padding: 8 16; border_radius: 6; }
-.btn_danger:hover { color: var(--danger); text_color: var(--text); }
 
 /* Campos. */
 .campo  { width: fill; padding: 9 11; border_radius: 6; }
@@ -66,7 +64,6 @@
 
 /* Áreas de demonstração maiores (canvas, mdi, listas). */
 .area   { width: fill; height: 220; background: var(--raised); border_radius: 8; }
-.lista  { width: fill; height: 200; }
 
 /* Cartões, chips, frames — o visual base vem do builtin; a classe só ajusta. */
 .chip   { color: var(--overlay); text_color: var(--text-2); }

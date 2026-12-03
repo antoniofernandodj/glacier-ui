@@ -8,6 +8,43 @@ incompatíveis. Toda quebra vem listada em **Quebras** com o que fazer para migr
 
 ---
 
+## glacier-ui 0.170.1 · glacier-cli 0.30.1 — 2026-12-03 — os presets na escrita da 0.170
+
+O smoke da CLI 0.30.0 (`glacier new` + `glacier check`) achou os presets ainda na escrita
+antiga (ação nua, `tray:open`, `ir:x`), e o `fmt --migrate` que os passou mostrou o que
+ainda não sabia migrar:
+
+- **`fmt --migrate`**: ação entre aspas com texto de argumento (`"dizer:menu Novo"` →
+  `dizer("menu Novo")`); prefixo do app com dois `:` (`def:painel:resumo` →
+  `def("painel:resumo")`), sem tocar num endereço com dono (`drawer::toggle:menu`); o
+  `on_toggle = chave` ao lado de `::checked = @chave`, sem handler com esse nome, sai (o
+  vínculo já grava).
+- **`check`**: atributo `*_class` (`panel_class`, `item_class`…) conta como uso de classe.
+- **`check`**: arquivo `.d.luau` sai da varredura de scripts. O `glacier.d.luau` do preset
+  declara tipos para o editor, e o `check` lia cada `declare function` como assinatura de
+  handler: todo handler de script embutido no `.gv` (`script """ … """`, o caso do `minimo`)
+  era acusado de "não existe em nenhum script", e uma chamada cujo nome também é um global do
+  motor (`toast`, `zerar`…) ganhava aridade e tipo da declaração, não do script.
+- **`check`**: sem script Luau nenhum na árvore, o handler ausente vira silêncio. Num app cujo
+  handler é um `impl Component` em Rust (os presets `rust` e `minimo`), o `check` não tem como
+  ler a assinatura — acusar era ruído. Um app **com** scripts continua acusando, como antes.
+- **`fmt --migrate` em Markdown** migra com o **mesmo** jogo de regras de um `.gv`. Ele chamava
+  só o conjunto base, que não conhece a lista do `size` nem "ação é sempre chamada" — foi assim
+  que o `AGENTS.md` dos presets atravessou duas entregas ensinando `on_click = salvar` e
+  `size = "320 240"` logo acima do código já migrado. A prosa continua intocada: só os blocos
+  ` ```gv `.
+- **Presets**: todos os `.gv` na escrita da 0.170 (0 formas depreciadas no `check`); a prop de
+  ação do `NavItem` declara `type = action` e recebe a ação chamada (`acao = ir_home()`); três
+  classes mortas saíram do `.gss` do `catalogo`, e a `.gaveta` que o `navegacao.gv` usa entrou
+  nele. O `_comum/AGENTS.md` e o README do `formulario` passaram pelo migrador (78 trocas:
+  `::value`, `size = [w, h]`, `on_x = handler()`, `class = [a, b]`), e o comentário do `janelas`
+  que citava `tray:open` foi à escrita nova.
+
+Compatibilidade: nada aqui muda o que um app existente desenha — são só os dois leitores de
+markup (`fmt`, `check`) conhecendo melhor a escrita nova, e os templates que `glacier new` gera.
+Quem tinha um achaque do `check` vindo de um `.d.luau` deixa de vê-lo; quem dependia dele como
+prova de que o handler existe estava vendo um falso positivo.
+
 ## glacier-ui 0.170.0 · glacier-cli 0.30.0 — 2026-12-03 — as frentes do `TODO.md`
 
 Linguagem, não reforço de motor: as frentes 1 a 11 do `TODO.md`, com `glacier check`

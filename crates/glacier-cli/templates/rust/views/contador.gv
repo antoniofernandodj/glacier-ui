@@ -1,4 +1,4 @@
-screen(title = "{{titulo}}", size = "420 380", min_size = "340 320") {
+screen(title = "{{titulo}}", size = [420, 380], min_size = [340, 320]) {
   resources {
     link(rel = theme, href = "views/styles/theme.json")
     link(rel = stylesheet, href = "views/styles/app.gss")
@@ -9,19 +9,19 @@ screen(title = "{{titulo}}", size = "420 380", min_size = "340 320") {
     text(class = numero, content = "@contador")
 
     row(class = acoes) {
-      button("-", class = btn, on_click = subtrair)
-      button("+", class = btn, on_click = somar)
+      button("-", class = btn, on_click = subtrair())
+      button("+", class = btn, on_click = somar())
     }
 
     column(class = campo) {
       text(class = rotulo, content = "PASSO")
 
       textinput(
-        class = entrada, :value = passo_texto, on_change = mudar_passo,
+        class = entrada, ::value = @passo_texto, on_change = mudar_passo(),
         placeholder = 1,
       )
     }
 
-    button("zerar", class = btn_ghost, on_click = zerar)
+    button("zerar", class = btn_ghost, on_click = zerar())
   }
 }

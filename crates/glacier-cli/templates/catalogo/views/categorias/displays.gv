@@ -73,7 +73,7 @@ component {
             text(class = nota, content = "uptime 31 dias")
 
             template(slot = footer) {
-              button(class = btn, text = Abrir, on_click = "dizer:card footer")
+              button(class = btn, text = Abrir, on_click = dizer("card footer"))
             }
           }
 

@@ -388,7 +388,11 @@ instância); o rustploy passa pelo `fmt --migrate` uma vez, com todas as trocas 
 
 ---
 
-## Status da entrega — 2026-11-27 (glacier-ui 0.170.0, não publicada)
+## Status da entrega — 2026-12-03 (glacier-ui 0.170.0 publicada; 0.170.1 desta)
+
+Antes disso a seção estava datada de 2026-11-27 com o motor implementado e **não publicado**.
+Hoje: **0.170.0 no crates.io** (com CLI 0.30.0 e as extensões 0.34.0), o `rustploy-gui` migrado
+como prova, e a 0.170.1 desta entrega fechando o que a publicação revelou (ver a última rodada).
 
 Implementado no motor, com o `glacier check`/`fmt` acompanhando cada frente:
 
@@ -404,7 +408,7 @@ Implementado no motor, com o `glacier check`/`fmt` acompanhando cada frente:
 | 8 — cor | `check` avisa `text_color` num app `gss_color = css` e deprecia `app(gss_color = legacy)` | migrar os 82 `.gss` de exemplo e inverter o padrão na `feat!` |
 | 10 — sinais | `:attr = expr`, `::attr = @x` (com erro quando o atributo não é campo), `:class.x = expr`, `class = [a, b]`, `size = [1280, 820]`, `@x ?? "padrão"` (`Expr::Senao`); avisos das formas antigas + `fmt --migrate` | a heurística "começa com `@`/`!`/`(` é só avisada; remover na `feat!` |
 | 11 — escopo | `check`: componente usado sem import no arquivo, sombra de `state`/prop, `link(..., global = true)` como única forma global; **2026-11-30:** `app(imports = local)` faz o registro local em tempo de execução | ligar `imports = local` por padrão na `feat!`; `style` local por padrão (o `check` mede, o padrão não virou) |
-| 9 — rustploy | — | **não executável aqui**: precisa da versão publicada no crates.io e do repositório do app. É a próxima entrega depois de `make test` + publicação. |
+| 9 — rustploy | **executada em 2026-12-03** contra o motor local (a migração só se prova no maior app, e o `path` fica na cópia de trabalho até o publish): `busy_` em `views/` = 0, `glacier fmt --check` limpo, formas depreciadas no `check` de 1805 para ~168, `ctx.d.luau` tipado e fechado com zero erros no luau-lsp, `glacier test` 505/505, `cargo test` do app verde | **esta entrega (0.170.1)**: trocar o `path` do `rustploy-gui/Cargo.toml` pela 0.170.1 publicada e commitar — o `AGENTS.md` do agregador não deixa `path`/`[patch]` entrar no git. Restam os 153 `== "true"` (pedem mudar o tipo das chaves nos scripts e nos testes), `gss_color = css` (conferência visual) e os componentes extraídos para `props`/`state`. |
 
 **Decisão registrada (Frente 5, `letter_spacing`):** o iced 0.14 não expõe
 espaçamento de traço no `Text` e o `cosmic-text` só o aceita na composição do
@@ -523,3 +527,38 @@ e nada nele confere nome nem tipo de chave.
 - **Continua aberto no rustploy**: os 153 `== "true"` (pedem trocar o tipo das chaves
   nos scripts e nos testes — o grupo seguinte), `gss_color = css` (conferência visual),
   componentes extraídos para `props`/`state`.
+
+## Rodada de 2026-12-03 (2) — os presets na escrita da 0.170 (0.170.1 / cli 0.30.1)
+
+O smoke da CLI publicada (0.30.0) gerou os 8 presets e rodou `glacier check` neles: saíram
+19 achados no projeto mais simples, porque os templates ainda estavam na escrita antiga e o
+migrador não sabia fechar sozinho. Cada regra nova do `fmt`/`check` abaixo nasceu de um achaque
+real desse smoke, com teste.
+
+Decisões tomadas no lugar do dono (a mais conservadora em cada par), com o porquê:
+
+- **`.d.luau` fora da varredura de scripts**, e não "ignora o `glacier.d.luau` pelo nome": a
+  convenção do arquivo de definições é do Luau (`.d.luau` = tipos, nunca execução), e o
+  `ctx.d.luau` do `--tipos` cai na mesma regra sem precisar de outra exceção. Um app que
+  dependesse de um achaque vindo de um `.d.luau` estava lendo um falso positivo.
+- **Handler ausente vira silêncio só quando a árvore não tem NENHUM script Luau.** A
+  alternativa — aceitar `impl Component` em Rust — exigiria ler o `.rs` do app, que o `check`
+  não faz; e deixar acusando manteria 19 achados errados no `minimo` e no `rust`, os dois
+  presets que alguém usa para começar. Um app com script continua acusando como sempre.
+- **`fmt --migrate` não reescreve embutido entre aspas** (`"textarea_top:log"`,
+  `"clipboard:k"`): ali o sufixo é alvo/argumento, não método, e mudar isso mudaria o que o app
+  faz. Era tentador "fechar o buraco" do `check` avisar sem o `fmt` consertar; no teste de
+  contrato (`embutido_textarea_nao_vira_chamada`) a decisão já estava escrita, e ela é a certa.
+  O que sobrou no `AGENTS.md` foi corrigido pelo migrador, não à mão:
+- **`migrar_markdown` passou a usar o jogo de regras completo** (`migrar_gv_com`), igual ao
+  `.gv`. Era a causa raiz de a doc dos presets atravessar duas entregas na escrita antiga: o
+  `--migrate` reescrevia o código e deixava o exemplo que ensina aquele código para trás. A
+  prosa continua intocada.
+- **`::` ou `:` no vínculo migrado é decidido por `bindings::is_binding`**, não por heurística:
+  por isso `tabs` ganha `::items = @abas` e `dropdownbutton` ganha `:items = @deploy_extras`.
+
+O que a rodada **não** tocou e fica para a próxima: os presets ainda não exercitam
+`app(truthy = typed)` nem `state { … }` (são o argumento de venda da 0.170 e um preset é a
+primeira doc que alguém lê); o `dashboard`/`crud` continuam com chave global onde a Frente 2
+sugere estado por instância; e `fmt --migrate` não migra o trio `form_control` + `:value` +
+`on_change = field:x` quando o handler tem nome diferente do campo.

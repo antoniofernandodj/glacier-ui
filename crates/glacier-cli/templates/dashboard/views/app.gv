@@ -1,4 +1,4 @@
-screen(title = "{{titulo}} — painel", size = "960 660", min_size = "560 460") {
+screen(title = "{{titulo}} — painel", size = [960, 660], min_size = [560, 460]) {
   resources {
     link(rel = theme, href = "views/styles/theme.json")
     link(rel = stylesheet, href = "views/styles/app.gss")
@@ -32,19 +32,19 @@ screen(title = "{{titulo}} — painel", size = "960 660", min_size = "560 460") 
           class = rotulo,
           content = "Requisições por serviço (série múltipla)",
         )
-        linechart(:series = serie_req, min = 0, grid = true, class = grafico)
+        linechart(::series = @serie_req, min = 0, grid = true, class = grafico)
       }
 
       column(class = painel) {
         text(class = rotulo, content = "Chamadas por rota")
-        barchart(:items = barras, colorful = true, class = grafico)
+        barchart(::items = @barras, colorful = true, class = grafico)
       }
     }
 
     row(class = graficos) {
       column(class = painel) {
         text(class = rotulo, content = "Distribuição de respostas")
-        donut(:items = fatias, size = 180, percentages = true)
+        donut(::items = @fatias, size = 180, percentages = true)
       }
 
       column(class = painel) {
@@ -52,12 +52,12 @@ screen(title = "{{titulo}} — painel", size = "960 660", min_size = "560 460") 
 
         row(class = linha) {
           gauge(
-            :value = g_cpu, max = 100, unit = %, label = CPU, bands = g_bands,
+            ::value = @g_cpu, max = 100, unit = %, label = CPU, bands = g_bands,
             needle = true,
           )
 
           gauge(
-            :value = g_disco, max = 100, unit = %, label = disco,
+            ::value = @g_disco, max = 100, unit = %, label = disco,
             bands = g_bands,
             needle = true,
           )

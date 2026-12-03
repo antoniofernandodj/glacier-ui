@@ -1,6 +1,6 @@
 screen(
-  title = "{{titulo}} — catálogo de widgets", size = "1040 720",
-  min_size = "640 480",
+  title = "{{titulo}} — catálogo de widgets", size = [1040, 720],
+  min_size = [640, 480],
 ) {
   resources {
     link(rel = theme, href = "views/styles/theme.json")
@@ -26,66 +26,66 @@ screen(
     // então o botão ☰ mora no conteúdo (abaixo) e a ação carrega o nome da
     // chave — `drawer::toggle:menu` funciona de qualquer lugar da tela.
     drawer(
-      :value = menu, open = @menu, size = 210, padding = "14 10", spacing = 3,
+      ::value = @menu, open = @menu, size = 210, padding = "14 10", spacing = 3,
       panel_class = sidebar,
     ) {
       text(class = marca, content = "CATÁLOGO")
 
       NavItem(
-        rotulo = "Botões e ações", rota = botoes, acao = ir:botoes,
+        rotulo = "Botões e ações", rota = botoes, acao = ir("botoes"),
         ativo = @view,
       )
 
       NavItem(
-        rotulo = "Entradas de texto", rota = texto, acao = ir:texto,
+        rotulo = "Entradas de texto", rota = texto, acao = ir("texto"),
         ativo = @view,
       )
 
       NavItem(
-        rotulo = "Numéricas e valor", rota = numericos, acao = ir:numericos,
+        rotulo = "Numéricas e valor", rota = numericos, acao = ir("numericos"),
         ativo = @view,
       )
 
       NavItem(
-        rotulo = "Seleção e listas", rota = selecao, acao = ir:selecao,
+        rotulo = "Seleção e listas", rota = selecao, acao = ir("selecao"),
         ativo = @view,
       )
 
       NavItem(
-        rotulo = "Data e hora", rota = data_hora, acao = ir:data_hora,
+        rotulo = "Data e hora", rota = data_hora, acao = ir("data_hora"),
         ativo = @view,
       )
 
       NavItem(
-        rotulo = Displays, rota = displays, acao = ir:displays, ativo = @view,
+        rotulo = Displays, rota = displays, acao = ir("displays"), ativo = @view,
       )
 
       NavItem(
-        rotulo = Containers, rota = containers, acao = ir:containers,
+        rotulo = Containers, rota = containers, acao = ir("containers"),
         ativo = @view,
       )
 
       NavItem(
-        rotulo = Navegação, rota = navegacao, acao = ir:navegacao,
+        rotulo = Navegação, rota = navegacao, acao = ir("navegacao"),
         ativo = @view,
       )
 
       NavItem(
-        rotulo = "Janela e barras", rota = barras, acao = ir:barras,
+        rotulo = "Janela e barras", rota = barras, acao = ir("barras"),
         ativo = @view,
       )
 
       NavItem(
-        rotulo = "Overlays e dicas", rota = overlays, acao = ir:overlays,
+        rotulo = "Overlays e dicas", rota = overlays, acao = ir("overlays"),
         ativo = @view,
       )
 
       NavItem(
-        rotulo = Gráficos, rota = graficos, acao = ir:graficos, ativo = @view,
+        rotulo = Gráficos, rota = graficos, acao = ir("graficos"), ativo = @view,
       )
 
       NavItem(
-        rotulo = Diálogos, rota = dialogos, acao = ir:dialogos, ativo = @view,
+        rotulo = Diálogos, rota = dialogos, acao = ir("dialogos"), ativo = @view,
       )
     }
 

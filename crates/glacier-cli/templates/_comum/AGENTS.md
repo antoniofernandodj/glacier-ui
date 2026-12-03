@@ -42,7 +42,7 @@ procura o template principal em `views/app.gv` e em `app.gv`, nessa ordem.
 Uma tela inteira:
 
 ```gv
-screen(title = Contador, size = "320 240") {
+screen(title = Contador, size = [320, 240]) {
   resources {
     link(rel = stylesheet, href = "views/styles/app.gss")
 
@@ -61,7 +61,7 @@ screen(title = Contador, size = "320 240") {
       text(class = nota, content = "Clicou @n vezes.")
     }
 
-    button("+", class = btn, on_click = somar)
+    button("+", class = btn, on_click = somar())
   }
 }
 ```
@@ -84,7 +84,7 @@ screen(title = Contador, size = "320 240") {
 
    ```gv
    rangeslider(
-     :start = preco_min, :end = preco_max,
+     ::start = @preco_min, ::end = @preco_max,
      min = 0, max = 1000, step = 10,
    )
    ```
@@ -329,7 +329,7 @@ vazia vira `{}` em vez de `[]`, e o widget de coleção não acha itens.
 ### O ciclo de uma ação, passo a passo
 
 ```gv
-button("Salvar", on_click = salvar)
+button("Salvar", on_click = salvar())
 ```
 
 1. O clique vira a ação `"salvar"`.
@@ -488,7 +488,7 @@ Card(each = @servicos as s, title = @s.nome, estado = @s.estado)
 // bloco: vários nós
 if @aba == "rede" {
   text("Rede", class = secao)
-  textinput(:value = host, on_change = host)
+  textinput(::value = @host, on_change = host())
 }
 each @servicos as s(fallback = NenhumServico) {
   text("{s.nome}", class = nome)
@@ -510,9 +510,9 @@ t num date len lower upper trim json   // as funções
 ```
 
 ```gv
-button("Salvar", disabled = @ocupado || !@valido)
+button("Salvar", :disabled = @ocupado || !@valido)
 if @papel in ["admin", "editor"] { text("Painel de gestão") }
-svg(src = @maximizada ? "restaurar.svg" : "maximizar.svg")
+svg(:src = @maximizada ? "restaurar.svg" : "maximizar.svg")
 text("{@total > 0 ? 'com itens' : 'vazio'}")
 ```
 
@@ -531,7 +531,7 @@ aparece no texto, sem caixa; vazio casa sempre), e a expressão não tem
 equivalente. Filtra uma lista enquanto se digita sem uma linha de script:
 
 ```gv
-textinput(:value = busca, on_change = busca, placeholder = "filtrar…")
+textinput(::value = @busca, on_change = busca(), placeholder = "filtrar…")
 each @servicos as s {
   // o nome OU a imagem: a condição é o texto onde se procura
   text("{s.nome}", if = "{s.nome} {s.imagem}", matches = @busca)
@@ -630,7 +630,7 @@ cada dez telas. São três arquivos.
 
 ```gv
 // views/servicos.gv
-screen(title = Serviços, size = "720 520", min_size = "480 360") {
+screen(title = Serviços, size = [720, 520], min_size = [480, 360]) {
   resources {
     link(rel = theme, href = "views/styles/theme.json")
     link(rel = stylesheet, href = "views/styles/app.gss")
@@ -645,7 +645,7 @@ screen(title = Serviços, size = "720 520", min_size = "480 360") {
     }
     /* `value` é o NOME da chave; `on_change` com o mesmo nome faz o motor
          gravar sozinho (passo 5 do ciclo de uma ação). */
-    textinput(:value = busca, on_change = filtrar, placeholder = "filtrar…")
+    textinput(::value = @busca, on_change = filtrar(), placeholder = "filtrar…")
     /* Vazio e cheio são dois ramos do mesmo condicional. `is empty` cobre
          chave ausente, "" e array JSON sem elementos. */
     text("nenhum serviço encontrado", if = @visiveis is empty, class = vazio)
@@ -929,10 +929,10 @@ existem e os que vierem. O motor só conhece a grafia em minúsculas (`textinput
 ```gv
 // não
 column(spacing = 10) {
-  textinput(on_change = salvar, min_size = "200 100")
+  textinput(on_change = salvar(), min_size = [200, 100])
 }  // sim
 column {
-  textinput(on_change = salvar, min_size = "200 100")
+  textinput(on_change = salvar(), min_size = [200, 100])
 }
 ```
 
@@ -1024,7 +1024,7 @@ Uma **tela** (uma janela) e um **componente** (um pedaço importado por outra
 tela) têm o mesmo formato; o que muda é a raiz:
 
 ```gv
-screen(title = Painel, size = "1080 760", min_size = "900 640") {
+screen(title = Painel, size = [1080, 760], min_size = [900, 640]) {
   resources {
     link(rel = stylesheet, href = "views/app.gss")
     link(rel = theme, href = "theme.json")
@@ -1123,16 +1123,16 @@ runner lê o `app` **antes** de abrir qualquer janela, no template principal
 (o `views/app.gv` padrão, ou o de `.main_template("…")`).
 
 ```gv
-app(id = meu-app, single_instance = true, remember_geometry = true, size = "960 700", min_size = "640 480", icon = "views/assets/icone.png") {
+app(id = meu-app, single_instance = true, remember_geometry = true, size = [960, 700], min_size = [640, 480], icon = "views/assets/icone.png") {
   resources {
     link(rel = stylesheet, href = "views/app.gss")
     component("…", name = Rotulo)  // global: vale em todas as telas
     tray(icon = "views/assets/icone.png", tooltip = "Meu app") {
-      item(label = Abrir, on_click = "tray:open")
-      check(label = Notificações, checked = @__notifications, on_click = "notifications:toggle")
-      item(label = "Sincronizar agora", on_click = sincronizar)
+      item(label = Abrir, on_click = tray.open())
+      check(label = Notificações, checked = @__notifications, on_click = notifications.toggle())
+      item(label = "Sincronizar agora", on_click = sincronizar())
       separator
-      item(label = Sair, on_click = "tray:quit")
+      item(label = Sair, on_click = tray.quit())
     }
   }
   screen("…", name = painel, initial = true, title = Painel)
@@ -1301,7 +1301,7 @@ Três formas, e confundi-las é a causa mais comum de "o widget aparece vazio".
 contexto, sem chaves:
 
 ```gv
-slider(:value = volume, min = 0, max = 100)  // sim
+slider(::value = @volume, min = 0, max = 100)  // sim
 slider(value = @volume)  // NÃO: procura a chave "42"
 ```
 
@@ -1333,7 +1333,7 @@ renderiza vazio. Semear a chave no `init` do script é o que evita isso.
 Vários widgets pedem os dois, e parece redundância:
 
 ```gv
-tabbar(:items = abas, :value = aba, active = @aba)
+tabbar(::items = @abas, ::value = @aba, active = @aba)
 ```
 
 `value="aba"` é o **nome da chave que o clique escreve**; `active="{aba}"` é o
@@ -1655,8 +1655,8 @@ tela. O `toast()` passa sozinho e o `dialog` interrompe; o `alert` descreve uma
 escreve dentro entra sob a descrição (`slot`).
 
 ```gv
-alert("{aviso}", variant = @aviso_tipo, description = @aviso_detalhe, on_close = fechar_aviso, if = @aviso != "") {
-  button("Ver logs", on_click = ver_logs)
+alert("{aviso}", variant = @aviso_tipo, description = @aviso_detalhe, on_close = fechar_aviso(), if = @aviso != "") {
+  button("Ver logs", on_click = ver_logs())
 }
 ```
 
@@ -1726,7 +1726,7 @@ campo de dentro.
 ```gv
 field(label = Domínio, error = @erro_dominio) {
   inputgroup(prefix = "https://", action = Copiar, on_action = "clipboard:dominio") {
-    input(:value = dominio, on_change = editar_dominio)
+    input(::value = @dominio, on_change = editar_dominio())
   }
 }
 ```
@@ -1902,14 +1902,14 @@ enviar**: roda as regras, publica uma mensagem por campo, acende o destaque
 visual e chama **um** de dois handlers.
 
 ```gv
-form(name = cadastro, on_submit = salvar, on_validation_error = apontar, validate_on = submit) {
+form(name = cadastro, on_submit = salvar(), on_validation_error = apontar(), validate_on = submit) {
   input(form_control = nome, rules = "required|minlen:3", msg = "informe ao menos 3 letras")
   maskedinput(form_control = cpf, rules = "required|digits:11", mask = cpf)
-  spinbox(form_control = idade, :value = idade, rules = "gte:18", min = 14, max = 90)
-  select(form_control = uf, :options = ufs, rules = required)
+  spinbox(form_control = idade, ::value = @idade, rules = "gte:18", min = 14, max = 90)
+  select(form_control = uf, ::options = @ufs, rules = required)
   checkbox(form_control = aceite, rules = accepted, label = "Aceito os termos")
   text("{erro_nome}", class = erro, if = @erro_nome is not empty)
-  button("Limpar", type = reset, on_click = limpar)
+  button("Limpar", type = reset, on_click = limpar())
   button("Salvar", type = submit)
 }
 ```
@@ -1964,7 +1964,7 @@ formulário repetia à mão (`column > text(rótulo) > controle > text(erro, if 
 escrito uma vez. O controle vai **dentro**; o erro chega por prop.
 
 ```gv
-form(on_submit = salvar, on_validation_error = apontar) {
+form(on_submit = salvar(), on_validation_error = apontar()) {
   field(label = Nome, required = true, error = @erro_nome) {
     input(form_control = nome, rules = required, msg = "informe um nome")
   }
@@ -1972,7 +1972,7 @@ form(on_submit = salvar, on_validation_error = apontar) {
     input(form_control = descricao)
   }
   field(label = Porta, label_position = left, error = @erro_porta) {
-    spinbox(form_control = porta, :value = porta, min = 1, max = 65535)
+    spinbox(form_control = porta, ::value = @porta, min = 1, max = 65535)
   }
   button("Salvar", type = submit)
 }
@@ -2074,7 +2074,7 @@ ctx.regioes = json.encode(json.array({
 campos quando o JSON vem de fora com outros nomes:
 
 ```gv
-select(:options = paises, :value = pais, label_field = nome, value_field = sigla)
+select(::options = @paises, ::value = @pais, label_field = nome, value_field = sigla)
 ```
 
 Um objeto sem o campo de valor usa o rótulo como valor. Um valor não-string
@@ -2149,10 +2149,10 @@ lista de ações enquanto se digita. É o par `value` + `active` do `tabbar`:
 `filter` é o valor dela, que o markup lê para filtrar.
 
 ```gv
-shortcut(key = ctrl+k, on_press = alternar_paleta)
-shortcut(key = escape, on_press = fechar_paleta)
+shortcut(key = ctrl+k, on_press = alternar_paleta())
+shortcut(key = escape, on_press = fechar_paleta())
 column(class = paleta, if = @paleta) {
-  command(:items = comandos, :value = busca, filter = @busca, on_select = executar)
+  command(:items = @comandos, :value = @busca, filter = @busca, on_select = executar())
 }
 ```
 
@@ -2273,7 +2273,7 @@ Escrito direto no atributo (aspas simples por fora, porque o JSON usa as
 duplas):
 
 ```gv
-gauge(:value = cpu, unit = "%", needle = true, bands = "[{\"to\":60,\"color\":\"#A6E3A1\"},
+gauge(::value = @cpu, unit = "%", needle = true, bands = "[{\"to\":60,\"color\":\"#A6E3A1\"},
                {\"to\":85,\"color\":\"#F9E2AF\"},
                {\"to\":100,\"color\":\"#F38BA8\"}]")
 ```
@@ -2284,7 +2284,7 @@ Ou vindo do contexto, quando os limites são dado e não desenho — `bands` ace
 o **nome de uma chave** exatamente como aceita o JSON:
 
 ```gv
-gauge(:value = meta, bands = faixas_da_meta)
+gauge(::value = @meta, bands = faixas_da_meta)
 ```
 ```lua
 ctx.faixas_da_meta = json.encode(json.array({
@@ -2468,7 +2468,7 @@ componente. É o que dispensa montar a tabela à mão com `row`s quando a célul
 não é só texto.
 
 ```gv
-tableview(:items = linhas, var = c, :sort = ordem, :value = sel, row_key = id, header_class = cab, row_class = lin, height = fill) {
+tableview(::items = @linhas, var = c, ::sort = @ordem, ::value = @sel, row_key = id, header_class = cab, row_class = lin, height = fill) {
   tablecolumn(key = nome, label = NOME, class = col_nome) {
     text("{c.nome}", class = nome)
   }
@@ -2554,7 +2554,7 @@ estilo: `tab_class`, `tab_active_class`, `label_class`, `padding` (`7 14`),
 Cada página é um `template(slot = id_da_aba)` no corpo:
 
 ```gv
-tabs(:items = abas, :value = aba, active = @aba) {
+tabs(::items = @abas, ::value = @aba, active = @aba) {
   template("…", slot = geral)
   template("…", slot = rede)
 }
@@ -2687,9 +2687,9 @@ como conjunto separado por vírgula na chave de `selection`.
 **Dois filhos** — o painel (0) e o centro (1). N painéis = `dock` aninhados.
 
 ```gv
-dock(:mode = lado, edge = left, :size = tam_painel, :float_x = px, :float_y = py, title = Explorador, on_change = salvar_layout) {
+dock(::mode = @lado, edge = left, ::size = @tam_painel, ::float_x = @px, ::float_y = @py, title = Explorador, on_change = salvar_layout()) {
   tree(items = arvore, value = no, abertos = @abertos)
-  texteditor(:value = doc)
+  texteditor(::value = @doc)
 }
 ```
 
@@ -2756,13 +2756,13 @@ botão com menu. Com `on_click` é o *split button*: a ação principal à esque
 um "▾" colado com as alternativas. Sem `on_click`, o botão inteiro abre o menu.
 
 ```gv
-dropdownbutton(label = Deploy, on_click = deploy, :items = deploy_extras) {
+dropdownbutton(label = Deploy, on_click = deploy(), :items = @deploy_extras) {
   menuseparator
-  menuitem(label = "Reverter", on_click = reverter)
+  menuitem(label = "Reverter", on_click = reverter())
 }
 dropdownbutton(label = Exportar, variant = flat) {
-  menuitem(label = CSV, on_click = exportar_csv)
-  menuitem(label = JSON, on_click = exportar_json)
+  menuitem(label = CSV, on_click = exportar_csv())
+  menuitem(label = JSON, on_click = exportar_json())
 }
 ```
 
@@ -2779,8 +2779,8 @@ Para o split button casar com os botões vizinhos, dê a ele a mesma classe dele
 
 ```gv
 row {
-  dropdownbutton(label = Deploy, on_click = deploy, button_class = "btn btn--primary") { … }
-  button("Stop", class = "btn btn--danger", on_click = parar)
+  dropdownbutton(label = Deploy, on_click = deploy(), button_class = "btn btn--primary") { … }
+  button("Stop", class = [btn, btn--danger], on_click = parar())
 }
 ```
 
@@ -3118,7 +3118,7 @@ screen {
       }
       actions {
         button("Cancelar")
-        button("Salvar", on_click = salvar_servico)
+        button("Salvar", on_click = salvar_servico())
       }
     }
   }
@@ -3154,12 +3154,12 @@ Os botões do rodapé são um bloco `actions` **dentro** do `dialog`, com `butto
 comuns — o texto é o primeiro argumento, como em qualquer `button("…")`:
 
 ```gv
-dialog(name = deploy, title = t("deploy.titulo"), icon = question) {
+dialog(name = deploy, :title = t("deploy.titulo"), icon = question) {
   text("{__dialog.plano}")
   actions {
     button(t("comum.rejeitar"))
-    button(t("deploy.so_o_servico"), on_click = deploy_so_o_servico, role = neutral)
-    button(t("comum.aceitar"), on_click = deploy_aceitar)
+    button(t("deploy.so_o_servico"), on_click = deploy_so_o_servico(), role = neutral)
+    button(t("comum.aceitar"), on_click = deploy_aceitar())
   }
 }
 ```
@@ -3212,7 +3212,7 @@ faz um trabalho, mostra opções e precisa da escolha **para continuar**.
 `value` do `choice` clicado — sempre `string?`:
 
 ```gv
-dialog(name = deploy, title = t("deploy.titulo"), icon = question) {
+dialog(name = deploy, :title = t("deploy.titulo"), icon = question) {
   text("{__dialog.plano}")
   actions {
     button(t("comum.rejeitar"))                              // fecha → nil
@@ -3360,7 +3360,7 @@ dialog(name = editar_perfil) {
   }
   actions {
     button("Cancelar")
-    button("Salvar", on_click = salvar_perfil)
+    button("Salvar", on_click = salvar_perfil())
   }
 }
 ```
@@ -5025,7 +5025,7 @@ GlacierDaemon::new()
 valida ao enviar (ver "Validação declarada no próprio `form`"):
 
 ```gv
-form(on_submit = salvar, on_validation_error = apontar) {
+form(on_submit = salvar(), on_validation_error = apontar()) {
   input(form_control = email, rules = "required|email", msg = "e-mail inválido")
   input(form_control = senha, secure = true, rules = "required|minlen:6", msg = "mínimo 6")
   text("{erro_email}", class = erro, if = @erro_email is not empty)
@@ -5057,7 +5057,7 @@ decide onde ele aparece. Links de dado só abrem `http`/`https`/`mailto`.
 **Uma lista mestre-detalhe** — a lista escreve o id numa chave, o detalhe lê:
 
 ```gv
-listview(:items = servicos, :value = sel, selected = @sel)
+listview(::items = @servicos, ::value = @sel, selected = @sel)
 column("… {sel_nome} …", if = @sel, class = detalhe)
 ```
 O script observa a ação de seleção e publica os campos do detalhe.

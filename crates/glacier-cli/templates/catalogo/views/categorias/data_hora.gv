@@ -19,8 +19,8 @@ component {
         )
 
         row(class = linha) {
-          calendar(:value = dh_dia, today = @hoje, first_day = monday)
-          calendar(:value = dh_ano, today = @hoje, mode = year)
+          calendar(::value = @dh_dia, today = @hoje, first_day = monday)
+          calendar(::value = @dh_ano, today = @hoje, mode = year)
         }
 
         text(class = nota, content = "dh_dia = @dh_dia")
@@ -61,7 +61,7 @@ component {
             width = 170,
           )
 
-          timeedit(:value = dh_hora, seconds = true, width = 150)
+          timeedit(::value = @dh_hora, seconds = true, width = 150)
           datetimeedit(value = dh_quando, width = 220)
         }
 

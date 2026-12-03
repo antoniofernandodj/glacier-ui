@@ -16,12 +16,12 @@ component {
 
         row(class = linha) {
           button(
-            class = btn, text = Normal, on_click = "dizer:cliquei em Normal",
+            class = btn, text = Normal, on_click = dizer("cliquei em Normal"),
           )
 
           button(
             class = btn_prim, text = Primário,
-            on_click = "dizer:cliquei em Primário",
+            on_click = dizer("cliquei em Primário"),
           )
 
           button(
@@ -36,7 +36,7 @@ component {
 
           toolbutton(
             icon = "🗑", tooltip = "Só ícone",
-            on_click = "dizer:toolbutton só ícone",
+            on_click = dizer("toolbutton só ícone"),
           )
         }
       }
@@ -49,17 +49,14 @@ component {
 
         row(class = linha) {
           checkbox(
-            label = "Habilitar cache", :checked = cb_cache, on_toggle = cb_cache,
-          )
+            label = "Habilitar cache", ::checked = @cb_cache, )
 
           checkbox(
-            label = Herança, :checked = cb_tri, on_toggle = cb_tri,
-            tri_state = true,
+            label = Herança, ::checked = @cb_tri, tri_state = true,
           )
 
           toggle(
-            label = "Modo escuro", :checked = tg_escuro, on_toggle = tg_escuro,
-          )
+            label = "Modo escuro", ::checked = @tg_escuro, )
         }
 
         text(
@@ -80,12 +77,11 @@ component {
 
         row(class = linha) {
           radio(
-            label = Mensal, value = mensal, :group = plano, on_change = plano,
-          )
-          radio(label = Anual, value = anual, :group = plano, on_change = plano)
+            label = Mensal, value = mensal, ::group = @plano, )
+          radio(label = Anual, value = anual, ::group = @plano)
         }
 
-        radiogroup(:value = plano2, :items = planos, layout = row)
+        radiogroup(::value = @plano2, ::items = @planos, layout = row)
         text(class = nota, content = "plano = @plano · plano2 = @plano2")
       }
 
@@ -118,7 +114,7 @@ component {
           roundbutton(text = +, on_click = dizer("roundbutton"), size = 44)
 
           delaybutton(
-            text = Segure, on_press = "dizer:delaybutton disparou",
+            text = Segure, on_press = dizer("delaybutton disparou"),
             delay = 1200,
             size = 72,
           )

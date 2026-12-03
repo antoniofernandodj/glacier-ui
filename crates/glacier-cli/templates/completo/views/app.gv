@@ -1,6 +1,7 @@
 app(
+  truthy = typed,
   id = "{{nome_projeto}}", remember_geometry = true,
-  size = "980 640", min_size = "560 420", decorations = false,
+  size = [980, 640], min_size = [560, 420], decorations = false,
 ) {
   // O que é do APLICATIVO: o id dá nome ao diretório de dados (onde a
   // geometria e o `storage` do Luau gravam), e a janela principal é do app.
@@ -42,35 +43,35 @@ app(
 
     column(class = janela) {
       row(class = rz_topo) {
-        column(class = "rz_canto rz_nw", on_press = window:resize:nw)
-        column(class = rz_h, on_press = window:resize:n)
-        column(class = "rz_canto rz_ne", on_press = window:resize:ne)
+        column(class = [rz_canto, rz_nw], on_press = window.resize("nw"))
+        column(class = rz_h, on_press = window.resize("n"))
+        column(class = [rz_canto, rz_ne], on_press = window.resize("ne"))
       }
 
       row(class = rz_meio) {
-        column(class = rz_v, on_press = window:resize:w)
+        column(class = rz_v, on_press = window.resize("w"))
 
         column(class = rz_corpo) {
           row(class = titlebar) {
             row(
-              class = titlebar_drag, on_press = window:drag,
-              on_double_click = window:maximize,
+              class = titlebar_drag, on_press = window.drag(),
+              on_double_click = window.maximize(),
             ) {
               text(class = titlebar_ponto, content = "*")
               text(class = titlebar_nome, content = "{{titulo}}")
             }
 
-            button("—", class = win_btn, on_click = window:minimize)
-            button("▢", class = win_btn, on_click = window:maximize)
-            button("✕", class = win_fechar, on_click = window:close)
+            button("—", class = win_btn, on_click = window.minimize())
+            button("▢", class = win_btn, on_click = window.maximize())
+            button("✕", class = win_fechar, on_click = window.close())
           }
 
           row(class = corpo) {
             column(class = sidebar) {
               text(class = marca, content = "{{titulo}}")
-              NavItem(rotulo = Início, rota = home, acao = ir_home, ativo = @view)
+              NavItem(rotulo = Início, rota = home, acao = ir_home(), ativo = @view)
               NavItem(
-                rotulo = Sobre, rota = sobre, acao = ir_sobre, ativo = @view,
+                rotulo = Sobre, rota = sobre, acao = ir_sobre(), ativo = @view,
               )
             }
 
@@ -79,13 +80,13 @@ app(
           }
         }
 
-        column(class = rz_v, on_press = window:resize:e)
+        column(class = rz_v, on_press = window.resize("e"))
       }
 
       row(class = rz_baixo) {
-        column(class = "rz_canto rz_sw", on_press = window:resize:sw)
-        column(class = rz_h, on_press = window:resize:s)
-        column(class = "rz_canto rz_se", on_press = window:resize:se)
+        column(class = [rz_canto, rz_sw], on_press = window.resize("sw"))
+        column(class = rz_h, on_press = window.resize("s"))
+        column(class = [rz_canto, rz_se], on_press = window.resize("se"))
       }
     }
   }

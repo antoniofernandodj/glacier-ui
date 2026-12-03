@@ -22,11 +22,11 @@ component {
     }
 
     row(class = barra) {
-      button("Buscar meu IP", class = btn_primario, on_click = buscar_ip)
+      button("Buscar meu IP", class = btn_primario, on_click = buscar_ip())
 
       button(
         "Alternar o primeiro",
-        class = btn_ghost, on_click = alternar_primeiro
+        class = btn_ghost, on_click = alternar_primeiro()
       )
 
       text(class = apagado, content = "@status")

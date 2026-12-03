@@ -11,17 +11,16 @@ component {
         text(class = rotulo, content = "Nome")
 
         textinput(
-          class = campo, :value = __dialog.nome, on_change = __dialog.nome,
-          placeholder = api-gateway,
+          class = campo, ::value = @__dialog.nome, placeholder = api-gateway,
         )
 
         text(class = rotulo, content = "Réplicas")
-        spinbox(:value = __dialog.replicas, min = 1, max = 32, width = 110)
+        spinbox(::value = @__dialog.replicas, min = 1, max = 32, width = 110)
       }
 
       actions {
         button("Cancelar")
-        button("Salvar", on_click = dlg_salvar)
+        button("Salvar", on_click = dlg_salvar())
       }
     }
   }
@@ -52,7 +51,7 @@ component {
         button(
           "Abrir o formulário",
           class = btn_prim,
-          on_click = dialog:cat_form
+          on_click = dialog.cat_form()
         )
 
         text(class = nota, content = "último salvo: @dlg_ultimo")
@@ -65,11 +64,11 @@ component {
         )
 
         row(class = linha) {
-          button("confirm@{}", class = btn, on_click = dlg_confirmar)
-          button("prompt@{}", class = btn, on_click = dlg_prompt)
-          button("pick_color@{}", class = btn, on_click = dlg_cor)
-          button("open_file()", class = btn, on_click = dlg_arquivo)
-          button("progress@{}", class = btn, on_click = dlg_progresso)
+          button("confirm@{}", class = btn, on_click = dlg_confirmar())
+          button("prompt@{}", class = btn, on_click = dlg_prompt())
+          button("pick_color@{}", class = btn, on_click = dlg_cor())
+          button("open_file()", class = btn, on_click = dlg_arquivo())
+          button("progress@{}", class = btn, on_click = dlg_progresso())
         }
 
         text(class = nota, content = "resposta: @dlg_resposta")
@@ -83,7 +82,7 @@ component {
 
         row(class = linha) {
           button(
-            class = btn, text = info, on_click = "dizer:mensagem informativa",
+            class = btn, text = info, on_click = dizer("mensagem informativa"),
           )
 
           button(class = btn, text = sucesso, on_click = dlg_toast("success"))
@@ -101,7 +100,7 @@ component {
           class = rotulo,
         )
 
-        colorwheel(:value = dlg_cor_val, size = 190)
+        colorwheel(::value = @dlg_cor_val, size = 190)
         text(class = nota, content = "dlg_cor_val = @dlg_cor_val")
       }
     }

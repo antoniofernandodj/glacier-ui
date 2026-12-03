@@ -102,7 +102,9 @@ fn styles_do_gv(src: &str) -> Vec<(u32, String)> {
 fn classes_usadas(src: &str) -> Vec<(String, u32)> {
     let mut out = Vec::new();
     // `class = [a, b]` é lida mais abaixo, item por item.
-    let attr = re!(r#"\bclass\s*=\s*(?:"([^"]*)"|([^\s,)"\[]+))"#);
+    // `class` e os atributos de classe de um widget (`panel_class`, `item_class`,
+    // `button_class`, `row_class`…), que pintam um nó de dentro.
+    let attr = re!(r#"\b(?:class|[a-z]+_class)\s*=\s*(?:"([^"]*)"|([^\s,)"\[]+))"#);
     let cond = re!(r"\bclass:([A-Za-z0-9_-]+)\s*=");
     let chaves = re!(r"\{[^}]*\}");
     for c in attr.captures_iter(src) {
@@ -394,6 +396,14 @@ fn panorama(raiz: &Path) -> std::io::Result<Panorama> {
         nunca_chamados: Vec::new(),
     };
     for f in arquivos(raiz, &["luau", "lua"]) {
+        // `glacier.d.luau`, `ctx.d.luau`: definições de tipo para o editor
+        // (`declare function …`), não script — nenhum handler mora ali.
+        if f.file_name()
+            .and_then(|n| n.to_str())
+            .is_some_and(|n| n.ends_with(".d.luau"))
+        {
+            continue;
+        }
         let src = std::fs::read_to_string(&f)?;
         let funcoes = crate::handlers::assinaturas(&src);
         // Um script de módulo (`utils.luau`) é chamado de dentro de outro Luau; o
@@ -596,6 +606,10 @@ fn verificar_handlers(gvs: &[PathBuf], pan: &Panorama) -> Vec<Achado> {
             }
             let problemas = h::conferir(&a, &pan.funcoes, &pan.chaves);
             match problemas {
+                // Sem script Luau nenhum na árvore, os handlers são de um `impl
+                // Component` em Rust (o preset `rust`, o `minimo`): o `check` não os
+                // lê, e acusá-los seria só ruído.
+                Some(h::Problema::Ausente) if pan.funcoes.is_empty() => {}
                 Some(h::Problema::Ausente) => {
                     let sug = h::sugerir(&a.handler, &pan.funcoes);
                     let dica =
@@ -1563,12 +1577,18 @@ pub fn migrar_gv(src: &str) -> (String, usize) {
         .into_owned();
 
     // 6. A mesma coisa entre aspas: `on_x = "remover:{c.id}"` → `remover(@c.id)`,
-    //    `on_x = "ir:home"` → `ir("home")`. Só o sufixo de UMA interpolação
-    //    inteira ou de uma palavra: `"f:a-{x}"` (texto montado) fica como está.
-    let re = re!(r#"(\bon_\w+\s*=\s*)"([A-Za-z_]\w*):(?:\{([A-Za-z_][\w.]*)\}|([\w.-]+))""#);
+    //    `on_x = "ir:home"` → `ir("home")`, `"dizer:menu Novo"` → `dizer("menu
+    //    Novo")`. Só o sufixo de UMA interpolação inteira ou de um texto sem `{`
+    //    nem `@`: `"f:a-{x}"` (texto montado) fica como está.
+    let re = re!(r#"(\bon_\w+\s*=\s*)"([A-Za-z_]\w*):(?:\{([A-Za-z_][\w.]*)\}|([^"{}@]+))""#);
     s = re
         .replace_all(&s, |c: &regex::Captures| {
             if ACOES_DO_MOTOR.contains(&&c[2]) {
+                // Fica: entre aspas, o sufixo de um embutido é alvo ou argumento
+                // (`"textarea_top:log"`, `"clipboard:k"`), não método — reescrever
+                // aqui mudaria o que o app faz. A forma de chamada desses sai em
+                // `migrar_gv_com` (regra 7), só para a escrita nua. Ver
+                // `embutido_textarea_nao_vira_chamada`.
                 return c[0].to_string();
             }
             n += 1;
@@ -1601,7 +1621,17 @@ pub fn migrar_gv_com(
         .replace_all(&s, |c: &regex::Captures| {
             let nome = &c[2];
             let nova = if nome.contains(':') {
-                acao_de_chamada(nome)
+                // Um prefixo que não é do motor (`def:nv_painel:resumo`): o despacho
+                // antigo chamava `def` com o resto como UM argumento.
+                acao_de_chamada(nome).or_else(|| {
+                    // `drawer::toggle:menu` é um endereço com dono: não é chamada.
+                    if nome.contains("::") {
+                        return None;
+                    }
+                    let (pre, resto) = nome.split_once(':')?;
+                    (!pre.is_empty() && !resto.is_empty() && !resto.contains(['@', '{', '"']))
+                        .then(|| format!("{pre}(\"{resto}\")"))
+                })
             } else if nome.contains('@')
                 || ACOES_DO_MOTOR.contains(&nome.split(['.', ':']).next().unwrap_or(nome))
             {
@@ -1956,6 +1986,31 @@ fn colapsa_trio(attrs: &[AttrDeChamada]) -> Edicao {
     (apagar, trocas)
 }
 
+/// O idioma antigo de "a ação é o nome da chave": `checkbox(::checked = @k,
+/// on_toggle = k)` sem handler `k` — o despacho gravava o valor na chave `k`, o que
+/// o vínculo `::` já faz. Sai, mas só quando nenhum script define `k` (senão é uma
+/// ação de verdade, e fica).
+fn tira_acao_que_e_a_chave(
+    attrs: &[AttrDeChamada],
+    funcoes: &std::collections::HashSet<String>,
+) -> Edicao {
+    let ligadas: Vec<&str> = attrs
+        .iter()
+        .filter(|a| a.nome.starts_with("::"))
+        .filter_map(|a| a.valor.strip_prefix('@'))
+        .collect();
+    let apagar = attrs
+        .iter()
+        .enumerate()
+        .filter(|(_, a)| a.nome.starts_with("on_"))
+        .filter_map(|(i, a)| {
+            let k = a.valor.trim().strip_suffix("()")?;
+            (ligadas.contains(&k) && !funcoes.contains(k)).then_some(i)
+        })
+        .collect();
+    (apagar, Vec::new())
+}
+
 /// Num app com `busy_buttons = true`, o `disabled = @busy_salvar` (ou
 /// `@__busy.salvar`) do botão cujo `on_click` é `salvar(…)` é o que o motor já
 /// faz: sai. Uma combinação (`@busy_salvar || !@valido`) fica — é a regra do app.
@@ -2054,7 +2109,7 @@ pub fn migrar_markdown(src: &str) -> (String, usize) {
             resto = "";
             break;
         };
-        let (bloco, k) = migrar_gv(&resto[ini..ini + fim]);
+        let (bloco, k) = migrar_gv_com(&resto[ini..ini + fim], None);
         n += k;
         out.push_str(&bloco);
         resto = &resto[ini + fim..];
@@ -2555,6 +2610,10 @@ pub fn fmt(
     } else {
         Default::default()
     };
+    let funcoes: std::collections::HashSet<String> = pan
+        .as_ref()
+        .map(|p| p.funcoes.iter().map(|f| f.nome.clone()).collect())
+        .unwrap_or_default();
     // O `busy_buttons` é do `app(...)` — que pode vir depois de um comentário de
     // cabeçalho; nenhum outro `.gv` o declara.
     let ocupado_do_motor = gvs.iter().any(|(p, s)| {
@@ -2566,6 +2625,12 @@ pub fn fmt(
         let (mut novo, mut k) = formatar_gv(base, migrar, Some(&bools));
         if globais.contains_key(p) {
             k += 1;
+        }
+        // O `on_change = chave` ao lado de `::value = @chave`, sem handler: sai.
+        if migrar {
+            let (b, kb) = editar_chamadas(&novo, |_, a| tira_acao_que_e_a_chave(a, &funcoes));
+            novo = b;
+            k += kb;
         }
         // Frente 4/9: com o botão ocupado do motor ligado, a trava à mão sai.
         if migrar && ocupado_do_motor {
@@ -2745,6 +2810,8 @@ button("y", on_click = window:drag)"#,
             "texto montado fica: {s}"
         );
         assert_eq!(migrar_gv(&s).1, 0, "idempotente");
+        let (t, _) = migrar_gv("menuitem(label = A, on_click = \"dizer:menu Novo\")\n");
+        assert!(t.contains("on_click = dizer(\"menu Novo\")"), "{t}");
     }
 
     #[test]
@@ -2820,6 +2887,9 @@ button("y", on_click = window:drag)"#,
             classes_usadas(r#"column(class = "a b--{@x} {@y}", class:c--on = @z) text(class = d)"#);
         let nomes: Vec<&str> = u.iter().map(|(n, _)| n.as_str()).collect();
         assert_eq!(nomes, ["a", "d", "c--on"]);
+        let p = classes_usadas("drawer(panel_class = gaveta, item_class = \"linha {x}\")");
+        let pn: Vec<&str> = p.iter().map(|(n, _)| n.as_str()).collect();
+        assert_eq!(pn, ["gaveta", "linha"]);
         let d = classes_definidas(
             ".a { x: 1; }\n/* .nao */\n.b > .c:hover { y: 2; }\n@media (max-width: 1) { .e { z: 1; } }",
         );
@@ -3014,6 +3084,62 @@ text("b", if = @resposta == "true")"#;
             "a chave simples é valor comum: {s}"
         );
         assert_eq!(m(&s).1, 0, "idempotente");
+    }
+
+    #[test]
+    fn acao_que_e_a_chave_sai_se_nao_ha_handler() {
+        let funcoes: std::collections::HashSet<String> =
+            ["salvar".to_string()].into_iter().collect();
+        let src = "checkbox(::checked = @cache, on_toggle = cache())\ncheckbox(::checked = @salvar, on_toggle = salvar())\n";
+        let (s, n) = editar_chamadas(src, |_, a| tira_acao_que_e_a_chave(a, &funcoes));
+        assert_eq!(n, 1, "{s}");
+        assert!(s.starts_with("checkbox(::checked = @cache)\n"), "{s}");
+        assert!(
+            s.contains("on_toggle = salvar()"),
+            "handler de verdade fica: {s}"
+        );
+    }
+
+    #[test]
+    fn prefixo_do_app_com_dois_pontos_vira_um_argumento() {
+        let (s, _) = m("button(\"R\", on_click = def:nv_painel:resumo)\n");
+        assert!(s.contains(r#"on_click = def("nv_painel:resumo")"#), "{s}");
+        let (t, _) = m("button(\"☰\", on_click = drawer::toggle:menu)\n");
+        assert!(
+            t.contains("on_click = drawer::toggle:menu"),
+            "endereço com dono fica: {t}"
+        );
+    }
+
+    /// A ação de embutido muda de forma só na escrita **nua** (`tray:open` →
+    /// `tray.open()`, pela regra 7). Entre aspas ela fica onde o sufixo é alvo ou
+    /// argumento (`"textarea_top:log"`, `"clipboard:k"` — ver
+    /// `embutido_textarea_nao_vira_chamada`): ali o migrador não pode adivinhar o
+    /// que o sufixo é, e a doc que quiser a forma de chamada escreve a forma nua.
+    #[test]
+    fn embutido_muda_de_forma_so_na_escrita_nua() {
+        let (s, n) = m("button(\"A\", on_click = tray:open)\n");
+        assert!(s.contains("on_click = tray.open()"), "{s}");
+        assert_eq!(n, 1, "{s}");
+        let (q, _) = m("button(\"A\", on_click = \"tray:open\")\n");
+        assert!(
+            q.contains(r#"on_click = "tray:open""#),
+            "entre aspas o migrador não decide o que o sufixo é: {q}"
+        );
+    }
+
+    /// Um bloco ` ```gv ` de doc é markup tanto quanto um `.gv`: se a doc do projeto
+    /// migrar com um jogo de regras mais fraco que o do código, ela continua
+    /// ensinando a escrita antiga depois de `glacier fmt --migrate` — foi assim que o
+    /// `AGENTS.md` dos presets sobreviveu a duas entregas.
+    #[test]
+    fn markdown_migra_com_as_mesmas_regras_do_gv() {
+        let src = "Prosa `on_click = salvar` fica.\n\n```gv\nscreen(size = \"320 240\") {\n  button(\"S\", on_click = salvar)\n}\n```\n";
+        let (novo, n) = migrar_markdown(src);
+        assert!(novo.contains("size = [320, 240]"), "{novo}");
+        assert!(novo.contains("on_click = salvar()"), "{novo}");
+        assert!(novo.contains("Prosa `on_click = salvar` fica."), "{novo}");
+        assert_eq!(n, 2, "{novo}");
     }
 
     #[test]
@@ -3265,5 +3391,35 @@ text("b", if = @resposta == "true")"#;
         // Estável: a mesma árvore dá o mesmo arquivo (CI pode exigir zero diff).
         assert_eq!(t, tipos_do_ctx(&pan));
         assert_eq!(t, tipos_do_ctx(&pan));
+    }
+
+    /// O smoke dos presets achou o `check` lendo `views/scripts/glacier.d.luau` como
+    /// script de app: as `declare function` de lá viraram assinaturas de handler, o
+    /// que acusou de "inexistente" todo handler de script embutido no `.gv` (a árvore
+    /// passava a ter funções) e de "aridade errada" toda chamada cujo nome também é um
+    /// global do motor. Arquivo `.d.luau` é definição de tipo para o editor: não é script.
+    #[test]
+    fn d_luau_nao_e_script_da_arvore() {
+        let base = std::env::temp_dir().join(format!("glacier_dluau_{}", std::process::id()));
+        let _ = std::fs::remove_dir_all(&base);
+        std::fs::create_dir_all(base.join("views/scripts")).unwrap();
+        std::fs::write(
+            base.join("views/app.gv"),
+            "screen(title = \"a\") {\n  button(\"+\", on_click = somar())\n  button(\"0\", on_click = zerar())\n}\n",
+        )
+        .unwrap();
+        std::fs::write(
+            base.join("views/scripts/glacier.d.luau"),
+            "--!strict\ndeclare function toast(opts: any): ()\ndeclare function zerar(a: string, b: string): ()\n",
+        )
+        .unwrap();
+        let achados = check(&base, false).unwrap();
+        let _ = std::fs::remove_dir_all(&base);
+        for a in &achados {
+            assert!(
+                !a.msg.contains("somar") && !a.msg.contains("zerar"),
+                "o `glacier.d.luau` não é assinatura de handler: {a:?}"
+            );
+        }
     }
 }

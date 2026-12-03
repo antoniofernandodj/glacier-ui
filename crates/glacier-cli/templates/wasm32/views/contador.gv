@@ -12,19 +12,19 @@ screen(title = "{{titulo}}") {
     text(class = numero, content = "@contador")
 
     row(class = acoes) {
-      button("-", class = btn, on_click = subtrair)
-      button("+", class = btn, on_click = somar)
+      button("-", class = btn, on_click = subtrair())
+      button("+", class = btn, on_click = somar())
     }
 
     column(class = campo) {
       text(class = rotulo, content = "PASSO")
 
       textinput(
-        class = entrada, :value = passo_texto, on_change = mudar_passo,
+        class = entrada, ::value = @passo_texto, on_change = mudar_passo(),
         placeholder = 1,
       )
     }
 
-    button("zerar", class = btn_ghost, on_click = zerar)
+    button("zerar", class = btn_ghost, on_click = zerar())
   }
 }

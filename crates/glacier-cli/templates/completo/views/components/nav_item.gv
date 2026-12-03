@@ -2,7 +2,7 @@ component {
   props {
     prop(name = rotulo)
     prop(name = rota)
-    prop(name = acao)
+    prop(name = acao, type = action)
     prop(name = ativo, default = "")
   }
 
