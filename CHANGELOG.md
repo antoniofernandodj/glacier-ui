@@ -8,6 +8,19 @@ incompatíveis. Toda quebra vem listada em **Quebras** com o que fazer para migr
 
 ---
 
+## glacier-ui 0.171.1 · glacier-cli 0.30.3 — 2026-12-03 — `check` sem falso positivo em componente com `state`
+
+### Corrigido
+- **`glacier check` num componente com prop tipada, `state` e `script` próprio.** O smoke
+  do preset `completo` achou três falsos positivos no `stat_card.gv`: a prop `destaque`
+  e o estado `fixado` acusados de "esconder uma chave global que o app escreve" (o
+  `check` misturava as props e o `state` de todo componente com as chaves que um script
+  grava) e o handler `fixar` dado como inexistente (só os `.luau` eram lidos, não o
+  `script """…"""` do componente). Agora só a chave gravada por um script conta como
+  global, e as funções do `script` embutido valem como handler. A sombra de verdade
+  continua acusada. Teste: `prop_estado_e_script_do_componente_nao_sao_globais`.
+- CLI: projetos novos pedem `glacier-ui 0.171.1`.
+
 ## glacier-ui 0.171.0 · glacier-cli 0.30.2 · glacier-view 0.34.1 — 2026-12-03 — `feat!`: contexto tipado, cor do CSS, formas antigas como erro
 
 Plano: `docs/arquivados/PLANO_0171_TIPOS_COR_FORMAS.md`; detalhes nas rodadas (4) e (5)

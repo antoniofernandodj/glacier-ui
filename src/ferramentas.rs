@@ -445,9 +445,20 @@ fn panorama(raiz: &Path) -> std::io::Result<Panorama> {
         p.funcoes.extend(funcoes);
         p.chaves.do_script_em(&src, &f.display().to_string());
     }
+    // As chaves que um SCRIPT grava com tipo são globais. Lidas aqui, antes dos
+    // `.gv`: o `do_gv` abaixo põe no mesmo mapa as props e o `state` de cada
+    // componente, que são da instância — contá-los como globais fazia toda prop
+    // tipada "esconder uma chave global" que ninguém escreve.
+    let do_script: Vec<String> = p.chaves.tipos.keys().cloned().collect();
     for f in arquivos(raiz, &["gv"]) {
         let src = std::fs::read_to_string(&f)?;
         p.chaves.do_gv(&src);
+        // O `script """ … """` de dentro de um componente também declara handler
+        // (o do próprio componente). Só as funções: o `ctx.x` que ele grava é o
+        // `state` da instância, não uma chave global.
+        for c in re!(r#"(?s)\bscript\s*(?:\([^)]*\))?\s*"""(.*?)""""#).captures_iter(&src) {
+            p.funcoes.extend(crate::handlers::assinaturas(&c[1]));
+        }
         p.props_de_acao
             .extend(crate::handlers::Chaves::props_de_acao(&src));
         for c in re!(r"(?m)\bscreen\s*\([^)]*\bname\s*=\s*\x22?(\w+)").captures_iter(&src) {
@@ -514,10 +525,7 @@ fn panorama(raiz: &Path) -> std::io::Result<Panorama> {
         let src = std::fs::read_to_string(&f)?;
         p.chaves.do_gv(&src);
     }
-    // As chaves que um script grava com tipo também são globais.
-    for k in p.chaves.tipos.keys() {
-        p.globais.insert(k.clone());
-    }
+    p.globais.extend(do_script);
     p.componentes.remove("");
     p.donos.extend(p.componentes.iter().cloned());
     p.donos.insert("app".to_string());
@@ -3862,5 +3870,42 @@ text("b", if = @resposta == "true")"#;
                 "o `glacier.d.luau` não é assinatura de handler: {a:?}"
             );
         }
+    }
+
+    /// O smoke do preset `completo` (0.171): o `stat_card.gv` tem uma prop tipada,
+    /// um `state` e o handler no `script` do próprio componente, e o `check` acusava
+    /// os três — a prop e o estado como "sombra de uma global que o app escreve"
+    /// (o `do_gv` os punha no mesmo mapa das chaves de script) e o handler como
+    /// inexistente (só os `.luau` eram lidos). A sombra de verdade, de uma chave
+    /// que um script grava, continua acusada.
+    #[test]
+    fn prop_estado_e_script_do_componente_nao_sao_globais() {
+        let base = std::env::temp_dir().join(format!("glacier_sombra_{}", std::process::id()));
+        let _ = std::fs::remove_dir_all(&base);
+        std::fs::create_dir_all(base.join("views/scripts")).unwrap();
+        std::fs::write(
+            base.join("views/cartao.gv"),
+            "component {\n  props {\n    prop(name = destaque, type = bool, default = false)\n  }\n  state {\n    fixado = false,\n    aberto = false,\n  }\n  column(on_click = fixar()) {\n    text(\"x\", if = @destaque)\n    text(\"y\", if = @aberto)\n  }\n  script \"\"\"\n    function fixar(): ()\n      ctx.fixado = not ctx.fixado\n    end\n  \"\"\"\n}\n",
+        )
+        .unwrap();
+        std::fs::write(
+            base.join("views/scripts/app.luau"),
+            "--!strict\nfunction init(): ()\n  ctx.aberto = false\nend\n",
+        )
+        .unwrap();
+        let achados = check(&base, false).unwrap();
+        let _ = std::fs::remove_dir_all(&base);
+        let msgs: Vec<&str> = achados.iter().map(|a| a.msg.as_str()).collect();
+        assert!(
+            !msgs.iter().any(|m| m.contains("`destaque`")
+                || m.contains("`fixado`")
+                || m.contains("`fixar`")),
+            "{msgs:?}"
+        );
+        assert!(
+            msgs.iter()
+                .any(|m| m.contains("o estado `aberto` esconde a chave global")),
+            "a sombra de uma chave que o script grava continua acusada: {msgs:?}"
+        );
     }
 }
