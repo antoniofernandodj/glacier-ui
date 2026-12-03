@@ -1675,7 +1675,7 @@ pub fn migrar_gv_com(
     s = re
         .replace_all(&s, |c: &regex::Captures| {
             n += 1;
-            format!("{{@{} ?? \"{}\"}}", &c[1], &c[2].trim())
+            format!("{{@{} ?? \"{}\"}}", &c[1], c[2].trim())
         })
         .into_owned();
 
@@ -2147,7 +2147,7 @@ pub fn migrar_cor_gss(
             let (ind, classe, estado, corpo) = (&c[1], &c[2], c.get(3).map_or("", |m| m.as_str()), &c[4]);
             if ambiguas.contains(classe) {
                 n += 1;
-                return format!("{ind}/* TODO glacier-migrate: `.{classe}` é usada em botão e em outro nó — revise o `color` */\n{}", &c[0].trim_start_matches(['\n']));
+                return format!("{ind}/* TODO glacier-migrate: `.{classe}` é usada em botão e em outro nó — revise o `color` */\n{}", c[0].trim_start_matches(['\n']));
             }
             if !de_botao.contains(classe) {
                 return c[0].to_string();

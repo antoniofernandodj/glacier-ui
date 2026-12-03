@@ -216,7 +216,9 @@ fn pontos(bruto: &str) -> Vec<Point> {
         .filter(|t| !t.is_empty())
         .filter_map(|t| t.parse::<f32>().ok())
         .collect();
-    nums.chunks_exact(2)
+    nums.as_chunks::<2>()
+        .0
+        .iter()
         .map(|c| Point::new(c[0], c[1]))
         .collect()
 }

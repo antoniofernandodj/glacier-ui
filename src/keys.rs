@@ -97,11 +97,10 @@ pub fn combinacao(key: &Key, modifiers: Modifiers) -> Option<String> {
             // `shift+S` e `shift+s` serem atalhos diferentes.
             c.to_lowercase()
         }
-        Key::Named(n) => match nome_de(*n) {
-            Some(nome) => nome.to_string(),
-            // Um modificador sozinho não é combinação.
-            None => return None,
-        },
+        Key::Named(n) => {
+            let nome = nome_de(*n)?;
+            nome.to_string()
+        }
         Key::Unidentified => return None,
     };
     Some(monta(mods, &tecla))
