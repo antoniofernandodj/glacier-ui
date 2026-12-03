@@ -1,5 +1,6 @@
 :root {
   --bg:      #11111B;
+  --clear:   #00000000; /* botão "fantasma": sem fundo próprio, o do tema aparece */
   --surface: #1E1E2E;
   --border:  #313244;
   --text:    #CDD6F4;
@@ -28,5 +29,5 @@
 .btn:hover { background: var(--border); }
 .btn:active { background: var(--accent); }
 
-.btn_ghost { background: var(--bg); color: var(--muted); padding: 12 24; border_radius: 8; size: 16; }
+.btn_ghost { background: var(--clear); color: var(--muted); padding: 12 24; border_radius: 8; size: 16; }
 .btn_ghost:hover { color: var(--text); }

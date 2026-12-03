@@ -20,6 +20,10 @@ incompatíveis. Toda quebra vem listada em **Quebras** com o que fazer para migr
   global, e as funções do `script` embutido valem como handler. A sombra de verdade
   continua acusada. Teste: `prop_estado_e_script_do_componente_nao_sao_globais`.
 - CLI: projetos novos pedem `glacier-ui 0.171.1`.
+- Presets `minimo`, `rust` e `android`: o `.btn_ghost` pintava o fundo com a cor do
+  tema (antes era `color: var(--bg)`, que a migração de cor fez virar `background`, e o
+  `check` passou a acusar). Agora é `background: var(--clear)` (`#00000000`): o mesmo
+  desenho, sem a camada redobrada.
 
 ## glacier-ui 0.171.0 · glacier-cli 0.30.2 · glacier-view 0.34.1 — 2026-12-03 — `feat!`: contexto tipado, cor do CSS, formas antigas como erro
 
