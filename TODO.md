@@ -479,7 +479,8 @@ e nada nele confere nome nem tipo de chave.
       parâmetro é o carregador natural do **id da instância** — o que falta para
       "duas instâncias não se veem". Quebra todos os `.luau` de app, então precisa
       de `app(handler_ctx = param)` + `fmt --migrate` antes de tocar no rustploy.
-- [ ] Rodar `glacier check --tipos` no CI (o arquivo gerado deve dar diff zero).
+- [x] Rodar `glacier check --tipos` no CI (o arquivo gerado deve dar diff zero).
+      *(2026-12-02: `glacier check --tipos-check` confere sem gravar e sai com 1)*
 
 ## Rodada de 2026-11-30
 

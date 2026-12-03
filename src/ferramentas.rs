@@ -33,6 +33,9 @@ pub const ENV_FMT_DRY: &str = "GLACIER_FMT_DRY";
 /// contexto (além dos achados). `1` usa `<raiz>/scripts/ctx.d.luau`; um caminho
 /// absolute escreve ali.
 pub const ENV_CHECK_TIPOS: &str = "GLACIER_CHECK_TIPOS";
+/// Com o `--tipos`: só confere — o `ctx.d.luau` gravado tem de ser o que a árvore
+/// geraria agora (a porta de CI). Nada é escrito.
+pub const ENV_CHECK_TIPOS_CONFERE: &str = "GLACIER_CHECK_TIPOS_CONFERE";
 
 /// Um achado do `check`, já no formato `arquivo:linha: mensagem`.
 #[derive(Debug, Clone, PartialEq)]
@@ -1087,6 +1090,17 @@ pub fn check_from_env() -> Option<i32> {
             PathBuf::from(destino)
         };
         match tipos(Path::new(&raiz)) {
+            Ok(texto) if std::env::var(ENV_CHECK_TIPOS_CONFERE).is_ok_and(|v| v == "1") => {
+                let anterior = std::fs::read_to_string(&caminho).unwrap_or_default();
+                if anterior != texto {
+                    println!(
+                        "{}: desatualizado — rode `glacier check --tipos` e faça o commit do arquivo",
+                        caminho.display()
+                    );
+                    return Some(1);
+                }
+                println!("{}: em dia", caminho.display());
+            }
             Ok(texto) => {
                 let anterior = std::fs::read_to_string(&caminho).unwrap_or_default();
                 if let Some(pai) = caminho.parent()

@@ -359,6 +359,10 @@ pub fn ferramenta(e: &Estilo, qual: Ferramenta, argv: Vec<String>) -> io::Result
         match (&qual, arg.as_str()) {
             (Ferramenta::Check, "--strict") => envs.push(("GLACIER_CHECK_STRICT", "1".into())),
             (Ferramenta::Check, "--tipos") => envs.push(("GLACIER_CHECK_TIPOS", "1".into())),
+            (Ferramenta::Check, "--tipos-check") => {
+                envs.push(("GLACIER_CHECK_TIPOS", "1".into()));
+                envs.push(("GLACIER_CHECK_TIPOS_CONFERE", "1".into()));
+            }
             (Ferramenta::Fmt, "--migrate") => envs.push(("GLACIER_FMT_MIGRATE", "1".into())),
             (Ferramenta::Fmt, "--migrate-color") => envs.push(("GLACIER_FMT_COLOR", "1".into())),
             (Ferramenta::Fmt, "--check") => envs.push(("GLACIER_FMT_DRY", "1".into())),
