@@ -1,9 +1,10 @@
 # TODO — tipos, estado, escopo, componentes, handlers, sinais, formatação, cor e botão ocupado
 
 **Estado:** implementado no motor em 2026-11-27 (Frentes 1, 2, 3, 4, 6, 7, 8, 10,
-11 — ver **Status da entrega** no fim). **Os testes foram escritos e não foram
-executados**: rodar `make test` (ou `cargo test --lib` + `cargo test --test
-linguagem_frentes`) antes de publicar. O que falta está listado no fim com o
+11 — ver **Status da entrega** no fim). **Publicado** (0.171.0/0.171.1, cli
+0.30.2/0.30.3) e **a bateria de testes rodou na CI** (verde, com 4 correções de
+testes que esperavam o comportamento antigo). A migração do rustploy fechou em
+2026-12-03 (app 0.1.100, release v0.1.109). O que falta está listado no fim com o
 motivo.
 Origem: uma análise da linguagem `.gv` feita a partir do `rustploy-gui`, o maior app sobre
 o glacier (68 `.gv` de view, ~9,8k linhas, ~500 scripts Luau).
@@ -675,7 +676,7 @@ Luau, nenhum `cargo build` do rustploy, nada em janela. O `Cargo.toml` do rustpl
 continua em `glacier-ui = "0.170.1"` (o `AGENTS.md` do agregador proíbe `path`/`[patch]`):
 o bump vem com a publicação da 0.171, e as views valem nas duas.
 
-No rustploy-gui (`views/`, sem commit):
+No rustploy-gui (`views/`, **commitado 2026-12-03: app 0.1.100, release v0.1.109**):
 - **Cor (Frente 8):** `--migrate-color` em 8 arquivos (22 regras no `app.gss`, 13 em
   `style` de componente); duas sobras de `text_color` em textarea saíram;
   `gss_color = css` explícito no `app.gv` (padrão da 0.171, opt-in na 0.170.1).
@@ -700,5 +701,9 @@ No glacier-ui (achados do `check` sobre o rustploy, falsos positivos):
   `"false"`, o mesmo nas duas regras).
   Teste novo: `ferramentas::tests::comparacao_com_campo_class_nao_e_uso_de_classe`.
 
-Antes de fechar de vez: `glacier test -vvv` e `glacier check --strict` no rustploy-gui
-(com a 0.171 publicada), e olhar em janela botões, abas e os painéis com flag.
+Antes de fechar de vez — **feito em 2026-12-03**: `glacier test -vvv` no rustploy-gui
+**505/0**; `glacier check --strict` reprova só com os **65 achados pré-existentes**
+(zero novos contra a árvore da 0.170 testada com o motor 0.171.1 — classes órfãs e
+handlers chamados só do Luau, dívida de higiene própria do app); botões, abas e
+painéis vistos em janela: Xvfb contra um daemon de teste (login, Deployments, Ingress
+em abas, Settings) — o desenho é o mesmo da 0.170, como a migração de cor promete.
