@@ -2798,11 +2798,15 @@ mod tests {
             "{:?}",
             p.avisos
         );
+        // A forma antiga de um embutido do motor continua AVISADA (não é erro desde
+        // a 0.171): o `fmt --migrate` a reescreve, mas o prefixo do motor com alvo
+        // (`"audio:play:x"`) segue aceito.
         let mut q = Parser::new("item(label = \"A\", on_click = tray:open)");
         q.file().unwrap();
         assert!(
-            q.avisos.iter().any(|(_, f, _)| *f == "acao-nua"),
-            "a forma antiga continua avisada"
+            q.avisos.iter().any(|(_, f, _)| *f == "acao-embutida"),
+            "a forma antiga continua avisada: {:?}",
+            q.avisos
         );
     }
 

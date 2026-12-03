@@ -3271,8 +3271,10 @@ item(on_click = tray:open)"#);
 
     #[test]
     fn padrao_de_barra_vira_coalescencia() {
+        // Dentro de um texto entre aspas duplas, o padrão vai entre aspas simples
+        // (aspas duplas fechariam a string de fora).
         let (s, _) = m(r#"text("total: {n|zero}")"#);
-        assert!(s.contains(r#"{@n ?? "zero"}"#), "{s}");
+        assert!(s.contains(r#"{@n ?? 'zero'}"#), "{s}");
     }
 
     #[test]

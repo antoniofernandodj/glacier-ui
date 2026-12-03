@@ -53,7 +53,7 @@ jobs:
       # a única parte capaz de produzir UI silenciosamente desatualizada, e por
       # isso a que mais precisa de um porteiro (ver `render_inputs`).
       - name: Testes
-        run: cargo test --all-features
+        run: cargo test --all-features --no-fail-fast
 
       # `cargo doc` pega link quebrado em doc-comment, que é metade da
       # documentação desta crate.
