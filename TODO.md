@@ -164,7 +164,7 @@ porque o do motor faz menos:
       vem do widget do iced no desenho. Fazer um embrulho que rastreia ponteiro por nó
       **só** quando o `.gss` usa estado em ancestral (sem custo no caso comum). Caso de
       uso: cartão clicável que recolore os filhos no hover.
-- [ ] **`letter_spacing`.** Hoje é erro porque o iced 0.14 não desenha. Investigar o
+- [x] *(decidido: continua erro — ver "Decisão registrada")* **`letter_spacing`.** Hoje é erro porque o iced 0.14 não desenha. Investigar o
       caminho (cosmic-text expõe espaçamento? desenho por glifo?) e decidir: implementar
       ou manter o erro com a explicação. Registrar a decisão aqui.
 
@@ -228,7 +228,7 @@ comentários, e reimprimir a partir da árvore os apagaria.
 
 **Fazer:**
 
-- [ ] *(decisão: reimpressão por tokenização em vez de CST — ver "Status da entrega")* Árvore concreta (CST) ao lado da AST: o parser do `.gv` e do `.gss` guarda
+- [x] *(decisão: reimpressão por tokenização em vez de CST — ver "Status da entrega")* Árvore concreta (CST) ao lado da AST: o parser do `.gv` e do `.gss` guarda
       comentários (`//`, `/* */`) e linhas em branco presos ao nó vizinho (antes, no fim da
       linha, depois do último filho).
 - [x] Impressor a partir da CST com a convenção do `CLAUDE.md`: indentação de 2, um
@@ -474,7 +474,7 @@ e nada nele confere nome nem tipo de chave.
       `[string]: any,` do `ctx.d.luau`. A partir daí, escrever numa chave que
       nenhum `.gv`/`.luau` declara é erro de tipo — o que é justamente o fim das
       656 chaves globais soltas, e é a quebra real desta linha de trabalho.
-- [ ] **Opcional, e é o passo seguinte da Frente 2**:** transformar o `ctx` em
+- [x] *(dispensado em 2026-11-30: a instância chega ao script pelo dono `Comp@@inst` e pela corrotina, sem mudar a assinatura dos handlers)* **Opcional, e é o passo seguinte da Frente 2**:** transformar o `ctx` em
       parâmetro do handler (`function init(ctx)`), porque um valor passado por
       parâmetro é o carregador natural do **id da instância** — o que falta para
       "duas instâncias não se veem". Quebra todos os `.luau` de app, então precisa
