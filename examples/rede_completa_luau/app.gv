@@ -1,6 +1,6 @@
 // Toda a rede do Glacier (estado em Luau). Precisa do servidor de teste:
 //   python3 tools/servidor_rede.py
-screen(title = "Rede completa (Luau)", size = "860 880") {
+screen(title = "Rede completa (Luau)", size = [860, 880]) {
   resources {
     link(rel = stylesheet, href = "examples/rede_completa_luau/app.gss")
     script(src = "scripts/app.luau")
@@ -10,7 +10,10 @@ screen(title = "Rede completa (Luau)", size = "860 880") {
     scrollable(class = rolagem) {
       column(class = tela) {
         text("Rede: fetch, cliente http(), cookies, multipart e abort", class = titulo)
-        text("Precisa do servidor de teste: python3 tools/servidor_rede.py (porta 8096).", class = rotulo)
+        text(
+          "Precisa do servidor de teste: python3 tools/servidor_rede.py (porta 8096).",
+          class = rotulo,
+        )
         text("[fetch] 1. GET simples com query", class = rotulo)
         text("{s1}", class = valor)
         text("[fetch] 2. POST com corpo JSON e cabeçalho próprio", class = rotulo)

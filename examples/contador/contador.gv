@@ -8,11 +8,11 @@ screen(title = "Glacier - Contador") {
   }
 
   container(class = caixa) {
-    column(class = "coluna coluna_2") {
+    column(class = [coluna, coluna_2]) {
       text(content = "Valor do Contador: @contador", class = titulo)
-      row(class = "linha linha_2") {
-        button(text = Diminuir, on_click = decrementar, class = botao)
-        button(text = Aumentar, on_click = incrementar, class = botao_2)
+      row(class = [linha, linha_2]) {
+        button(text = Diminuir, on_click = decrementar(), class = botao)
+        button(text = Aumentar, on_click = incrementar(), class = botao_2)
       }
     }
   }

@@ -2,7 +2,6 @@ use crate::ContextMap;
 use crate::error::{Diagnostic, GlacierError, Result};
 use crate::stylesheet::StyleRule;
 use roxmltree::Node;
-use std::collections::HashMap;
 
 /// O que o `screen` de um template diz sobre a **janela** que o hospeda.
 ///
@@ -102,9 +101,11 @@ pub struct AppMeta {
     /// do próprio `on_click` está rodando (a corrotina dele suspensa num
     /// `fetch`/diálogo). Ver `crate::eval::ocupado`.
     pub busy_buttons: bool,
-    /// `gss_color = css`: `background` é o fundo e `color` a cor do conteúdo em
-    /// todo widget. `legacy` (o padrão, por enquanto): o `color` de `button`,
-    /// `select`, `comboedit` e `menu` é o fundo. Ver `crate::eval::set_cor_css`.
+    /// A semântica de cor do CSS — `background` é o fundo e `color` a cor do
+    /// conteúdo em todo widget — é o padrão desde a 0.171 (Frente 8). Só
+    /// `gss_color = legacy` (depreciado) a desliga: o `color` de `button`,
+    /// `select`, `comboedit` e `menu` volta a ser o fundo. Ver
+    /// `crate::eval::set_cor_css`.
     pub gss_color_css: bool,
     /// `truthy = typed`: a regra de verdade dos **tipos** — falso é só `false`,
     /// `0`, `null`, `""`, `[]` e `{}`; uma palavra digitada por alguém ("não",
@@ -4009,6 +4010,10 @@ pub struct Drag {
     /// `:hover` em ancestral, Frente 5). Só da avaliação; o desenho o embrulha
     /// num `mouse_area` que grava `true`/`false` nela.
     pub hover_key: Option<String>,
+    /// A chave `__active.<inst>` de um nó cujo botão apertado o `.gss` quer saber
+    /// (um `:active` em ancestral). O desenho grava `true` no `on_press` e `false`
+    /// ao soltar ou sair.
+    pub active_key: Option<String>,
 }
 
 /// Ligação a um [`crate::forms::Form`] — só nos nós de entrada dentro de um
@@ -4480,6 +4485,10 @@ impl UiNode {
     /// Ver [`Drag::drag_item_key`].
     pub fn hover_key(&self) -> Option<&str> {
         self.drag.as_ref()?.hover_key.as_deref()
+    }
+    /// Ver [`Drag::active_key`].
+    pub fn active_key(&self) -> Option<&str> {
+        self.drag.as_ref()?.active_key.as_deref()
     }
     pub fn item_key(&self) -> Option<&str> {
         self.drag.as_ref()?.item_key.as_deref()
@@ -6324,7 +6333,7 @@ impl UiNode {
             "include" => {
                 let src = Self::get_attr(&node, &["src"]).unwrap_or_default();
                 // Extract all other attributes as custom parameters
-                let mut props = HashMap::default();
+                let mut props = ContextMap::default();
                 for attr in node.attributes() {
                     let attr_name = attr.name();
                     if attr_name != "src" {
@@ -6590,7 +6599,7 @@ impl UiNode {
                 // Any unknown tag is treated as a reference to another component
                 // by its own name (e.g. PerfilCard(nome = "...")).
                 // All attributes are forwarded as props.
-                let mut props = HashMap::default();
+                let mut props = ContextMap::default();
                 // `:value="chave"` entra como a prop `value`: a marca de ligação
                 // é de quem escreve o uso, e o template do componente continua
                 // lendo `{value}`.
@@ -6804,8 +6813,9 @@ impl UiNode {
             font: Self::get_attr(node, APP_FONT_ATTRS)
                 .map(|v| v.trim().to_string())
                 .filter(|v| !v.is_empty()),
+            // Frente 8: o CSS é o padrão; só `legacy` (depreciado) pede o antigo.
             gss_color_css: Self::get_attr(node, APP_GSS_COLOR_ATTRS)
-                .is_some_and(|v| v.trim() == "css"),
+                .is_none_or(|v| v.trim() != "legacy"),
             busy_buttons: Self::get_attr(node, APP_BUSY_BUTTONS_ATTRS)
                 .as_deref()
                 .and_then(parse_bool_value)

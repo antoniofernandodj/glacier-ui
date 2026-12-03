@@ -12,6 +12,6 @@
 .titulo { size: 22; bold: true; color: #F5E0DC; }
 .texto { size: 13; color: #A6ADC8; }
 .linha { spacing: 10; align_x: Center; }
-.botao { color: #A6E3A1; padding: 8 16; }
-.botao_2 { color: #89B4FA; padding: 8 16; }
+.botao { background: #A6E3A1; padding: 8 16; }
+.botao_2 { background: #89B4FA; padding: 8 16; }
 .texto_2 { size: 14; color: #F9E2AF; }

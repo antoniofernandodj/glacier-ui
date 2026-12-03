@@ -19,6 +19,15 @@ function test_dados__o_init_publica_os_servicos_semeados()
     assert_eq(#json.decode(tela:get("itens") or "[]"), 3)
 end
 
+--- `ativo` sai como bool no JSON (não "1"/"0"): é o que deixa a tela escrever
+--- `if = @i.ativo` com `truthy = typed`.
+function test_dados__ativo_e_bool_no_json()
+    local tela = nova()
+    local itens = json.decode(tela:get("itens") or "[]")
+    assert_eq(itens[1].ativo, true)
+    assert_eq(itens[3].ativo, false)
+end
+
 --- Alternar o primeiro serviço muda a contagem de ativos, e cada alternância
 --- mostra um toast.
 function test_dados__alternar_o_primeiro_muda_a_contagem_de_ativos()

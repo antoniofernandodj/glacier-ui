@@ -20,13 +20,13 @@ screen(title = "Glacier - Estilos (.gss)") {
       row(class = actions) {
         // `btn` (escopada) dá padding + cor base;
         // `btn-danger` sobrescreve a cor.
-        button(class = "btn btn-danger", text = -, on_click = decrementar)
-        button(class = "btn btn-success", text = +, on_click = incrementar)
+        button(class = [btn, btn-danger], text = -, on_click = decrementar())
+        button(class = [btn, btn-success], text = +, on_click = incrementar())
       }
 
       // Atributo inline vence a classe: cor explícita ganha de `subtitle`.
       text(
-        class = "subtitle texto",
+        class = [subtitle, texto],
         content = "(edite examples/estilos/app.gss e veja o hot-reload)",
       )
     }

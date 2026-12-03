@@ -10,7 +10,7 @@
 }
 .coluna { spacing: 16; }
 .titulo { size: 22; bold: true; color: #ECEFF4; }
-.botao { color: #5E81AC; padding: 12 24; }
+.botao { background: #5E81AC; padding: 12 24; }
 .texto { size: 14; color: #EBCB8B; }
 .texto_2 { size: 16; color: #A3BE8C; }
 

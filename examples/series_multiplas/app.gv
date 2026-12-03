@@ -1,5 +1,5 @@
 screen(
-  title = "Glacier — séries múltiplas", size = "1040 780", min_size = "880 620",
+  title = "Glacier — séries múltiplas", size = [1040, 780], min_size = [880, 620],
 ) {
   resources {
     link(rel = stylesheet, href = "examples/series_multiplas/app.gss")
@@ -31,11 +31,11 @@ screen(
             class = secao,
             content = "linechart — três séries, uma com cor fixa",
           )
-          linechart(:series = requisicoes, min = 0, grid = true, class = grafico)
+          linechart(::series = @requisicoes, min = 0, grid = true, class = grafico)
 
           row(class = acoes) {
-            button(text = "girar os dados", on_click = girar)
-            button(text = resetar, on_click = resetar, class = btn-fraco)
+            button(text = "girar os dados", on_click = girar())
+            button(text = resetar, on_click = resetar(), class = btn-fraco)
           }
 
           text(
@@ -48,23 +48,23 @@ screen(
         }
 
         row(class = linha) {
-          column(class = "bloco bloco-cresce") {
+          column(class = [bloco, bloco-cresce]) {
             text(
               class = secao,
               content = "area — o AreaChart, agora multi-série",
             )
             linechart(
-              :series = requisicoes, min = 0, area = true, class = grafico,
+              ::series = @requisicoes, min = 0, area = true, class = grafico,
             )
           }
 
-          column(class = "bloco bloco-cresce") {
+          column(class = [bloco, bloco-cresce]) {
             text(
               class = secao,
               content = "points — o Scatter, agora multi-série",
             )
             linechart(
-              :series = latencia, min = 0, points = true, class = grafico,
+              ::series = @latencia, min = 0, points = true, class = grafico,
             )
           }
         }

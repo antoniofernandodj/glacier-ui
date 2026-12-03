@@ -10,15 +10,15 @@ screen {
       name = editar, title = Editar
     ) {
       column {
-        textinput(:value = __dialog.nome, on_change = __dialog.nome)
+        textinput(::value = @__dialog.nome)
       }
 
       actions {
         button("Cancelar")
-        button("Salvar", on_click = salvar)
+        button("Salvar", on_click = salvar())
       }
     }
   }
 
-  button(text = abrir, on_click = dialog:editar)
+  button(text = abrir, on_click = dialog.editar())
 }

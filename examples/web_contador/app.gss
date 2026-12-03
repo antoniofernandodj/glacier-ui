@@ -39,15 +39,15 @@
 .botao {
   padding: 10 20;
   border_radius: 4;
-  color: var(--neutro);
+  background: var(--neutro);
 }
 
 .perigo {
-  color: var(--perigo);
+  background: var(--perigo);
 }
 
 .sucesso {
-  color: var(--sucesso);
+  background: var(--sucesso);
 }
 
 .rotulo {

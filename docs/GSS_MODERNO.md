@@ -113,6 +113,6 @@ Do `PLANO_LINGUAGEM_GV_GSS.md` (a referência completa está em `docs/LINGUAGEM.
 - **`letter_spacing`** é erro com motivo: o iced 0.14 não o desenha.
 - **`display: none`** é a forma; `hidden: true` está depreciado.
 - **Modo estrito** (`app(gss_strict = true)`): propriedade desconhecida é erro.
-- **Cor CSS** (`app(gss_color = css)`): `background` é fundo e `color` é conteúdo em
+- **Cor CSS** (o padrão desde a 0.171; `app(gss_color = legacy)` volta ao antigo): `background` é fundo e `color` é conteúdo em
   todo widget, inclusive `button`/`select`/`comboedit`/`menu`.
 

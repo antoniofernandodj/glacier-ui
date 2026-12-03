@@ -1,4 +1,4 @@
-screen(title = "Glacier - Componentes por atributo", size = "980 720") {
+screen(title = "Glacier - Componentes por atributo", size = [980, 720]) {
   resources {
     link(rel = theme, href = "examples/componentes_por_atributo/theme.json")
 
@@ -108,8 +108,8 @@ screen(title = "Glacier - Componentes por atributo", size = "980 720") {
         row(class = colunas) {
           column(class = coluna) {
             row(class = acoes) {
-              button(text = "Adicionar tarefa", on_click = adicionar)
-              button(class = btn-fraco, text = Limpar, on_click = limpar)
+              button(text = "Adicionar tarefa", on_click = adicionar())
+              button(class = btn-fraco, text = Limpar, on_click = limpar())
             }
 
             // A MESMA Vitrine duas vezes, com componentes diferentes em cada
@@ -123,7 +123,7 @@ screen(title = "Glacier - Componentes por atributo", size = "980 720") {
 
           column(class = coluna) {
             textinput(
-              class = filtro, :value = filtro, on_change = filtrar,
+              class = filtro, ::value = @filtro, on_change = filtrar(),
               placeholder = "Filtrar compras…",
             )
 
@@ -148,7 +148,7 @@ screen(title = "Glacier - Componentes por atributo", size = "980 720") {
           )
 
           template(
-            :foreach = concluidas, var = c, foreach_fallback = ListaVazia,
+            ::foreach = @concluidas, var = c, foreach_fallback = ListaVazia,
           ) {
             LinhaTarefa(
               id = @c.id, texto = @c.texto, rotulo = Reabrir, acao = reabrir,

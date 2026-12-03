@@ -29,17 +29,16 @@ screen(title = "Glacier - navegação via script Lua · Login") {
 
       column(class = coluna_2) {
         input(
-          placeholder = usuário, :value = usuario, on_change = usuario,
-          class = campo,
+          placeholder = usuário, ::value = @usuario, class = campo,
         )
 
         input(
-          placeholder = senha, :value = senha, on_change = senha, secure = true,
+          placeholder = senha, ::value = @senha, secure = true,
           class = campo,
         )
       }
 
-      button(text = Entrar, on_click = entrar, class = botao_2)
+      button(text = Entrar, on_click = entrar(), class = botao_2)
 
       text(content = "@erro", class = texto_2)
     }

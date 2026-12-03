@@ -47,7 +47,7 @@ use super::LuauComponent;
 use crate::ContextMap;
 use crate::asset_source::DiskAssets;
 use crate::component::Context;
-use crate::ctx_types::{Tag, TagMap, Tipado, texto_para_numero};
+use crate::ctx_types::{Tag, texto_para_numero};
 
 const TEST_PRELUDE: &str = include_str!("testing.luau");
 
@@ -518,9 +518,8 @@ struct TestComponent {
     comp: LuauComponent,
     /// O arquivo de onde veio, para o `:missing()` reavaliar o template.
     path: String,
+    /// O contexto, com o tipo de cada chave que o script (ou `:set`) gravou.
     data: RefCell<ContextMap>,
-    /// Os tipos que o script (ou `:set`) gravou, entre uma chamada e outra.
-    types: RefCell<TagMap>,
     toasts: RefCell<Vec<(String, String)>>,
     /// O viewport de `:set_viewport(w, h)`; `None` = o do motor (o padrão).
     viewport: Cell<Option<(f32, f32)>>,
@@ -562,8 +561,7 @@ impl UserData for TestComponent {
             "call",
             |_, this, (action, value): (String, Option<String>)| {
                 let mut data = this.data.borrow_mut();
-                let mut types = this.types.borrow_mut();
-                let mut ctx = Context::with_types(&mut data, &mut types);
+                let mut ctx = Context::new(&mut data);
                 let ran = this
                     .comp
                     .run_inner(&action, value.as_deref(), &mut ctx)
@@ -584,8 +582,7 @@ impl UserData for TestComponent {
         // escreva no `ctx` (`ctx.x = …`) e use `tela:get("x")`.
         methods.add_method("eval", |_, this, code: String| {
             let mut data = this.data.borrow_mut();
-            let mut types = this.types.borrow_mut();
-            let mut ctx = Context::with_types(&mut data, &mut types);
+            let mut ctx = Context::new(&mut data);
             this.comp
                 .eval_inner(&code, &mut ctx)
                 .map_err(|e| mlua::Error::runtime(format!("eval: {e}")))?;
@@ -615,8 +612,7 @@ impl UserData for TestComponent {
                 }
             };
             let mut data = this.data.borrow_mut();
-            let mut types = this.types.borrow_mut();
-            let mut ctx = Context::with_types(&mut data, &mut types);
+            let mut ctx = Context::new(&mut data);
             this.comp
                 .resume_dialog_inner(id, outcome, &mut ctx)
                 .map_err(|e| mlua::Error::runtime(format!("answer: {e}")))?;
@@ -712,13 +708,7 @@ impl UserData for TestComponent {
                 return Ok(());
             }
             let (texto, tag) = ctx_value(lua, &key, &value)?;
-            guardar(
-                &mut this.data.borrow_mut(),
-                &mut this.types.borrow_mut(),
-                key,
-                texto,
-                tag,
-            );
+            guardar(&mut this.data.borrow_mut(), key, texto, tag);
             Ok(())
         });
         // `:input(ação, valor, tipo?)` — o que um widget faz quando o usuário o usa:
@@ -750,11 +740,9 @@ impl UserData for TestComponent {
                 let rt = |e: crate::GlacierError| mlua::Error::runtime(e.to_string());
                 let mut c =
                     carregar(&this.path, &this.data.borrow(), this.viewport.get()).map_err(rt)?;
-                c.ui.context_types = this.types.borrow().clone();
                 c.ui.set_initial_screen(&c.name);
                 let _ = c.ui.dispatch(&msg);
                 *this.data.borrow_mut() = c.ui.context_data.clone();
-                *this.types.borrow_mut() = c.ui.context_types.clone();
                 Ok(())
             },
         );
@@ -766,7 +754,7 @@ impl UserData for TestComponent {
             let Some(texto) = data.get(&key) else {
                 return Ok(Value::Nil);
             };
-            match crate::ctx_types::tag_valida(&this.types.borrow(), &data, &key) {
+            match data.tag(&key) {
                 Some(Tag::Bool) => Ok(Value::Boolean(texto == "true")),
                 Some(Tag::Number) => match texto_para_numero(texto) {
                     Some(n) => Ok(Value::Number(n)),
@@ -1210,29 +1198,9 @@ fn ctx_value(lua: &Lua, chave: &str, valor: &Value) -> mlua::Result<(String, Opt
     })
 }
 
-/// Grava `texto` em `data` e, se veio com tipo, a tag em `types` (senão a apaga).
-fn guardar(
-    data: &mut ContextMap,
-    types: &mut TagMap,
-    chave: String,
-    texto: String,
-    tag: Option<Tag>,
-) {
-    match tag {
-        Some(tag) => {
-            types.insert(
-                chave.clone(),
-                Tipado {
-                    tag,
-                    snapshot: texto.clone(),
-                },
-            );
-        }
-        None => {
-            types.remove(&chave);
-        }
-    }
-    data.insert(chave, texto);
+/// Grava `texto` em `data` com o tipo com que veio (`None` = texto).
+fn guardar(data: &mut ContextMap, chave: String, texto: String, tag: Option<Tag>) {
+    data.insert_tagged(chave, texto, tag);
 }
 
 fn install_component(lua: &Lua) -> mlua::Result<()> {
@@ -1241,7 +1209,6 @@ fn install_component(lua: &Lua) -> mlua::Result<()> {
             let comp = LuauComponent::from_file(path.clone(), path.clone())
                 .map_err(|e| mlua::Error::runtime(e.to_string()))?;
             let mut data = ContextMap::default();
-            let mut types = TagMap::default();
             if let Some(initial) = initial {
                 for pair in initial.pairs::<String, Value>() {
                     let (k, v) = pair?;
@@ -1249,14 +1216,13 @@ fn install_component(lua: &Lua) -> mlua::Result<()> {
                         continue;
                     }
                     let (s, tag) = ctx_value(lua, &k, &v)?;
-                    guardar(&mut data, &mut types, k, s, tag);
+                    guardar(&mut data, k, s, tag);
                 }
             }
             Ok(TestComponent {
                 comp,
                 path,
                 data: RefCell::new(data),
-                types: RefCell::new(types),
                 toasts: RefCell::new(Vec::new()),
                 viewport: Cell::new(None),
                 pending_dialog: Cell::new(None),

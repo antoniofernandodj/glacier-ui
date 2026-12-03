@@ -9,8 +9,8 @@ Orca**") não foi verificado com o Orca de verdade. Leia "O que NÃO está feito
 Três atributos universais, em qualquer tag (como `tooltip=`):
 
 ```gv
-button(on_click = fechar, aria_label = "Fechar janela", text = "✕")
-container(role = button, on_click = abrir, aria_label = "Abrir o menu")
+button(on_click = fechar(), aria_label = "Fechar janela", text = "✕")
+container(role = button, on_click = abrir(), aria_label = "Abrir o menu")
 image(src = "enfeite.png", aria_hidden = true)
 ```
 

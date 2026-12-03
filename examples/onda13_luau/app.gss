@@ -73,7 +73,7 @@ das formas mora nas classes abaixo.
 }
 
 .btn-fraco {
-  color: var(--faixa);
+  background: var(--faixa);
 }
 
 .mostrador {

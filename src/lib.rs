@@ -283,9 +283,6 @@ pub struct GlacierUI {
     eval_cache: eval::EvalCache,
     /// In-memory context data for state binding
     context_data: ContextMap,
-    /// O tipo de cada valor do contexto que um script gravou com tipo (ver
-    /// [`ctx_types`]). Só vale enquanto o texto da chave for o que a tag gravou.
-    context_types: ctx_types::TagMap,
     /// O tipo do valor do widget cuja mensagem está sendo roteada agora (ver
     /// [`widget::EngineMessage::UiInputTyped`]); consumido ao montar o `Context`.
     input_hint: Option<ctx_types::Tag>,
@@ -721,25 +718,20 @@ impl Default for GlacierUI {
     }
 }
 
-/// O contexto do motor: as chaves que o markup interpola e que o app escreve.
+/// O contexto do motor: as chaves que o markup interpola e que o app escreve,
+/// cada uma com o seu tipo (Frente 1 do `TODO.md`). Ver [`ctx_types`].
 ///
-/// É um `HashMap<String, String>` com o hash rápido do avaliador no lugar do
-/// SipHash da `std` — a leitura de contexto é o caminho mais quente do motor
-/// (uma por `{chave}` de cada nó, mais uma por dependência de cada entrada de
-/// cache), e o SipHash sozinho respondia por ~18% do trabalho de uma mudança de
-/// estado. A resistência a colisão hostil que ele compra não vale nada aqui:
-/// as chaves são nomes de variável escritos pelo próprio app.
-///
-/// Para quem usa: `get`, `contains_key`, `iter` e companhia são os mesmos — só
-/// não dá mais para anotar o tipo como `HashMap<String, String>` sem o terceiro
-/// parâmetro.
-pub type ContextMap = std::collections::HashMap<String, String, eval::Fx>;
+/// Para quem usa: `get`, `insert`, `contains_key`, `iter` e companhia são os de
+/// um mapa de texto; o tipo é `value`/`insert_value`. Desde a 0.171 deixou de
+/// ser um `HashMap<String, String>`: quem anotava o tipo assim passa a escrever
+/// `ContextMap` (ou `ContextMap::from(hashmap)`).
+pub use ctx_types::{ContextMap, Value};
 
 impl GlacierUI {
     /// Creates a new, empty GlacierUI instance
     pub fn new() -> Self {
         let mut ui = Self {
-            registered_components: HashMap::default(),
+            registered_components: ContextMap::default(),
             screen_meta: HashMap::default(),
             app_window: None,
             screen_titles: HashMap::default(),
@@ -751,8 +743,7 @@ impl GlacierUI {
             pinned: std::collections::HashSet::new(),
             eval_deps: HashMap::default(),
             eval_cache: eval::EvalCache::default(),
-            context_data: HashMap::default(),
-            context_types: Default::default(),
+            context_data: ContextMap::default(),
             input_hint: None,
             file_mod_times: HashMap::default(),
             current_screen: None,
@@ -767,11 +758,11 @@ impl GlacierUI {
             app_styles: HashMap::default(),
             data_sources: Vec::new(),
             editors: HashMap::default(),
-            editor_synced: HashMap::default(),
+            editor_synced: ContextMap::default(),
             edit_history: HashMap::default(),
             combos: HashMap::default(),
-            combo_synced: HashMap::default(),
-            combo_options_synced: HashMap::default(),
+            combo_synced: ContextMap::default(),
+            combo_options_synced: ContextMap::default(),
             drag: None,
             dialog: None,
             dialog_resume: None,
@@ -1426,6 +1417,13 @@ impl GlacierUI {
         stylesheet::set_estrito(manifest.app.gss_strict);
         eval::set_busy_buttons(manifest.app.busy_buttons);
         eval::set_cor_css(manifest.app.gss_color_css);
+        if !manifest.app.gss_color_css && primeira {
+            eprintln!(
+                "glacier-ui: {path}: `app(gss_color = legacy)` está depreciado e sai numa versão \
+                 seguinte — `glacier fmt --migrate-color` passa o `.gss` para a semântica do CSS \
+                 (`background` é o fundo, `color` é o conteúdo)"
+            );
+        }
         crate::expr::set_verdade_tipada(manifest.app.truthy_typed);
         eval::set_busy_release_toast(manifest.app.busy_release_toast);
         self.imports_locais = manifest.app.imports_local;
@@ -1786,8 +1784,7 @@ impl GlacierUI {
     /// [`luau::LuauComponent`] when the template carries a `script`).
     fn install_component(&mut self, name: &str, mut comp: Box<dyn component::Component>) {
         let init_streams = {
-            let mut ctx =
-                component::Context::with_types(&mut self.context_data, &mut self.context_types);
+            let mut ctx = component::Context::new(&mut self.context_data);
             ctx.set_viewport(self.inputs.viewport());
             comp.init(&mut ctx);
             (ctx.streams, ctx.style, ctx.fetches, ctx.timers, ctx.effects)
@@ -2093,7 +2090,8 @@ impl GlacierUI {
                 // latente desde a Onda 8 (o `salvar_servico` do exemplo lê e o
                 // comentário dele já dizia "as chaves ainda estão no contexto").
                 let tarefa = self.route_to_owner(action, |comp, bare_action, ctx| {
-                    comp.update(bare_action, None, ctx);
+                    let acao = component::acao_para(&*comp, bare_action).into_owned();
+                    comp.update(&acao, None, ctx);
                 });
                 // ...a menos que o handler tenha aberto OUTRO diálogo (comum num
                 // fluxo em etapas): aí o `__dialog.*` já é o rascunho do novo, e
@@ -2402,21 +2400,8 @@ impl GlacierUI {
             }
             EngineMessage::ContextPatchTyped(pairs) => {
                 for (k, v, kind) in pairs {
-                    match kind.and_then(|kd| kd.tag_para(v)) {
-                        Some(tag) => {
-                            self.context_types.insert(
-                                k.clone(),
-                                ctx_types::Tipado {
-                                    tag,
-                                    snapshot: v.clone(),
-                                },
-                            );
-                        }
-                        None => {
-                            self.context_types.remove(k);
-                        }
-                    }
-                    self.context_data.insert(k.clone(), v.clone());
+                    let tag = kind.and_then(|kd| kd.tag_para(v));
+                    self.context_data.insert_tagged(k.clone(), v.clone(), tag);
                 }
                 let _ = self.reevaluate_all();
                 return iced::Task::none();
@@ -2978,7 +2963,8 @@ impl GlacierUI {
                     return iced::Task::none();
                 }
                 return self.route_to_owner(reset_action, |comp, bare_action, ctx| {
-                    comp.update(bare_action, None, ctx);
+                    let acao = component::acao_para(&*comp, bare_action).into_owned();
+                    comp.update(&acao, None, ctx);
                 });
             }
             EngineMessage::UiEditorAction {
@@ -3140,7 +3126,8 @@ impl GlacierUI {
         let hint = self.input_hint.take();
         self.route_to_owner(action, move |comp, bare_action, ctx| {
             ctx.input_hint = hint;
-            comp.update(bare_action, value, ctx);
+            let acao = component::acao_para(&*comp, bare_action).into_owned();
+            comp.update(&acao, value, ctx);
             if let Some(ff) = &form_field {
                 let cur = ctx.get(&ff.name).cloned().unwrap_or_default();
                 let shown = if ff.validate_on == "change" {
@@ -3412,8 +3399,7 @@ impl GlacierUI {
             editor_appends,
             style_req,
         ) = if let Some(comp) = self.components.get_mut(owner) {
-            let mut ctx =
-                component::Context::with_types(&mut self.context_data, &mut self.context_types);
+            let mut ctx = component::Context::new(&mut self.context_data);
             ctx.set_viewport(self.inputs.viewport());
             run(comp.as_mut(), &mut ctx);
             (
@@ -4898,9 +4884,6 @@ impl GlacierUI {
     /// demanda) passam os dois por aqui.
     fn evaluate_into_cache(&mut self, name: &str) -> Result<()> {
         self.sync_eval_cache();
-        // As tags do contexto valem por esta passada: é por elas que `@ativo` é um
-        // booleano e `@lista` uma lista dentro do template (Frente 1 do `TODO.md`).
-        let _tipos = eval::instalar_tipos(&self.context_types);
         let (evaluated, deps) = {
             let ast = self
                 .inputs

@@ -56,13 +56,13 @@ impl Component for FontSelect {
                 column(spacing = 8, width = "{width|fill}", class = @class) {
                   style """
                                         .fontselect-item {
-                                            color: #00000000;
-                                            text_color: #cdd6f4;
+                                            background: #00000000;
+                                            color: #cdd6f4;
                                             border_width: 0;
                                             border_radius: 5;
                                         }
                                         .fontselect-item:hover { background: #8080803d; }
-                                        .fontselect-item-sel { color: #8080805c; }
+                                        .fontselect-item-sel { background: #8080805c; }
                                         .fontselect-preview { color: #a6adc8; }
                                     """
                   scrollable(width = fill, height = "{height|220}") {

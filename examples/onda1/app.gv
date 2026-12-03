@@ -1,4 +1,4 @@
-screen(title = "Glacier - Onda 1", size = "900 700") {
+screen(title = "Glacier - Onda 1", size = [900, 700]) {
   resources {
     link(rel = stylesheet, href = "examples/onda1/app.gss")
     // O fundo da janela é do TEMA, não de um `background` na raiz: pintar
@@ -39,7 +39,7 @@ screen(title = "Glacier - Onda 1", size = "900 700") {
             text(content = "Volume", class = texto_2)
 
             slider(
-              :value = volume, min = 0, max = 100, on_change = ajustar_volume,
+              ::value = @volume, min = 0, max = 100, on_change = ajustar_volume(),
               class = controle,
             )
 
@@ -53,8 +53,8 @@ screen(title = "Glacier - Onda 1", size = "900 700") {
             text(content = "Brilho", class = texto_2)
 
             slider(
-              :value = brilho, min = 0, max = 1, step = 0.05,
-              on_change = ajustar_brilho,
+              ::value = @brilho, min = 0, max = 1, step = 0.05,
+              on_change = ajustar_brilho(),
               color = #A6E3A1, class = controle,
             )
 
@@ -68,8 +68,8 @@ screen(title = "Glacier - Onda 1", size = "900 700") {
             text(content = "Graves", class = texto_2)
 
             slider(
-              :value = graves, min = -10, max = 10, default = 0,
-              on_change = ajustar_graves, class = controle,
+              ::value = @graves, min = -10, max = 10, default = 0,
+              on_change = ajustar_graves(), class = controle,
             )
 
             text(
@@ -87,11 +87,11 @@ screen(title = "Glacier - Onda 1", size = "900 700") {
             text(content = "Zoom (%)", class = texto_2)
 
             slider(
-              :value = zoom, min = 25, max = 400, step = 25,
-              on_change = ajustar_zoom, class = controle_2,
+              ::value = @zoom, min = 25, max = 400, step = 25,
+              on_change = ajustar_zoom(), class = controle_2,
             )
 
-            spinbox(:value = zoom, min = 25, max = 400, step = 25, width = 80)
+            spinbox(::value = @zoom, min = 25, max = 400, step = 25, width = 80)
             text(content = "@zoom%", class = texto)
           }
 
@@ -99,8 +99,8 @@ screen(title = "Glacier - Onda 1", size = "900 700") {
             text(content = "Vertical", class = texto_2)
 
             slider(
-              :value = volume, min = 0, max = 100, vertical = true,
-              on_change = ajustar_volume, class = controle_3,
+              ::value = @volume, min = 0, max = 100, vertical = true,
+              on_change = ajustar_volume(), class = controle_3,
             )
 
             text(
@@ -128,18 +128,18 @@ screen(title = "Glacier - Onda 1", size = "900 700") {
               text(content = "Primitiva, escrita à mão:", class = destaque_2)
 
               radio(
-                label = Grátis, value = free, :group = plano,
-                on_change = escolher_plano,
+                label = Grátis, value = free, ::group = @plano,
+                on_change = escolher_plano(),
               )
 
               radio(
-                label = Pro, value = pro, :group = plano,
-                on_change = escolher_plano,
+                label = Pro, value = pro, ::group = @plano,
+                on_change = escolher_plano(),
               )
 
               radio(
-                label = Time, value = team, :group = plano,
-                on_change = escolher_plano,
+                label = Time, value = team, ::group = @plano,
+                on_change = escolher_plano(),
               )
 
               text(content = "+ 1 braço no update da tela", class = nota)
@@ -148,14 +148,14 @@ screen(title = "Glacier - Onda 1", size = "900 700") {
             column(class = coluna_3) {
               text(content = "Builtin, de uma coleção:", class = destaque_2)
 
-              radiogroup(:value = plano, :items = planos)
+              radiogroup(::value = @plano, ::items = @planos)
               text(content = "nenhum handler no app", class = nota)
             }
 
             column(class = coluna_3) {
               text(content = "O mesmo builtin, deitado:", class = destaque_2)
 
-              radiogroup(:value = plano, :items = planos, layout = row)
+              radiogroup(::value = @plano, ::items = @planos, layout = row)
               text(content = "plano escolhido: @plano", class = texto)
             }
           }

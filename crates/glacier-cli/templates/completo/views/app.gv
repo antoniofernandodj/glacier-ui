@@ -1,5 +1,5 @@
 app(
-  truthy = typed,
+  truthy = typed, busy_buttons = true,
   id = "{{nome_projeto}}", remember_geometry = true,
   size = [980, 640], min_size = [560, 420], decorations = false,
 ) {
@@ -22,10 +22,10 @@ app(
         .titlebar_drag  { width: fill; height: fill; align_y: center; padding: 0 0 0 14; spacing: 9; }
         .titlebar_ponto { size: 10; color: var(--accent); }
         .titlebar_nome  { size: 12; bold: true; color: var(--muted); }
-        .win_btn        { width: 46; padding: 5 0; color: var(--surface); text_color: var(--muted); text_align: center; }
-        .win_btn:hover  { color: var(--border); text_color: var(--text); }
-        .win_fechar       { width: 46; padding: 5 0; color: var(--surface); text_color: var(--muted); text_align: center; }
-        .win_fechar:hover { color: var(--danger); text_color: var(--text); }
+        .win_btn { width: 46; padding: 5 0; background: var(--surface); color: var(--muted); text_align: center; }
+        .win_btn:hover { background: var(--border); color: var(--text); }
+        .win_fechar { width: 46; padding: 5 0; background: var(--surface); color: var(--muted); text_align: center; }
+        .win_fechar:hover { background: var(--danger); color: var(--text); }
 
         .rz_topo   { width: fill; height: 5; }
         .rz_baixo  { width: fill; height: 5; }

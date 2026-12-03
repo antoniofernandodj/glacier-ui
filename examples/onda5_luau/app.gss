@@ -82,18 +82,18 @@ painel de um `drawer` sem reescrever o widget.
 
 /* ── Botões ────────────────────────────────────────────────────────────── */
 
-.btn       { padding: 6 12; }
+.btn { padding: 6 12; }
 .btn_icone { padding: 4 10; border_radius: 5; }
 
 /* Um item de menu é PLANO: num painel de menu, um botão com o fundo primário
  compete com o próprio painel pela atenção. `color` num `button` é o fundo
  dele (a mesma convenção que `.tab` e `.accordion-head` usam na lib); o
  `:hover` é que acende. */
-.btn_gaveta       { color: #00000000; text_color: var(--texto); border_width: 0;
+.btn_gaveta { background: #00000000; color: var(--texto); border_width: 0;
           border_radius: 5; padding: 7 10; text_align: left; }
 .btn_gaveta:hover { background: var(--realce); }
 
-.btn_painel       { color: #00000000; text_color: var(--texto); border_width: 0;
+.btn_painel { background: #00000000; color: var(--texto); border_width: 0;
           border_radius: 4; padding: 6 10; text_align: left; }
 .btn_painel:hover { background: var(--realce); }
 
@@ -129,7 +129,7 @@ painel de um `drawer` sem reescrever o widget.
 /* ── Nós de DENTRO dos builtins (0.89) ─────────────────────────────────── */
 
 .aba       { border_radius: 6; }
-.aba_ativa { color: var(--realce); text_color: var(--texto); }
+.aba_ativa { background: var(--realce); color: var(--texto); }
 
 /* ── Selos ─────────────────────────────────────────────────────────────── */
 

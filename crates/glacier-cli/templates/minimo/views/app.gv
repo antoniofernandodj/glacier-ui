@@ -21,7 +21,7 @@ screen(title = "{{titulo}}", size = [420, 340], min_size = [320, 280]) {
       end
 
       function zerar()
-        ctx.contador = "0"
+        ctx.contador = 0
         toast({
           message = "Contador zerado",
           kind = "info"

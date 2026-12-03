@@ -114,15 +114,15 @@ impl Component for ListView {
                 scrollable(width = "{width|fill}", height = "{height|240}") {
                   style """
                                         .listview-item {
-                                            color: #00000000;
-                                            text_color: #cdd6f4;
+                                            background: #00000000;
+                                            color: #cdd6f4;
                                             border_width: 0;
                                             border_radius: 5;
                                         }
                                         .listview-item:hover { background: #8080803d; }
                                         .listview-item-sel {
-                                            color: #8080805c;
-                                            text_color: #cdd6f4;
+                                            background: #8080805c;
+                                            color: #cdd6f4;
                                         }
                                         .listview-sub { color: #80868d; }
                                     """

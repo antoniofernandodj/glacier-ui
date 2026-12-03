@@ -23,8 +23,8 @@ component {
     badge(badge_text = @estado, badge_bg = @cor)
     template(slot = footer) {
       row(class = linha_4) {
-        button(text = Detalhes, on_click = detalhar:@id, class = botao)
-        button(text = Reiniciar, on_click = reiniciar:@id, class = botao)
+        button(text = Detalhes, on_click = detalhar(@id), class = botao)
+        button(text = Reiniciar, on_click = reiniciar(@id), class = botao)
       }
     }
   }

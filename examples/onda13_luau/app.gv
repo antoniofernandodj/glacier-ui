@@ -1,6 +1,6 @@
 screen(
-  title = "Glacier — Onda 13 (formas, Luau)", size = "920 700",
-  min_size = "800 560",
+  title = "Glacier — Onda 13 (formas, Luau)", size = [920, 700],
+  min_size = [800, 560],
 ) {
   resources {
     link(rel = stylesheet, href = "examples/onda13_luau/app.gss")
@@ -42,8 +42,8 @@ screen(
         }
 
         row(class = acoes) {
-          button(text = "girar / parar", on_click = alternar)
-          button(text = zerar, on_click = zerar, class = btn-fraco)
+          button(text = "girar / parar", on_click = alternar())
+          button(text = zerar, on_click = zerar(), class = btn-fraco)
         }
       }
 
@@ -60,12 +60,12 @@ screen(
 
         row(class = acoes) {
           button(
-            text = "modo ajuda", on_click = whatsthis:toggle,
+            text = "modo ajuda", on_click = whatsthis("toggle"),
             whats_this = "Alterna o modo pegajoso. Ligado, o hover mostra esta ajuda.",
           )
 
           button(
-            text = "girar / parar", on_click = alternar,
+            text = "girar / parar", on_click = alternar(),
             tooltip = "tooltip normal",
             whats_this = "Liga ou desliga o giro da agulha (um every() do prelúdio).",
           )

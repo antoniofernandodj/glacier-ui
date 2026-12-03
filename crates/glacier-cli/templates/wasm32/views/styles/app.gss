@@ -44,29 +44,29 @@
 }
 
 .btn {
-  color: var(--surface);
-  text_color: var(--text);
+  background: var(--surface);
+  color: var(--text);
   padding: 8 28;
   border_radius: 8;
 }
 
 .btn:hover {
-  color: var(--border);
+  background: var(--border);
 }
 
 .btn:active {
-  color: var(--accent);
+  background: var(--accent);
 }
 
 .btn_ghost {
-  color: var(--bg);
-  text_color: var(--muted);
+  background: var(--bg);
+  color: var(--muted);
   padding: 6 14;
   border_radius: 6;
 }
 
 .btn_ghost:hover {
-  text_color: var(--text);
+  color: var(--text);
 }
 
 .entrada {

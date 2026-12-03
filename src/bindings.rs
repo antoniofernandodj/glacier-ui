@@ -34,7 +34,16 @@ const TABELA: &[Linha] = &[
     (&["checkbox", "check"], &["checked", "value"]),
     (&["toggle", "toggler"], &["checked", "value"]),
     (&["progressbar", "progress"], &["value"]),
-    (&["timeedit", "timepicker"], &["value"]),
+    (
+        &[
+            "timeedit",
+            "timepicker",
+            "dateedit",
+            "datepicker",
+            "datetimeedit",
+        ],
+        &["value"],
+    ),
     (
         &["calendar"],
         &["value", "start", "end", "month", "mesvisivel"],
@@ -86,6 +95,7 @@ const TABELA: &[Linha] = &[
     ),
     (&["menuitem"], &["checked"]),
     (&["menu", "contextmenu"], &["items", "options"]),
+    (&["otpinput"], &["value"]),
     // — qualquer tag: a repetição lê o NOME da chave com a lista —
     (&["*"], &["for_each", "foreach", "each", "repeat"]),
     // — builtins (as props que viram nome de chave por dentro) —
@@ -94,6 +104,9 @@ const TABELA: &[Linha] = &[
     (&["radiogroup"], &["value", "items"]),
     (&["fontselect"], &["value", "items"]),
     (&["spinbox", "accordion", "drawer", "wizard"], &["value"]),
+    (&["command"], &["value", "items"]),
+    (&["descriptionlist"], &["items"]),
+    (&["dropdownbutton"], &["items"]),
 ];
 
 fn norm(s: &str) -> String {

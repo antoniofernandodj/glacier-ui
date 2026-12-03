@@ -76,17 +76,17 @@ folha alcança o item de um `listview` sem reescrever o widget.
    então a classe pinta normalmente. `listview(height)` e `spinbox(width)` são
    props de builtin e ficaram no markup, pelo motivo acima. */
 .campo { width: 200; }
-.btn   { padding: 6 12; }
+.btn { padding: 6 12; }
 
 /* Nós de DENTRO dos builtins (0.89). A classe injetada entra depois da classe
    da lib no mesmo nó, então ela redefine o que declara e herda o resto —
    inclusive o `:hover`, que continua sendo o da lib. */
 
 .aba       { border_radius: 6; }
-.aba_ativa { color: var(--realce); text_color: var(--texto); }
+.aba_ativa { background: var(--realce); color: var(--texto); }
 
 .item       { border_radius: 5; }
-.item_ativo { color: var(--realce); }
+.item_ativo { background: var(--realce); }
 .item_sub   { color: var(--fraco); }
 
 /* A cor de um `rating` cai na classe quando o atributo não a dá — o mesmo

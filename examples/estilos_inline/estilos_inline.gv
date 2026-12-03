@@ -31,9 +31,9 @@ screen(title = "Glacier - Estilos inline (XML)") {
       }
       /* `btn` dá a base; `btn-mais`/`btn-menos` só trocam a cor. */
       .btn {
-        padding: 10 22; color: #11111B;
+        padding: 10 22; background: #11111B;
       }
-      .btn-mais  {
+      .btn-mais {
         background: #A6E3A1;
       }
       .btn-menos {
@@ -61,13 +61,13 @@ screen(title = "Glacier - Estilos inline (XML)") {
         text(class = valor, content = "@valor")
 
         row(class = actions) {
-          button("−", class = "btn btn-menos", on_click = decrementar)
-          button(class = "btn btn-mais", text = +, on_click = incrementar)
+          button("−", class = [btn, btn-menos], on_click = decrementar())
+          button(class = [btn, btn-mais], text = +, on_click = incrementar())
         }
 
         // Atributo inline vence a classe: esta cor ganha de `.dica`.
         text(
-          class = "dica texto",
+          class = [dica, texto],
           content = "edite o bloco style e veja o hot-reload",
         )
       }

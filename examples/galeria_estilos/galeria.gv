@@ -1,4 +1,4 @@
-screen(title = "Glacier — Galeria de Estilos", size = "560 640") {
+screen(title = "Glacier — Galeria de Estilos", size = [560, 640]) {
   resources {
     // Todo o estilo da galeria vive no style abaixo (GSS inline; `scoped` limita
     // as classes a este componente). A markup carrega só estrutura e comportamento
@@ -20,7 +20,7 @@ screen(title = "Glacier — Galeria de Estilos", size = "560 640") {
       .botao { width: 200; }
       /* Classe vence o estilo builtin (mesma precedência do Qt: stylesheet > QStyle);
         um atributo inline, por sua vez, venceria a classe. */
-      .accent { color: #308cc6; text_color: #ffffff; border_radius: 3; padding: 6 14; }
+      .accent { background: #308cc6; color: #ffffff; border_radius: 3; padding: 6 14; }
       .linha-inputs { spacing: 10; width: fill; }
       .input { width: fill; padding: 7 9; }
       .notas { height: 120; padding: 8; }
@@ -53,8 +53,8 @@ screen(title = "Glacier — Galeria de Estilos", size = "560 640") {
         text(content = "Style:")
 
         select(
-          class = combo-estilo, :options = estilos, :value = glacier_style,
-          on_change = style:set,
+          class = combo-estilo, ::options = @estilos, ::value = @glacier_style,
+          on_change = style.set(),
         )
       }
 
@@ -63,54 +63,52 @@ screen(title = "Glacier — Galeria de Estilos", size = "560 640") {
       row(class = grupos) {
         column(class = grupo) {
           text(class = titulo, content = "Botões")
-          button("Normal Push Button", class = botao, on_click = noop)
+          button("Normal Push Button", class = botao, on_click = noop())
 
           button(
             "Disabled Push Button",
-            class = botao, on_click = noop,
+            class = botao, on_click = noop(),
             disabled = true
           )
 
           button(
             "Accent Push Button",
-            class = "botao accent",
-            on_click = noop
+            class = [botao, accent],
+            on_click = noop()
           )
         }
 
         column(class = grupo-folgado) {
           text(class = titulo, content = "Escolhas")
-          checkbox(label = "Check box", :checked = marcado, on_toggle = marcado)
+          checkbox(label = "Check box", ::checked = @marcado)
 
           // `tristate`: cicla false → mixed → true, como o Qt::CheckState.
           checkbox(
-            label = "Tri-state check box", :checked = tres_estados,
-            on_toggle = tres_estados, tri_state = true,
+            label = "Tri-state check box", ::checked = @tres_estados,
+            tri_state = true,
           )
 
-          toggle(label = "Toggle switch", :checked = ligado, on_toggle = ligado)
+          toggle(label = "Toggle switch", ::checked = @ligado)
         }
       }
 
       rule
 
-      column(class = "grupo cheio") {
+      column(class = [grupo, cheio]) {
         text(class = titulo, content = "Entradas")
 
         row(class = linha-inputs) {
           input(
-            class = input, placeholder = "Normal line edit", :value = texto,
-            on_change = texto,
-          )
+            class = input, placeholder = "Normal line edit", ::value = @texto,
+            )
 
           input(
-            class = input, placeholder = Password, :value = senha,
-            on_change = senha,
+            class = input, placeholder = Password, ::value = @senha,
             secure = true,
           )
         }
 
-        textarea(class = notas, :value = notas, on_change = notas)
+        textarea(class = notas, ::value = @notas)
       }
 
       rule
@@ -118,15 +116,15 @@ screen(title = "Glacier — Galeria de Estilos", size = "560 640") {
       // QProgressBar (determinado) + QProgressBar "busy" — a segunda não
       // precisa de estado no contexto (a fase da rotação vive no widget), só
       // a primeira está bindada a `progresso`, avançado pelo botão abaixo.
-      column(class = "grupo cheio") {
+      column(class = [grupo, cheio]) {
         text(class = titulo, content = "Indicadores")
 
         row(class = linha-inputs) {
-          progressbar(:value = progresso, min = 0, max = 1, show_value = true)
+          progressbar(::value = @progresso, min = 0, max = 1, show_value = true)
           spinner
         }
 
-        button(text = "Progresso +10%", on_click = avancar_progresso)
+        button(text = "Progresso +10%", on_click = avancar_progresso())
       }
     }
   }

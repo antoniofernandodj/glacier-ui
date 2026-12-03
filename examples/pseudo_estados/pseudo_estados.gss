@@ -45,13 +45,13 @@ Edite este arquivo com o exemplo rodando: hot-reload aplica na hora.
    `color` base (sem ela não há closure de estilo pra sobrescrever). */
 .btn {
     padding: 12 22;
-    color: #313244;
-    text_color: #CDD6F4;
+    background: #313244;
+    color: #CDD6F4;
     border_radius: 8;
 }
-.btn:hover    { background: #45475A; }
-.btn:active   { background: #181825; }
-.btn:disabled { background: #11111B; text_color: #6C7086; }
+.btn:hover { background: #45475A; }
+.btn:active { background: #181825; }
+.btn:disabled { background: #11111B; color: #6C7086; }
 
 /* --- TextInput: :hover / :focus / :disabled ------------------------------
    Sem `border-*`/`background` na regra BASE de propósito: declará-los ali

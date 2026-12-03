@@ -1,5 +1,5 @@
 screen(
-  title = "Glacier — Onda 10 (fontes)", size = "1000 720", min_size = "860 600",
+  title = "Glacier — Onda 10 (fontes)", size = [1000, 720], min_size = [860, 600],
 ) {
   resources {
     link(rel = stylesheet, href = "examples/onda10/app.gss")
@@ -30,7 +30,7 @@ screen(
         )
 
         fontselect(
-          :value = fonte, selected = @fonte,
+          ::value = @fonte, selected = @fonte,
           preview = "A rápida raposa marrom salta sobre o cão — 0123",
           height = 240,
         )
@@ -71,7 +71,7 @@ screen(
           )
         }
 
-        column(class = "bloco bloco-cresce") {
+        column(class = [bloco, bloco-cresce]) {
           text(
             class = secao,
             content = "texteditor com fonte declarada — o PlainTextEditor",
@@ -85,7 +85,7 @@ screen(
             class = nota,
           )
 
-          texteditor(:value = nota, font = @fonte_mono, class = editor)
+          texteditor(::value = @nota, font = @fonte_mono, class = editor)
         }
       }
     }

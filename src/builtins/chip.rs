@@ -47,7 +47,7 @@ impl Component for Chip {
                   style """
                                         .chip-pill { background: #89B4FA33; }
                                         .chip-label { color: #cdd6f4; }
-                                        .chip-close { color: #7f849c; }
+                                        .chip-close { background: #7f849c; }
                                     """
                   text(class = "chip-label {label_class}", content = @label, color = @fg, size = "{size|13}")
                   template(if = @on_remove, not_equals = "") {

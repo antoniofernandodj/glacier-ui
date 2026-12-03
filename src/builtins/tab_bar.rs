@@ -92,15 +92,15 @@ impl Component for TabBar {
                 row(spacing = "{spacing|2}", align_y = center, width = "{width|fill}") {
                   style """
                                         .tab {
-                                            color: #00000000;
-                                            text_color: #80868d;
+                                            background: #00000000;
+                                            color: #80868d;
                                             border_width: 0;
                                             border_radius: 6;
                                         }
                                         .tab:hover { background: #8080803d; }
                                         .tab-active {
-                                            color: #8080803d;
-                                            text_color: #cdd6f4;
+                                            background: #8080803d;
+                                            color: #cdd6f4;
                                         }
                                     """
                   template(:for_each = "{items}", var = tab) {

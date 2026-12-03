@@ -19,14 +19,12 @@ component {
         text(class = erd-label, content = "Texto")
 
         textinput(
-          :value = __dialog.texto, on_change = __dialog.texto,
-          placeholder = produção, class = erd-fill,
+          ::value = @__dialog.texto, placeholder = produção, class = erd-fill,
         )
 
         checkbox(
-          label = Negrito, :checked = __dialog.negrito,
-          on_toggle = __dialog.negrito,
-        )
+          label = Negrito, ::checked = @__dialog.negrito,
+          )
       }
 
       actions {
@@ -38,6 +36,6 @@ component {
 
   column(class = erd-cartao) {
     text(class = erd-valor, content = "@er_valor")
-    button(text = "Editar…", on_click = dialog:editor_rotulo_dlg)
+    button(text = "Editar…", on_click = dialog.editor_rotulo_dlg())
   }
 }

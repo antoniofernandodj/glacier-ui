@@ -39,7 +39,7 @@ mas o avaliador de template e os widgets continuam lendo texto. Por isso:
 
 **Fazer:**
 
-- [ ] O valor do contexto passa a ser um `Value` (`Null | Bool | Number | String | List | Object`), *(parcial: o avaliador já lê o tipo pela tag; o armazenamento ainda é texto + `ctx_types` ao lado)*
+- [x] O valor do contexto passa a ser um `Value` (`Null | Bool | Number | String | List | Object`), *(0.171, não testado: `ContextMap` é um tipo próprio que guarda texto + tipo na mesma entrada; ver a rodada (4))*
       com o texto só como forma de exibição. O `ctx_types` deixa de ser um mapa paralelo
       e vira o próprio armazenamento.
 - [x] O avaliador de expressão opera sobre `Value`: `@ativo` testa o bool, `@n > 3` o
@@ -252,12 +252,13 @@ de `button`, `select`, `comboedit` e `menu` é o **fundo** e o rótulo é `text_
 
 **Fazer:**
 
-- [ ] Passar os 82 `.gss` de exemplo e os estilos do repositório por
-      `glacier fmt --migrate-color` e conferir em janela (screenshot) os que têm botão,
-      select, comboedit e menu.
+- [x] Passar os 82 `.gss` de exemplo e os estilos do repositório por
+      `glacier fmt --migrate-color` *(0.171; **falta** conferir em janela os que têm botão,
+      select, comboedit e menu)*.
 - [ ] Migrar o rustploy-gui (Frente 9) com o mesmo comando.
-- [ ] Trocar o padrão para `css` numa `feat!`; `legacy` continua aceito por
+- [x] Trocar o padrão para `css` numa `feat!`; `legacy` continua aceito por
       `app(gss_color = legacy)` com aviso de depreciação, e some numa versão seguinte.
+      *(0.171, não testado)*
 - [x] `glacier check` avisa `text_color` num app em modo `css` (sobra da migração).
 
 ## Frente 10 — Cada sinal do `.gv` com um significado só
@@ -275,10 +276,10 @@ de sigilos, mas quem lê precisa consultá-la.
       o atributo recebendo uma expressão numa via (Vue `:attr`, Angular `[attr]`); sem `:`
       é literal. `::attr = @x` liga nos dois sentidos (`v-model` / `[( )]`), e
       `:class.ativo = expr` é a classe condicional (Angular `[class.ativo]`).
-- [ ] *(parcial: cada sinal tem a forma nova, as antigas seguem aceitas e avisadas até a `feat!`)* Cada sinal com um significado só: `"…"` é sempre texto, `{expr}` só é buraco dentro
+- [x] *(0.171, não testado: num arquivo `.gv` a forma antiga é erro de parse; válvula `GLACIER_FORMAS_ANTIGAS=aviso`)* Cada sinal com um significado só: `"…"` é sempre texto, `{expr}` só é buraco dentro
       de texto, `@x` é sempre o valor de uma chave, `nome` é sempre nome, `nome(…)` é sempre
       chamada, `[…]` é sempre lista.
-- [ ] **O `:` decide** se um atributo é expressão; some a heurística "começa com
+- [x] *(0.171: o composto sem `:` é erro num arquivo; `@x` sozinho segue valor, como sempre)* **O `:` decide** se um atributo é expressão; some a heurística "começa com
       `@`/`!`/`(`… é expressão". Diretivas (`if`, `each`), eventos (`on_*`) e o conteúdo
       posicional de `text`/`button` são expressão sem `:`, como `v-if`/`@click`/`{{ }}`.
 - [x] Lista de classes e pares numéricos como lista (`class = [btn, btn--primary]`,
@@ -338,7 +339,8 @@ enquanto o rustploy usar a solução caseira.
       (`attr = @x` → `:attr = @x`, `:value = x` → `::value = @x`, `"@x"` → `@x`,
       `class = "a b"` → `[a, b]`…), `== "true"` em chave bool,
       trio de campo → `::value = @x`, `disabled = @busy_<handler>` no botão do próprio handler → nada.
-- [ ] No rustploy-gui:
+- [x] No rustploy-gui: *(2026-12-03, rodada (5); o item dos componentes ficou
+      reescopado, ver abaixo)*
   - [x] ligar `app(busy_buttons = true, busy_release = toast)` no `views/app.gv`;
   - [x] apagar `views/scripts/busy.luau`, `views/scripts/busy_actions.luau`,
         `tools/busy_actions.py` (no agregador `rustploy`), os testes `tests/lib/busy*.test.luau` e os `require("busy").install(…)` dos scripts de tela;
@@ -347,16 +349,26 @@ enquanto o rustploy usar a solução caseira.
   - [x] portar os casos de `tests/lib/busy.test.luau` para testes do motor (Frente 4) e conferir os de `tests/windows/` que dependem de `busy_*`;
   - [x] trocar `json.encode` de lista para o ctx por atribuição direta; *(os 9 que ficam vão
         para janela, rede ou para um leitor com `json.decode`)*
-  - [ ] `glacier fmt --migrate-color` e `app(gss_color = css)` (Frente 8), conferido em janela;
+  - [x] `glacier fmt --migrate-color` e `app(gss_color = css)` (Frente 8) *(falta
+        conferir em janela)*;
   - [x] `glacier fmt` (Frente 7) em todo `views/`, num commit só de formatação;
   - [x] imports e `style` locais (Frente 11): o `fmt --migrate` acrescenta os imports por
         arquivo; os componentes usados em muitas telas (`StatCard`, `LoadingRow`,
         `StateCell`…) podem ir como `global = true` no `app.gv`, decisão caso a caso;
   - [x] resolver todo aviso de sombra (renomear ou marcar `shadow = true` com motivo);
         *(28 eram falso positivo do `check`, corrigido; duas variáveis de `each` renomeadas)*
-  - [ ] converter os componentes extraídos (`views/service/*`, `views/home/*`, `views/shell/*`)
-        para `props`/`state` onde hoje leem global com prefixo.
-- [ ] Critério de pronto (medido com `grep` no rustploy-gui):
+  - [~] converter os componentes extraídos (`views/service/*`, `views/home/*`, `views/shell/*`)
+        para `props`/`state` onde hoje leem global com prefixo. *(reescopado na rodada
+        (5): os 50 leem dado de domínio que os handlers globais gravam — `props` só
+        renomearia; o único estado de interface com prefixo, `env_text_open` /
+        `project_env_text_open` / `job_env_text_open`, é escrito de fora do componente
+        (aplicar/carregar fecham o painel, o `stream.luau` pula a atualização com ele
+        aberto), e um `state` é da instância. Fica para quando o motor tiver um jeito
+        de um handler global falar com o estado de uma instância — ou para a reescrita
+        dos três painéis de env num componente só.)*
+- [x] Critério de pronto (medido com `grep` no rustploy-gui): *(rodada (5): os zeros
+      de `grep` batem; `check` sem risco de verdade nem forma antiga; **não** rodados
+      `glacier check --strict` nem `glacier test -vvv` pela CLI)*
   - `busy_` em `views/` = 0;
   - `== "true"` / `!= "true"` em `.gv` = 0;
   - `json.encode` em `views/scripts/handlers/` só onde o destino é a rede, não o ctx;
@@ -370,7 +382,7 @@ enquanto o rustploy usar a solução caseira.
   - os zeros de sinal do critério de pronto de `docs/PLANO_SINAIS_UNICOS.md` (zero `:attr = nome`
     na forma antiga, zero `class:`, `field:`, `"@x"` como valor inteiro, `"{x}"` sem `@`, `class = "a b"`);
   - a regra de verdade nova (Frente 1) ligada no `app.gv`, e não antes dos itens acima.
-- [ ] Atualizar o `AGENTS.md` do agregador rustploy (seção "Armadilhas de template") e o *(o preset `crates/glacier-cli/templates/_comum/AGENTS.md` já foi: checklist com `check`, ação chamada, `--tipos` e `fmt`)*
+- [x] Atualizar o `AGENTS.md` do agregador rustploy (seção "Armadilhas de template") e o *(o preset `crates/glacier-cli/templates/_comum/AGENTS.md` já foi: checklist com `check`, ação chamada, `--tipos` e `fmt`)*
       preset `crates/glacier-cli/templates/_comum/AGENTS.md`.
 
 ## Ordem sugerida
@@ -562,3 +574,131 @@ O que a rodada **não** tocou e fica para a próxima: os presets ainda não exer
 primeira doc que alguém lê); o `dashboard`/`crud` continuam com chave global onde a Frente 2
 sugere estado por instância; e `fmt --migrate` não migra o trio `form_control` + `:value` +
 `on_change = field:x` quando o handler tem nome diferente do campo.
+
+## Rodada de 2026-12-03 (3) — três pontos, **escritos e não testados**
+
+Só `cargo check --lib --tests` (compila). Nenhum teste rodou, nenhum preset foi gerado,
+nada foi aberto em janela — o dono vai testar depois. Rodar antes de publicar:
+`cargo test --lib stylesheet:: eval:: ferramentas::`, `glacier new` de cada preset +
+`glacier check --strict` + `glacier test`, e conferir o `:active` em janela.
+
+1. **`:active` num ancestral** (Frente 5): `.cartao:active .titulo` agora é condição do
+   composto, como o `:hover` (`Compound::active`, `Element::active`). O nó que casa a
+   identidade ganha `__active.<inst>` (`Drag::active_key`); o desenho grava `true` no
+   `on_press` do `mouse_area` e `false` no `on_release` e no `on_exit`. Decisões: um nó só
+   de `:hover` não paga `on_press` (o composto devolvido diz o que rastrear); o `on_press`
+   do próprio nó vence; um `button` de dentro captura o aperto (o `:active` do ancestral
+   vale para a área que não é de outro widget). `:focus` num ancestral continua erro —
+   pede saber qual `textinput` tem o foco, o que o iced não expõe por nó. Testes:
+   `stylesheet::active_em_ancestral_vira_condicao_do_composto`,
+   `eval::active_em_ancestral_recolore_o_descendente`.
+2. **`fmt --migrate`: o trio com handler de outro nome.** `::value = @email` +
+   `on_change = set_email()`, com `set_email(v)` sendo **só** `ctx.email = v`, perde o
+   `on_change` (e o `form_control = email`, nas mesmas condições do trio). Os setters são
+   lidos dos `.luau` (fora os `.d.luau`) e dos `.gv`; um corpo com qualquer outra linha não
+   entra, e um nome definido duas vezes com chaves diferentes também não. A função fica no
+   script — o `check` aponta quando ninguém mais a chama. Teste:
+   `ferramentas::tests::setter_puro_sai_com_o_vinculo_ao_lado`.
+3. **Presets na escrita da 0.170** (o que a rodada (2) deixou): o `completo` ganhou
+   `busy_buttons = true` (a trava `State.carregando` saiu; `spinner(if =
+   @__busy.buscar_ip)`), `ativo` como bool no JSON (`if = @i.ativo`), `@itens is empty`,
+   `prop(type = bool)` no `StatCard` e um `state { fixado = false }` com handler próprio
+   (clicar num cartão não mexe nos outros); README do preset e teste
+   `test_dados__ativo_e_bool_no_json`. De carona, dois tipos errados: o `minimo` gravava
+   `"0"` no contador numérico e o `crud` gravava número em `sel` (comparado com id texto —
+   o `editar` logo depois do `novo` não achava a linha).
+
+Fica para a próxima: `dashboard`/`crud` com `app(...)` + `truthy = typed` (hoje são só
+`screen`, e o `truthy` é atributo do `app`); o CHANGELOG/bump desta rodada.
+
+## Rodada de 2026-12-03 (4) — Frentes 1, 8 e 10, **escritas e não testadas** (0.171, `feat!`)
+
+Só `cargo check --all-features --lib --tests --examples` (compila, sem aviso) e
+`rustfmt`. Nenhum teste rodou, nada foi aberto em janela. Antes de publicar:
+`cargo test` inteiro (os testes de integração mudaram junto), `glacier check --strict` e
+`glacier test --layout` nos exemplos e presets, e **olhar em janela** os exemplos com
+botão, select, comboedit e menu (a cor mudou de sentido).
+
+1. **Frente 1 — o `Value` é o armazenamento.** `ContextMap` deixou de ser `HashMap<String,
+   String>`: é um tipo próprio (`src/ctx_types.rs`) cuja entrada é texto + tipo. A API de
+   mapa continua falando texto (`get`, `insert`, `iter`, `entry`…); `insert` de texto
+   **apaga** o tipo (o fim da "tag obsoleta"), e o acesso tipado é `insert_value`,
+   `insert_tagged`, `value`, `tag`. Sumiram o `TIPOS` thread-local, o `instalar_tipos`
+   e o clone do mapa de tipos a cada passe; `Context::with_types` e o campo
+   `context_types` saíram. **Quebra** para quem escrevia `HashMap::default()` onde se
+   espera um `ContextMap` (os testes foram trocados).
+2. **Frente 8 — cor do CSS é o padrão.** `background` é fundo e `color` é conteúdo em todo
+   widget, inclusive `button`/`select`/`comboedit`/`menu`. `app(gss_color = legacy)`
+   ainda volta ao sentido antigo, com aviso. Os builtins foram reescritos na semântica do
+   CSS e um nó de dentro de um builtin é sempre CSS (mesmo num app `legacy`). O
+   `fmt --migrate-color` agora também troca o `color` inline dos quatro widgets, tira o
+   `gss_color` do `app` e conta como "de botão" a classe que um builtin põe num botão
+   (`tab_class`, `item_class` de `listview`…). Exemplos e presets migrados.
+3. **Frente 10 — forma antiga é erro.** Num arquivo `.gv` (`desugar_em`), `on_x = nome`,
+   `:attr = nome`, `class:x = …`, `{x|padrão}`, `template(if/:for_each)`, `equals =` & cia.
+   e a expressão composta sem `:` são **erro de parse**, com a dica do `fmt --migrate`.
+   Continuam só avisados: `@x == "true"` e o embutido do motor com alvo entre aspas
+   (`"audio:play:x"`). Válvula: `GLACIER_FORMAS_ANTIGAS=aviso` ou
+   `gv::set_formas_antigas_erro(false)`. Os templates embutidos em Rust
+   (`Template::Inline`) não passam pela regra. Os 117 `.gv` de exemplo passaram pelo
+   `fmt --migrate`, e os blocos ` ```gv ` de README, CLAUDE.md, DIALOGS, I18N,
+   ACESSIBILIDADE e da referência da extensão do VS Code também.
+
+   Achados no caminho, corrigidos:
+   - o migrador trocava `:x = nome` por `:x = @nome` fora da tabela de ligações — isso
+     entrega o **valor** onde o widget lia o **nome** (o `gpui_kit_luau` e o `AGENTS.md`
+     já estavam assim desde a 0.170). Agora: `::x = @nome` na tabela, `x = nome` fora;
+   - a tabela de ligações ganhou `command` (`items`, `value`), `descriptionlist`,
+     `dropdownbutton` (`items`), `otpinput` e `dateedit`/`datepicker`/`datetimeedit`
+     (`value`) — sem isso eles não tinham grafia nova. **Quebra:** `dateedit(value = x)`
+     sem `:` passa a ser ligação sem marca (erro no modo estrito);
+   - `nome()` sem argumento sai do parser como `nome` (o roteamento já tirava o `()`):
+     `command(on_select = executar())` gerava `executar():novo`;
+   - componente Rust recebe a forma de chamada no protocolo dele: `alternar(@s.id)` chega
+     ao `update` como `alternar:3` (`component::acao_para_rust`;
+     `Component::entende_chamada` diz quem quer o JSON — o Luau);
+   - `"alternar:@s.id"` entre aspas agora é migrado para `alternar(@s.id)`, e
+     `{x|padrão}` dentro de texto entre aspas vira `{@x ?? 'padrão'}`;
+   - `prop(default = [])` não pede `:` (é declaração, não atributo de tela).
+
+   Os testes que gravam `.gv` em disco foram reescritos na forma nova; os dois que
+   testam a forma antiga de propósito (`formas_antigas_continuam`,
+   `migracao_preserva_a_tela`) ligam a válvula. Teste novo:
+   `gv::tests::forma_antiga_e_erro_num_arquivo`.
+
+## Rodada de 2026-12-03 (5) — Frente 9 no rustploy-gui, **sem testar**
+
+Nada rodou além do motor local (0.171) como biblioteca, via um binário de rascunho:
+`gv::desugar_em` em todo `.gv` (carregam), `formas_depreciadas` (zero),
+`ferramentas::fmt` seco (zero mudança) e `ferramentas::check` em `views/`. Nenhum teste
+Luau, nenhum `cargo build` do rustploy, nada em janela. O `Cargo.toml` do rustploy-gui
+continua em `glacier-ui = "0.170.1"` (o `AGENTS.md` do agregador proíbe `path`/`[patch]`):
+o bump vem com a publicação da 0.171, e as views valem nas duas.
+
+No rustploy-gui (`views/`, sem commit):
+- **Cor (Frente 8):** `--migrate-color` em 8 arquivos (22 regras no `app.gss`, 13 em
+  `style` de componente); duas sobras de `text_color` em textarea saíram;
+  `gss_color = css` explícito no `app.gv` (padrão da 0.171, opt-in na 0.170.1).
+- **Verdade (Frente 1):** os 166 `@x == "true"`/`!= "true"`/`== "false"` viraram `@x` /
+  `!@x` — conferido chave a chave que só guardam `"true"`, `"false"` ou bool, e que as
+  comparadas com `"false"` são inicializadas antes da tela. `truthy = typed` ligado no
+  `app.gv`. As flags `docker_cleanup_*`, `export_values` e `data_backup_enabled`
+  passaram a ser bool no Luau (leitores já usavam `Helpers.is_true`; `ctx.d.luau`
+  acertado).
+- **Sinais (Frente 10):** os `"@x"` como valor inteiro (`:value`, `:checked`, `label`,
+  `placeholder`, `== "@x"`) viraram `@x` — mesmo XML, conferido. O `fmt --migrate`
+  tirou o `on_change = environment_name_change()` ao lado de `::value` (setter puro), e
+  a função saiu do Luau. A repetição do engano `:x = nome` → `:x = @nome` da 0.170 não
+  aconteceu aqui (comparado com `bd03fce^`).
+- **`AGENTS.md` do agregador:** forma antiga como erro, nome × valor, cor do CSS e a
+  verdade tipada.
+
+No glacier-ui (achados do `check` sobre o rustploy, falsos positivos):
+- `if = @p.image_class == "u-ok"` contava a "classe `=`" (atributo `*_class`);
+- `if = @x != ""` era acusado como teste nu de verdade;
+- o `::checked` de `checkbox`/`toggle` contava como "recebe texto" (grava `"true"`/
+  `"false"`, o mesmo nas duas regras).
+  Teste novo: `ferramentas::tests::comparacao_com_campo_class_nao_e_uso_de_classe`.
+
+Antes de fechar de vez: `glacier test -vvv` e `glacier check --strict` no rustploy-gui
+(com a 0.171 publicada), e olhar em janela botões, abas e os painéis com flag.

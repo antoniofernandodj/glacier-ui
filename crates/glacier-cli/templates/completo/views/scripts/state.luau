@@ -8,12 +8,10 @@ export type Item = {
 
 export type State = {
     itens: { Item },
-    carregando: boolean,
 }
 
 local State: State = {
     itens = {},
-    carregando = false,
 }
 
 return State

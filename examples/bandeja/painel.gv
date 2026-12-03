@@ -1,10 +1,11 @@
-app(id = bandeja, size = "460 300") {
+app(
+  truthy = typed,id = bandeja, size = [460, 300]) {
   resources {
     tray(icon = "examples/bandeja/icon.png", tooltip = "Glacier — exemplo de bandeja") {
-      item(label = Abrir, on_click = tray:open)
-      check(label = Notificações, checked = @__notifications, on_click = notifications:toggle)
+      item(label = Abrir, on_click = tray.open())
+      check(label = Notificações, checked = @__notifications, on_click = notifications.toggle())
       separator
-      item(label = Sair, on_click = tray:quit)
+      item(label = Sair, on_click = tray.quit())
     }
 
     link(rel = stylesheet, href = "examples/bandeja/app.gss")
@@ -25,7 +26,7 @@ app(id = bandeja, size = "460 300") {
     }
 
     container(class = caixa) {
-      column(class = "coluna coluna_2") {
+      column(class = [coluna, coluna_2]) {
         text(content = "Exemplo de bandeja", class = titulo)
         text(
           content = "Feche esta janela: o app continua na bandeja.",
@@ -37,7 +38,7 @@ app(id = bandeja, size = "460 300") {
         )
 
         button(
-          text = "Disparar notificação do SO", on_click = notificar,
+          text = "Disparar notificação do SO", on_click = notificar(),
           class = botao,
         )
 

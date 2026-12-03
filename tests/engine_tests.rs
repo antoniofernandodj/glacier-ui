@@ -2150,9 +2150,8 @@ fn test_exemplo_luau_externo_ponta_a_ponta() {
 #[test]
 fn test_template_default_inline() {
     use glacier_ui::process_template;
-    use std::collections::HashMap;
 
-    let mut ctx = HashMap::default();
+    let mut ctx = glacier_ui::ContextMap::default();
     ctx.insert("nome".to_string(), "Ana".to_string());
 
     // Chave presente: usa o valor (o default é ignorado).
@@ -4260,7 +4259,8 @@ fn estilo_e_underlay_gss_do_app_vence() {
     // App carrega seu próprio `.gss` com uma regra de tag para Button…
     let gss = "templates/test_estilo_app.gss";
     std::fs::create_dir_all("templates").ok();
-    std::fs::write(gss, "Button { color: #ff0000; }").unwrap();
+    // Cor do CSS (o padrão desde a 0.171): o fundo de um botão é `background`.
+    std::fs::write(gss, "Button { background: #ff0000; }").unwrap();
     motor.load_stylesheet(gss).unwrap();
 
     // …e só então o estilo builtin entra (a ordem não importa: underlay fica
@@ -7708,7 +7708,7 @@ fn test_gpui_alert_variante_titulo_e_fechar() {
     let ev = tela_gpui(
         &mut motor,
         "t_alert",
-        r#"alert("Backup atrasado", variant = warning, description = "Há 3 dias.", on_close = fechar)"#,
+        r#"alert("Backup atrasado", variant = warning, description = "Há 3 dias.", on_close = fechar())"#,
     );
     assert_eq!(ev.kind, NodeType::Row);
     assert_eq!(texto_de(&ev.children[0]), "⚠", "o glifo vem da variante");
@@ -7749,7 +7749,7 @@ fn test_gpui_descriptionlist_pares_e_valor_vazio() {
         "det",
         r#"[{"label":"Imagem","value":"nginx"},{"label":"Porta"},{"label":"Vazio","value":""}]"#,
     );
-    let ev = tela_gpui(&mut motor, "t_dl", r#"descriptionlist(:items = det)"#);
+    let ev = tela_gpui(&mut motor, "t_dl", r#"descriptionlist(::items = @det)"#);
     assert_eq!(ev.children.len(), 3, "uma linha por par");
     let linha = &ev.children[0];
     assert_eq!(linha.kind, NodeType::Row);
@@ -7766,7 +7766,7 @@ fn test_gpui_descriptionlist_pares_e_valor_vazio() {
     let ev = tela_gpui(
         &mut motor,
         "t_dlv",
-        r#"descriptionlist(:items = det, layout = vertical)"#,
+        r#"descriptionlist(::items = @det, layout = vertical)"#,
     );
     assert_eq!(
         ev.children[0].kind,
@@ -7790,7 +7790,7 @@ fn test_gpui_command_filtra_escreve_a_chave_e_delega() {
     let ev = tela_gpui(
         &mut motor,
         "t_cmd",
-        r#"command(:items = cmds, :value = busca, filter = @busca, on_select = executar)"#,
+        r#"command(::items = @cmds, ::value = @busca, filter = @busca, on_select = executar())"#,
     );
     let campo = &ev.children[0];
     let on_change = match &campo.kind {
@@ -7852,7 +7852,7 @@ fn test_condicao_matches_busca_por_palavras() {
         &mut motor,
         "t_matches",
         r#"column {
-  template(:for_each = nomes, var = x) {
+  each @nomes as x {
     text("{x.n}", if = @x.n, matches = @q)
   }
 }"#,
@@ -7867,7 +7867,7 @@ fn test_condicao_matches_busca_por_palavras() {
 fn test_gpui_field_rotulo_obrigatorio_ajuda_e_erro() {
     let mut motor = GlacierUI::new();
     motor.define_data("erro_nome", "");
-    let gv = r#"form(on_submit = salvar) {
+    let gv = r#"form(on_submit = salvar()) {
   field(label = Nome, required = true, description = "como aparece na lista", error = @erro_nome) {
     input(form_control = nome, rules = required)
   }
@@ -7954,8 +7954,8 @@ fn test_gpui_dropdownbutton_split_e_menu_inteiro() {
     let ev = tela_gpui(
         &mut motor,
         "t_dd_split",
-        r#"dropdownbutton(label = Deploy, on_click = deploy, :items = acoes) {
-  menuitem(label = Reverter, on_click = reverter)
+        r#"dropdownbutton(label = Deploy, on_click = deploy(), ::items = @acoes) {
+  menuitem(label = Reverter, on_click = reverter())
 }"#,
     );
     // UM menu, que se desenha como split button: a ação principal é da tela
@@ -8119,7 +8119,7 @@ fn test_gpui_otpinput_no_e_logica_de_digitar_e_colar() {
     let ev = tela_gpui(
         &mut motor,
         "t_otp",
-        r#"column { otpinput(:value = codigo, length = 4, mode = alnum, secure = true, on_complete = verificar) }"#,
+        r#"column { otpinput(::value = @codigo, length = 4, mode = alnum, secure = true, on_complete = verificar()) }"#,
     );
     match &ev.children[0].kind {
         NodeType::OtpInput {
@@ -8194,11 +8194,11 @@ fn test_textinput_readonly_e_menu_disabled_por_chave() {
         &mut motor,
         "t_ro",
         r#"column {
-  input(:value = url, readonly = true)
-  input(:value = nome)
-  dropdownbutton(label = Deploy, on_click = deploy, disabled = @ocupado, tooltip = "faz o deploy") {
-    menuitem(label = Reload, on_click = reload, disabled = @ocupado)
-    menuitem(label = Export, on_click = export)
+  input(::value = @url, readonly = true)
+  input(::value = @nome)
+  dropdownbutton(label = Deploy, on_click = deploy(), disabled = @ocupado, tooltip = "faz o deploy") {
+    menuitem(label = Reload, on_click = reload(), disabled = @ocupado)
+    menuitem(label = Export, on_click = export())
   }
 }"#,
     );

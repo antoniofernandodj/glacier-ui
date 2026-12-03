@@ -602,6 +602,9 @@ pub struct Element {
     /// O ponteiro está sobre este nó — só rastreado (e só verdadeiro) num nó que
     /// casa o composto de um `:hover` em ancestral (`.cartao:hover .titulo`).
     pub hover: bool,
+    /// O botão do ponteiro está apertado sobre este nó — o par de [`Self::hover`]
+    /// para `:active` em ancestral (`.cartao:active .titulo`).
+    pub active: bool,
 }
 
 impl Element {
@@ -621,6 +624,7 @@ impl Element {
                 .unwrap_or_default(),
             posicao: None,
             hover: false,
+            active: false,
         }
     }
 
@@ -633,6 +637,7 @@ impl Element {
             self.posicao = other.posicao;
         }
         self.hover |= other.hover;
+        self.active |= other.active;
     }
 }
 
@@ -714,12 +719,21 @@ pub struct Compound {
     /// `:hover` num composto que NÃO é o sujeito (`.cartao:hover .titulo`): o
     /// ancestral precisa estar sob o ponteiro. Frente 5 do `TODO.md`.
     pub hover: bool,
+    /// `:active` num composto que NÃO é o sujeito (`.cartao:active .titulo`): o
+    /// ancestral precisa estar com o botão apertado sobre ele.
+    pub active: bool,
 }
 
 impl Compound {
     pub(crate) fn matches(&self, el: &Element) -> bool {
-        (!self.hover || el.hover)
-            && self.tag.as_ref().is_none_or(|t| el.tags.contains(t))
+        (!self.hover || el.hover) && (!self.active || el.active) && self.casa_identidade(el)
+    }
+
+    /// [`Self::matches`] sem os estados de ancestral (`:hover`/`:active`): é a
+    /// pergunta "este nó precisa ter o ponteiro rastreado?", feita antes de o
+    /// estado existir.
+    pub(crate) fn casa_identidade(&self, el: &Element) -> bool {
+        self.tag.as_ref().is_none_or(|t| el.tags.contains(t))
             && self.classes.iter().all(|c| el.classes.contains(c))
             && self.ids.iter().all(|i| el.ids.contains(i))
             && self
@@ -928,8 +942,11 @@ impl StyleSheet {
         !self.complex.is_empty() || self.media.iter().any(|m| !m.complex.is_empty())
     }
 
-    /// Os compostos de ancestral com `:hover` (`.cartao` de `.cartao:hover
-    /// .titulo`), sem a marca: o nó que casa um deles tem o ponteiro rastreado.
+    /// Os compostos de ancestral com `:hover` ou `:active` (`.cartao` de
+    /// `.cartao:hover .titulo`): o nó que casa a identidade de um deles
+    /// ([`Compound::casa_identidade`]) tem o ponteiro rastreado. As marcas
+    /// `hover`/`active` do composto devolvido dizem **o que** rastrear — o
+    /// `:active` custa um `on_press`, que um nó só de `:hover` não deve pagar.
     pub fn compostos_de_hover(&self) -> Vec<Compound> {
         let mut out: Vec<Compound> = Vec::new();
         for c in self
@@ -938,12 +955,8 @@ impl StyleSheet {
             .chain(self.media.iter().flat_map(|m| m.complex.iter()))
         {
             for (_, comp) in &c.selector.ancestors {
-                if comp.hover {
-                    let mut sem = comp.clone();
-                    sem.hover = false;
-                    if !out.contains(&sem) {
-                        out.push(sem);
-                    }
+                if (comp.hover || comp.active) && !out.contains(comp) {
+                    out.push(comp.clone());
                 }
             }
         }
@@ -1939,19 +1952,26 @@ fn parse_selector(selector: &str) -> std::result::Result<ComplexSelector, Select
         }
 
         // Um composto.
-        // `:hover` num ancestral vira condição do composto (o motor rastreia o
-        // ponteiro sobre esse nó); os outros estados seguem só no sujeito.
-        if let Some((_, comp, st)) = partes.last_mut()
-            && *st == Some(PseudoState::Hover)
-        {
-            comp.hover = true;
-            *st = None;
+        // `:hover`/`:active` num ancestral viram condição do composto (o motor
+        // rastreia o ponteiro sobre esse nó); os outros estados seguem só no sujeito.
+        if let Some((_, comp, st)) = partes.last_mut() {
+            match *st {
+                Some(PseudoState::Hover) => {
+                    comp.hover = true;
+                    *st = None;
+                }
+                Some(PseudoState::Active) => {
+                    comp.active = true;
+                    *st = None;
+                }
+                _ => {}
+            }
         }
         if partes.last().is_some_and(|(_, _, st)| st.is_some()) {
             return Err((
                 format!("pseudo-estado num ancestral em '{selector}'"),
                 Some(
-                    "num ancestral só vale o `:hover` (`.cartao:hover .titulo`): `:focus`, `:active` e os outros vêm do próprio widget no desenho, e só o último seletor os tem (`row > button:focus`)",
+                    "num ancestral só valem `:hover` e `:active` (`.cartao:hover .titulo`): `:focus` e os outros vêm do próprio widget no desenho, e só o último seletor os tem (`row > button:focus`)",
                 ),
             ));
         }
@@ -2127,7 +2147,8 @@ fn parse_selector(selector: &str) -> std::result::Result<ComplexSelector, Select
         spec.1 += comp.classes.len() as u32
             + comp.estrutural.len() as u32
             + comp.nao.len() as u32
-            + comp.hover as u32;
+            + comp.hover as u32
+            + comp.active as u32;
         spec.2 += comp.tag.is_some() as u32;
     }
     spec.1 += state.is_some() as u32;
@@ -3380,6 +3401,31 @@ mod tests {
             let e = parse_gss(gss).expect_err(gss).to_string();
             assert!(e.contains(trecho), "{gss}: {e}");
         }
+    }
+
+    /// `:active` num ancestral é condição do composto, como o `:hover`; o
+    /// composto devolvido para rastreio diz qual dos dois pedir ao desenho.
+    #[test]
+    fn active_em_ancestral_vira_condicao_do_composto() {
+        let sheet = parse_gss(
+            ".cartao:active .titulo { color: #ff0000; }\n.linha:hover > text { color: #00ff00; }",
+        )
+        .unwrap();
+        let comps = sheet.compostos_de_hover();
+        assert_eq!(comps.len(), 2, "{comps:?}");
+        let cartao = comps
+            .iter()
+            .find(|c| c.classes == ["cartao"])
+            .expect("o cartão é rastreado");
+        assert!(cartao.active && !cartao.hover);
+        let linha = comps.iter().find(|c| c.classes == ["linha"]).unwrap();
+        assert!(linha.hover && !linha.active);
+
+        let mut el = Element::new(Some("column"), "cartao", None);
+        assert!(cartao.casa_identidade(&el));
+        assert!(!cartao.matches(&el), "sem o botão apertado não casa");
+        el.active = true;
+        assert!(cartao.matches(&el));
     }
 
     #[test]

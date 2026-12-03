@@ -83,7 +83,7 @@ impl Component for ToolButton {
                 button(class = toolbutton, on_click = "app:{on_click}", padding = "{padding|6 8}", tooltip = @tooltip) {
                   style """
                                         .toolbutton {
-                                            color: #00000000;
+                                            background: #00000000;
                                             border_width: 0;
                                             border_radius: 5;
                                         }

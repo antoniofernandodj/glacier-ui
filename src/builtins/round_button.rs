@@ -51,7 +51,7 @@ impl Component for RoundButton {
     fn template(&self) -> Template {
         Template::Inline(
             r##"
-                button(text = @text, on_click = @on_click, color = "{color|#45475A}", width = "{size|40}", height = "{size|40}", border_radius = "{size|40}", text_align = center)
+                button(text = @text, on_click = @on_click, background = "{color|#45475A}", width = "{size|40}", height = "{size|40}", border_radius = "{size|40}", text_align = center)
             "##
             .to_string(),
         )

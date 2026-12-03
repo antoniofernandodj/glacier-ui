@@ -12,14 +12,14 @@
 
 .botao {
   /* no button, o fundo de repouso é `color`; nos estados, `background` */
-  color: var(--azul);
-  text_color: #FFFFFF;
+  background: var(--azul);
+  color: #FFFFFF;
   padding: 14;
   border_radius: var(--raio);
   width: 280;
 }
 .botao:hover { background: var(--laranja); }
-.botao:active { background: #FFFFFF; text_color: #000000; }
+.botao:active { background: #FFFFFF; color: #000000; }
 
 /* a MESMA troca de estado, animada em 400 ms */
 .suave { transition: background 400ms ease-out; }

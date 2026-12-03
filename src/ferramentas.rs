@@ -34,7 +34,7 @@ pub const ENV_FMT: &str = "GLACIER_FMT";
 /// `glacier fmt --migrate`: reescreve as formas depreciadas.
 pub const ENV_FMT_MIGRATE: &str = "GLACIER_FMT_MIGRATE";
 /// `glacier fmt --migrate-color`: passa o `.gss` para a semântica de cor do CSS
-/// e liga `gss_color = css` no `app`.
+/// e tira o `gss_color = legacy` do `app` (o CSS é o padrão desde a 0.171).
 pub const ENV_FMT_COLOR: &str = "GLACIER_FMT_COLOR";
 /// `glacier fmt --check`: só diz o que mudaria, sem gravar.
 pub const ENV_FMT_DRY: &str = "GLACIER_FMT_DRY";
@@ -104,7 +104,7 @@ fn classes_usadas(src: &str) -> Vec<(String, u32)> {
     // `class = [a, b]` é lida mais abaixo, item por item.
     // `class` e os atributos de classe de um widget (`panel_class`, `item_class`,
     // `button_class`, `row_class`…), que pintam um nó de dentro.
-    let attr = re!(r#"\b(?:class|[a-z]+_class)\s*=\s*(?:"([^"]*)"|([^\s,)"\[]+))"#);
+    let attr = re!(r#"\b(?:class|[a-z]+_class)\s*=\s*(?:"([^"]*)"|([^\s,)"\[=][^\s,)"\[]*))"#);
     let cond = re!(r"\bclass:([A-Za-z0-9_-]+)\s*=");
     let chaves = re!(r"\{[^}]*\}");
     for c in attr.captures_iter(src) {
@@ -489,8 +489,17 @@ fn panorama(raiz: &Path) -> std::io::Result<Panorama> {
             if locais.contains(&raiz_de(&c[1])) {
                 continue;
             }
-            p.textos.insert(c[1].to_string());
             p.globais.insert(c[1].to_string());
+        }
+        // Os que gravam TEXTO de verdade. O `checkbox`/`toggle` grava `"true"` ou
+        // `"false"` — o mesmo valor de verdade nas duas regras —, então não entra
+        // no risco do `truthy = typed`.
+        for c in re!(r"(?mi)(?:^|[(,\s])(?:textinput|input|textarea|texteditor|maskedinput|comboedit|select|calendar|colorwheel|rating|spinbox|slider)\s*\([^)]*?::?[a-z_]+\s*=\s*@?([\w.]+)")
+            .captures_iter(&src)
+        {
+            if !locais.contains(&raiz_de(&c[1])) {
+                p.textos.insert(c[1].to_string());
+            }
         }
         for c in re!(r#"(?mi)\b(?:disabled|hidden|busy|if|else_if)\s*=\s*[@{(]*\s*!?\s*@([\w.]+)"#)
             .captures_iter(&src)
@@ -670,7 +679,9 @@ fn verificar_handlers(gvs: &[PathBuf], pan: &Panorama) -> Vec<Achado> {
 /// verdadeiro. A marca só é ligada pela migração quando esta lista está vazia.
 fn verificar_verdade(gvs: &[PathBuf], pan: &Panorama) -> Vec<Achado> {
     let mut out = Vec::new();
-    let re = re!(r"(?mi)\b(if|else_if|hidden|disabled|busy)\s*=\s*!?\s*@([\w.]+)\b");
+    // Só o teste NU (`if = @x`, `if = !@x`): o valor acaba na chave. `if = @x !=
+    // ""` já compara, e não depende da regra de verdade.
+    let re = re!(r"(?mi)\b(if|else_if|hidden|disabled|busy)\s*=\s*!?\s*@([\w.]+)\s*(?:[,)\n]|$)");
     for p in gvs {
         let nome = p.display().to_string();
         let Ok(src) = std::fs::read_to_string(p) else {
@@ -1103,9 +1114,8 @@ fn verificar_cor(gvs: &[PathBuf], gsss: &[PathBuf]) -> Vec<Achado> {
             continue;
         };
         let n = p.display().to_string();
-        if src.contains("gss_color = css") {
-            css = true;
-        }
+        // O CSS é o padrão (Frente 8): todo app é CSS, a menos que peça `legacy`.
+        css = true;
         if src.contains("gss_color = legacy") {
             legacy = Some(n);
         }
@@ -1114,7 +1124,7 @@ fn verificar_cor(gvs: &[PathBuf], gsss: &[PathBuf]) -> Vec<Achado> {
         out.push(Achado {
             arquivo: a,
             linha: 1,
-            msg: "`app(gss_color = legacy)` está depreciado — `glacier fmt --migrate-color` passa o `.gss` para a semântica do CSS (`background` é o fundo, `color` é o conteúdo)".to_string(),
+            msg: "`app(gss_color = legacy)` está depreciado e sai numa versão seguinte — `glacier fmt --migrate-color` passa o `.gss` para a semântica do CSS (`background` é o fundo, `color` é o conteúdo)".to_string(),
         });
     }
     if css {
@@ -1126,7 +1136,7 @@ fn verificar_cor(gvs: &[PathBuf], gsss: &[PathBuf]) -> Vec<Achado> {
                 out.push(Achado {
                     arquivo: p.display().to_string(),
                     linha: linha_do(&src, &c[0]),
-                    msg: "`text_color` é da semântica `legacy`; num app `gss_color = css` o conteúdo é o `color`".to_string(),
+                    msg: "`text_color` é da semântica `legacy`; com a cor do CSS (o padrão) o conteúdo é o `color` — `glacier fmt --migrate-color`".to_string(),
                 });
             }
         }
@@ -1138,7 +1148,7 @@ fn verificar_cor(gvs: &[PathBuf], gsss: &[PathBuf]) -> Vec<Achado> {
                         out.push(Achado {
                             arquivo: p.display().to_string(),
                             linha: linha0,
-                            msg: "`text_color` num `style` de um app `gss_color = css` sobra da migração".to_string(),
+                            msg: "`text_color` num `style` é da semântica `legacy`; com a cor do CSS (o padrão) o conteúdo é o `color` — `glacier fmt --migrate-color`".to_string(),
                         });
                     }
                 }
@@ -1372,23 +1382,9 @@ pub fn check_from_env() -> Option<i32> {
 
 // ───────────────────────────── migrate ─────────────────────────────
 
-/// Os prefixos de ação que o motor trata em Rust (ou o prelúdio Luau, por
-/// nome): não viram a forma de chamada `nome(…)`.
-const ACOES_DO_MOTOR: &[&str] = &[
-    "clipboard",
-    "open",
-    "window",
-    "style",
-    "dialog",
-    "app",
-    "tray",
-    "notifications",
-    "audio",
-    "field",
-    "whatsthis",
-    "textarea_end",
-    "textarea_top",
-];
+// Os prefixos de ação que o motor trata em Rust (ou o prelúdio Luau, por
+// nome): não viram a forma de chamada `nome(…)`.
+use crate::gv::ACOES_DO_MOTOR;
 
 /// Um valor de atributo como literal de expressão: `"…"` fica, `@x` fica, o resto
 /// ganha aspas.
@@ -1648,6 +1644,26 @@ pub fn migrar_gv_com(
             }
         })
         .into_owned();
+    // 7b. A mesma ação de handler do app escrita entre aspas: `"alternar:@s.id"` →
+    //     `alternar(@s.id)`, `"ir:painel"` → `ir("painel")`. Um prefixo do motor
+    //     entre aspas (`"audio:play:x"`, `"clipboard:k"`) fica: ali o sufixo é
+    //     alvo, e a forma entre aspas continua aceita.
+    let re_aspas = re!(r#"(\bon_\w+\s*=\s*)"([A-Za-z_]\w*):(@?[A-Za-z_][\w.]*)"(\s*[,)\n])"#);
+    s = re_aspas
+        .replace_all(&s, |c: &regex::Captures| {
+            let (pre, arg) = (&c[2], &c[3]);
+            if ACOES_DO_MOTOR.contains(&pre) {
+                return c[0].to_string();
+            }
+            n += 1;
+            let arg = if arg.starts_with('@') {
+                arg.to_string()
+            } else {
+                format!("\"{arg}\"")
+            };
+            format!("{}{pre}({arg}){}", &c[1], &c[4])
+        })
+        .into_owned();
 
     // 8. Frente 1: `@x == "true"` é o bool como texto. Só troca quando a chave é
     //    bool conhecida — senão é texto comparando com texto, e tem razão.
@@ -1705,7 +1721,14 @@ pub fn migrar_gv_com(
     s = re
         .replace_all(&s, |c: &regex::Captures| {
             n += 1;
-            format!("{{@{} ?? \"{}\"}}", &c[1], c[2].trim())
+            // O buraco mora dentro de um texto entre aspas duplas: o padrão vai
+            // entre aspas simples (a string de dentro de um `{…}`).
+            let p = c[2].trim();
+            if p.contains('\'') {
+                format!("{{@{} ?? \"{}\"}}", &c[1], p)
+            } else {
+                format!("{{@{} ?? '{}'}}", &c[1], p)
+            }
         })
         .into_owned();
 
@@ -1719,7 +1742,7 @@ pub fn migrar_gv_com(
         .into_owned();
 
     // 12/14. Frente 10, ciente da tag: o vínculo antigo `:x = nome` vira `::x =
-    //     @nome` (o widget grava `x`) ou `:x = @nome` (uma via); o atributo com
+    //     @nome` (ligação da tabela) ou `x = nome` (fora dela); o atributo com
     //     expressão sem `:` ganha o `:`.
     let (novo, k) = editar_chamadas(&s, sinais_da_frente_10);
     s = novo;
@@ -1735,9 +1758,11 @@ pub fn migrar_gv_com(
 }
 
 /// Os sinais da Frente 10 numa chamada — o que o parser avisa, reescrito:
-/// - `:x = nome` (o vínculo antigo, pelo nome) → `::x = @nome` quando o widget
-///   grava `x` (`bindings::is_binding`), senão `:x = @nome`. Um nome montado
-///   (`campo_@v.idx`) fica: não tem forma nova;
+/// - `:x = nome` (o vínculo antigo, pelo nome) → `::x = @nome` quando `x` é uma
+///   ligação do widget (`bindings::is_binding`), senão `x = nome` — o mesmo
+///   atributo que o widget sempre leu (o `:` só marcava). `:x = @nome` seria a
+///   troca errada: entrega o VALOR da chave onde o widget lia o NOME. Um nome
+///   montado (`campo_@v.idx`) fica: não tem forma nova;
 /// - `x = expr` (função da linguagem, `!`, `(`, `[`, ou `@` composto) → `:x = expr`,
 ///   fora das diretivas, do conteúdo posicional e das listas de palavras.
 fn sinais_da_frente_10(tag: &str, attrs: &[AttrDeChamada]) -> Edicao {
@@ -1764,7 +1789,7 @@ fn sinais_da_frente_10(tag: &str, attrs: &[AttrDeChamada]) -> Edicao {
             let novo = if crate::bindings::is_binding(tag, x) {
                 format!("::{x} = @{v}")
             } else {
-                format!(":{x} = @{v}")
+                format!("{x} = {v}")
             };
             trocas.push((i, novo));
             continue;
@@ -1772,6 +1797,7 @@ fn sinais_da_frente_10(tag: &str, attrs: &[AttrDeChamada]) -> Edicao {
         if crate::gv::DIRECTIVAS_DE_EXPRESSAO.contains(&nome)
             || crate::gv::posicional(tag) == Some(nome)
             || crate::gv::LISTAS_DE_PALAVRAS.contains(&nome)
+            || crate::gv::default_de_prop(tag, nome)
             || nome == "class"
         {
             continue;
@@ -2011,6 +2037,90 @@ fn tira_acao_que_e_a_chave(
     (apagar, Vec::new())
 }
 
+/// Os handlers Luau que são **só** um setter: `function h(v) ctx.k = v end` (o
+/// parâmetro pode ter tipo, e o retorno `(): ()`). Devolve `h → k`. Um corpo com
+/// qualquer outra linha não entra — ali o handler faz mais do que o vínculo, e a
+/// ação fica.
+///
+/// Vale para `.luau` e para o bloco `script` de um `.gv`: o texto inteiro é
+/// varrido, e um `.d.luau` (só tipos) nunca tem corpo de função para casar.
+pub(crate) fn setters_puros(fontes: &[String]) -> std::collections::HashMap<String, String> {
+    let re = re!(
+        r"(?m)^[ \t]*function\s+([A-Za-z_]\w*)\s*\(\s*([A-Za-z_]\w*)\s*(?::\s*[A-Za-z_?]+\s*)?\)\s*(?::\s*\(\s*\))?\s*ctx\.([A-Za-z_]\w*)\s*=\s*([A-Za-z_]\w*)\s*;?\s*end\b"
+    );
+    let mut out = std::collections::HashMap::new();
+    let mut repetidos = std::collections::HashSet::new();
+    for src in fontes {
+        for c in re.captures_iter(src) {
+            if c[2] != c[4] {
+                continue;
+            }
+            let nome = c[1].to_string();
+            // Dois `function h` com corpos diferentes (dois scripts): sem certeza
+            // de qual roda, nenhum vale.
+            if out.get(&nome).is_some_and(|k: &String| k != &c[3]) {
+                repetidos.insert(nome.clone());
+            }
+            out.insert(nome, c[3].to_string());
+        }
+    }
+    for r in repetidos {
+        out.remove(&r);
+    }
+    out
+}
+
+/// O trio com handler de nome diferente da chave (o que o [`colapsa_trio`] não
+/// alcança): `::value = @email` + `on_change = set_email()` onde `set_email(v)`
+/// é só `ctx.email = v`. O handler repete o que o vínculo já grava; a ação sai
+/// (e o `form_control = email` também, nas mesmas condições do trio). A função
+/// fica no script — o `check` avisa quando ninguém mais a chama.
+fn tira_setter_do_vinculo(
+    attrs: &[AttrDeChamada],
+    setters: &std::collections::HashMap<String, String>,
+) -> Edicao {
+    let mut apagar = Vec::new();
+    if setters.is_empty() {
+        return (apagar, Vec::new());
+    }
+    let ligadas: Vec<&str> = attrs
+        .iter()
+        .filter(|a| a.nome.starts_with("::"))
+        .filter_map(|a| a.valor.trim().strip_prefix('@'))
+        .collect();
+    let mut chaves_tiradas = Vec::new();
+    for (i, a) in attrs.iter().enumerate() {
+        if !matches!(
+            a.nome.as_str(),
+            "on_change" | "on_input" | "on_toggle" | "on_select"
+        ) {
+            continue;
+        }
+        let v = a.valor.trim().trim_matches('"');
+        let nome = v.strip_suffix("()").unwrap_or(v).trim();
+        if let Some(k) = setters.get(nome)
+            && ligadas.contains(&k.as_str())
+        {
+            apagar.push(i);
+            chaves_tiradas.push(k.clone());
+        }
+    }
+    let valida = attrs
+        .iter()
+        .any(|a| matches!(a.nome.as_str(), "rules" | "msg" | "error_msg" | "pattern"));
+    if !valida
+        && let Some(ifc) = attrs.iter().position(|a| {
+            a.nome == "form_control"
+                && chaves_tiradas
+                    .iter()
+                    .any(|k| a.valor.trim_matches('"') == k)
+        })
+    {
+        apagar.push(ifc);
+    }
+    (apagar, Vec::new())
+}
+
 /// Num app com `busy_buttons = true`, o `disabled = @busy_salvar` (ou
 /// `@__busy.salvar`) do botão cujo `on_click` é `salvar(…)` é o que o motor já
 /// faz: sai. Uma combinação (`@busy_salvar || !@valido`) fica — é a regra do app.
@@ -2195,16 +2305,23 @@ pub fn migrar_cor_gss(
     de_botao: &std::collections::HashSet<String>,
     ambiguas: &std::collections::HashSet<String>,
 ) -> (String, usize) {
-    let re = re!(r"(?m)^(\s*)\.([A-Za-z_][\w-]*)(:[a-z]+)?\s*\{([^{}]*)\}");
+    let re = re!(r"(?m)^(\s*)\.([A-Za-z_][\w-]*)(:[a-z]+)?(\s*)\{([^{}]*)\}");
     let mut n = 0;
     let s = re
         .replace_all(src, |c: &regex::Captures| {
-            let (ind, classe, estado, corpo) = (&c[1], &c[2], c.get(3).map_or("", |m| m.as_str()), &c[4]);
-            if ambiguas.contains(classe) {
+            let (ind, classe, estado, vao, corpo) = (
+                &c[1],
+                &c[2],
+                c.get(3).map_or("", |m| m.as_str()),
+                &c[4],
+                &c[5],
+            );
+            // Uma regra ambígua sem cor nenhuma não tem o que revisar.
+            if ambiguas.contains(classe) && re!(r"\b(text_)?color\s*:").is_match(corpo) {
                 n += 1;
                 return format!("{ind}/* TODO glacier-migrate: `.{classe}` é usada em botão e em outro nó — revise o `color` */\n{}", c[0].trim_start_matches(['\n']));
             }
-            if !de_botao.contains(classe) {
+            if !de_botao.contains(classe) || ambiguas.contains(classe) {
                 return c[0].to_string();
             }
             n += 1;
@@ -2214,12 +2331,138 @@ pub fn migrar_cor_gss(
                 let t = re!(r"\btext_color\s*:").replace_all(&t, "color:");
                 t.replace("__FUNDO__:", "background:")
             } else {
-                re!(r"\btext_color\s*:").replace_all(corpo, "color:").into_owned()
+                // Num estado, o sentido antigo só lia `background` e `text_color`:
+                // um `color` ali era ignorado — e quem o escreveu queria o fundo.
+                // Vira `background` (ou sai, se o estado já tem um).
+                let t = if re!(r"\bbackground\s*:").is_match(corpo) {
+                    re!(r"\bcolor\s*:[^;}]*;?\s*").replace_all(corpo, "").into_owned()
+                } else {
+                    re!(r"\bcolor\s*:").replace_all(corpo, "__FUNDO__:").into_owned()
+                };
+                re!(r"\btext_color\s*:")
+                    .replace_all(&t, "color:")
+                    .replace("__FUNDO__:", "background:")
             };
-            format!("{ind}.{classe}{estado} {{{novo}}}")
+            // Uma regra sem cor a trocar sai como estava (alinhamento incluído).
+            if novo == corpo {
+                n -= 1;
+                return c[0].to_string();
+            }
+            format!("{ind}.{classe}{estado}{vao}{{{novo}}}")
         })
         .into_owned();
     (s, n)
+}
+
+/// Só a parte de cor do `glacier fmt --migrate-color`, sem reindentar nem
+/// tocar em mais nada: os `.gss` da árvore, os `style """…"""` dos `.gv` e o
+/// `gss_color` do `app`. É o que passou os exemplos do repositório para a cor
+/// do CSS (Frente 8) sem um diff de formatação junto.
+pub fn migrar_cor_arvore(raiz: &Path, seco: bool) -> std::io::Result<Vec<(PathBuf, usize)>> {
+    let gvs: Vec<(PathBuf, String)> = arquivos(raiz, &["gv"])
+        .into_iter()
+        .map(|p| std::fs::read_to_string(&p).map(|s| (p, s)))
+        .collect::<std::io::Result<_>>()?;
+    let (botao, outro) = classes_por_tipo(&gvs);
+    let ambiguas: std::collections::HashSet<String> = botao.intersection(&outro).cloned().collect();
+    let so_botao: std::collections::HashSet<String> =
+        botao.difference(&ambiguas).cloned().collect();
+    let mut mudados = Vec::new();
+    let mut grava = |p: PathBuf, antes: &str, depois: String, k: usize| -> std::io::Result<()> {
+        if depois != antes {
+            if !seco {
+                std::fs::write(&p, &depois)?;
+            }
+            mudados.push((p, k));
+        }
+        Ok(())
+    };
+    for (p, src) in &gvs {
+        let (mut novo, mut k) = migrar_cor_gss(src, &so_botao, &ambiguas);
+        let (inline, ki) = migrar_cor_inline(&novo);
+        novo = inline;
+        k += ki;
+        let sem = tira_gss_color(&novo);
+        if sem != novo {
+            novo = sem;
+            k += 1;
+        }
+        grava(p.clone(), src, novo, k)?;
+    }
+    for p in arquivos(raiz, &["gss"]) {
+        let src = std::fs::read_to_string(&p)?;
+        let (novo, k) = migrar_cor_gss(&src, &so_botao, &ambiguas);
+        grava(p, &src, novo, k)?;
+    }
+    Ok(mudados)
+}
+
+/// A cor **inline** de um `button`/`select`/`comboedit`/`menu` no sentido do CSS:
+/// `color = x` (o fundo, no sentido antigo) → `background = x`, e `text_color = y`
+/// (o rótulo) → `color = y`. Vale também para as formas `:color`/`:text_color`.
+pub fn migrar_cor_inline(src: &str) -> (String, usize) {
+    editar_chamadas(src, |tag, attrs| {
+        let mut trocas = Vec::new();
+        if !crate::stylesheet::TAGS_COM_FUNDO_PROPRIO.contains(&tag) {
+            return (Vec::new(), trocas);
+        }
+        // Quem já escreveu `background` está no sentido novo: não mexe.
+        if attrs
+            .iter()
+            .any(|a| a.nome.trim_start_matches(':') == "background")
+        {
+            return (Vec::new(), trocas);
+        }
+        for (i, a) in attrs.iter().enumerate() {
+            let dois = if a.nome.starts_with(':') { ":" } else { "" };
+            match a.nome.trim_start_matches(':') {
+                "color" => trocas.push((i, format!("{dois}background = {}", a.valor))),
+                "text_color" => trocas.push((i, format!("{dois}color = {}", a.valor))),
+                _ => {}
+            }
+        }
+        (Vec::new(), trocas)
+    })
+}
+
+/// Tira o `gss_color = legacy|css` de um `.gv` (Frente 8: o CSS é o padrão), com
+/// uma vírgula só — a de depois, se houver; senão a de antes — e a linha inteira
+/// quando ela fica vazia.
+pub(crate) fn tira_gss_color(src: &str) -> String {
+    let re = re!(r"\bgss_color\s*=\s*(legacy|css)\b");
+    let mut s = src.to_string();
+    let mut de = 0;
+    while let Some(m) = re.find_at(&s, de) {
+        let (mut ini, mut fim) = (m.start(), m.end());
+        // Num comentário (`// gss_color = css: …`), é prosa: fica.
+        let ini_linha = s[..ini].rfind('\n').map_or(0, |i| i + 1);
+        if s[ini_linha..ini].contains("//") || s[ini_linha..ini].trim_start().starts_with('*') {
+            de = fim;
+            continue;
+        }
+        let depois = &s[fim..];
+        let vazio_depois = depois.len() - depois.trim_start_matches([' ', '\t']).len();
+        if depois[vazio_depois..].starts_with(',') {
+            fim += vazio_depois + 1;
+            let resto = &s[fim..];
+            fim += resto.len() - resto.trim_start_matches([' ', '\t']).len();
+        } else {
+            let antes = &s[..ini];
+            let sem_branco = antes.trim_end_matches([' ', '\t', '\n']);
+            if sem_branco.ends_with(',') {
+                ini = sem_branco.len() - 1;
+            }
+        }
+        // A linha que sobrou só com recuo some inteira.
+        let ini_linha = s[..ini].rfind('\n').map_or(0, |i| i + 1);
+        let so_recuo = s[ini_linha..ini].trim().is_empty();
+        if so_recuo && s[fim..].starts_with('\n') {
+            ini = ini_linha;
+            fim += 1;
+        }
+        s.replace_range(ini..fim, "");
+    }
+    s
 }
 
 /// As classes estáticas usadas em nós `button`/`select`/`comboedit`/`menu` e as
@@ -2236,18 +2479,62 @@ fn classes_por_tipo(
     for (_, src) in gvs {
         for c in re.captures_iter(src) {
             let tag = &c[1];
+            let mut args = c[2].to_string();
+            // As classes que um builtin aplica num `button`/`menu` de dentro dele
+            // (`tabbar(tab_class = aba)`, `dropdownbutton(button_class = x)`) são de
+            // botão, mesmo a tag do uso não sendo — e saem da conta do "outro".
+            let attr = re!(r#"\b([a-z_]+_class)\s*=\s*(?:"([^"]*)"|([^\s,)"\[=][^\s,)"\[]*))"#);
+            let de_botao = |nome: &str| {
+                CLASSES_DE_BOTAO_DE_BUILTIN.contains(&nome)
+                    || (BUILTINS_DE_ITEM_BOTAO.contains(&tag)
+                        && matches!(nome, "item_class" | "selected_class"))
+            };
+            for a in attr.captures_iter(&c[2]) {
+                if de_botao(&a[1]) {
+                    let v = a.get(2).or(a.get(3)).map_or("", |m| m.as_str());
+                    for nome in v.split_whitespace() {
+                        if !nome.contains(['{', '}', '@']) {
+                            botao.insert(nome.to_string());
+                        }
+                    }
+                }
+            }
+            args = attr
+                .replace_all(&args, |a: &regex::Captures| {
+                    if de_botao(&a[1]) {
+                        String::new()
+                    } else {
+                        a[0].to_string()
+                    }
+                })
+                .into_owned();
             let alvo = if crate::stylesheet::TAGS_COM_FUNDO_PROPRIO.contains(&tag) {
                 &mut botao
             } else {
                 &mut outro
             };
-            for (cl, _) in classes_usadas(&c[2]) {
+            for (cl, _) in classes_usadas(&args) {
                 alvo.insert(cl);
             }
         }
     }
     (botao, outro)
 }
+
+/// Os atributos de classe que um builtin aplica num `button`/`menu` de dentro dele,
+/// em qualquer uso (ver [`classes_por_tipo`]).
+const CLASSES_DE_BOTAO_DE_BUILTIN: &[&str] = &[
+    "tab_class",
+    "tab_active_class",
+    "step_class",
+    "action_class",
+    "close_class",
+    "button_class",
+    "head_class",
+];
+
+/// Os builtins cujo `item_class`/`selected_class` pinta um `button` (cada item).
+const BUILTINS_DE_ITEM_BOTAO: &[&str] = &["listview", "fontselect", "command"];
 
 // ───────────────────────────── o fmt que reindenta ─────────────────────────────
 
@@ -2614,6 +2901,22 @@ pub fn fmt(
         .as_ref()
         .map(|p| p.funcoes.iter().map(|f| f.nome.clone()).collect())
         .unwrap_or_default();
+    // Handlers que são só `ctx.k = v`: com o vínculo `::` ao lado, saem do `.gv`.
+    let setters = if migrar {
+        let mut fontes: Vec<String> = arquivos(raiz, &["luau"])
+            .into_iter()
+            .filter(|p| {
+                !p.file_name()
+                    .and_then(|n| n.to_str())
+                    .is_some_and(|n| n.ends_with(".d.luau"))
+            })
+            .filter_map(|p| std::fs::read_to_string(p).ok())
+            .collect();
+        fontes.extend(gvs.iter().map(|(_, s)| s.clone()));
+        setters_puros(&fontes)
+    } else {
+        Default::default()
+    };
     // O `busy_buttons` é do `app(...)` — que pode vir depois de um comentário de
     // cabeçalho; nenhum outro `.gv` o declara.
     let ocupado_do_motor = gvs.iter().any(|(p, s)| {
@@ -2629,6 +2932,9 @@ pub fn fmt(
         // O `on_change = chave` ao lado de `::value = @chave`, sem handler: sai.
         if migrar {
             let (b, kb) = editar_chamadas(&novo, |_, a| tira_acao_que_e_a_chave(a, &funcoes));
+            novo = b;
+            k += kb;
+            let (b, kb) = editar_chamadas(&novo, |_, a| tira_setter_do_vinculo(a, &setters));
             novo = b;
             k += kb;
         }
@@ -2663,8 +2969,14 @@ pub fn fmt(
             let (c, kc) = migrar_cor_gss(&novo, &so_botao, &ambiguas);
             novo = c;
             k += kc;
-            if novo.trim_start().starts_with("app(") && !novo.contains("gss_color") {
-                novo = novo.replacen("app(", "app(\n  gss_color = css,", 1);
+            let (c, kc) = migrar_cor_inline(&novo);
+            novo = c;
+            k += kc;
+            // O CSS é o padrão: o `gss_color` do `app` (`legacy` ou o `css`
+            // redundante) sai.
+            let sem = tira_gss_color(&novo);
+            if sem != novo {
+                novo = sem;
                 k += 1;
             }
         }
@@ -2879,6 +3191,17 @@ button("y", on_click = window:drag)"#,
             "{s}"
         );
         assert!(s.contains(".rotulo { color: #333; }"), "{s}");
+        // O `color` de um estado era ignorado no sentido antigo: vira o fundo.
+        let (s, _) = migrar_cor_gss(
+            ".btn:hover { color: #444; text_color: #fff; }\n.btn:active { background: #1; color: #2; }",
+            &botao,
+            &Default::default(),
+        );
+        assert!(
+            s.contains(".btn:hover { background: #444; color: #fff; }"),
+            "{s}"
+        );
+        assert!(s.contains(".btn:active { background: #1; }"), "{s}");
     }
 
     #[test]
@@ -3067,10 +3390,26 @@ text("b", if = @resposta == "true")"#;
     }
 
     #[test]
+    fn comparacao_com_campo_class_nao_e_uso_de_classe() {
+        // `image_class` é um campo do item comparado numa expressão, não o
+        // atributo `*_class` de um widget: a classe `=` não existe.
+        let usadas = classes_usadas("text(\"x\", if = @p.image_class == \"u-ok\", class = u-ok)");
+        let nomes: Vec<&str> = usadas.iter().map(|(n, _)| n.as_str()).collect();
+        assert_eq!(nomes, ["u-ok"], "{usadas:?}");
+    }
+
+    #[test]
     fn sinais_da_frente_10_pela_tag() {
         let (s, _) = m("select(:options = opcoes, :value = escolhido)\n");
         assert!(s.contains(":options = @opcoes"), "{s}");
         assert!(s.contains("::value = @escolhido"), "{s}");
+        // Fora da tabela de ligações, o `:` só marcava: o widget lê o mesmo
+        // atributo, então sai sem `:` — `:icon = @x` daria o VALOR de `x`.
+        let (s, _) = m("avatar(:icon = foto)\n");
+        assert_eq!(s.trim(), "avatar(icon = foto)", "{s}");
+        // O builtin que lê o nome pela tabela ganha o `::`.
+        let (s, _) = m("descriptionlist(:items = ficha)\n");
+        assert_eq!(s.trim(), "descriptionlist(::items = @ficha)", "{s}");
         // Nome montado com o item: não tem forma nova, fica.
         let (s, _) = m("input(:value = campo_@v.idx)\n");
         assert!(s.contains(":value = campo_@v.idx"), "{s}");
@@ -3213,6 +3552,106 @@ text("b", if = @resposta == "true")"#;
         assert!(s.contains("on_change"), "{s}");
         let (dois, k) = m(&m("textinput(:value = x, on_change = field:x)").0);
         assert_eq!(k, 0, "idempotente: {dois}");
+    }
+
+    #[test]
+    fn cor_inline_de_botao_troca_de_sentido() {
+        let (s, n) = migrar_cor_inline(
+            "button(\"Ok\", color = #111, text_color = #fff)\ntext(\"x\", color = #222)\nbutton(\"B\", background = #1, color = #2)\n",
+        );
+        assert_eq!(n, 2, "as duas cores do primeiro botão: {s}");
+        assert!(
+            s.contains("button(\"Ok\", background = #111, color = #fff)"),
+            "{s}"
+        );
+        assert!(s.contains("text(\"x\", color = #222)"), "{s}");
+        assert!(
+            s.contains("button(\"B\", background = #1, color = #2)"),
+            "{s}"
+        );
+    }
+
+    #[test]
+    fn classe_que_o_builtin_poe_no_botao_conta_como_de_botao() {
+        let gvs = vec![(
+            PathBuf::from("a.gv"),
+            "tabbar(tab_class = aba, tab_active_class = \"aba_ativa\", class = barra)\nlistview(item_class = item)\ndrawer(item_class = linha)\n".to_string(),
+        )];
+        let (botao, outro) = classes_por_tipo(&gvs);
+        for c in ["aba", "aba_ativa", "item"] {
+            assert!(
+                botao.contains(c) && !outro.contains(c),
+                "{c}: {botao:?} {outro:?}"
+            );
+        }
+        assert!(
+            outro.contains("barra") && outro.contains("linha"),
+            "{outro:?}"
+        );
+    }
+
+    #[test]
+    fn gss_color_sai_do_app_com_uma_virgula_so() {
+        assert_eq!(
+            tira_gss_color("app(gss_color = css, size = [1, 2]) {"),
+            "app(size = [1, 2]) {"
+        );
+        assert_eq!(
+            tira_gss_color("app(id = x, gss_color = legacy) {"),
+            "app(id = x) {"
+        );
+        assert_eq!(
+            tira_gss_color("app(\n  truthy = typed,\n  gss_color = css,\n  id = x,\n) {"),
+            "app(\n  truthy = typed,\n  id = x,\n) {"
+        );
+        assert_eq!(tira_gss_color("app(id = x) {"), "app(id = x) {");
+    }
+
+    #[test]
+    fn setter_puro_sai_com_o_vinculo_ao_lado() {
+        let luau = "--!strict\nfunction set_email(v: string): ()\n    ctx.email = v\nend\n\nfunction set_nome(v)\n  ctx.nome = v\n  validar()\nend\nfunction troca(v: string) ctx.outro = v end\n".to_string();
+        let setters = setters_puros(&[luau]);
+        assert_eq!(setters.get("set_email").map(String::as_str), Some("email"));
+        assert_eq!(setters.get("troca").map(String::as_str), Some("outro"));
+        assert!(
+            !setters.contains_key("set_nome"),
+            "faz mais que gravar: fica"
+        );
+
+        let ed = |src: &str| editar_chamadas(src, |_, a| tira_setter_do_vinculo(a, &setters));
+        let (s, n) = ed(
+            "textinput(form_control = email, ::value = @email, on_change = set_email(), class = campo)",
+        );
+        assert_eq!(n, 2, "o `on_change` e o `form_control`: {s}");
+        assert_eq!(
+            s.trim(),
+            "textinput(::value = @email, class = campo)",
+            "{s}"
+        );
+        // Com validação, o `form_control` fica.
+        let (s, _) = ed(
+            "textinput(form_control = email, ::value = @email, on_change = set_email(), rules = required)",
+        );
+        assert_eq!(
+            s.trim(),
+            "textinput(form_control = email, ::value = @email, rules = required)",
+            "{s}"
+        );
+        // Handler que faz mais: fica.
+        let (s, n) = ed("textinput(::value = @nome, on_change = set_nome())");
+        assert_eq!(n, 0, "{s}");
+        // Setter de OUTRA chave: não é o vínculo, fica.
+        let (s, n) = ed("textinput(::value = @email, on_change = troca())");
+        assert_eq!(n, 0, "{s}");
+        // Uma via (`:value`) não grava: o handler é o que grava, fica.
+        let (s, n) = ed("textinput(:value = @email, on_change = set_email())");
+        assert_eq!(n, 0, "{s}");
+        // Duas definições diferentes do mesmo nome: nenhuma vale.
+        let dois = setters_puros(&[
+            "function h(v) ctx.a = v end".to_string(),
+            "function h(v) ctx.b = v end".to_string(),
+        ]);
+        assert!(dois.is_empty(), "{dois:?}");
     }
 
     #[test]

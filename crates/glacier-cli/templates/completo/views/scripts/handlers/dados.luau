@@ -25,7 +25,8 @@ function Dados.publicar(): ()
         table.insert(linhas, {
             id = item.id,
             nome = item.nome,
-            ativo = if item.ativo then "1" else "0",
+            -- bool de verdade: a tela testa `if = @i.ativo` (`truthy = typed`).
+            ativo = item.ativo,
         })
     end
 
@@ -44,15 +45,12 @@ function alternar_primeiro(): ()
     toast({ message = `{primeiro.nome}: {if primeiro.ativo then "ativo" else "parado"}`, kind = "info" })
 end
 
+-- Sem trava à mão: o `busy_buttons = true` do `app` segura o botão e barra a
+-- reentrada enquanto o `fetch` suspende o handler.
 function buscar_ip(): ()
-    if State.carregando then
-        return
-    end
-    State.carregando = true
     ctx.status = "buscando..."
 
     local res = fetch("https://api.ipify.org?format=json")
-    State.carregando = false
 
     if not res.ok then
         ctx.status = "sem resposta"

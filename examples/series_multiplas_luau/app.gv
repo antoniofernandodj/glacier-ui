@@ -1,6 +1,6 @@
 screen(
-  title = "Glacier — séries múltiplas (Luau)", size = "980 720",
-  min_size = "840 580",
+  title = "Glacier — séries múltiplas (Luau)", size = [980, 720],
+  min_size = [840, 580],
 ) {
   resources {
     link(rel = stylesheet, href = "examples/series_multiplas_luau/app.gss")
@@ -30,17 +30,17 @@ screen(
 
         column(class = bloco) {
           text(class = secao, content = "linechart — carga por serviço")
-          linechart(:series = carga, min = 0, grid = true, class = grafico)
+          linechart(::series = @carga, min = 0, grid = true, class = grafico)
 
           row(class = acoes) {
-            button(text = "+1 amostra", on_click = amostrar)
-            button(text = zerar, on_click = zerar, class = btn-fraco)
+            button(text = "+1 amostra", on_click = amostrar())
+            button(text = zerar, on_click = zerar(), class = btn-fraco)
           }
         }
 
         column(class = bloco) {
           text(class = secao, content = "area — a mesma série, preenchida")
-          linechart(:series = carga, min = 0, area = true, class = grafico)
+          linechart(::series = @carga, min = 0, area = true, class = grafico)
         }
       }
     }

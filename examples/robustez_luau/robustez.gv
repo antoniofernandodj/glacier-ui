@@ -20,12 +20,12 @@ screen(title = "Glacier - robustez da camada Luau") {
         )
 
         input(
-          placeholder = "Escreva algo e clique em Salvar...", :value = rascunho,
-          on_change = rascunho, class = campo,
+          placeholder = "Escreva algo e clique em Salvar...", ::value = @rascunho,
+          class = campo,
         )
 
         button(
-          text = "Salvar rascunho", on_click = salvar_rascunho, class = botao,
+          text = "Salvar rascunho", on_click = salvar_rascunho(), class = botao,
         )
       }
 
@@ -37,12 +37,12 @@ screen(title = "Glacier - robustez da camada Luau") {
 
         row(class = linha) {
           button(
-            text = "Iniciar contagem (3s)", on_click = iniciar_temporizador,
+            text = "Iniciar contagem (3s)", on_click = iniciar_temporizador(),
             class = botao_2,
           )
 
           button(
-            text = Cancelar, on_click = cancelar_temporizador, class = botao_3,
+            text = Cancelar, on_click = cancelar_temporizador(), class = botao_3,
           )
         }
       }
@@ -56,11 +56,11 @@ screen(title = "Glacier - robustez da camada Luau") {
 
         row(class = linha) {
           button(
-            text = "Iniciar cronômetro (1s)", on_click = iniciar_cronometro,
+            text = "Iniciar cronômetro (1s)", on_click = iniciar_cronometro(),
             class = botao_2,
           )
 
-          button(text = Parar, on_click = parar_cronometro, class = botao_3)
+          button(text = Parar, on_click = parar_cronometro(), class = botao_3)
         }
       }
 
@@ -74,7 +74,7 @@ screen(title = "Glacier - robustez da camada Luau") {
         )
 
         button(
-          text = "Ler tamanho da janela", on_click = ler_viewport,
+          text = "Ler tamanho da janela", on_click = ler_viewport(),
           class = botao,
         )
       }
@@ -88,7 +88,7 @@ screen(title = "Glacier - robustez da camada Luau") {
         )
 
         button(
-          text = "Gerar preferências (tabela Lua)", on_click = gerar_prefs,
+          text = "Gerar preferências (tabela Lua)", on_click = gerar_prefs(),
           class = botao_4,
         )
       }
@@ -100,7 +100,7 @@ screen(title = "Glacier - robustez da camada Luau") {
         text(content = "Último erro capturado: @ultimo_erro", class = nota_3)
 
         button(
-          text = "Provocar erro (veja o toast)", on_click = provocar_erro,
+          text = "Provocar erro (veja o toast)", on_click = provocar_erro(),
           class = botao_5,
         )
       }

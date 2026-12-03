@@ -131,7 +131,7 @@ screen {
       }
       actions {
         button("Cancelar")
-        button("Salvar", on_click = salvar_servico)
+        button("Salvar", on_click = salvar_servico())
       }
     }
   }
@@ -152,8 +152,8 @@ Qualquer outro é erro posicionado, com a linha e a coluna.
 ```gv
 actions {
   button("Cancelar")                                   // sem on_click: só fecha
-  button("Só o serviço", on_click = so_este, role = neutral)
-  button("Aceitar", on_click = aceitar)                // com ação: role default = accept
+  button("Só o serviço", on_click = so_este(), role = neutral)
+  button("Aceitar", on_click = aceitar())                // com ação: role default = accept
 }
 ```
 

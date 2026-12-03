@@ -59,7 +59,7 @@ canto arredondado só existe dentro do badge.
 }
 
 .btn-fraco {
-  color: var(--linha);
+  background: var(--linha);
 }
 
 .filtro {

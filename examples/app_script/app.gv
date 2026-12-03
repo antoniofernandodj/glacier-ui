@@ -6,7 +6,7 @@
 // qualquer tela: é onde o estado do app inteiro nasce. As telas abaixo não têm
 // script nenhum — leem `usuario` e `visitas` do mesmo `ctx` e chamam a função do
 // app com `app::registrar_visita`.
-app(id = app_script, size = "520 360", min_size = "400 280") {
+app(id = app_script, size = [520, 360], min_size = [400, 280]) {
   resources {
     link(rel = stylesheet, href = "examples/app_script/app.gss")
 

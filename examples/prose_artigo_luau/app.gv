@@ -1,5 +1,5 @@
 // Um artigo em três sintaxes, com o texto lido de arquivos pelo fetch do Luau.
-app(id = prose_artigo_luau, size = "900 760") {
+app(id = prose_artigo_luau, size = [900, 760]) {
   resources {
     link(rel = stylesheet, href = "examples/prose_artigo_luau/app.gss")
     script(src = "scripts/app.luau")

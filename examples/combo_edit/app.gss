@@ -7,5 +7,5 @@
 .coluna_2 { spacing: 6; width: fill; }
 .texto { size: 13; color: #D8DEE9; }
 .campo { width: fill; }
-.botao { color: #5E81AC; width: fill; }
+.botao { background: #5E81AC; width: fill; }
 .nota { size: 12; color: #A3BE8C; }

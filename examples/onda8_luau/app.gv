@@ -1,5 +1,5 @@
 screen(
-  title = "Glacier — Onda 8 (Luau)", size = "960 700", min_size = "820 600",
+  title = "Glacier — Onda 8 (Luau)", size = [960, 700], min_size = [820, 600],
 ) {
   resources {
     link(rel = stylesheet, href = "examples/onda8_luau/app.gss")
@@ -21,8 +21,7 @@ screen(
           text(class = rotulo, content = "Texto")
 
           textinput(
-            :value = __dialog.texto, on_change = __dialog.texto,
-            placeholder = produção, class = preenche,
+            ::value = @__dialog.texto, placeholder = produção, class = preenche,
           )
         }
 
@@ -31,8 +30,7 @@ screen(
             text(class = rotulo, content = "Cor")
 
             select(
-              :options = cores_rotulo, :value = __dialog.cor,
-              on_change = __dialog.cor,
+              ::options = @cores_rotulo, ::value = @__dialog.cor,
               class = preenche,
             )
           }
@@ -43,21 +41,20 @@ screen(
             // `width` do spinbox é a do CAMPO; a row interna dele é shrink e um
             // `fill` aqui colapsaria o número. Por isso fica inline.
             spinbox(
-              :value = __dialog.tamanho, min = 10, max = 24, step = 1,
+              ::value = @__dialog.tamanho, min = 10, max = 24, step = 1,
               width = 110,
             )
           }
         }
 
         checkbox(
-          label = Negrito, :checked = __dialog.negrito,
-          on_toggle = __dialog.negrito,
-        )
+          label = Negrito, ::checked = @__dialog.negrito,
+          )
       }
 
       actions {
         button("Cancelar")
-        button("Salvar", on_click = salvar_rotulo)
+        button("Salvar", on_click = salvar_rotulo())
       }
     }
 
@@ -69,8 +66,8 @@ screen(
       message = "O que você digitou será perdido.", icon = warning
     ) {
       actions {
-        button("Voltar", on_click = dialog:editar_rotulo, role = neutral)
-        button("Descartar", on_click = descartou_rotulo, role = destructive)
+        button("Voltar", on_click = dialog.editar_rotulo(), role = neutral)
+        button("Descartar", on_click = descartou_rotulo(), role = destructive)
       }
     }
   }
@@ -105,8 +102,8 @@ screen(
           )
 
           row(class = acoes) {
-            button(text = "Editar rótulo", on_click = dialog:editar_rotulo)
-            button(text = Descartar, on_click = dialog:descartar_rotulo)
+            button(text = "Editar rótulo", on_click = dialog.editar_rotulo())
+            button(text = Descartar, on_click = dialog.descartar_rotulo())
           }
 
           text(class = valor, content = "Rótulo: @rotulo")
@@ -129,10 +126,10 @@ screen(
           text(class = secao, content = "prompt@{} — o QInputDialog")
 
           row(class = acoes) {
-            button(text = getText, on_click = pedir_texto)
-            button(text = getInt, on_click = pedir_inteiro)
-            button(text = getDouble, on_click = pedir_decimal)
-            button(text = getItem, on_click = pedir_item)
+            button(text = getText, on_click = pedir_texto())
+            button(text = getInt, on_click = pedir_inteiro())
+            button(text = getDouble, on_click = pedir_decimal())
+            button(text = getItem, on_click = pedir_item())
           }
 
           text(class = valor, content = "Última resposta: @resposta")
@@ -155,8 +152,8 @@ screen(
             text(class = secao, content = "progress@{} — o QProgressDialog")
 
             row(class = acoes) {
-              button(text = "Baixar (determinado)", on_click = baixar)
-              button(text = "Indexar (indeterminado)", on_click = indexar)
+              button(text = "Baixar (determinado)", on_click = baixar())
+              button(text = "Indexar (indeterminado)", on_click = indexar())
             }
 
             text(class = valor, content = "@progresso_fim")
@@ -178,7 +175,7 @@ screen(
             text(class = secao, content = "pick_color@{} — o QColorDialog")
 
             row(class = acoes) {
-              button(text = "Escolher cor", on_click = escolher_cor)
+              button(text = "Escolher cor", on_click = escolher_cor())
               container(class = amostra, background = @cor)
               text(class = valor, content = "@cor")
             }
@@ -199,7 +196,7 @@ screen(
           text(class = secao, content = "confirm@{} — o que NÃO mudou")
 
           row(class = acoes) {
-            button(text = "Remover tudo", on_click = remover)
+            button(text = "Remover tudo", on_click = remover())
             text(class = valor, content = "@confirmacao")
           }
 

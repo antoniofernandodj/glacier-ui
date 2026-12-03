@@ -6,7 +6,7 @@ screen(title = "Glacier - ciclo de vida (monitor)") {
   }
 
   container(class = caixa) {
-    column(class = "coluna coluna_2") {
+    column(class = [coluna, coluna_2]) {
       text(content = "Monitor", class = titulo)
       text(content = "ciclo: @ciclo", class = texto_2)
       text(
@@ -17,10 +17,10 @@ screen(title = "Glacier - ciclo de vida (monitor)") {
       text(content = "— WebSocket (/ws, eco + tick) —", class = destaque)
       text(content = "@ws_status", class = texto_2)
       text(content = "@ws_msg", class = texto_3)
-      button("Enviar ping", on_click = enviar_ws, class = botao_2)
+      button("Enviar ping", on_click = enviar_ws(), class = botao_2)
       button(
         "Voltar (fecha os streams)",
-        on_click = voltar, class = botao_3
+        on_click = voltar(), class = botao_3
       )
     }
   }

@@ -18,10 +18,10 @@ screen(title = "Glacier - Tabela com colunas") {
     .estado_ok   { color: #3FB950; }
     .estado_bad  { color: #F85149; }
     .estado_warn { color: #D29922; }
-    .remover { color: #DA3633; padding: 5 12; border_radius: 3; }
+    .remover { background: #DA3633; padding: 5 12; border_radius: 3; }
     .col_nome { width: 220; }
     @media (max-width: 800) {
-      .col_dono { hidden: true; }
+      .col_dono { display: none; }
     }
     """
   }
@@ -30,7 +30,7 @@ screen(title = "Glacier - Tabela com colunas") {
     text(content = "ordem: @ordem   ·   escolhida: @escolhida   ·   estreite a janela: a coluna DONO some")
 
     tableview(
-      :items = d.containers, var = c, :sort = ordem, :value = escolhida,
+      ::items = @d.containers, var = c, ::sort = @ordem, ::value = @escolhida,
       row_key = id, header_class = cab, row_class = lin, height = fill,
     ) {
       tablecolumn(key = name, label = NOME, class = col_nome) {
@@ -50,7 +50,7 @@ screen(title = "Glacier - Tabela com colunas") {
       tablecolumn(key = n, label = "Nº", width = 60, align = right)
       // Sem `key`: não ordena. O clique no botão é dele, não da linha.
       tablecolumn(label = "AÇÃO", width = 130, align = right) {
-        button(if = @c.can_remove, equals = 1, class = remover, text = Remover)
+        button(if = @c.can_remove == "1", class = remover, text = Remover)
       }
     }
   }

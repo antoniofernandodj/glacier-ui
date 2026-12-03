@@ -23,12 +23,12 @@
 }
 
 .btn {
-  color: #5865F2;
-  text_color: #FFFFFF;
+  background: #5865F2;
+  color: #FFFFFF;
   padding: 6 14;
   border_radius: 5;
 }
 .btn:disabled {
   background: #3A3C42;
-  text_color: #B5B8BF;
+  color: #B5B8BF;
 }

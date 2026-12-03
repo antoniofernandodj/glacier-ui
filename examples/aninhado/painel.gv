@@ -11,7 +11,7 @@ screen(title = "Glacier - Componentes Aninhados") {
   }
 
   container(class = caixa_2) {
-    column(class = "coluna_2 coluna_3") {
+    column(class = [coluna_2, coluna_3]) {
       text(
         color = @cor_texto,
         content = "Painel (destaque @destaque)", class = titulo_2,
@@ -27,7 +27,7 @@ screen(title = "Glacier - Componentes Aninhados") {
       // que este exemplo existe para mostrar — os `+`/`-` do cartão abaixo
       // vão para `CartaoContador::update`, esta não.
       button(
-        text = "Trocar destaque", on_click = trocar_destaque, class = botao_3,
+        text = "Trocar destaque", on_click = trocar_destaque(), class = botao_3,
       )
     }
   }

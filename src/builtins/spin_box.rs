@@ -187,8 +187,8 @@ impl Component for SpinBox {
                 row(spacing = 0, align_y = center) {
                   style """
                                         .spinbox-step {
-                                            color: #8080801f;
-                                            text_color: #80868d;
+                                            background: #8080801f;
+                                            color: #80868d;
                                             border_width: 0;
                                             border_radius: 3;
                                         }

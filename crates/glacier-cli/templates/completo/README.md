@@ -34,12 +34,17 @@ views/
 
 - **Um registro só.** O runner abre `views/app.gv` sozinho; os outros templates
   entram por `link(rel = import)` e são carregados em cascata.
-- **Um script só.** O contexto do motor é global, então `views/app.gv` é o único
-  template com `script`: os `on_click` dos templates importados resolvem para
-  as funções globais declaradas em `views/scripts/`.
-- **Duas memórias.** `ctx` guarda strings — é o que os `{marcadores}` do markup
-  leem. `state.luau` guarda as estruturas de verdade; `Dados.publicar()` copia
-  uma na outra.
+- **Um script de tela.** `views/app.gv` é o template com `script(src = …)`: os
+  `on_click` dos templates importados resolvem para as funções declaradas em
+  `views/scripts/`. A exceção é o componente com estado próprio
+  (`components/stat_card.gv`): o `state { fixado = false }` e o handler `fixar`
+  são **dele** — cada cartão tem o seu, e clicar num não mexe nos outros.
+- **Tipos de verdade.** Com `app(truthy = typed)`, `ctx.x = true` chega à tela
+  como bool (`if = @i.ativo`, `@itens is empty`), sem `== "1"`. `state.luau`
+  guarda as estruturas de verdade; `Dados.publicar()` projeta uma na outra.
+- **Botão ocupado.** `app(busy_buttons = true)`: enquanto `buscar_ip` espera o
+  `fetch`, o botão fica desabilitado e não roda duas vezes; o spinner lê
+  `@__busy.buscar_ip`. Nenhuma trava à mão no script.
 - **Onde fica cada estilo.** Classe usada por mais de um template vai no
   `app.gss`; classe de um template só vai no `style(scoped = true)` dele.
 

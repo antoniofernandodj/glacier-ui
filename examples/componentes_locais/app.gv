@@ -1,4 +1,4 @@
-screen(title = "Glacier - Componentes locais", size = "900 720") {
+screen(title = "Glacier - Componentes locais", size = [900, 720]) {
   resources {
     link(rel = stylesheet, href = "examples/componentes_locais/app.gss")
     // O fundo da janela é do TEMA, não de um `background` na raiz: pintar
@@ -108,7 +108,7 @@ screen(title = "Glacier - Componentes locais", size = "900 720") {
         groupbox(title = "Métricas — um componente com vários nós de raiz") {
           row(class = linha_2) {
             Metrica(
-              :for_each = metricas, var = m, rotulo = @m.rotulo,
+              each = @metricas as m, rotulo = @m.rotulo,
               valor = @m.valor,
               delta = @m.delta,
             )
@@ -123,7 +123,7 @@ screen(title = "Glacier - Componentes locais", size = "900 720") {
 
           row(class = linha_3) {
             CartaoServico(
-              :for_each = servicos, var = s, id = @s.id, nome = @s.nome,
+              each = @servicos as s, id = @s.id, nome = @s.nome,
               estado = @s.estado, cor = @s.cor, uptime = @s.uptime,
             )
           }
@@ -139,7 +139,7 @@ screen(title = "Glacier - Componentes locais", size = "900 720") {
 
           frame(shape = box, class = moldura_2) {
             LinhaLog(
-              :for_each = log, var = l, hora = @l.hora, nivel = @l.nivel,
+              each = @log as l, hora = @l.hora, nivel = @l.nivel,
               texto = @l.texto,
             )
           }

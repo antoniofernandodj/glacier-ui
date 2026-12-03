@@ -10,9 +10,9 @@ screen(title = "Glacier na web") {
       text(class = valor, content = "@contador")
 
       row(class = acoes) {
-        button(class = "botao perigo", text = Diminuir, on_click = decrementar)
-        button(class = botao, text = Zerar, on_click = zerar)
-        button(class = "botao sucesso", text = Aumentar, on_click = incrementar)
+        button(class = [botao, perigo], text = Diminuir, on_click = decrementar())
+        button(class = botao, text = Zerar, on_click = zerar())
+        button(class = [botao, sucesso], text = Aumentar, on_click = incrementar())
       }
 
       text(

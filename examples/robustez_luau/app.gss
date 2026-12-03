@@ -13,14 +13,14 @@
 .coluna_2 { spacing: 6; width: fill; }
 .nota { size: 12; color: #A6ADC8; }
 .campo { width: fill; padding: 10; }
-.botao { color: #89B4FA; padding: 8 16; }
+.botao { background: #89B4FA; padding: 8 16; }
 .coluna_3 { spacing: 6; align_x: Center; }
 .texto { size: 14; color: #F9E2AF; }
 .linha { spacing: 10; }
-.botao_2 { color: #A6E3A1; padding: 8 16; }
-.botao_3 { color: #313244; padding: 8 16; }
+.botao_2 { background: #A6E3A1; padding: 8 16; }
+.botao_3 { background: #313244; padding: 8 16; }
 .texto_2 { size: 14; color: #89DCEB; }
 .nota_2 { size: 12; color: #CDD6F4; }
-.botao_4 { color: #CBA6F7; padding: 8 16; }
+.botao_4 { background: #CBA6F7; padding: 8 16; }
 .nota_3 { size: 11; color: #6C7086; }
-.botao_5 { color: #F38BA8; padding: 8 16; }
+.botao_5 { background: #F38BA8; padding: 8 16; }

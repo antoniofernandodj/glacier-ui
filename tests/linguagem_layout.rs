@@ -30,7 +30,7 @@ fn coluna_sem_width_com_filhos_fill_nao_colapsa() {
       row(width = fill) {
         text("Agendar backup", width = fill)
       }
-      textinput(:value = cron, width = fill)
+      textinput(::value = @cron, width = fill)
     }
   }
 }
@@ -54,7 +54,7 @@ fn coluna_com_fundo_e_filhos_fill_nao_colapsa() {
   }
   column(width = fill) {
     column(class = painel) {
-      textinput(:value = nome, width = fill)
+      textinput(::value = @nome, width = fill)
     }
   }
 }
@@ -89,7 +89,7 @@ fn detector_aponta_o_no_sem_area() {
         r#"component {
   column(width = fill) {
     column(class = form, width = shrink) {
-      textinput(:value = cron, width = fill)
+      textinput(::value = @cron, width = fill)
     }
   }
 }

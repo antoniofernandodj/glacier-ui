@@ -2,7 +2,14 @@ component {
   props {
     prop(name = rotulo)
     prop(name = valor)
-    prop(name = destaque, default = "")
+    // Prop com tipo: `destaque = true` chega como bool, e `if = @destaque` basta.
+    prop(name = destaque, type = bool, default = false)
+  }
+
+  // Estado LOCAL: cada cartão tem o seu `fixado`. Clicar num não mexe nos outros
+  // — sem chave global, sem prefixo à mão no nome.
+  state {
+    fixado = false,
   }
 
   resources {
@@ -19,6 +26,9 @@ component {
         bold: true;
         color: var(--accent);
       }
+      .stat--fixado {
+        border_color: var(--accent);
+      }
       .stat_num_ok {
         size: 24;
         bold: true;
@@ -27,9 +37,17 @@ component {
     """
   }
 
-  column(class = stat) {
+  column(class = stat, :class.stat--fixado = @fixado, on_click = fixar()) {
     text(class = rotulo_cap, content = "@rotulo")
-    text(class = stat_num_ok, if = @destaque == "1", content = "@valor")
+    text(class = stat_num_ok, if = @destaque, content = "@valor")
     text(class = stat_num, else, content = "@valor")
   }
+
+  script """
+    --!strict
+    -- O handler é DO CARTÃO: `ctx.fixado` aqui dentro é o `state` desta instância.
+    function fixar(): ()
+      ctx.fixado = not (ctx.fixado or false)
+    end
+  """
 }

@@ -76,8 +76,8 @@ impl Component for Alert {
                                         .alert-icon-warning { color: #F9E2AF; }
                                         .alert-icon-error   { color: #F38BA8; }
                                         .alert-description  { color: #80868d; }
-                                        .alert-close { color: #00000000; text_color: #80868d; border_width: 0; }
-                                        .alert-close:hover { text_color: #cdd6f4; }
+                                        .alert-close { background: #00000000; color: #80868d; border_width: 0; }
+                                        .alert-close:hover { color: #cdd6f4; }
                                     """
                   template(if = "{icon|}", not_equals = none) {
                     template(if = "{icon|}", not_equals = "") {

@@ -44,15 +44,15 @@ cartão de pedido tem só borda, e canto arredondado fica nos botões.
 }
 
 .btn-prim {
-  color: var(--realce);
-  text_color: var(--escuro);
+  background: var(--realce);
+  color: var(--escuro);
   padding: 6 14;
   border_radius: 6;
 }
 
 .btn {
-  color: var(--linha);
-  text_color: var(--texto);
+  background: var(--linha);
+  color: var(--texto);
   padding: 6 14;
   border_radius: 6;
 }

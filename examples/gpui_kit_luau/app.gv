@@ -1,4 +1,4 @@
-screen(title = "Glacier — fase gpui-kit (Luau)", size = "920 680", min_size = "760 520") {
+screen(title = "Glacier — fase gpui-kit (Luau)", size = [920, 680], min_size = [760, 520]) {
   resources {
     link(rel = stylesheet, href = "examples/gpui_kit_luau/app.gss")
     script(src = "scripts/app.luau")
@@ -8,38 +8,50 @@ screen(title = "Glacier — fase gpui-kit (Luau)", size = "920 680", min_size = 
     // Atalhos globais: moram no layout e não desenham nada. DENTRO da coluna:
     // soltos na raiz, ao lado dela, a tela vira três raízes que o motor
     // empilha numa coluna `shrink` — e a `.tela` (fill) colapsa para zero.
-    shortcut(key = ctrl+k, on_press = alternar_paleta)
-    shortcut(key = escape, on_press = fechar_paleta)
+    shortcut(key = ctrl+k, on_press = alternar_paleta())
+    shortcut(key = escape, on_press = fechar_paleta())
 
     row(class = topo) {
       text("Serviços", class = titulo)
       // split button: a ação principal + as alternativas (JSON e markup somados)
-      dropdownbutton(label = Deploy, on_click = deploy, :items = deploy_extras) {
+      dropdownbutton(label = Deploy, on_click = deploy(), ::items = @deploy_extras) {
         menuseparator
-        menuitem(label = "Simular uma falha", on_click = "executar:erro")
+        menuitem(label = "Simular uma falha", on_click = executar("erro"))
       }
       // sem on_click: o botão inteiro abre o menu
       dropdownbutton(label = Ver, variant = flat) {
-        menuitem(label = "Abrir a paleta", on_click = alternar_paleta)
-        menuitem(label = "Fechar o aviso", on_click = fechar_aviso)
+        menuitem(label = "Abrir a paleta", on_click = alternar_paleta())
+        menuitem(label = "Fechar o aviso", on_click = fechar_aviso())
       }
       // pintado pela classe do app, do tamanho de um botão vizinho
-      dropdownbutton(label = Publicar, on_click = deploy, button_class = "btn btn--ok") {
-        menuitem(label = "Simular uma falha", on_click = "executar:erro")
+      dropdownbutton(label = Publicar, on_click = deploy(), button_class = "btn btn--ok") {
+        menuitem(label = "Simular uma falha", on_click = executar("erro"))
       }
-      button("Parar", class = "btn btn--perigo", on_click = parar)
-      button("Confirmar…", class = btn_fraco, on_click = confirmar_longo)
+      button("Parar", class = [btn, btn--perigo], on_click = parar())
+      button("Confirmar…", class = btn_fraco, on_click = confirmar_longo())
       space
       text("paleta de comandos:", class = dica)
       kbd("Ctrl+K")
     }
 
     // O aviso só existe enquanto `aviso` tiver texto; o × apaga a chave.
-    alert("{aviso}", variant = @aviso_tipo, description = @aviso_detalhe, on_close = fechar_aviso, if = @aviso, not_equals = "")
+    alert(
+      "{aviso}",
+      variant = @aviso_tipo,
+      description = @aviso_detalhe,
+      on_close = fechar_aviso(),
+      if = @aviso != "",
+    )
 
     // A paleta: aparece por cima do conteúdo, no fluxo da coluna.
     column(class = paleta, if = @paleta) {
-      command(:items = comandos, :value = busca, filter = @busca, on_select = executar, placeholder = "Buscar um comando…")
+      command(
+        ::items = @comandos,
+        ::value = @busca,
+        filter = @busca,
+        on_select = executar(),
+        placeholder = "Buscar um comando…",
+      )
       row(class = rodape_paleta) {
         kbd("Esc")
         text("fecha", class = dica)
@@ -49,18 +61,22 @@ screen(title = "Glacier — fase gpui-kit (Luau)", size = "920 680", min_size = 
     row(class = corpo) {
       column(class = coluna) {
         text("Serviço selecionado", class = secao)
-        descriptionlist(:items = ficha)
+        descriptionlist(::items = @ficha)
 
         // campo com acessórios: uma moldura só; o erro fica com o `field`
-        field(label = "Domínio", description = "sem https:// e sem caminho", error = @erro_dominio) {
+        field(
+          label = "Domínio",
+          description = "sem https:// e sem caminho",
+          error = @erro_dominio,
+        ) {
           // o botão colado: altura do campo, cantos redondos só por fora
           inputgroup(prefix = "https://", action = Copiar, on_action = "clipboard:dominio") {
-            input(:value = dominio, on_change = editar_dominio, placeholder = "app.exemplo.com")
+            input(::value = @dominio, on_change = editar_dominio(), placeholder = "app.exemplo.com")
           }
         }
         field(label = "Réplicas por região", label_position = left) {
           inputgroup(suffix = "por região") {
-            input(:value = por_regiao, on_change = por_regiao)
+            input(::value = @por_regiao)
           }
         }
       }
@@ -68,14 +84,20 @@ screen(title = "Glacier — fase gpui-kit (Luau)", size = "920 680", min_size = 
         text("Código de verificação", class = secao)
         // Um widget, um valor: digitar acrescenta, Backspace apaga, Ctrl+V cola
         // o código inteiro. Sem on_change, ele grava `codigo` sozinho.
-        otpinput(:value = codigo, length = 6, on_complete = verificar)
+        otpinput(::value = @codigo, length = 6, on_complete = verificar())
         row(class = acoes_otp) {
-          button("limpar", class = btn_fraco, on_click = limpar_codigo, tooltip = "apaga as seis caixas", tooltip_delay = "600ms")
+          button(
+            "limpar",
+            class = btn_fraco,
+            on_click = limpar_codigo(),
+            tooltip = "apaga as seis caixas",
+            tooltip_delay = "600ms",
+          )
           text("o código certo é 246810", class = nota)
         }
 
         text("Atalhos", class = secao)
-        descriptionlist(:items = atalhos, layout = vertical)
+        descriptionlist(::items = @atalhos, layout = vertical)
         text("último comando: {ultimo}", class = nota)
       }
     }

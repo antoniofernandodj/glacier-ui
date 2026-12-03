@@ -1,7 +1,7 @@
 // `template` explícito, com `if` e com `for-each`. O `if @x { }` e o
 // `each @l as i { }` do `.gv` dessugaram para estas mesmas tags; aqui elas
 // aparecem como são no XML interno.
-screen(title = "Glacier - template com if e for", size = "520 520") {
+screen(title = "Glacier - template com if e for", size = [520, 520]) {
   resources {
     link(rel = stylesheet, href = "examples/template_if_for/app.gss")
     link(rel = theme, href = "examples/template_if_for/theme.json")
@@ -11,38 +11,38 @@ screen(title = "Glacier - template com if e for", size = "520 520") {
     text(content = "Tarefas", class = titulo)
 
     row(class = barra) {
-      button(text = "Mostrar só pendentes", on_click = filtro, class = botao)
-      button(text = "Nova tarefa", on_click = nova, class = botao)
+      button(text = "Mostrar só pendentes", on_click = filtro(), class = botao)
+      button(text = "Nova tarefa", on_click = nova(), class = botao)
     }
 
     // `template` com `if`/`else`: o ramo é escolhido pelo valor de `so_pendentes`.
     // `if = @so_pendentes` lê o VALOR da chave; `equals` compara com um texto.
-    template(if = @so_pendentes, equals = true) {
+    if @so_pendentes == "true" {
       text(content = "Filtro: só as pendentes", class = aviso)
     }
-    template(else) {
+    else {
       text(content = "Filtro: todas as tarefas", class = aviso)
     }
 
     // `template` com `for-each`: `:for-each` é uma LIGAÇÃO (o nome da chave com
     // o array JSON), e `var` batiza o item. Dentro do corpo, `@t.campo` lê o item.
-    template(:for_each = tarefas, var = t) {
+    each @tarefas as t {
       row(class = linha) {
         // `if` e `for-each` não compõem numa tag só: o `if` vai DENTRO do corpo
         // da repetição, num `template` filho.
-        template(if = @t.estado, equals = feita) {
+        if @t.estado == "feita" {
           text(content = "✔ @t.titulo", class = feita)
         }
-        template(else) {
+        else {
           text(content = "○ @t.titulo", class = pendente)
         }
 
-        button(text = Alternar, on_click = "alternar:@t.id", class = botao)
+        button(text = Alternar, on_click = alternar(@t.id), class = botao)
       }
     }
 
     // Uma lista vazia não desenha nada: o aviso é outro `template` com `if`.
-    template(if = @sem_tarefas, equals = true) {
+    if @sem_tarefas == "true" {
       text(content = "Nada para mostrar com este filtro.", class = vazio)
     }
 

@@ -33,12 +33,12 @@ screen(title = "Glacier - fetch em Lua") {
   }
 
   container(class = caixa) {
-    column(class = "coluna coluna_2") {
+    column(class = [coluna, coluna_2]) {
       text(
         content = "fetch em Lua (async/await via corrotina)", class = titulo,
       )
 
-      button(text = "Buscar meu IP", on_click = buscar, class = botao)
+      button(text = "Buscar meu IP", on_click = buscar(), class = botao)
 
       text(content = "Status: @status", class = texto)
       text(content = "@resultado", class = texto_2)

@@ -28,11 +28,11 @@ screen(title = "Glacier - notificações do SO") {
 
       row(class = linha) {
         button(
-          text = "Título + corpo", on_click = notificar_completo, class = botao,
+          text = "Título + corpo", on_click = notificar_completo(), class = botao,
         )
 
         button(
-          text = "Só corpo (string)", on_click = notificar_simples,
+          text = "Só corpo (string)", on_click = notificar_simples(),
           class = botao_2,
         )
       }

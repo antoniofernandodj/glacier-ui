@@ -8,7 +8,7 @@ component {
     prop(name = tags, type = list, default = [])
   }
 
-  row(class = selo, class:selo--ativo = @ativo) {
+  row(class = selo, :class.selo--ativo = @ativo) {
     // `@ativo` sozinho: é bool, não precisa de `== "true"`.
     text("●", class = selo__ponto, if = @ativo)
     text("@rotulo", class = selo__rotulo)

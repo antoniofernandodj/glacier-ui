@@ -9,7 +9,7 @@ screen(title = "Glacier - imports em Luau") {
   }
 
   container(class = caixa) {
-    column(class = "coluna coluna_2") {
+    column(class = [coluna, coluna_2]) {
       text(
         content = "imports em Lua (require de bibliotecas)", class = titulo,
       )
@@ -19,9 +19,9 @@ screen(title = "Glacier - imports em Luau") {
         class = texto,
       )
 
-      button(text = "Buscar meu IP", on_click = buscar, class = botao)
+      button(text = "Buscar meu IP", on_click = buscar(), class = botao)
 
-      button(text = "ola mundo!", on_click = ola_mundo, class = botao)
+      button(text = "ola mundo!", on_click = ola_mundo(), class = botao)
 
       text(content = "Status: @status", class = texto_2)
       text(content = "@resultado", class = texto_3)

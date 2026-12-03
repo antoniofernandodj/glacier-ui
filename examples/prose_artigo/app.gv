@@ -1,5 +1,5 @@
 // Um artigo em três sintaxes, com o texto lido de arquivos em Rust. Ver docs/TEXTO.md.
-screen(title = "Artigo — três sintaxes", size = "900 760") {
+screen(title = "Artigo — três sintaxes", size = [900, 760]) {
   resources {
     link(rel = stylesheet, href = "examples/prose_artigo/app.gss")
   }

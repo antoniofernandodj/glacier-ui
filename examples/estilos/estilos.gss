@@ -1,4 +1,4 @@
-/* 
+/*
 styles/estilos.gss
 Stylesheet COM ESCOPO do componente "estilos", carregada pelo
 `link(rel = stylesheet, href = "styles/estilos.gss")` no template.
@@ -8,15 +8,15 @@ Estas classes só valem dentro deste componente e ficam EM CIMA das globais
 
 .btn {
   padding: 10 20;
-  color: #B4BEFE;
+  background: #B4BEFE;
 }
 
 .btn-danger {
-  color: #F38BA8;
+  background: #F38BA8;
 }
 
 .btn-success {
-  color: #A6E3A1;
+  background: #A6E3A1;
 }
 
 .texto { color: #6C7086; }

@@ -57,12 +57,12 @@ component {
 
         row(class = linha) {
           dateedit(
-            value = dh_data, format = br, calendar_popup = true, today = @hoje,
+            ::value = @dh_data, format = br, calendar_popup = true, today = @hoje,
             width = 170,
           )
 
           timeedit(::value = @dh_hora, seconds = true, width = 150)
-          datetimeedit(value = dh_quando, width = 220)
+          datetimeedit(::value = @dh_quando, width = 220)
         }
 
         text(

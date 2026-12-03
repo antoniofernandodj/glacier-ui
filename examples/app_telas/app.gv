@@ -16,7 +16,7 @@
 //         que o `.main` do main.rs registra
 app(
   id = app_telas, single_instance = true, remember_geometry = true,
-  size = "720 480", min_size = "480 320", icon = "examples/bandeja/icon.png",
+  size = [720, 480], min_size = [480, 320], icon = "examples/bandeja/icon.png",
 ) {
   resources {
     link(rel = theme, href = "examples/app_telas/theme.json")
@@ -36,9 +36,9 @@ app(
 
     // Só do app: nenhuma tela pode declarar `tray`, então nenhuma discorda.
     tray(icon = "examples/bandeja/icon.png", tooltip = "Glacier — telas") {
-      item(label = Abrir, on_click = tray:open)
+      item(label = Abrir, on_click = tray.open())
       separator
-      item(label = Sair, on_click = tray:quit)
+      item(label = Sair, on_click = tray.quit())
     }
   }
 
@@ -78,7 +78,7 @@ app(
 
         -- Janela filha: o tamanho vai na chamada, não no markup da tela (1.4).
         function abrir_sobre()
-          open_window("sobre", { size = "420 300" })
+          open_window("sobre", { size = [420, 300] })
         end
       """
     }
@@ -86,8 +86,8 @@ app(
     container(class = caixa) {
       column(class = coluna) {
         Rotulo(texto = "Ajustes")
-        button(text = "Sobre numa janela", on_click = abrir_sobre, class = botao)
-        button(text = Voltar, on_click = voltar, class = botao)
+        button(text = "Sobre numa janela", on_click = abrir_sobre(), class = botao)
+        button(text = Voltar, on_click = voltar(), class = botao)
       }
     }
   }

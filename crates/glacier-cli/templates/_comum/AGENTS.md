@@ -103,8 +103,10 @@ screen(title = Contador, size = [320, 240]) {
    | `:disabled = @a && !@b` | uma **expressão** de uma via (o `:` diz que é expressão) |
 
    Desde a 0.170 a ligação é `::value = @token`; a forma antiga `:value = token`
-   ainda funciona, avisada pelo `glacier check`, e o `glacier fmt --migrate` a
-   reescreve. O mesmo para a ação: é sempre chamada, `on_click = salvar()`.
+   é **erro de parse desde a 0.171**, e o `glacier fmt --migrate` a reescreve. O
+   mesmo para a ação: é sempre chamada, `on_click = salvar()`. Num atributo que
+   **não** é ligação do widget mas recebe um nome de chave, o nome vai sem `:` e sem
+   `@` (`icon = foto`); `:icon = @foto` entregaria o valor da chave.
 
    Um `input` precisa da etiqueta e não do conteúdo, porque para gravar o que
    se digita ele precisa saber **em qual gaveta**. Entregar o valor onde o
@@ -356,7 +358,7 @@ function remover(id: string): ()  …  end
 ```
 
 A forma antiga `on_click = "remover:banco"` (o sufixo depois do `:` vira o
-único argumento texto) está depreciada — o `glacier fmt --migrate` reescreve.
+único argumento texto) é **erro desde a 0.171** — o `glacier fmt --migrate` reescreve.
 
 **O valor.** Um `on_change`/`on_toggle` traz o texto novo. Em Luau ele chega
 como argumento (`function nome(v: string)`) e também no global `value`; em Rust,
@@ -538,7 +540,8 @@ each @servicos as s {
 }
 ```
 
-**Formas depreciadas** (avisam no stderr; `glacier fmt --migrate` reescreve):
+**Formas antigas** (erro de parse desde a 0.171; `glacier fmt --migrate` reescreve, e
+`GLACIER_FORMAS_ANTIGAS=aviso` carrega o app enquanto não migrou):
 `template(if = …)`/`template(else)` e `template(:for_each = …)` (use os blocos),
 `:for_each = x, var = v` num nó (use `each = @x as v`), e os comparadores como
 atributo — `equals`, `not_equals`, `one_of`, `contains`, `empty`, `not_empty`
@@ -1160,7 +1163,7 @@ app(id = meu-app, single_instance = true, remember_geometry = true, size = [960,
 | `truthy` | `typed`: falso é só `false`, `0`, `null`, `""`, `[]`, `{}` — `"não"`, `"no"`, `"off"` viram texto (verdadeiro). Ligue depois que o `glacier check` não listar mais teste de verdade em chave de texto |
 | `imports` | `local`: o `as = X` de um `link(rel = import)` vale só no arquivo que importou; nome do app inteiro só com `global = true` no `app.gv` |
 | `gss_strict` | `true`: propriedade desconhecida no `.gss` é **erro**, não aviso |
-| `gss_color` | `css`: `background` é o fundo e `color` a cor do conteúdo em **todo** widget; `legacy` (o padrão por enquanto) mantém o `color` de `button` como fundo |
+| `gss_color` | `legacy` (depreciado): volta ao sentido antigo, em que o `color` de `button` é o fundo. Sem ele vale o CSS (o padrão): `background` é o fundo e `color` a cor do conteúdo em **todo** widget |
 | `mono_font` | a família que `font: mono` resolve (sem ela, a mono do sistema) |
 
 **Fontes no markup.** `font(src = "views/assets/fonts/Inter.ttf", family = Inter)`
@@ -1680,7 +1683,7 @@ combinação; para uma por tecla, uma tag por tecla (`kbd("Ctrl") text("+")
 kbd("K")`). Props: `keys` (o texto sem nome), `size` (12), `text_class`. Dentro
 de um `prose`, `kbd` continua sendo código inline.
 
-**`descriptionlist(:items = ficha)`** — pares rótulo → valor, a "ficha" de um
+**`descriptionlist(::items = @ficha)`** — pares rótulo → valor, a "ficha" de um
 item, com a coluna de rótulos de largura fixa (sem ela cada linha alinha o
 valor num lugar diferente).
 
@@ -1847,7 +1850,7 @@ sem deixar mexer.
 | `size` | `20` |
 | `color`, `on_change` | — |
 
-**`otpinput(:value = codigo, length = 6, on_complete = verificar)`** — o
+**`otpinput(::value = @codigo, length = 6, on_complete = verificar())`** — o
 código de uso único em caixinhas (SMS, e-mail, app autenticador). É **um**
 widget com **um** valor: digitar acrescenta no fim, Backspace apaga o último,
 **Ctrl+V cola** o código inteiro (separadores como `123 456` e `123-456` somem).
@@ -2142,7 +2145,7 @@ bolinhas em vez de números. Não é um `dots="true"`.
 **`rating(:value = nota, max = 5)`** — descrito em "Entrada de dados"; `max`
 interpola e fica preso entre 1 e 20.
 
-**`command(:items = comandos, :value = busca, filter = @busca, on_select = executar)`**
+**`command(::items = @comandos, ::value = @busca, filter = @busca, on_select = executar())`**
 — a **paleta de comandos** (o Ctrl+Shift+P do VS Code): um campo que filtra uma
 lista de ações enquanto se digita. É o par `value` + `active` do `tabbar`:
 `value` é o nome da chave que a digitação grava (o widget grava sozinho),
@@ -2152,7 +2155,7 @@ lista de ações enquanto se digita. É o par `value` + `active` do `tabbar`:
 shortcut(key = ctrl+k, on_press = alternar_paleta())
 shortcut(key = escape, on_press = fechar_paleta())
 column(class = paleta, if = @paleta) {
-  command(:items = @comandos, :value = @busca, filter = @busca, on_select = executar())
+  command(::items = @comandos, ::value = @busca, filter = @busca, on_select = executar())
 }
 ```
 
@@ -2192,9 +2195,9 @@ só a exibição.
 
 | tag | seções |
 |---|---|
-| `dateedit(value = nascimento)` | ano, mês, dia |
+| `dateedit(::value = @nascimento)` | ano, mês, dia |
 | `timeedit(:value = hora)` | hora, minuto (e segundo com `seconds="true"`) |
-| `datetimeedit(value = quando)` | as duas famílias no mesmo campo |
+| `datetimeedit(::value = @quando)` | as duas famílias no mesmo campo |
 
 | atributo | valor |
 |---|---|
@@ -2751,12 +2754,12 @@ para um menu que pertence a outro componente, escreva o prefixo à mão
 Um `menu` **fora** de uma `menubar` também funciona: é um botão que abre o
 menu (no ponto do clique), e que fecha sozinho quando se escolhe um item.
 
-**`dropdownbutton(label = Deploy, on_click = deploy, :items = acoes)`** — o
+**`dropdownbutton(label = Deploy, on_click = deploy(), ::items = @acoes)`** — o
 botão com menu. Com `on_click` é o *split button*: a ação principal à esquerda e
 um "▾" colado com as alternativas. Sem `on_click`, o botão inteiro abre o menu.
 
 ```gv
-dropdownbutton(label = Deploy, on_click = deploy(), :items = @deploy_extras) {
+dropdownbutton(label = Deploy, on_click = deploy(), ::items = @deploy_extras) {
   menuseparator
   menuitem(label = "Reverter", on_click = reverter())
 }
@@ -2873,8 +2876,8 @@ Uma escada que não casa nenhum ramo não é erro — é um buraco na tela, sem 
 Termine sempre com um `else` quando o valor puder ser inesperado.
 
 As formas antigas — `template(if = …)`, os comparadores como atributo
-(`equals`, `not_equals`, `one_of`, `contains`, `empty`, `not_empty`) — estão
-**depreciadas**: avisam no stderr e o `glacier fmt --migrate` reescreve para a
+(`equals`, `not_equals`, `one_of`, `contains`, `empty`, `not_empty`) — são
+**erro de parse desde a 0.171**: o `glacier fmt --migrate` reescreve para a
 expressão. O `matches` (busca por palavras) fica.
 
 **Repetição.** O laço curto repete a própria tag; o bloco repete vários nós:
@@ -2916,7 +2919,7 @@ lista não precisa de condicional em volta.
 Para reordenar arrastando, o par é `on_reorder` (a ação) + `key` (o campo que
 identifica o item; `reorder_key` é o nome antigo, ainda vale); `drag_handle`
 restringe o arrasto a um filho. O `:for_each = x, var = v` e o
-`template(:for_each = …)` estão depreciados — o `fmt --migrate` os reescreve
+`template(:for_each = …)` são erro desde a 0.171 — o `fmt --migrate` os reescreve
 para `each`.
 
 **Slots.**
@@ -3521,10 +3524,11 @@ O motor só aceita a forma com sublinhado, a mesma dos atributos do `.gv`.
 ### Pseudo-estados
 
 Cinco de interação, pendurados no **último** seletor — `.botao:hover`,
-`row > button:hover`. Num **ancestral** só o `:hover` vale (`.cartao:hover
-.cartao__titulo`): o motor rastreia o ponteiro sobre o nó do cartão (só quando
-existe uma regra assim) e recolore os filhos. `:focus`/`:active` num ancestral
-são erro de parse, com a alternativa na mensagem (classe condicional,
+`row > button:hover`. Num **ancestral** valem `:hover` e `:active`
+(`.cartao:hover .cartao__titulo`, `.cartao:active .cartao__titulo`): o motor
+rastreia o ponteiro sobre o nó do cartão (só quando existe uma regra assim) e
+recolore os filhos. O aperto sobre um `button` de dentro é do botão, não do
+cartão. `:focus` num ancestral é erro de parse, com a alternativa na mensagem (classe condicional,
 `:class.x--on = …`):
 
 ```gss
@@ -3603,18 +3607,24 @@ de parse, com o nome dela na mensagem.
 parse, porque o nome é uma feature de CSS, não uma propriedade do motor. É a
 única exceção à regra do sublinhado neste projeto.
 
-### Cor: `legacy` × `css`
+### Cor: a regra do CSS
 
-No padrão atual (`legacy`), o `color` de `button`, `select`, `comboedit` e
-`menu` é o **fundo**, e o rótulo é `text_color` — a exceção que mais surpreende.
-Com `app(gss_color = css)` vale a regra do CSS: `background` é o fundo e `color`
-é a cor do **conteúdo** (texto, ícone, traço do spinner, preenchimento do
-progressbar) em **todo** widget. Os estilos embutidos são convertidos sozinhos
-no modo `css`.
+Desde a 0.171 vale a regra do CSS em **todo** widget, inclusive `button`,
+`select`, `comboedit` e `menu`: `background` é o fundo e `color` é a cor do
+**conteúdo** (texto, ícone, traço do spinner, preenchimento do progressbar).
+Os estilos e os componentes embutidos já são escritos assim.
 
-`glacier fmt --migrate-color` converte um app inteiro: troca o sentido do
-`color` nas classes que só pintam botões e liga o `gss_color = css` no `app`.
-O padrão vira `css` numa versão futura — apps novos já podem nascer nele.
+```gss
+.btn       { background: var(--acento); color: var(--texto); }
+.btn:hover { background: var(--acento-forte); }
+```
+
+Um app escrito no sentido antigo (o `color` de um botão era o fundo e o rótulo
+era `text_color`) pode pedir `app(gss_color = legacy)` — depreciado, sai numa
+versão seguinte. `glacier fmt --migrate-color` converte o app inteiro: o
+`.gss`, os `style` dos `.gv`, a cor inline desses quatro widgets e as classes
+que um builtin aplica num botão (`tab_class`, `button_class`…); uma classe usada
+em botão e em outro nó ganha um comentário `TODO glacier-migrate` para revisão.
 
 ### Modo estrito
 

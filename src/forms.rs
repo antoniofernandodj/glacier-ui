@@ -629,7 +629,6 @@ impl Form {
 #[cfg(test)]
 mod tests {
     use super::*;
-    use std::collections::HashMap;
 
     #[test]
     fn required_control_is_invalid_until_set() {
@@ -831,14 +830,14 @@ mod tests {
             })
             .build();
 
-        let mut data = HashMap::default();
+        let mut data = crate::ContextMap::default();
         form.submit(&mut test_context(&mut data));
         assert_eq!(data.get("status").map(String::as_str), Some("invalid"));
         // `validate()` inside the closure ran against the real `form`, not a copy.
         assert!(form.get("username").unwrap().touched());
 
         form.set_value("username", "ana");
-        let mut data = HashMap::default();
+        let mut data = crate::ContextMap::default();
         form.submit(&mut test_context(&mut data));
         assert_eq!(data.get("status").map(String::as_str), Some("ok"));
     }
@@ -848,7 +847,7 @@ mod tests {
         let mut form = FormBuilder::new("f")
             .control(FormControl::new("x", ""))
             .build();
-        let mut data = HashMap::default();
+        let mut data = crate::ContextMap::default();
         form.submit(&mut test_context(&mut data)); // must not panic
         assert!(data.is_empty());
     }
@@ -860,14 +859,14 @@ mod tests {
             .control(FormControl::new("bio", ""))
             .build();
 
-        let mut data = HashMap::default();
+        let mut data = crate::ContextMap::default();
         // Untouched: blank, not "required" — errors are cached, not fresh.
         form.errors_to_context(&mut test_context(&mut data), "erro_");
         assert_eq!(data.get("erro_username").map(String::as_str), Some(""));
         assert_eq!(data.get("erro_bio").map(String::as_str), Some(""));
 
         form.set_value("username", "");
-        let mut data = HashMap::default();
+        let mut data = crate::ContextMap::default();
         form.errors_to_context(&mut test_context(&mut data), "erro_");
         assert_eq!(
             data.get("erro_username").map(String::as_str),

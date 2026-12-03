@@ -89,12 +89,12 @@ impl Component for Command {
                 column(spacing = 6, width = "{width|fill}") {
                   style """
                                         .command-item {
-                                            color: #00000000;
-                                            text_color: #cdd6f4;
+                                            background: #00000000;
+                                            color: #cdd6f4;
                                             border_width: 0;
                                             border_radius: 6;
                                         }
-                                        .command-item:hover { color: #8080802e; }
+                                        .command-item:hover { background: #8080802e; }
                                         .command-hint { color: #80868d; }
                                     """
                   textinput(class = @input_class, :value = "{value}", on_change = "edit:{value}", placeholder = "{placeholder|Digite um comando…}", autofocus = true, width = fill)

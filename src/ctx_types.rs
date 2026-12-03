@@ -1,19 +1,17 @@
-//! O tipo que um valor do `ctx` tinha quando o script o gravou.
+//! O contexto do motor: cada chave guarda um **valor com tipo** (Frente 1 do
+//! `TODO.md`), e o texto é a forma de exibição dele.
 //!
-//! O contexto do motor é `String → String` ([`crate::ContextMap`]) e continua
-//! sendo: o markup, o avaliador e os widgets leem texto. O que este módulo
-//! acrescenta é um **mapa de tags ao lado** — `chave → (tipo, texto)` — para o
-//! Luau poder devolver `true` como `true` e `3` como `3`, em vez de `"true"` e
-//! `"3"` (e o `false` que voltava como a string `"false"`, que é verdadeira).
+//! [`ContextMap`] é o armazenamento. Cada entrada leva o tipo ([`Tag`]; sem tag =
+//! texto) **junto** do texto canônico — não há mais um mapa de tipos ao lado,
+//! com o risco de os dois discordarem. [`Value`] é o valor visto como dado:
+//! `Null | Bool | Number | String | List | Object`.
 //!
-//! # A regra que impede um tipo errado
-//!
-//! A tag guarda o **texto** que acompanhava o valor quando foi gravado
-//! (`snapshot`). Ela só vale enquanto o texto atual da chave for igual a esse
-//! snapshot. Se qualquer outro caminho sobrescreveu a chave — um widget sem tag,
-//! `Context::set` do Rust, o patch de um efeito assíncrono —, o texto mudou, a
-//! tag está obsoleta e a chave volta a ser uma string comum. Nunca se ressuscita
-//! um tipo que não é mais o do valor.
+//! A API de mapa (`get`, `insert`, `iter`…) continua falando **texto**, porque é
+//! o que o markup, o avaliador de template e os widgets leem. Uma escrita de texto
+//! (`insert`) grava uma string — apaga o tipo que a chave tinha, como antes fazia
+//! a tag obsoleta. A escrita com tipo é [`ContextMap::insert_tagged`] /
+//! [`ContextMap::insert_value`]; a leitura, [`ContextMap::tag`] /
+//! [`ContextMap::value`].
 //!
 //! # Canônicos
 //!
@@ -24,11 +22,12 @@
 //!   a forma mais curta que volta ao mesmo `f64` (`1e300` em notação científica).
 //!   `NaN` e `±inf` não têm representação e não são gravados.
 
-use crate::ContextMap;
 use crate::eval::Fx;
+use std::borrow::Borrow;
 use std::collections::HashMap;
+use std::hash::Hash;
 
-/// O tipo de um valor do `ctx`. Ausente do mapa = string (o padrão).
+/// O tipo de um valor do `ctx`. Sem tag = texto (o padrão).
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
 pub(crate) enum Tag {
     Bool,
@@ -37,45 +36,400 @@ pub(crate) enum Tag {
     Json,
 }
 
-/// Uma tag e o texto que a validava quando foi gravada.
+/// Um valor do contexto visto como dado. O texto de exibição de cada um é o
+/// canônico descrito no módulo ([`Value::to_text`]).
+#[derive(Clone, Debug, PartialEq)]
+pub enum Value {
+    Null,
+    Bool(bool),
+    Number(f64),
+    String(String),
+    List(Vec<serde_json::Value>),
+    Object(serde_json::Map<String, serde_json::Value>),
+}
+
+impl Value {
+    /// O texto de exibição e a tag com que ele é guardado. `None` para um número
+    /// que não tem texto (`NaN`, `±inf`). `Null` é o texto vazio, sem tag.
+    pub(crate) fn para_entrada(&self) -> Option<(String, Option<Tag>)> {
+        Some(match self {
+            Value::Null => (String::new(), None),
+            Value::Bool(b) => (b.to_string(), Some(Tag::Bool)),
+            Value::Number(n) => (numero_para_texto(*n)?, Some(Tag::Number)),
+            Value::String(s) => (s.clone(), None),
+            Value::List(l) => (
+                serde_json::to_string(l).unwrap_or_else(|_| "[]".into()),
+                Some(Tag::Json),
+            ),
+            Value::Object(o) => (
+                serde_json::to_string(o).unwrap_or_else(|_| "{}".into()),
+                Some(Tag::Json),
+            ),
+        })
+    }
+
+    /// O texto de exibição (`""` para `Null` e para um número sem texto).
+    pub fn to_text(&self) -> String {
+        self.para_entrada().map(|(t, _)| t).unwrap_or_default()
+    }
+
+    /// O valor que um texto guardado com `tag` representa. Um texto cuja tag não
+    /// confere com ele (um `Json` que não é lista nem objeto) volta texto.
+    pub(crate) fn de_entrada(texto: &str, tag: Option<Tag>) -> Value {
+        match tag {
+            None => Value::String(texto.to_string()),
+            Some(Tag::Bool) => match texto.trim() {
+                "true" => Value::Bool(true),
+                "false" => Value::Bool(false),
+                _ => Value::String(texto.to_string()),
+            },
+            Some(Tag::Number) => texto_para_numero(texto)
+                .map(Value::Number)
+                .unwrap_or_else(|| Value::String(texto.to_string())),
+            Some(Tag::Json) => match serde_json::from_str::<serde_json::Value>(texto.trim()) {
+                Ok(serde_json::Value::Array(a)) => Value::List(a),
+                Ok(serde_json::Value::Object(o)) => Value::Object(o),
+                Ok(serde_json::Value::Null) => Value::Null,
+                _ => Value::String(texto.to_string()),
+            },
+        }
+    }
+}
+
+impl From<bool> for Value {
+    fn from(b: bool) -> Self {
+        Value::Bool(b)
+    }
+}
+impl From<f64> for Value {
+    fn from(n: f64) -> Self {
+        Value::Number(n)
+    }
+}
+impl From<i64> for Value {
+    fn from(n: i64) -> Self {
+        Value::Number(n as f64)
+    }
+}
+impl From<String> for Value {
+    fn from(s: String) -> Self {
+        Value::String(s)
+    }
+}
+impl From<&str> for Value {
+    fn from(s: &str) -> Self {
+        Value::String(s.to_string())
+    }
+}
+impl From<serde_json::Value> for Value {
+    fn from(j: serde_json::Value) -> Self {
+        match j {
+            serde_json::Value::Null => Value::Null,
+            serde_json::Value::Bool(b) => Value::Bool(b),
+            serde_json::Value::Number(n) => n
+                .as_f64()
+                .map(Value::Number)
+                .unwrap_or_else(|| Value::String(n.to_string())),
+            serde_json::Value::String(s) => Value::String(s),
+            serde_json::Value::Array(a) => Value::List(a),
+            serde_json::Value::Object(o) => Value::Object(o),
+        }
+    }
+}
+
+/// Uma entrada do contexto: o texto canônico e o tipo dele.
 #[derive(Clone, Debug, PartialEq, Eq)]
-pub(crate) struct Tipado {
-    pub(crate) tag: Tag,
-    pub(crate) snapshot: String,
+struct Entrada {
+    texto: String,
+    tag: Option<Tag>,
 }
 
-/// `chave → Tipado`. Mora ao lado do [`ContextMap`] de quem o dono é o motor.
-pub(crate) type TagMap = HashMap<String, Tipado, Fx>;
-
-/// O mapa de tags de um [`crate::component::Context`]: do motor (emprestado,
-/// persiste entre turnos) ou próprio (o `Context::new` dos testes unitários).
-pub(crate) enum Tags<'a> {
-    #[allow(dead_code)] // só o `Context::new`, dos testes unitários, o constrói
-    Proprio(TagMap),
-    Emprestado(&'a mut TagMap),
-}
-
-impl Tags<'_> {
-    pub(crate) fn map(&self) -> &TagMap {
-        match self {
-            Tags::Proprio(m) => m,
-            Tags::Emprestado(m) => m,
-        }
-    }
-
-    pub(crate) fn map_mut(&mut self) -> &mut TagMap {
-        match self {
-            Tags::Proprio(m) => m,
-            Tags::Emprestado(m) => m,
-        }
+impl Entrada {
+    fn texto(texto: String) -> Self {
+        Entrada { texto, tag: None }
     }
 }
 
-/// A tag de `chave` **se ainda valer**: o texto atual de `data[chave]` tem de ser
-/// igual ao snapshot gravado com a tag.
-pub(crate) fn tag_valida(tags: &TagMap, data: &ContextMap, chave: &str) -> Option<Tag> {
-    let t = tags.get(chave)?;
-    (data.get(chave)? == &t.snapshot).then_some(t.tag)
+/// O contexto de estado: `chave → valor com tipo`, com o hash rápido do
+/// avaliador (a leitura de contexto é o caminho mais quente do motor — uma por
+/// `{chave}` de cada nó, mais uma por dependência de cada entrada de cache).
+///
+/// A API de mapa fala texto (`get` devolve a forma de exibição; `insert` grava
+/// uma string e apaga o tipo). O tipo é [`ContextMap::tag`] /
+/// [`ContextMap::value`] na leitura e [`ContextMap::insert_value`] na escrita.
+#[derive(Clone, Debug, Default, PartialEq)]
+pub struct ContextMap {
+    m: HashMap<String, Entrada, Fx>,
+}
+
+impl ContextMap {
+    pub fn new() -> Self {
+        Self::default()
+    }
+
+    pub fn with_capacity(n: usize) -> Self {
+        ContextMap {
+            m: HashMap::with_capacity_and_hasher(n, Fx::default()),
+        }
+    }
+
+    /// O texto de exibição de `k`.
+    pub fn get<Q>(&self, k: &Q) -> Option<&String>
+    where
+        String: Borrow<Q>,
+        Q: Hash + Eq + ?Sized,
+    {
+        self.m.get(k).map(|e| &e.texto)
+    }
+
+    /// O texto de `k` para editar no lugar. Editar o texto é uma escrita de
+    /// texto: o tipo da chave é apagado.
+    pub fn get_mut<Q>(&mut self, k: &Q) -> Option<&mut String>
+    where
+        String: Borrow<Q>,
+        Q: Hash + Eq + ?Sized,
+    {
+        self.m.get_mut(k).map(|e| {
+            e.tag = None;
+            &mut e.texto
+        })
+    }
+
+    /// O tipo com que `k` foi gravado (`None` = texto ou ausente).
+    pub(crate) fn tag<Q>(&self, k: &Q) -> Option<Tag>
+    where
+        String: Borrow<Q>,
+        Q: Hash + Eq + ?Sized,
+    {
+        self.m.get(k)?.tag
+    }
+
+    /// O valor de `k` com o tipo com que foi gravado.
+    pub fn value<Q>(&self, k: &Q) -> Option<Value>
+    where
+        String: Borrow<Q>,
+        Q: Hash + Eq + ?Sized,
+    {
+        let e = self.m.get(k)?;
+        Some(Value::de_entrada(&e.texto, e.tag))
+    }
+
+    pub fn contains_key<Q>(&self, k: &Q) -> bool
+    where
+        String: Borrow<Q>,
+        Q: Hash + Eq + ?Sized,
+    {
+        self.m.contains_key(k)
+    }
+
+    /// Escrita **de texto**: grava `v` como string e apaga o tipo que `k` tinha.
+    /// Devolve o texto anterior.
+    pub fn insert(&mut self, k: String, v: String) -> Option<String> {
+        self.m.insert(k, Entrada::texto(v)).map(|e| e.texto)
+    }
+
+    /// Grava `texto` com o tipo `tag` (`None` = string). O texto tem de ser o
+    /// canônico do tipo — quem chama é que garante.
+    pub(crate) fn insert_tagged(
+        &mut self,
+        k: String,
+        texto: String,
+        tag: Option<Tag>,
+    ) -> Option<String> {
+        self.m.insert(k, Entrada { texto, tag }).map(|e| e.texto)
+    }
+
+    /// Grava um valor com o tipo dele. `false` (nada gravado) para um número sem
+    /// texto (`NaN`, `±inf`).
+    pub fn insert_value(&mut self, k: String, v: impl Into<Value>) -> bool {
+        match v.into().para_entrada() {
+            Some((texto, tag)) => {
+                self.m.insert(k, Entrada { texto, tag });
+                true
+            }
+            None => false,
+        }
+    }
+
+    pub fn remove<Q>(&mut self, k: &Q) -> Option<String>
+    where
+        String: Borrow<Q>,
+        Q: Hash + Eq + ?Sized,
+    {
+        self.m.remove(k).map(|e| e.texto)
+    }
+
+    pub fn len(&self) -> usize {
+        self.m.len()
+    }
+
+    pub fn is_empty(&self) -> bool {
+        self.m.is_empty()
+    }
+
+    pub fn clear(&mut self) {
+        self.m.clear();
+    }
+
+    pub fn reserve(&mut self, n: usize) {
+        self.m.reserve(n);
+    }
+
+    /// `(chave, texto)` de cada entrada.
+    pub fn iter(&self) -> Iter<'_> {
+        Iter(self.m.iter())
+    }
+
+    pub fn keys(&self) -> impl Iterator<Item = &String> + '_ {
+        self.m.keys()
+    }
+
+    pub fn values(&self) -> impl Iterator<Item = &String> + '_ {
+        self.m.values().map(|e| &e.texto)
+    }
+
+    /// Mantém as entradas para as quais `f(chave, texto)` é verdadeiro. Editar o
+    /// texto dentro de `f` é escrita de texto (apaga o tipo).
+    pub fn retain(&mut self, mut f: impl FnMut(&String, &mut String) -> bool) {
+        self.m.retain(|k, e| {
+            let antes = e.texto.clone();
+            let fica = f(k, &mut e.texto);
+            if e.texto != antes {
+                e.tag = None;
+            }
+            fica
+        });
+    }
+
+    /// Copia as entradas de `outro` **com o tipo** (o `extend` com pares de texto
+    /// grava strings).
+    pub fn extend_from(&mut self, outro: &ContextMap) {
+        for (k, e) in &outro.m {
+            self.m.insert(k.clone(), e.clone());
+        }
+    }
+
+    /// A entrada de `k` para inserir se faltar — escrita de texto.
+    pub fn entry(&mut self, k: String) -> Entry<'_> {
+        Entry(self.m.entry(k))
+    }
+}
+
+/// Ver [`ContextMap::entry`].
+pub struct Entry<'a>(std::collections::hash_map::Entry<'a, String, Entrada>);
+
+impl<'a> Entry<'a> {
+    pub fn or_insert(self, v: String) -> &'a mut String {
+        &mut self.0.or_insert_with(|| Entrada::texto(v)).texto
+    }
+    pub fn or_insert_with(self, f: impl FnOnce() -> String) -> &'a mut String {
+        &mut self.0.or_insert_with(|| Entrada::texto(f())).texto
+    }
+    pub fn or_default(self) -> &'a mut String {
+        &mut self
+            .0
+            .or_insert_with(|| Entrada::texto(String::new()))
+            .texto
+    }
+}
+
+/// Ver [`ContextMap::iter`].
+pub struct Iter<'a>(std::collections::hash_map::Iter<'a, String, Entrada>);
+
+impl<'a> Iterator for Iter<'a> {
+    type Item = (&'a String, &'a String);
+    fn next(&mut self) -> Option<Self::Item> {
+        self.0.next().map(|(k, e)| (k, &e.texto))
+    }
+    fn size_hint(&self) -> (usize, Option<usize>) {
+        self.0.size_hint()
+    }
+}
+
+impl<'a> IntoIterator for &'a ContextMap {
+    type Item = (&'a String, &'a String);
+    type IntoIter = Iter<'a>;
+    fn into_iter(self) -> Iter<'a> {
+        self.iter()
+    }
+}
+
+/// Ver [`ContextMap`] como `IntoIterator`: `(chave, texto)`.
+pub struct IntoIter(std::collections::hash_map::IntoIter<String, Entrada>);
+
+impl Iterator for IntoIter {
+    type Item = (String, String);
+    fn next(&mut self) -> Option<Self::Item> {
+        self.0.next().map(|(k, e)| (k, e.texto))
+    }
+    fn size_hint(&self) -> (usize, Option<usize>) {
+        self.0.size_hint()
+    }
+}
+
+impl IntoIterator for ContextMap {
+    type Item = (String, String);
+    type IntoIter = IntoIter;
+    fn into_iter(self) -> IntoIter {
+        IntoIter(self.m.into_iter())
+    }
+}
+
+impl FromIterator<(String, String)> for ContextMap {
+    fn from_iter<I: IntoIterator<Item = (String, String)>>(it: I) -> Self {
+        let mut m = ContextMap::default();
+        m.extend(it);
+        m
+    }
+}
+
+impl Extend<(String, String)> for ContextMap {
+    fn extend<I: IntoIterator<Item = (String, String)>>(&mut self, it: I) {
+        for (k, v) in it {
+            self.insert(k, v);
+        }
+    }
+}
+
+impl<S> From<HashMap<String, String, S>> for ContextMap {
+    fn from(h: HashMap<String, String, S>) -> Self {
+        h.into_iter().collect()
+    }
+}
+
+impl<const N: usize> From<[(String, String); N]> for ContextMap {
+    fn from(a: [(String, String); N]) -> Self {
+        a.into_iter().collect()
+    }
+}
+
+impl<Q> std::ops::Index<&Q> for ContextMap
+where
+    String: Borrow<Q>,
+    Q: Hash + Eq + ?Sized,
+{
+    type Output = String;
+    fn index(&self, k: &Q) -> &String {
+        self.get(k).expect("chave ausente no ContextMap")
+    }
+}
+
+impl serde::Serialize for ContextMap {
+    fn serialize<S: serde::Serializer>(&self, s: S) -> Result<S::Ok, S::Error> {
+        use serde::ser::SerializeMap;
+        let mut m = s.serialize_map(Some(self.m.len()))?;
+        for (k, e) in &self.m {
+            m.serialize_entry(k, &e.texto)?;
+        }
+        m.end()
+    }
+}
+
+impl<'de> serde::Deserialize<'de> for ContextMap {
+    fn deserialize<D: serde::Deserializer<'de>>(d: D) -> Result<Self, D::Error> {
+        let h: HashMap<String, String> = HashMap::deserialize(d)?;
+        Ok(h.into_iter().collect())
+    }
 }
 
 /// O texto canônico de um número, ou `None` para `NaN`/`±inf`.
@@ -138,22 +492,26 @@ mod tests {
     }
 
     #[test]
-    fn tag_obsoleta_nao_vale() {
+    fn escrita_de_texto_apaga_o_tipo() {
         let mut data = ContextMap::default();
-        let mut tags = TagMap::default();
+        data.insert_value("ativo".into(), true);
+        assert_eq!(data.tag("ativo"), Some(Tag::Bool));
+        assert_eq!(data.get("ativo").map(String::as_str), Some("true"));
+        assert_eq!(data.value("ativo"), Some(Value::Bool(true)));
+        // Um widget (ou o Rust) escreveu texto: a chave volta a ser string.
         data.insert("ativo".into(), "true".into());
-        tags.insert(
-            "ativo".into(),
-            Tipado {
-                tag: Tag::Bool,
-                snapshot: "true".into(),
-            },
-        );
-        assert_eq!(tag_valida(&tags, &data, "ativo"), Some(Tag::Bool));
-        // Um widget (ou o Rust) escreveu outro texto: a tag não vale mais.
-        data.insert("ativo".into(), "false".into());
-        assert_eq!(tag_valida(&tags, &data, "ativo"), None);
-        data.remove("ativo");
-        assert_eq!(tag_valida(&tags, &data, "ativo"), None);
+        assert_eq!(data.tag("ativo"), None);
+        assert_eq!(data.value("ativo"), Some(Value::String("true".into())));
+        // Lista e objeto guardam o JSON compacto como exibição.
+        data.insert_value("l".into(), serde_json::json!([1, 2]));
+        assert_eq!(data.get("l").map(String::as_str), Some("[1,2]"));
+        assert!(matches!(data.value("l"), Some(Value::List(v)) if v.len() == 2));
+        // Copiar com `extend_from` leva o tipo junto.
+        let mut outro = ContextMap::default();
+        outro.extend_from(&data);
+        assert_eq!(outro.tag("l"), Some(Tag::Json));
+        // NaN não tem texto: não grava.
+        assert!(!data.insert_value("n".into(), f64::NAN));
+        assert!(!data.contains_key("n"));
     }
 }

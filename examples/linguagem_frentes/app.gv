@@ -15,7 +15,6 @@ app(
   busy_buttons = true,
   busy_release = toast,
   // Frente 8: `background` é o fundo, `color` é o conteúdo — em todo widget.
-  gss_color = css,
 ) {
   resources {
     // Frente 11: o import é LOCAL a este arquivo. Sem esta linha, `Cartao` é erro
@@ -165,7 +164,11 @@ app(
         text("ativo: o bool é true", class = ok, if = @ativo)
         text("inativo: o bool é false", class = alerta, if = !@ativo)
         row(class = linha) {
-          textinput(placeholder = "escreva nao no campo" , ::value = @resposta, class = campo_grande)
+          textinput(
+            placeholder = "escreva nao no campo",
+            ::value = @resposta,
+            class = campo_grande,
+          )
           button("Testar verdade", class = btn, on_click = testar_verdade())
         }
         text("{@veredito}", class = codigo, width = fill)
@@ -184,7 +187,12 @@ app(
           button("Sincronizar", class = btn, on_click = sincronizar())
           text("sincronizando…", class = giro, if = @__busy.sincronizar)
           // `busy = false`: o mesmo handler, sem a guarda de reentrada.
-          button("Sincronizar (busy = false)", class = btn_suave, on_click = sincronizar(), busy = false)
+          button(
+            "Sincronizar (busy = false)",
+            class = btn_suave,
+            on_click = sincronizar(),
+            busy = false,
+          )
         }
         // Submit de formulário: o `type = submit` é ocupado pelo `on_submit` do
         // form — o caso que o motor não cobria.

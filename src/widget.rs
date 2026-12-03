@@ -7671,20 +7671,41 @@ pub fn render_node<'a>(
         || node.cursor().is_some()
         || node.drag_item_key().is_some()
         || node.hover_key().is_some()
+        || node.active_key().is_some()
     {
         let mut ma = mouse_area(element);
         // `:hover` num ancestral (Frente 5): entrar e sair gravam o estado, e a
         // reavaliação recolore os descendentes pelo `.gss`.
         if let Some(chave) = node.hover_key() {
+            ma = ma.on_enter(EngineMessage::ContextPatch(vec![(
+                chave.to_string(),
+                "true".to_string(),
+            )]));
+        }
+        // `:active` num ancestral: apertar grava `true`; soltar ou sair, `false`
+        // (soltar fora da área não chega ao `mouse_area`, mas sair dela chega
+        // antes). O `on_press` do próprio nó, se houver, é posto abaixo e vence —
+        // um nó que já é ação de apertar não precisa do estado para recolorir.
+        // Um widget interativo DENTRO do nó (um `button`) captura o aperto: o
+        // `:active` do ancestral vale para a área que não é de outro widget.
+        let mut saida: Vec<(String, String)> = Vec::new();
+        if let Some(chave) = node.hover_key() {
+            saida.push((chave.to_string(), "false".to_string()));
+        }
+        if let Some(chave) = node.active_key() {
             ma = ma
-                .on_enter(EngineMessage::ContextPatch(vec![(
+                .on_press(EngineMessage::ContextPatch(vec![(
                     chave.to_string(),
                     "true".to_string(),
                 )]))
-                .on_exit(EngineMessage::ContextPatch(vec![(
+                .on_release(EngineMessage::ContextPatch(vec![(
                     chave.to_string(),
                     "false".to_string(),
                 )]));
+            saida.push((chave.to_string(), "false".to_string()));
+        }
+        if !saida.is_empty() {
+            ma = ma.on_exit(EngineMessage::ContextPatch(saida));
         }
         if let Some(action) = node.on_press() {
             ma = ma.on_press(EngineMessage::UiClick(action.to_string()));

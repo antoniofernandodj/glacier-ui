@@ -14,8 +14,8 @@ container(padding = 20, align_x = Center, align_y = Center, width = fill, height
   column(spacing = 20, align_x = Center) {
     text(content = "Valor do Contador: {contador}", size = 28, bold = true, color = #ECEFF4)
     row(spacing = 15, align_y = Center) {
-      button("Diminuir", on_click = decrementar, color = #BF616A, padding = "10 20")
-      button("Aumentar", on_click = incrementar, color = #A3BE8C, padding = "10 20")
+      button("Diminuir", on_click = decrementar(), background = #BF616A, padding = "10 20")
+      button("Aumentar", on_click = incrementar(), background = #A3BE8C, padding = "10 20")
     }
   }
 }
@@ -432,7 +432,7 @@ Um template pode declarar, no próprio arquivo, **o que a janela é** — e sepa
 o que não desenha do que desenha:
 
 ```gv
-screen(title = "Detalhe do serviço", size = "960 700", min_size = "640 480") {
+screen(title = "Detalhe do serviço", size = [960, 700], min_size = [640, 480]) {
   resources {
     style(scoped = true) """
             .card { padding: 18; background: #161B22; }
@@ -454,7 +454,7 @@ O `resources` é **opcional**: num arquivo com uma ou duas declarações, elas
 podem ficar soltas dentro do `screen` mesmo, que o efeito é o mesmo.
 
 ```gv
-screen(title = Sobre, size = "480 320") {
+screen(title = Sobre, size = [480, 320]) {
   style(scoped = true) """ … """
   column("…")
 }
@@ -562,7 +562,7 @@ Esta declara ali mesmo, dentro do `resources` — o componente **é** o que est�
 escrito entre as tags:
 
 ```gv
-screen(title = Serviços, size = "900 700") {
+screen(title = Serviços, size = [900, 700]) {
   resources {
     component(name = LinhaLog) {
       props {
@@ -783,7 +783,7 @@ gramática inteira está em [`docs/LINGUAGEM.md`](docs/LINGUAGEM.md).
 ```gv
 if @logado {
   text("Bem-vindo!")
-  button("Sair", on_click = sair)
+  button("Sair", on_click = sair())
 } else {
   text("Por favor, conecte-se.")
 }
@@ -813,8 +813,8 @@ Valem em `if`, em **qualquer atributo** (um valor que começa por `@`, `!`, `(`,
 
 ```gv
 text("{@total > 9 ? '9+' : @total}", if = @total > 0)
-button("Rede", class = aba, class:aba--ativa = @aba == "rede", on_click = ir("rede"))
-svg(src = @maximizada ? "restaurar.svg" : "maximizar.svg")
+button("Rede", class = aba, :class.aba--ativa = @aba == "rede", on_click = ir("rede"))
+svg(:src = @maximizada ? "restaurar.svg" : "maximizar.svg")
 text(@s.titulo, each = @secoes as s, if = @s.id in @abertas)
 ```
 
@@ -879,7 +879,7 @@ no `glacier check`:
 chega em `value: Option<&str>`:
 
 ```gv
-textinput(placeholder = "Seu nome...", :value = user_name, on_change = mudar_nome, width = fill, padding = 10)
+textinput(placeholder = "Seu nome...", ::value = @user_name, on_change = mudar_nome(), width = fill, padding = 10)
 ```
 
 ```rust
@@ -919,7 +919,7 @@ let form = FormBuilder::new("login")
 ```
 
 ```gv
-form(on_submit = entrar, name = login, width = fill) {
+form(on_submit = entrar(), name = login, width = fill) {
   textinput(form_control = username, placeholder = usuário, width = fill)
   textinput(form_control = password, placeholder = senha, secure = true, width = fill)
   button("Entrar", type = submit)
@@ -1011,7 +1011,7 @@ dialog(name = editar_servico, title = "Editar serviço", icon = question) {
   // 2. Os BOTÕES: o rodapé. Dois tipos de filho, e cada botão é UM dos dois.
   actions {
     button("Cancelar")                              // só fecha
-    button("Salvar", on_click = salvar_servico)     // dispara uma AÇÃO
+    button("Salvar", on_click = salvar_servico())     // dispara uma AÇÃO
   }
 }
 ```
@@ -1297,8 +1297,8 @@ detecta o `script`, carrega o script e roteia cada ação
 **interpretado em tempo de execução**, sem recompilar.
 
 ```gv
-button("+", on_click = incrementar)
-button("-", on_click = decrementar)
+button("+", on_click = incrementar())
+button("-", on_click = decrementar())
 
 script """
   function init()        ctx.contador = ctx.contador or 0 end
@@ -1772,8 +1772,8 @@ conteúdo de slot tem o **uso** como pai (`Caixa(class = c) { text }` →
 
 Fora da gramática, e **erro** de parse em vez de regra ignorada, com o motivo e
 a alternativa: os combinadores de irmão (`+`, `~`), `[atributo]` (use uma
-classe condicional no `.gv`), `::pseudo-elemento` e `:focus`/`:active` num ancestral
-(`:hover` num ancestral vale: `.cartao:hover .titulo`).
+classe condicional no `.gv`), `::pseudo-elemento` e `:focus` num ancestral
+(`:hover` e `:active` num ancestral valem: `.cartao:hover .titulo`).
 
 Exemplo: uma lista de serviços estilizada só pelo lugar de cada nó, com uma
 classe vinda do dado e outra dinâmica num ancestral, em
@@ -1814,7 +1814,7 @@ suas** desde a 0.89:
 
 ```gv
 listview(
-  :items = servicos, :value = qual, :selected = qual,
+  ::items = @servicos, ::value = @qual, :selected = @qual,
   item_class = linha, selected_class = linha_ativa,
 )
 
@@ -1910,9 +1910,10 @@ Veja [`examples/pseudo_estados`](examples/pseudo_estados).
 - **Propriedade desconhecida** é ignorada com aviso `arquivo:linha` e a grafia
   certa quando o engano é hífen × sublinhado; com `app(gss_strict = true)` (ou
   `glacier check --strict`) é erro.
-- **Cor:** com `app(gss_color = css)`, `color` é a cor do conteúdo em todo
-  widget, e `background` o fundo — inclusive no `button`, onde o `color` antigo
-  era o fundo. `glacier fmt --migrate-color` converte.
+- **Cor (padrão desde a 0.171):** `color` é a cor do conteúdo em todo widget, e
+  `background` o fundo — inclusive no `button`, onde o `color` antigo era o fundo.
+  `app(gss_color = legacy)` (depreciado) volta ao sentido antigo;
+  `glacier fmt --migrate-color` converte.
 
 Exemplo: [`examples/linguagem_gss`](examples/linguagem_gss).
 
@@ -1983,7 +1984,7 @@ código de componente envolvido:
 
 ```gv
 button("Escuro", on_click = "style:fusion-dark")
-select(:options = estilos, :value = glacier_style, on_change = "style:set")
+select(::options = @estilos, ::value = @glacier_style, on_change = "style:set")
 ```
 
 O nome do estilo ativo fica no contexto em `glacier_style`
@@ -2033,7 +2034,7 @@ entrega a nova ordem (array JSON dos valores de `reorder_key`). Durante o arrast
 o item agarrado recebe `{t.__dragging} = "true"` para destacá-lo:
 
 ```gv
-each @tarefas as t (on_reorder = reordenar, reorder_key = id) {
+each @tarefas as t (on_reorder = reordenar(), reorder_key = id) {
   row(if = @t.__dragging, background = #434C5E, border_color = #88C0D0, ...) {
     text(content = "⋮⋮", drag_handle = true, cursor = grabbing)
     text(content = @t.nome, width = fill)

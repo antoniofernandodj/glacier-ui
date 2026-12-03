@@ -16,7 +16,7 @@ screen(title = "Glacier - Formulário (Reactive Forms)") {
     column(class = coluna) {
       text(content = "Entrar", class = titulo)
 
-      form(on_submit = entrar, name = login, class = formulario) {
+      form(on_submit = entrar(), name = login, class = formulario) {
         column(class = coluna_2) {
           text(content = "Usuário", class = texto)
 
@@ -39,7 +39,7 @@ screen(title = "Glacier - Formulário (Reactive Forms)") {
           text(content = "@erro_password", class = nota)
         }
 
-        button(text = Entrar, on_click = entrar, class = botao)
+        button(text = Entrar, on_click = entrar(), class = botao)
       }
 
       text(content = "@status", class = texto_2)

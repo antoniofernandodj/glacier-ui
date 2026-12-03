@@ -1,4 +1,4 @@
-screen(title = "Glacier - Seletores .gss", size = "760 640") {
+screen(title = "Glacier - Seletores .gss", size = [760, 640]) {
   resources {
     link(rel = theme, href = "examples/seletores/theme.json")
     // Todo o visual mora aqui, e quase nada no markup diz QUAL regra vale:
@@ -22,9 +22,9 @@ screen(title = "Glacier - Seletores .gss", size = "760 640") {
     }
 
     row(class = barra) {
-      button(text = "Densidade: @densidade", on_click = densidade)
-      button(text = "Parar todos", on_click = parar_todos)
-      button(text = "Ligar todos", on_click = ligar_todos)
+      button(text = "Densidade: @densidade", on_click = densidade())
+      button(text = "Parar todos", on_click = parar_todos())
+      button(text = "Ligar todos", on_click = ligar_todos())
     }
 
     column(class = lista) {
@@ -33,7 +33,7 @@ screen(title = "Glacier - Seletores .gss", size = "760 640") {
         row(class = "servico @s.estado") {
           text(class = nome, content = @s.nome)
           text(class = estado, content = @s.estado)
-          button(text = @s.acao, on_click = "alternar:@s.id")
+          button(text = @s.acao, on_click = alternar(@s.id))
         }
       }
     }

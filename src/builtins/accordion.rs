@@ -155,8 +155,8 @@ reveal(open = %ABERTO%, duration = "{duration|180}", width = fill) {
 column(spacing = 0, width = "{width|fill}") {
   style """
     .accordion-head {
-      color: #8080801f;
-      text_color: #cdd6f4;
+      background: #8080801f;
+      color: #cdd6f4;
       border_width: 0;
       border_radius: 5;
     }

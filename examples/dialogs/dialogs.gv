@@ -20,18 +20,18 @@ screen(title = "Glacier - Diálogos") {
       )
 
       row(class = linha) {
-        button(text = Information, on_click = mostrar_info, class = botao)
+        button(text = Information, on_click = mostrar_info(), class = botao)
 
-        button(text = Warning, on_click = mostrar_warning, class = botao_2)
+        button(text = Warning, on_click = mostrar_warning(), class = botao_2)
 
-        button(text = Error, on_click = mostrar_error, class = botao_3)
+        button(text = Error, on_click = mostrar_error(), class = botao_3)
       }
 
       row(class = linha) {
-        button(text = Question, on_click = mostrar_question, class = botao_4)
+        button(text = Question, on_click = mostrar_question(), class = botao_4)
 
         button(
-          text = "Confirm (com detalhe)", on_click = mostrar_confirm,
+          text = "Confirm (com detalhe)", on_click = mostrar_confirm(),
           class = botao_4,
         )
       }

@@ -37,6 +37,24 @@ pub const ACOES_EMBUTIDAS_COM_PREFIXO: &[&str] = &[
     "whatsthis",
 ];
 
+/// Os prefixos de ação que são do **motor**, não de um handler do app
+/// (`window.minimize()`, `"clipboard:k"`, `field("x")`).
+pub(crate) const ACOES_DO_MOTOR: &[&str] = &[
+    "clipboard",
+    "open",
+    "window",
+    "style",
+    "dialog",
+    "app",
+    "tray",
+    "notifications",
+    "audio",
+    "field",
+    "whatsthis",
+    "textarea_end",
+    "textarea_top",
+];
+
 /// Se `path` é um template `.gv`.
 pub fn eh_gv(path: &str) -> bool {
     std::path::Path::new(path)
@@ -99,8 +117,36 @@ pub fn desugar_literal(src: &str) -> std::result::Result<String, Diagnostic> {
 /// usa avisadas no `stderr` — uma linha por forma, com a primeira ocorrência e
 /// quantas mais há no arquivo (o `glacier fmt --migrate` reescreve todas).
 pub fn desugar_em(src: &str, file: &str) -> std::result::Result<String, Diagnostic> {
+    desugar_em_com(src, file, formas_antigas_erro())
+}
+
+/// [`desugar_em`] com a decisão sobre as formas antigas explícita (os testes não
+/// mexem no estado global).
+#[allow(clippy::result_large_err)] // ver `desugar`
+fn desugar_em_com(
+    src: &str,
+    file: &str,
+    antigas_sao_erro: bool,
+) -> std::result::Result<String, Diagnostic> {
     let mut p = Parser::new(src);
     let nodes = p.file().map_err(|e| e.into_diagnostic())?;
+    // Frente 10, a `feat!`: num arquivo `.gv`, a forma antiga é erro de parse.
+    if antigas_sao_erro
+        && let Some((linha, _, msg)) = p
+            .avisos
+            .iter()
+            .find(|(_, forma, _)| !FORMAS_SO_AVISADAS.contains(forma))
+    {
+        return Err(Error {
+            line: *linha,
+            col: 1,
+            msg: msg.replace("está depreciado", "não é mais aceito"),
+            hint: Some(
+                "`glacier fmt --migrate` reescreve todas as formas antigas; para carregar enquanto migra, `GLACIER_FORMAS_ANTIGAS=aviso` (ou `glacier_ui::gv::set_formas_antigas_erro(false)`)",
+            ),
+        }
+        .into_diagnostic());
+    }
     let mut out = Out::default();
     for n in &nodes {
         out.node(n);
@@ -121,6 +167,46 @@ pub fn desugar_em(src: &str, file: &str) -> std::result::Result<String, Diagnost
         eprintln!("glacier-ui: {file}:{linha}: {msg}{resto} — `glacier fmt --migrate` reescreve");
     }
     Ok(out.buf)
+}
+
+/// As formas antigas que continuam só **avisadas** depois da `feat!` da Frente 10:
+/// `@x == "true"` é uma expressão válida (compara texto) — o `check` aponta, e só o
+/// tipo da chave diz se é engano.
+///
+/// `on_x = "audio:play:x"` (um embutido do motor com alvo, entre aspas) também:
+/// o `fmt --migrate` o deixa como está de propósito (o sufixo é alvo, não método).
+const FORMAS_SO_AVISADAS: &[&str] = &["bool-como-texto", "acao-embutida"];
+
+/// 0 = ainda não decidido (lê `GLACIER_FORMAS_ANTIGAS`), 1 = erro, 2 = aviso.
+static FORMAS_ANTIGAS: std::sync::atomic::AtomicU8 = std::sync::atomic::AtomicU8::new(0);
+
+/// Desde a 0.171 (a `feat!` da Frente 10 do `TODO.md`), as formas antigas do `.gv`
+/// — `on_x = nome` sem parênteses, `:attr = nome`, `class:x = …`, `{x|padrão}`,
+/// `template(if/:for_each)`, `equals =` & cia. e a expressão composta sem `:` — são
+/// **erro de parse** num arquivo `.gv`. `set_formas_antigas_erro(false)` (ou a
+/// variável `GLACIER_FORMAS_ANTIGAS=aviso`) volta ao aviso, para carregar um app
+/// enquanto o `glacier fmt --migrate` não passou nele. Os templates embutidos em
+/// Rust (`Template::Inline`) não passam por aqui.
+pub fn set_formas_antigas_erro(erro: bool) {
+    FORMAS_ANTIGAS.store(
+        if erro { 1 } else { 2 },
+        std::sync::atomic::Ordering::Relaxed,
+    );
+}
+
+/// Ver [`set_formas_antigas_erro`].
+pub fn formas_antigas_erro() -> bool {
+    use std::sync::atomic::Ordering;
+    match FORMAS_ANTIGAS.load(Ordering::Relaxed) {
+        1 => true,
+        2 => false,
+        _ => {
+            let aviso = std::env::var("GLACIER_FORMAS_ANTIGAS")
+                .is_ok_and(|v| matches!(v.trim(), "aviso" | "warn" | "0"));
+            FORMAS_ANTIGAS.store(if aviso { 2 } else { 1 }, Ordering::Relaxed);
+            !aviso
+        }
+    }
 }
 
 /// O corpo de `script` de um `.gv` (o Luau da tela ou do componente), vazio
@@ -897,10 +983,16 @@ impl Parser {
                         // nome montado com o item (`campo_{v.idx}`) não tem forma nova.
                         if name != "for_each" && !cru.contains('{') {
                             self.avisos.push((
-                            line,
-                            "ligacao-nu",
-                            "`:attr = nome` está depreciado — o vínculo nos dois sentidos é `::attr = @nome`, e uma via é `:attr = @nome`",
-                        ));
+                                line,
+                                "ligacao-nu",
+                                if crate::bindings::is_binding(tag, &name) {
+                                    "`:attr = nome` está depreciado — o vínculo nos dois sentidos é `::attr = @nome`"
+                                } else {
+                                    // Fora da tabela de ligações o `:` só marcava: o
+                                    // widget lê o mesmo `attr = nome`.
+                                    "`:attr = nome` está depreciado — fora da tabela de ligações o widget lê o nome em `attr = nome` (sem `:`); `:attr = @nome` entregaria o VALOR"
+                                },
+                            ));
                         }
                         attrs.push(Attr {
                             name: format!(":{name}"),
@@ -1183,9 +1275,13 @@ impl Parser {
                 // `Dono::acao` (`app:drawer::toggle:menu`) é um endereço de ação de
                 // um componente, não um handler de script: não tem forma de chamada.
                 if !v.is_empty() && !v.contains('(') && !v.starts_with('{') && !v.contains("::") {
+                    // Um embutido do motor com alvo (`"audio:play:x"`, `"clipboard:k"`)
+                    // continua só avisado: o `fmt --migrate` não o reescreve.
+                    let prefixo = v.split(':').next().unwrap_or(v);
+                    let embutido = v.contains(':') && ACOES_DO_MOTOR.contains(&prefixo);
                     self.avisos.push((
                         a.line,
-                        "acao-nua",
+                        if embutido { "acao-embutida" } else { "acao-nua" },
                         "`on_x = nome` está depreciado — ação é sempre chamada: `on_x = nome()` (`window:minimize` → `window.minimize()`, `field:nome` → `field(\"nome\")`)",
                     ));
                 }
@@ -1452,8 +1548,12 @@ impl Parser {
             return Ok(Some(out));
         }
         if args.is_empty() {
-            // `salvar()`: zero argumentos, e o despacho chama sem nenhum.
-            return Ok(Some(format!("{nome}()")));
+            // `salvar()`: zero argumentos, e o despacho chama sem nenhum — a ação
+            // vira o nome nu, a mesma que o roteamento já entregava (ver
+            // `sem_parenteses_vazios`). Escrever `()` no XML quebrava o builtin
+            // que acrescenta um sufixo ao nome que recebe: `command(on_select =
+            // executar())` gerava `executar():novo`, que nenhum handler casa.
+            return Ok(Some(nome));
         }
         Ok(Some(format!("{nome}({{json({})}})", args.join(", "))))
     }
@@ -1498,7 +1598,10 @@ impl Parser {
         // texto e `@chave` é o valor da chave. Enquanto a heurística continua
         // aceitando o composto, ele é avisado — menos o conteúdo posicional
         // (`text(@ok ? "sim" : "não")`), que é expressão por definição.
-        if !DIRECTIVAS_DE_EXPRESSAO.contains(&name) && posicional(tag) != Some(name) {
+        if !DIRECTIVAS_DE_EXPRESSAO.contains(&name)
+            && posicional(tag) != Some(name)
+            && !default_de_prop(tag, name)
+        {
             self.avisos.push((
                 l0,
                 "expressao-sem-dos-pontos",
@@ -2038,6 +2141,13 @@ fn tem_padrao_barra(v: &str) -> bool {
 
 /// As diretivas cujo valor É uma expressão sem precisar do `:` (Frente 10): o
 /// `if`/`each` de bloco já são expressão, e a forma curta num nó segue igual.
+/// O `default` de um `prop(…)` é a declaração do valor inicial
+/// (`prop(name = itens, type = list, default = [])`), não um atributo de tela:
+/// fica fora da regra "expressão pede `:`".
+pub(crate) fn default_de_prop(tag: &str, attr: &str) -> bool {
+    tag.eq_ignore_ascii_case("prop") && attr == "default"
+}
+
 pub(crate) const DIRECTIVAS_DE_EXPRESSAO: &[&str] =
     &["if", "else_if", "else-if", "each", "key", "unless", "when"];
 
@@ -2714,7 +2824,44 @@ mod tests {
         );
         // A chamada sem argumento é a forma canônica do `on_click = salvar`.
         let x = d("button(\"S\", on_click = salvar())");
-        assert!(x.contains(r#"on_click="salvar()""#), "{x}");
+        assert!(x.contains(r#"on_click="salvar""#), "{x}");
+    }
+
+    #[test]
+    fn forma_antiga_e_erro_num_arquivo() {
+        for (src, trecho) in [
+            ("button(\"S\", on_click = salvar)", "ação é sempre chamada"),
+            ("textinput(:value = nome)", "::attr = @nome"),
+            ("text(\"a\", class:x = @v)", "class"),
+            ("text(\"a {x|nada}\")", "??"),
+            ("button(\"S\", disabled = @a && @b)", ":"),
+        ] {
+            let e = desugar_em_com(src, "t.gv", true).unwrap_err();
+            assert!(
+                e.message.contains("não é mais aceito"),
+                "{src}: {}",
+                e.message
+            );
+            assert!(e.message.contains(trecho), "{src}: {}", e.message);
+            assert!(
+                e.hint
+                    .as_deref()
+                    .is_some_and(|h| h.contains("fmt --migrate"))
+            );
+            // A válvula: com o aviso, carrega como antes.
+            assert!(desugar_em_com(src, "t.gv", false).is_ok(), "{src}");
+        }
+        // Só avisadas: o bool como texto e o embutido do motor com alvo.
+        for src in [
+            "text(\"a\", if = @x == \"true\")",
+            "button(\"T\", on_click = \"audio:play:curto\")",
+            "prop(name = itens, type = list, default = [])",
+        ] {
+            assert!(desugar_em_com(src, "t.gv", true).is_ok(), "{src}");
+        }
+        // A forma nova passa.
+        let ok = "textinput(::value = @nome, on_change = salvar())";
+        assert!(desugar_em_com(ok, "t.gv", true).is_ok());
     }
 
     #[test]

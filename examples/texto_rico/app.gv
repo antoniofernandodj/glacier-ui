@@ -27,7 +27,7 @@ screen(title = "Texto rico") {
             span("Tachado: ") s("antigo") span(", sublinhado: ") u("novo")
             span(", cor: ") span("alerta", color = "#F38BA8")
             span(". Um link que dispara uma ação: ")
-            a("cliques: {cliques}", on_click = contar) span(".")
+            a("cliques: {cliques}", on_click = contar()) span(".")
           }
         }
 

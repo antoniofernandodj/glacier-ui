@@ -118,22 +118,22 @@ impl Component for ButtonBox {
 row(spacing = "{spacing|8}", align_y = center, width = "{width|fill}") {
   style """
     .bbox-accept {
-      color: #89b4fa;
-      text_color: #11111b;
+      background: #89b4fa;
+      color: #11111b;
       border_width: 0;
       border_radius: 6;
     }
     .bbox-accept:hover { background: #a6c8ff; }
     .bbox-reject {
-      color: #8080803d;
-      text_color: #cdd6f4;
+      background: #8080803d;
+      color: #cdd6f4;
       border_width: 0;
       border_radius: 6;
     }
     .bbox-reject:hover { background: #80808066; }
     .bbox-destructive {
-      color: #f38ba8;
-      text_color: #11111b;
+      background: #f38ba8;
+      color: #11111b;
       border_width: 0;
       border_radius: 6;
     }

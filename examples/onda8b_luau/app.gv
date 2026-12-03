@@ -1,5 +1,5 @@
 screen(
-  title = "Glacier — Onda 8b (Luau)", size = "900 640", min_size = "760 560",
+  title = "Glacier — Onda 8b (Luau)", size = [900, 640], min_size = [760, 560],
 ) {
   resources {
     link(rel = stylesheet, href = "examples/onda8b_luau/app.gss")
@@ -33,15 +33,14 @@ screen(
       column(class = dlg-form) {
         CampoForm(label = Nome) {
           textinput(
-            :value = __dialog.nome, on_change = __dialog.nome, placeholder = ana,
+            ::value = @__dialog.nome, placeholder = ana,
             class = dlg-fill,
           )
         }
 
         CampoForm(label = Cargo) {
           select(
-            :options = cargos, :value = __dialog.cargo,
-            on_change = __dialog.cargo,
+            ::options = @cargos, ::value = @__dialog.cargo,
             class = dlg-fill,
           )
         }
@@ -49,7 +48,7 @@ screen(
 
       actions {
         button("Cancelar")
-        button("Salvar", on_click = salvar_perfil)
+        button("Salvar", on_click = salvar_perfil())
       }
     }
   }
@@ -96,7 +95,7 @@ screen(
           )
 
           row(class = acoes) {
-            button(text = "Editar perfil", on_click = dialog:editar_perfil)
+            button(text = "Editar perfil", on_click = dialog.editar_perfil())
           }
 
           text(class = valor, content = "Perfil: @perfil")

@@ -1,4 +1,4 @@
-screen(title = "Glacier - Data e Hora", size = "640 480") {
+screen(title = "Glacier - Data e Hora", size = [640, 480]) {
   resources {
     script """
       -- Valor inicial de cada chave dos seletores de data e hora.
@@ -37,19 +37,19 @@ screen(title = "Glacier - Data e Hora", size = "640 480") {
 
     row(class = linha) {
       text(content = "QDateEdit", class = texto_2)
-      dateedit(value = data)
+      dateedit(::value = @data)
       text(content = "chave = @data", class = texto)
     }
 
     row(class = linha) {
       text(content = "QTimeEdit", class = texto_2)
-      timeedit(:value = hora, seconds = true)
+      timeedit(::value = @hora, seconds = true)
       text(content = "chave = @hora", class = texto)
     }
 
     row(class = linha) {
       text(content = "QDateTimeEdit", class = texto_2)
-      datetimeedit(value = quando)
+      datetimeedit(::value = @quando)
       text(content = "chave = @quando", class = texto)
     }
 
@@ -59,7 +59,7 @@ screen(title = "Glacier - Data e Hora", size = "640 480") {
     // ISO, que é o que um backend espera.
     row(class = linha) {
       text(content = "Exibição BR", class = texto_2)
-      dateedit(value = data_br, format = br)
+      dateedit(::value = @data_br, format = br)
       text(content = "mostra DD/MM/YYYY, grava @data_br", class = texto)
     }
 
@@ -67,9 +67,9 @@ screen(title = "Glacier - Data e Hora", size = "640 480") {
     // por vez, e cada campo guarda o seu próprio valor.
     row(class = linha) {
       text(content = "Período", class = texto_2)
-      timeedit(:value = de)
+      timeedit(::value = @de)
       text(content = "até", class = texto)
-      timeedit(:value = ate)
+      timeedit(::value = @ate)
       text(content = "@de — @ate", class = texto)
     }
 

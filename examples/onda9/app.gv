@@ -1,4 +1,4 @@
-screen(title = "Glacier — Onda 9", size = "1060 760", min_size = "880 640") {
+screen(title = "Glacier — Onda 9", size = [1060, 760], min_size = [880, 640]) {
   resources {
     link(rel = stylesheet, href = "examples/onda9/app.gss")
   }
@@ -15,8 +15,8 @@ screen(title = "Glacier — Onda 9", size = "1060 760", min_size = "880 640") {
     // junto, sem ninguém desregistrar nada. Uma API de Rust exigiria o par
     // registrar/desregistrar e daria o bug clássico do atalho fantasma — a
     // tela antiga fechou e o Ctrl+S dela continua salvando.
-    shortcut(key = ctrl+s, on_press = salvar)
-    shortcut(key = ctrl+shift+p, on_press = buscar)
+    shortcut(key = ctrl+s, on_press = salvar())
+    shortcut(key = ctrl+shift+p, on_press = buscar())
 
     row(class = barra) {
       text(class = titulo, content = "Onda 9 — o ponteiro preso")
@@ -28,7 +28,7 @@ screen(title = "Glacier — Onda 9", size = "1060 760", min_size = "880 640") {
       sizegrip
     }
 
-    tabbar(:items = abas, :value = aba, selected = @aba, class = abas)
+    tabbar(::items = @abas, ::value = @aba, selected = @aba, class = abas)
 
     // ══ 1 + 7: Splitter ══════════════════════════════════════════════
     if @aba == "paineis" {
@@ -42,7 +42,7 @@ screen(title = "Glacier — Onda 9", size = "1060 760", min_size = "880 640") {
           class = lead,
         )
 
-        splitter(:sizes = painel_h, min = 120, handle = 6, class = divide) {
+        splitter(::sizes = @painel_h, min = 120, handle = 6, class = divide) {
           column(class = painel) {
             text(class = secao, content = "Lateral")
 
@@ -62,7 +62,7 @@ screen(title = "Glacier — Onda 9", size = "1060 760", min_size = "880 640") {
           // independentes porque cada instância nomeia a sua. É a
           // demonstração de que nunca houve estado por instância aqui.
           splitter(
-            :sizes = painel_v, direction = v, min = 90, handle = 6,
+            ::sizes = @painel_v, direction = v, min = 90, handle = 6,
             class = divide,
           ) {
             column(class = painel) {
@@ -107,9 +107,9 @@ screen(title = "Glacier — Onda 9", size = "1060 760", min_size = "880 640") {
               // medida com significado de widget: movê-lo para o .gss o
               // confundiria com largura de caixa. Ver PRIMITIVAS.md.
               rangeslider(
-                :start = preco_min, :end = preco_max, min = 0, max = 1000,
+                ::start = @preco_min, ::end = @preco_max, min = 0, max = 1000,
                 step = 10,
-                size = 300, on_release = lacou,
+                size = 300, on_release = lacou(),
               )
 
               text(class = valor, content = "R$ @preco_min — R$ @preco_max")
@@ -130,10 +130,10 @@ screen(title = "Glacier — Onda 9", size = "1060 760", min_size = "880 640") {
               text(class = secao, content = "Tumbler — a roleta")
 
               row(class = roletas) {
-                tumbler(:value = mes, items = meses, visible = 5, size = 150)
+                tumbler(::value = @mes, items = meses, visible = 5, size = 150)
 
                 tumbler(
-                  :value = regiao,
+                  ::value = @regiao,
                   items = "norte,nordeste,centro-oeste,sudeste,sul",
                   visible = 5, size = 150,
                 )
@@ -162,7 +162,7 @@ screen(title = "Glacier — Onda 9", size = "1060 760", min_size = "880 640") {
 
             row(class = acoes) {
               delaybutton(
-                text = Segure, on_press = apagar_tudo, delay = 1400, size = 96,
+                text = Segure, on_press = apagar_tudo(), delay = 1400, size = 96,
               )
 
               column(class = painel) {
@@ -203,7 +203,7 @@ screen(title = "Glacier — Onda 9", size = "1060 760", min_size = "880 640") {
         )
 
         swipeview(
-          :value = pagina, threshold = 140, on_change = pagina, class = paginas,
+          ::value = @pagina, threshold = 140, class = paginas,
         ) {
           column(class = pagina) {
             text(class = secao, content = "Página 0 — o índice")
@@ -276,7 +276,7 @@ screen(title = "Glacier — Onda 9", size = "1060 760", min_size = "880 640") {
         // vazio. Como o widget JÁ TEM a geometria (é com ela que decide o que
         // tocou), desenhá-la é de graça.
         rubberband(
-          items = caixas, :selection = marcados, on_select = lacou,
+          items = caixas, ::selection = @marcados, on_select = lacou(),
           class = arena,
           height = 200,
         )
@@ -332,7 +332,7 @@ screen(title = "Glacier — Onda 9", size = "1060 760", min_size = "880 640") {
               )
 
               row(class = acoes) {
-                button(text = "Salvar (pelo botão)", on_click = salvar)
+                button(text = "Salvar (pelo botão)", on_click = salvar())
                 text(class = valor, content = "@salvamentos salvamento(s)")
               }
 
@@ -365,12 +365,12 @@ screen(title = "Glacier — Onda 9", size = "1060 760", min_size = "880 640") {
 
               row(class = campo_atalho) {
                 text(class = rotulo, content = "Salvar")
-                shortcutinput(:value = atalho_salvar)
+                shortcutinput(::value = @atalho_salvar)
               }
 
               row(class = campo_atalho) {
                 text(class = rotulo, content = "Buscar")
-                shortcutinput(:value = atalho_buscar)
+                shortcutinput(::value = @atalho_buscar)
               }
 
               text(

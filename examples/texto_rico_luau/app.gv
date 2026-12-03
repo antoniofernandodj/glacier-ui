@@ -3,7 +3,7 @@
 // `app(...)`, e `contar` é uma função do script do app (`app::contar`).
 //
 //   WGPU_BACKEND=gl cargo run --example texto_rico_luau
-app(id = texto_rico_luau, size = "1024 768") {
+app(id = texto_rico_luau, size = [1024, 768]) {
   resources {
     link(rel = stylesheet, href = "examples/texto_rico_luau/app.gss")
     script(src = "scripts/app.luau")

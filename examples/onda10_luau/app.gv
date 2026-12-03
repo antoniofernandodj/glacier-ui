@@ -1,5 +1,5 @@
 screen(
-  title = "Glacier — Onda 10 (Luau)", size = "960 700", min_size = "820 560",
+  title = "Glacier — Onda 10 (Luau)", size = [960, 700], min_size = [820, 560],
 ) {
   resources {
     link(rel = stylesheet, href = "examples/onda10_luau/app.gss")
@@ -25,7 +25,7 @@ screen(
           class = nota,
         )
 
-        fontselect(:value = fonte, selected = @fonte, height = 220)
+        fontselect(::value = @fonte, selected = @fonte, height = 220)
       }
 
       column(class = coluna-demo) {
@@ -41,13 +41,13 @@ screen(
           )
 
           button(
-            text = "Escolher fonte…", on_click = abrir_dialogo, class = botao,
+            text = "Escolher fonte…", on_click = abrir_dialogo(), class = botao,
           )
 
           text(class = rotulo, content = "última escolha: @ultima")
         }
 
-        column(class = "bloco bloco-cresce") {
+        column(class = [bloco, bloco-cresce]) {
           text(class = secao, content = "amostra")
 
           text(

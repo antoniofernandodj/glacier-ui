@@ -6,7 +6,7 @@ screen(title = "Relógio") {
     column(class = coluna) {
       Rotulo(texto = "Hora (UTC), calculada em Rust")
       text(content = "@hora", class = destaque)
-      button(text = Atualizar, on_click = atualizar, class = botao)
+      button(text = Atualizar, on_click = atualizar(), class = botao)
       button(text = Voltar, navigate_back = true, class = botao)
     }
   }

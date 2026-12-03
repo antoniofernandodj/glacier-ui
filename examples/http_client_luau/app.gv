@@ -1,6 +1,6 @@
 screen(
-  title = "Glacier — http client (Luau)", size = "900 680",
-  min_size = "760 560",
+  title = "Glacier — http client (Luau)", size = [900, 680],
+  min_size = [760, 560],
 ) {
   resources {
     link(rel = stylesheet, href = "examples/http_client_luau/app.gss")
@@ -25,10 +25,10 @@ screen(
       )
 
       row(class = acoes) {
-        button(text = "GET /posts/1", on_click = buscar_um)
-        button(text = "GET ?userId=1", on_click = buscar_lista)
-        button(text = "POST /posts", on_click = criar)
-        button(text = "forçar 404", on_click = forcar_erro, class = btn-fraco)
+        button(text = "GET /posts/1", on_click = buscar_um())
+        button(text = "GET ?userId=1", on_click = buscar_lista())
+        button(text = "POST /posts", on_click = criar())
+        button(text = "forçar 404", on_click = forcar_erro(), class = btn-fraco)
       }
 
       column(class = bloco) {
@@ -36,7 +36,7 @@ screen(
         text(class = corpo-resp, content = "@corpo")
       }
 
-      column(class = "bloco bloco-cresce") {
+      column(class = [bloco, bloco-cresce]) {
         text(class = secao, content = "log dos interceptors")
 
         scrollable(class = rolagem) {

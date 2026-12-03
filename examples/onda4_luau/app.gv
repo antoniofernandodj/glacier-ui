@@ -1,4 +1,4 @@
-screen(title = "Glacier - Onda 4 (Luau)", size = "960 780") {
+screen(title = "Glacier - Onda 4 (Luau)", size = [960, 780]) {
   resources {
     // O fundo da janela é do TEMA, não de um `background` na raiz: pintar
     // um nó `fill/fill` com a cor que o tema já pinta é uma camada a mais
@@ -16,7 +16,7 @@ screen(title = "Glacier - Onda 4 (Luau)", size = "960 780") {
     script(src = "scripts/app.luau")
   }
 
-  column(class = "tela coluna") {
+  column(class = [tela, coluna]) {
     column(class = cabecalho) {
       text(
         class = titulo,
@@ -45,7 +45,7 @@ screen(title = "Glacier - Onda 4 (Luau)", size = "960 780") {
       // `tab_class`/`tab_active_class` (0.89) alcançam as abas de dentro da
       // barra; `class` sozinho pintaria a Row que as segura.
       tabbar(
-        :value = aba, active = @aba, :items = abas, tab_class = aba,
+        ::value = @aba, active = @aba, ::items = @abas, tab_class = aba,
         tab_active_class = aba_ativa,
       )
     }
@@ -67,7 +67,7 @@ screen(title = "Glacier - Onda 4 (Luau)", size = "960 780") {
               )
 
               listview(
-                :items = servicos, :value = servico, selected = @servico,
+                ::items = @servicos, ::value = @servico, selected = @servico,
                 height = 196,
                 item_class = item, selected_class = item_ativo,
                 sub_class = item_sub,
@@ -99,7 +99,7 @@ screen(title = "Glacier - Onda 4 (Luau)", size = "960 780") {
               )
 
               pagination(
-                :value = pagina, total = @total_paginas, on_change = repaginar,
+                ::value = @pagina, total = @total_paginas, on_change = repaginar(),
               )
 
               text(class = nota, content = "mostrando @faixa")
@@ -121,7 +121,7 @@ screen(title = "Glacier - Onda 4 (Luau)", size = "960 780") {
               )
 
               listview(
-                :items = servicos, :value = marcados, selected = @marcados,
+                ::items = @servicos, ::value = @marcados, selected = @marcados,
                 mode = multi,
                 height = 196, item_class = item, selected_class = item_ativo,
                 sub_class = item_sub,
@@ -133,7 +133,7 @@ screen(title = "Glacier - Onda 4 (Luau)", size = "960 780") {
                 )
                 text(class = valor, content = "@marcados")
                 space
-                button(class = btn, text = Limpar, on_click = limpar_marcados)
+                button(class = btn, text = Limpar, on_click = limpar_marcados())
               }
             }
           }
@@ -166,8 +166,8 @@ screen(title = "Glacier - Onda 4 (Luau)", size = "960 780") {
                     }
 
                     checkbox(
-                      label = "Usar proxy", :checked = usar_proxy,
-                      on_toggle = avisar,
+                      label = "Usar proxy", ::checked = @usar_proxy,
+                      on_toggle = avisar(),
                     )
                   }
 
@@ -177,7 +177,7 @@ screen(title = "Glacier - Onda 4 (Luau)", size = "960 780") {
                   ) {
                     text(class = nota, content = "2 volumes, 41% em uso.")
                     progressbar(
-                      :value = uso_disco, min = 0, max = 100, class = barra,
+                      ::value = @uso_disco, min = 0, max = 100, class = barra,
                     )
                   }
 
@@ -186,8 +186,8 @@ screen(title = "Glacier - Onda 4 (Luau)", size = "960 780") {
                     id = notif, head_class = secao_topo,
                   ) {
                     toggle(
-                      label = "Avisar por e-mail", :checked = avisar,
-                      on_toggle = avisar,
+                      label = "Avisar por e-mail", ::checked = @avisar,
+                      on_toggle = avisar(),
                     )
                   }
                 }
@@ -262,19 +262,19 @@ screen(title = "Glacier - Onda 4 (Luau)", size = "960 780") {
 
               row(class = linha_campo) {
                 text(class = rotulo, content = "CPF")
-                maskedinput(:value = cpf, mask = cpf, class = campo)
+                maskedinput(::value = @cpf, mask = cpf, class = campo)
                 text(class = crua, content = "cru: “@cpf”")
               }
 
               row(class = linha_campo) {
                 text(class = rotulo, content = "Telefone")
-                maskedinput(:value = telefone, mask = telefone, class = campo)
+                maskedinput(::value = @telefone, mask = telefone, class = campo)
                 text(class = crua, content = "cru: “@telefone”")
               }
 
               row(class = linha_campo) {
                 text(class = rotulo, content = "Placa")
-                maskedinput(:value = placa, mask = placa, class = campo)
+                maskedinput(::value = @placa, mask = placa, class = campo)
                 text(class = crua, content = "cru: “@placa”")
               }
 
@@ -302,13 +302,13 @@ screen(title = "Glacier - Onda 4 (Luau)", size = "960 780") {
                 )
 
                 row(class = linha_larga) {
-                  rating(:value = nota)
+                  rating(::value = @nota)
                   text(class = valor, content = "@nota de 5")
                 }
 
                 row(class = linha_larga) {
                   rating(
-                    :value = nota_ampla, max = 10, size = 15,
+                    ::value = @nota_ampla, max = 10, size = 15,
                     class = estrelas_ambar,
                   )
 
@@ -317,7 +317,7 @@ screen(title = "Glacier - Onda 4 (Luau)", size = "960 780") {
                 }
 
                 row(class = linha_larga) {
-                  rating(:value = nota, read_only = true, size = 14)
+                  rating(::value = @nota, read_only = true, size = 14)
                   text(class = nota, content = "readonly: nem clique nem hover")
                 }
               }
@@ -336,7 +336,7 @@ screen(title = "Glacier - Onda 4 (Luau)", size = "960 780") {
                   text(class = rotulo_md, content = "Preço")
 
                   spinbox(
-                    :value = preco, min = 0, max = 999, step = 1, decimals = 2,
+                    ::value = @preco, min = 0, max = 999, step = 1, decimals = 2,
                     width = 100,
                   )
                 }
@@ -344,7 +344,7 @@ screen(title = "Glacier - Onda 4 (Luau)", size = "960 780") {
                 row(class = linha_larga) {
                   text(class = rotulo_md, content = "Desconto")
                   spinbox(
-                    :value = desconto, min = 0, max = 100, step = 5, width = 100,
+                    ::value = @desconto, min = 0, max = 100, step = 5, width = 100,
                   )
                 }
 
@@ -371,9 +371,9 @@ screen(title = "Glacier - Onda 4 (Luau)", size = "960 780") {
               )
 
               buttonbox(
-                accept = Salvar, on_accept = salvar, reject = Cancelar,
-                on_reject = cancelar, destructive = Excluir,
-                on_destructive = excluir,
+                accept = Salvar, on_accept = salvar(), reject = Cancelar,
+                on_reject = cancelar(), destructive = Excluir,
+                on_destructive = excluir(),
               ) {
                 text(
                   class = crua,
@@ -393,7 +393,7 @@ screen(title = "Glacier - Onda 4 (Luau)", size = "960 780") {
       // não recorta a lista, porque nada a avisou. É a diferença entre os
       // dois modos, visível lado a lado.
       pagination(
-        :value = pagina, total = @total_paginas, ends = false, window = 3,
+        ::value = @pagina, total = @total_paginas, ends = false, window = 3,
       )
     }
   }

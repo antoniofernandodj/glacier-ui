@@ -1,6 +1,6 @@
 screen(
-  title = "Glacier - Pedidos (foreach + fallback, Luau)", size = "980 640",
-  min_size = "760 480",
+  title = "Glacier - Pedidos (foreach + fallback, Luau)", size = [980, 640],
+  min_size = [760, 480],
 ) {
   resources {
     link(rel = theme, href = "examples/foreach_fallback_luau/theme.json")
@@ -98,8 +98,8 @@ screen(
     }
 
     row(class = acoes) {
-      button("Novo pedido", class = btn-prim, on_click = novo)
-      button("Limpar tudo", class = btn, on_click = limpar)
+      button("Novo pedido", class = btn-prim, on_click = novo())
+      button("Limpar tudo", class = btn, on_click = limpar())
     }
 
     rule

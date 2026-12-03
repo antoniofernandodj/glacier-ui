@@ -24,7 +24,7 @@
 .numero     { size: 40; bold: true; color: var(--accent); }
 .acoes      { width: fill; spacing: 10; }
 
-.btn_primario       { width: fill; color: var(--accent); text_color: #0B1220; bold: true; padding: 11 18; border_radius: 6; }
-.btn_primario:hover { color: #79BBFF; }
-.btn_ghost          { width: fill; color: var(--surface); text_color: var(--text-2); padding: 11 18; border_radius: 6; }
-.btn_ghost:hover    { color: var(--border); text_color: var(--text); }
+.btn_primario { width: fill; background: var(--accent); color: #0B1220; bold: true; padding: 11 18; border_radius: 6; }
+.btn_primario:hover { background: #79BBFF; }
+.btn_ghost { width: fill; background: var(--surface); color: var(--text-2); padding: 11 18; border_radius: 6; }
+.btn_ghost:hover { background: var(--border); color: var(--text); }

@@ -29,19 +29,19 @@
 .linha { spacing: 12; align_y: center; }
 
 .btn {
-  color: var(--azul);
-  text_color: #FFFFFF;
+  background: var(--azul);
+  color: #FFFFFF;
   padding: 6 14;
   border_radius: 5;
 }
 
 .aba {
-  color: var(--fundo);
-  text_color: var(--fraco);
+  background: var(--fundo);
+  color: var(--fraco);
   padding: 6 16;
   border_radius: 5;
 }
 .aba--ativa {
-  color: var(--azul);
-  text_color: #FFFFFF;
+  background: var(--azul);
+  color: #FFFFFF;
 }

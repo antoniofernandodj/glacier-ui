@@ -21,7 +21,12 @@ screen(title = "Áudio") {
       audio(name = tom, src = "examples/audio/sons/tom.wav", volume = 0.4)
 
       text("Sem controles, dirigido por botões — fins: {fins}", class = rotulo)
-      audio(name = curto, src = "examples/audio/sons/tom.wav", controls = false, on_ended = terminou)
+      audio(
+        name = curto,
+        src = "examples/audio/sons/tom.wav",
+        controls = false,
+        on_ended = terminou(),
+      )
       row(class = linha) {
         button(text = "Tocar", on_click = "audio:play:curto")
         button(text = "Pausar", on_click = "audio:pause:curto")

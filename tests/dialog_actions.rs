@@ -167,8 +167,8 @@ fn actions_em_gv() {
       column { text("corpo") }
       actions {
         button("Rejeitar")
-        button("Só o serviço", on_click = so)
-        button("Aceitar", on_click = ok, role = accept)
+        button("Só o serviço", on_click = so())
+        button("Aceitar", on_click = ok(), role = accept)
       }
     }
   }

@@ -15,11 +15,11 @@ repositório — os que já existem e os que vierem.
 ```gv
 // não
 column(spacing = 10) {
-  textinput(on_change = salvar, min_size = "200 100")
+  textinput(on_change = salvar(), min_size = [200, 100])
 }
 // sim
 column {
-  textinput(on_change = salvar, min_size = "200 100")
+  textinput(on_change = salvar(), min_size = [200, 100])
 }
 ```
 
@@ -108,9 +108,13 @@ repetido em cinco regras.
   o vínculo nos dois sentidos (não escreva o trio `form_control` + `:value` +
   `on_change = field:x`), `:class.ativa = expr` é a classe condicional,
   `class = [a, b]` e `size = [1280, 820]` são listas, `@x ?? "padrão"` substitui
-  `{x|padrão}`. As formas antigas ainda rodam e são avisadas pelo `check`.
+  `{x|padrão}`. **Desde a 0.171 a forma antiga é erro de parse** num `.gv` (só
+  `@x == "true"` e o embutido com alvo entre aspas seguem avisados);
+  `glacier fmt --migrate` reescreve, e `GLACIER_FORMAS_ANTIGAS=aviso` carrega
+  enquanto isso. Fora da tabela de ligações, `:x = nome` vira `x = nome` — nunca
+  `:x = @nome`, que entrega o valor onde o widget lê o nome.
 - **Ação é sempre chamada**: `on_click = salvar()`, `window.minimize()`,
-  `field("nome")`. `salvar` sem parênteses é depreciado; o `check` confere nome,
+  `field("nome")`. `salvar` sem parênteses é erro (0.171); o `check` confere nome,
   aridade e tipo contra o `--!strict` do `.luau`.
 - **Tipos de verdade**: `ctx.x = true` é lido como bool pelo template (`if @x`,
   `@n > 3`, `@lista is empty`) — não escreva `@x == "true"` nem `json.encode`
@@ -146,8 +150,10 @@ A gramática inteira está em **`docs/LINGUAGEM.md`**; o porquê, em
   `font_weight`, `line_height`, `box_shadow`, `@theme` (a paleta num lugar só),
   `display: none` (não `hidden`). Propriedade em `snake_case`; variável e `@media` com
   hífen.
-- **Cor**: em `app(gss_color = css)`, `background` é fundo e `color` é conteúdo em
-  todo widget. Sem isso vale o sentido antigo (o `color` de um `button` é o fundo).
+- **Cor** (0.171+): `background` é fundo e `color` é conteúdo em todo widget,
+  inclusive no `button` — é o padrão. `app(gss_color = legacy)` (depreciado) volta ao
+  sentido antigo (o `color` de um `button` é o fundo); `glacier fmt --migrate-color`
+  converte.
 
 Antes de dizer que um `.gv`/`.gss` está certo: `glacier check --strict`; antes de dizer
 que uma tela desenha: `glacier test --layout`.

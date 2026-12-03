@@ -1,4 +1,4 @@
-screen(title = "Glacier — Onda 8", size = "1000 720", min_size = "820 620") {
+screen(title = "Glacier — Onda 8", size = [1000, 720], min_size = [820, 620]) {
   resources {
     link(rel = stylesheet, href = "examples/onda8/app.gss")
 
@@ -18,8 +18,7 @@ screen(title = "Glacier — Onda 8", size = "1000 720", min_size = "820 620") {
           text(class = rotulo, content = "Nome")
 
           textinput(
-            :value = __dialog.nome, on_change = __dialog.nome,
-            placeholder = api-gateway, class = preenche,
+            ::value = @__dialog.nome, placeholder = api-gateway, class = preenche,
           )
         }
 
@@ -31,7 +30,7 @@ screen(title = "Glacier — Onda 8", size = "1000 720", min_size = "820 620") {
             // shrink: um `fill` aqui colapsa o número. Por isso ele fica
             // inline, e não no `.gss` como largura de caixa.
             spinbox(
-              :value = __dialog.replicas, min = 1, max = 32, step = 1,
+              ::value = @__dialog.replicas, min = 1, max = 32, step = 1,
               width = 110,
             )
           }
@@ -40,21 +39,20 @@ screen(title = "Glacier — Onda 8", size = "1000 720", min_size = "820 620") {
             text(class = rotulo, content = "Ambiente")
 
             select(
-              :options = ambientes, :value = __dialog.ambiente,
-              on_change = __dialog.ambiente, class = preenche,
+              ::options = @ambientes, ::value = @__dialog.ambiente,
+              class = preenche,
             )
           }
         }
 
         checkbox(
-          label = "Reiniciar automaticamente", :checked = __dialog.restart,
-          on_toggle = __dialog.restart,
-        )
+          label = "Reiniciar automaticamente", ::checked = @__dialog.restart,
+          )
       }
 
       actions {
         button("Cancelar")
-        button("Salvar", on_click = salvar_servico)
+        button("Salvar", on_click = salvar_servico())
       }
     }
 
@@ -66,8 +64,8 @@ screen(title = "Glacier — Onda 8", size = "1000 720", min_size = "820 620") {
       dismissible = false
     ) {
       actions {
-        button("Voltar", on_click = dialog:editar_servico, role = neutral)
-        button("Remover", on_click = remover_confirmado, role = destructive)
+        button("Voltar", on_click = dialog.editar_servico(), role = neutral)
+        button("Remover", on_click = remover_confirmado(), role = destructive)
       }
     }
   }
@@ -79,7 +77,7 @@ screen(title = "Glacier — Onda 8", size = "1000 720", min_size = "820 620") {
       text(class = status, content = "@status")
     }
 
-    tabs(:value = aba, active = @aba, :items = abas, class = corpo) {
+    tabs(::value = @aba, active = @aba, ::items = @abas, class = corpo) {
       // ══ O modal com corpo ═══════════════════════════════════════════
       template(slot = modal) {
         column(class = painel) {
@@ -91,9 +89,9 @@ screen(title = "Glacier — Onda 8", size = "1000 720", min_size = "820 620") {
           )
 
           row(class = acoes) {
-            button(text = "Editar serviço", on_click = dialog:editar_servico)
-            button(text = "Remover serviço", on_click = dialog:remover_servico)
-            button(text = "Abrir do Rust (com corpo)", on_click = abrir_do_rust)
+            button(text = "Editar serviço", on_click = dialog.editar_servico())
+            button(text = "Remover serviço", on_click = dialog.remover_servico())
+            button(text = "Abrir do Rust (com corpo)", on_click = abrir_do_rust())
           }
 
           frame(shape = box, class = bloco) {
@@ -127,13 +125,13 @@ screen(title = "Glacier — Onda 8", size = "1000 720", min_size = "820 620") {
 
           frame(shape = box, class = bloco) {
             wizard(
-              :value = passo, active = @passo, steps = "plano,dominio,revisao",
+              ::value = @passo, active = @passo, steps = "plano,dominio,revisao",
               titles = "Escolha o plano,Domínio,Revisão", valid = @passo_valido,
-              on_finish = finalizar, on_cancel = cancelar_wizard,
+              on_finish = finalizar(), on_cancel = cancelar_wizard(),
             ) {
               template(slot = plano) {
                 column(class = form) {
-                  radiogroup(:value = plano, :items = planos)
+                  radiogroup(::value = @plano, ::items = @planos)
                   text(class = rotulo, content = "Plano: @plano")
                 }
               }
@@ -143,8 +141,7 @@ screen(title = "Glacier — Onda 8", size = "1000 720", min_size = "820 620") {
                   text(class = rotulo, content = "Domínio do projeto")
 
                   textinput(
-                    :value = dominio, on_change = dominio,
-                    placeholder = exemplo.com.br, class = preenche,
+                    ::value = @dominio, placeholder = exemplo.com.br, class = preenche,
                   )
 
                   // `equals=""`, não `empty`: no motor o `empty` pergunta se
@@ -187,13 +184,13 @@ screen(title = "Glacier — Onda 8", size = "1000 720", min_size = "820 620") {
         row(class = colunas) {
           column(class = painel) {
             text(class = lead, content = "colorwheel avulso")
-            colorwheel(:value = cor, size = 230)
+            colorwheel(::value = @cor, size = 230)
 
             row(class = acoes) {
               container(class = amostra, background = @cor)
 
               textinput(
-                :value = cor__hex, on_change = cor_digitada,
+                ::value = @cor__hex, on_change = cor_digitada(),
                 placeholder = #rrggbb,
                 class = campo-hex,
               )
@@ -204,8 +201,8 @@ screen(title = "Glacier — Onda 8", size = "1000 720", min_size = "820 620") {
             text(class = lead, content = "stackview — o QStackedWidget")
 
             row(class = acoes) {
-              button(text = Resumo, on_click = painel:resumo)
-              button(text = Detalhe, on_click = painel:detalhe)
+              button(text = Resumo, on_click = painel("resumo"))
+              button(text = Detalhe, on_click = painel("detalhe"))
             }
 
             frame(shape = box, class = bloco) {

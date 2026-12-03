@@ -8,5 +8,5 @@
 .coluna_2 { spacing: 6; width: fill; }
 .texto { size: 13; color: #D8DEE9; }
 .nota { size: 12; color: #BF616A; }
-.botao { color: #5E81AC; width: fill; }
+.botao { background: #5E81AC; width: fill; }
 .texto_2 { size: 13; color: #A3BE8C; }

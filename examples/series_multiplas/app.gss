@@ -93,7 +93,7 @@ inline no markup.
 }
 
 .btn-fraco {
-  color: var(--faixa);
+  background: var(--faixa);
 }
 
 .grafico {

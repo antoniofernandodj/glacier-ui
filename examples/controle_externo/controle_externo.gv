@@ -5,7 +5,7 @@
 //
 // O `main.rs` deste exemplo também chama `.title(...)`/`.main_size(...)`; o que
 // está escrito aqui vence, porque é o arquivo que recarrega a quente.
-screen(title = "Controle externo", size = "1000 700", min_size = "480 360") {
+screen(title = "Controle externo", size = [1000, 700], min_size = [480, 360]) {
   resources {
     link(rel = theme, href = "examples/controle_externo/theme.json")
 
@@ -42,7 +42,7 @@ screen(title = "Controle externo", size = "1000 700", min_size = "480 360") {
       }
       /* Num botão, `color` é o fundo (o rótulo sai em `text-color`). */
       .btn {
-          color: #4C566A;
+          background: #4C566A;
           padding: 10 20;
       }
     """
@@ -73,7 +73,7 @@ screen(title = "Controle externo", size = "1000 700", min_size = "480 360") {
 
       button(
         "Reiniciar (clique humano)",
-        class = btn, on_click = reiniciar
+        class = btn, on_click = reiniciar()
       )
     }
   }

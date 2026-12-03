@@ -75,7 +75,7 @@ examples/series_multiplas_luau/app.gss — visual da tela.
 }
 
 .btn-fraco {
-  color: var(--faixa);
+  background: var(--faixa);
 }
 
 .grafico {

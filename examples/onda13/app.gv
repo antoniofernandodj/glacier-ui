@@ -1,5 +1,5 @@
 screen(
-  title = "Glacier — Onda 13 (formas)", size = "1000 760", min_size = "860 620",
+  title = "Glacier — Onda 13 (formas)", size = [1000, 760], min_size = [860, 620],
 ) {
   resources {
     link(rel = stylesheet, href = "examples/onda13/app.gss")
@@ -67,25 +67,24 @@ screen(
         }
 
         row(class = acoes) {
-          button(text = "raio +", on_click = maior)
-          button(text = "raio −", on_click = menor)
+          button(text = "raio +", on_click = maior())
+          button(text = "raio −", on_click = menor())
         }
 
         textinput(
-          :value = onda, on_change = onda,
-          placeholder = "traçado SVG (M L Q T Z)",
+          ::value = @onda, placeholder = "traçado SVG (M L Q T Z)",
         )
 
         text(class = secao, content = "QWhatsThis")
 
         row(class = acoes) {
           button(
-            text = "modo ajuda", on_click = whatsthis:toggle,
+            text = "modo ajuda", on_click = whatsthis("toggle"),
             whats_this = "Ligue e paire sobre os controles: a ajuda fica no lugar do tooltip.",
           )
 
           button(
-            text = "raio +", on_click = maior, tooltip = "tooltip normal",
+            text = "raio +", on_click = maior(), tooltip = "tooltip normal",
             whats_this = "Aumenta o raio do círculo em 8px, até 70.",
           )
         }

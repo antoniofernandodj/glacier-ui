@@ -626,16 +626,57 @@ impl ContextVar {
     }
 }
 
+/// A ação na forma de chamada do `.gv` (`alternar(["3"])`, `salvar()`) no
+/// protocolo de um componente Rust: `alternar:3`, `salvar`. Um texto vai como
+/// está; outro valor, como o JSON dele (`true`, `3`). Qualquer outra ação passa
+/// intacta. Ver [`Component::entende_chamada`].
+pub fn acao_para_rust(action: &str) -> std::borrow::Cow<'_, str> {
+    use std::borrow::Cow;
+    let Some(abre) = action.find('(') else {
+        return Cow::Borrowed(action);
+    };
+    let nome = &action[..abre];
+    if !action.ends_with(')')
+        || nome.is_empty()
+        || !nome.chars().all(|c| c.is_alphanumeric() || c == '_')
+    {
+        return Cow::Borrowed(action);
+    }
+    if abre + 2 == action.len() {
+        return Cow::Owned(nome.to_string());
+    }
+    let Ok(serde_json::Value::Array(args)) =
+        serde_json::from_str::<serde_json::Value>(&action[abre + 1..action.len() - 1])
+    else {
+        return Cow::Borrowed(action);
+    };
+    let mut out = nome.to_string();
+    for a in args {
+        out.push(':');
+        match a {
+            serde_json::Value::String(s) => out.push_str(&s),
+            outro => out.push_str(&outro.to_string()),
+        }
+    }
+    Cow::Owned(out)
+}
+
+/// [`acao_para_rust`] só quando `comp` não entende a forma de chamada.
+pub(crate) fn acao_para<'a>(comp: &dyn Component, action: &'a str) -> std::borrow::Cow<'a, str> {
+    if comp.entende_chamada() {
+        std::borrow::Cow::Borrowed(action)
+    } else {
+        acao_para_rust(action)
+    }
+}
+
 /// Acesso restrito ao estado do motor entregue ao componente durante
 /// `init`/`update`. Expõe só o necessário (ler/escrever dados e pedir
 /// navegação), evitando o conflito de borrow que existiria ao passar o
 /// `GlacierUI` inteiro.
 pub struct Context<'a> {
+    /// O contexto do motor — cada chave com o seu tipo ([`crate::ctx_types`]).
     pub(crate) data: &'a mut ContextMap,
-    /// O tipo de cada valor que um script gravou com tipo (`true`, `3`); ver
-    /// [`crate::ctx_types`]. Do motor, emprestado, quando vem de
-    /// [`Context::with_types`]; próprio e vazio no [`Context::new`].
-    pub(crate) types: crate::ctx_types::Tags<'a>,
     /// O tipo do valor que o widget que disparou esta entrada escreve (`None` =
     /// texto). Lido por [`Context::set_input`]; ver [`crate::widget::InputKind`].
     pub(crate) input_hint: Option<crate::ctx_types::Tag>,
@@ -734,24 +775,11 @@ impl<'a> Context<'a> {
     /// Cria um contexto novo espelhando `data`, com todos os acumuladores
     /// (efeitos, fetches, streams, …) vazios. Ponto único de construção para
     /// que adicionar um acumulador não force editar cada call-site.
-    #[allow(dead_code)] // só os testes unitários constroem um contexto sem o mapa do motor
+    /// O tipo de cada chave mora no próprio `data`: um `true` gravado num turno
+    /// volta como `true` no seguinte.
     pub(crate) fn new(data: &'a mut ContextMap) -> Self {
-        Self::build(data, crate::ctx_types::Tags::Proprio(Default::default()))
-    }
-
-    /// Como [`Context::new`], mas com o mapa de tipos do motor — o que faz um
-    /// `true` gravado num turno voltar como `true` no seguinte.
-    pub(crate) fn with_types(
-        data: &'a mut ContextMap,
-        types: &'a mut crate::ctx_types::TagMap,
-    ) -> Self {
-        Self::build(data, crate::ctx_types::Tags::Emprestado(types))
-    }
-
-    fn build(data: &'a mut ContextMap, types: crate::ctx_types::Tags<'a>) -> Self {
         Self {
             data,
-            types,
             input_hint: None,
             nav: None,
             effects: Vec::new(),
@@ -791,8 +819,18 @@ impl<'a> Context<'a> {
     /// lê de volta como string. Para gravar com tipo, [`Context::set_bool`] e
     /// [`Context::set_number`].
     pub fn set(&mut self, key: &str, value: impl Into<String>) {
-        self.types.map_mut().remove(key);
         self.data.insert(key.to_string(), value.into());
+    }
+
+    /// Grava um [`crate::Value`] com o tipo dele (`false` para um número sem
+    /// texto, que não é gravado).
+    pub fn set_value(&mut self, key: &str, value: impl Into<crate::Value>) -> bool {
+        self.data.insert_value(key.to_string(), value)
+    }
+
+    /// O valor de `key` com o tipo com que foi gravado.
+    pub fn get_value(&self, key: &str) -> Option<crate::Value> {
+        self.data.value(key)
     }
 
     /// A escrita do **valor de um widget** quando o app não tem handler próprio
@@ -865,38 +903,23 @@ impl<'a> Context<'a> {
     }
 
     /// Grava `texto` com a tag `tag` (`None` = string). Ponto único da escrita
-    /// tipada — a tag leva o próprio texto como snapshot (ver `ctx_types`).
+    /// tipada pelo texto canônico (ver `ctx_types`).
     pub(crate) fn set_tagged(
         &mut self,
         key: &str,
         texto: String,
         tag: Option<crate::ctx_types::Tag>,
     ) {
-        match tag {
-            Some(tag) => {
-                self.types.map_mut().insert(
-                    key.to_string(),
-                    crate::ctx_types::Tipado {
-                        tag,
-                        snapshot: texto.clone(),
-                    },
-                );
-            }
-            None => {
-                self.types.map_mut().remove(key);
-            }
-        }
-        self.data.insert(key.to_string(), texto);
+        self.data.insert_tagged(key.to_string(), texto, tag);
     }
 
-    /// A tag de `key` se ainda valer (o texto atual é o que ela gravou).
+    /// O tipo com que `key` foi gravada (`None` = texto ou ausente).
     pub(crate) fn tag_of(&self, key: &str) -> Option<crate::ctx_types::Tag> {
-        crate::ctx_types::tag_valida(self.types.map(), self.data, key)
+        self.data.tag(key)
     }
 
     /// Aplica uma [`ContextVar`] (chave + valor) ao contexto.
     pub fn set_var(&mut self, var: &ContextVar) {
-        self.types.map_mut().remove(&var.key);
         self.data.insert(var.key.clone(), var.value.clone());
     }
 
@@ -1152,6 +1175,15 @@ pub trait Component {
     /// cliques (`UiClick`).
     fn update(&mut self, action: &str, value: Option<&str>, ctx: &mut Context);
 
+    /// `true` se o `update` deste componente entende a ação **na forma de
+    /// chamada** do `.gv` com os argumentos em JSON (`salvar(["3",true])`) — o
+    /// componente Luau. Padrão `false`: o motor entrega a um componente Rust a
+    /// forma de sempre, `salvar:3:true` (ver [`acao_para_rust`]), e
+    /// `salvar()` chega como `salvar`.
+    fn entende_chamada(&self) -> bool {
+        false
+    }
+
     /// Reage ao `onSubmit` de um `Form` (veja [`crate::forms::Form`]). Ao
     /// contrário de `update` — que recebe todo o resto (cliques, `onChange`,
     /// drag-and-drop, ...) — Enter num `formControl` ou um botão de submit
@@ -1295,5 +1327,21 @@ pub trait Component {
     /// Padrão: nenhuma subscription.
     fn subscription(&self) -> iced::Subscription<crate::EngineMessage> {
         iced::Subscription::none()
+    }
+}
+
+#[cfg(test)]
+mod testes_acao_para_rust {
+    use super::acao_para_rust;
+
+    #[test]
+    fn chamada_vira_o_protocolo_do_rust() {
+        assert_eq!(acao_para_rust(r#"alternar(["3"])"#), "alternar:3");
+        assert_eq!(acao_para_rust(r#"mover(["a", 2, true])"#), "mover:a:2:true");
+        assert_eq!(acao_para_rust("salvar()"), "salvar");
+        // O que não é forma de chamada passa intacto.
+        assert_eq!(acao_para_rust("ir:painel"), "ir:painel");
+        assert_eq!(acao_para_rust("window:resize:nw"), "window:resize:nw");
+        assert_eq!(acao_para_rust("salvar"), "salvar");
     }
 }

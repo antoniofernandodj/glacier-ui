@@ -143,6 +143,8 @@ fn migracao_preserva_a_tela() {
     assert!(n >= 5, "{novo}");
     let restantes = glacier_ui::gv::formas_depreciadas(&novo).unwrap();
     assert!(restantes.is_empty(), "{restantes:?}\n{novo}");
+    // O `.gv` antigo só carrega com a válvula (0.171: forma antiga é erro).
+    glacier_ui::gv::set_formas_antigas_erro(false);
     let d = dir();
     std::fs::write(d.join("antigo.gv"), antigo).unwrap();
     std::fs::write(d.join("migrado.gv"), &novo).unwrap();

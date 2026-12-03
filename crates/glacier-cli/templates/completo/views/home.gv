@@ -17,12 +17,16 @@ component {
 
     row(class = linha_cards) {
       StatCard(rotulo = ITENS, valor = @total)
-      StatCard(rotulo = ATIVOS, valor = @ativos, destaque = 1)
+      StatCard(rotulo = ATIVOS, valor = @ativos, destaque = true)
       StatCard(rotulo = IP, valor = @ip)
     }
 
     row(class = barra) {
+      // `busy_buttons = true` no `app`: enquanto o `fetch` não volta, o botão fica
+      // desabilitado e um segundo clique não roda o handler de novo. O spinner
+      // lê o mesmo estado, que o motor publica como bool.
       button("Buscar meu IP", class = btn_primario, on_click = buscar_ip())
+      spinner(if = @__busy.buscar_ip)
 
       button(
         "Alternar o primeiro",
@@ -35,11 +39,12 @@ component {
     column(class = lista) {
       row(class = item, each = @itens as i) {
         text(class = item_nome, content = "@i.nome")
-        text(class = tag_ok, if = @i.ativo == "1", content = "ativo")
+        // `ativo` é bool no JSON: com `truthy = typed`, `if = @i.ativo` basta.
+        text(class = tag_ok, if = @i.ativo, content = "ativo")
         text(class = tag_off, else, content = "parado")
       }
     }
 
-    text(class = apagado, if = @total == "0", content = "nenhum item")
+    text(class = apagado, if = @itens is empty, content = "nenhum item")
   }
 }

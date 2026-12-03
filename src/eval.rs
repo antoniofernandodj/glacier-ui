@@ -1306,11 +1306,31 @@ fn avisar_tipo_de_prop(componente: &str, prop: &str, tipo: &str, valor: &str) {
     }
 }
 
-static COR_CSS: std::sync::atomic::AtomicBool = std::sync::atomic::AtomicBool::new(false);
+static COR_CSS: std::sync::atomic::AtomicBool = std::sync::atomic::AtomicBool::new(true);
 
-/// `app(gss_color = css)`: `background` é o fundo e `color` a cor do conteúdo em
-/// todo widget (ver a Fase 7 do `PLANO_LINGUAGEM_GV_GSS.md`). Desligado é o
-/// sentido antigo (`legacy`), em que o `color` de um `button` pinta o fundo.
+/// `true` se `scope` é o template de um componente embutido da lib (o nome com
+/// que ele é registrado). Os builtins são escritos no sentido do CSS.
+fn escopo_builtin(scope: Option<&str>) -> bool {
+    static NOMES: std::sync::OnceLock<std::collections::HashSet<String>> =
+        std::sync::OnceLock::new();
+    let Some(scope) = scope else {
+        return false;
+    };
+    NOMES
+        .get_or_init(|| {
+            crate::builtins::builtin_aliases()
+                .iter()
+                .chain(crate::builtins::builtin_components().iter())
+                .map(|c| c.name().to_string())
+                .collect()
+        })
+        .contains(scope)
+}
+
+/// A semântica de cor do CSS (Frente 8 do `TODO.md`, padrão desde a 0.171):
+/// `background` é o fundo e `color` a cor do conteúdo em todo widget.
+/// Desligada (`app(gss_color = legacy)`, depreciado) é o sentido antigo, em que
+/// o `color` de um `button` pinta o fundo.
 pub fn set_cor_css(sim: bool) {
     COR_CSS.store(sim, std::sync::atomic::Ordering::Relaxed);
 }
@@ -1448,51 +1468,21 @@ fn is_truthy(s: &str) -> bool {
 
 // ─────────────────────── os tipos do contexto ───────────────────────
 //
-// As tags vivem em `GlacierUI::context_types` (o `ctx_types`), e o avaliador só
-// chega a elas durante uma passada de avaliação do app: o `lib.rs` instala o
-// mapa no começo e solta no fim. Sem o mapa instalado — os testes unitários, um
-// `process_tpl` chamado fora de uma avaliação — toda chave é texto, como era.
+// O tipo mora na própria entrada do `ContextMap` (`ctx_types`): o avaliador o lê
+// direto do mapa que está avaliando.
 
-thread_local! {
-    static TIPOS: std::cell::RefCell<Option<crate::ctx_types::TagMap>> =
-        const { std::cell::RefCell::new(None) };
-    /// Passadas aninhadas (um `evaluate_into_cache` dentro de outro) só soltam as
-    /// tags na saída da mais externa.
-    static TIPOS_PROFUNDIDADE: std::cell::Cell<u32> = const { std::cell::Cell::new(0) };
-}
-
-/// Instala as tags do contexto global para a passada de avaliação corrente.
-/// O valor devolvido é a guarda: solta as tags quando sai de escopo.
-#[must_use = "a guarda é o que solta as tags no fim da passada"]
-pub(crate) fn instalar_tipos(tags: &crate::ctx_types::TagMap) -> TiposGuarda {
-    TIPOS.with(|t| *t.borrow_mut() = Some(tags.clone()));
-    TIPOS_PROFUNDIDADE.with(|d| d.set(d.get() + 1));
-    TiposGuarda
-}
-
-/// A guarda de [`instalar_tipos`].
-pub(crate) struct TiposGuarda;
-
-impl Drop for TiposGuarda {
-    fn drop(&mut self) {
-        TIPOS_PROFUNDIDADE.with(|d| d.set(d.get().saturating_sub(1)));
-        if TIPOS_PROFUNDIDADE.with(|d| d.get()) == 0 {
-            TIPOS.with(|t| *t.borrow_mut() = None);
-        }
-    }
-}
-
-/// O texto que o `ctx` guarda volta ao tipo que o script gravou: `Bool` é
+/// O texto que o `ctx` guarda volta ao tipo com que foi gravado: `Bool` é
 /// booleano, `Number` é número, `Json` de lista é lista. Um objeto JSON continua
-/// texto (o motor não tem um tipo de objeto), e uma tag obsoleta nunca reanima.
+/// texto (a linguagem de expressão não tem um tipo de objeto).
 fn refazer_pelo_tipo(base: &ContextMap, key: &str, texto: String) -> crate::expr::Valor {
     use crate::ctx_types::Tag;
     use crate::expr::Valor;
-    let tag = TIPOS.with(|t| {
-        t.borrow()
-            .as_ref()
-            .and_then(|m| crate::ctx_types::tag_valida(m, base, key))
-    });
+    // A tag só vale para o texto que está no mapa: um `texto` que veio de outro
+    // lugar (um caminho dentro de um JSON) é texto.
+    let tag = base
+        .get(key)
+        .filter(|t| **t == texto)
+        .and_then(|_| base.tag(key));
     match tag {
         Some(Tag::Bool) => Valor::Bool(texto.trim() == "true"),
         Some(Tag::Number) => {
@@ -1688,6 +1678,9 @@ impl<'a> StyleContext<'a> {
             }
             if el.hover {
                 h = mix(h, 0x48);
+            }
+            if el.active {
+                h = mix(h, 0x41);
             }
             h = mix(h, 0x2f);
         }
@@ -3288,6 +3281,7 @@ fn eval_owned(
         .has_complex_rules
         .then(|| pendente.unwrap_or_default());
     let mut hover_key: Option<String> = None;
+    let mut active_key: Option<String> = None;
     let (style, state_styles): (StyleRule, StateStyles) = {
         let mut base = underlay.cloned().unwrap_or_default();
         let mut states = underlay_states.cloned().unwrap_or_default();
@@ -3313,12 +3307,26 @@ fn eval_owned(
             // `:hover` num ancestral: este nó é um dos que o `.gss` pergunta se
             // está sob o ponteiro. A resposta mora no contexto (o desenho a grava
             // ao entrar e sair) e é lida aqui — então reavaliar recolore os filhos.
-            if !styles.hover_ancestral.is_empty()
-                && styles.hover_ancestral.iter().any(|c| c.matches(el))
-            {
-                let chave = format!("__hover.{:x}", mix(context.path, node.node_id));
-                el.hover = context.get(&chave).as_deref() == Some("true");
-                hover_key = Some(chave);
+            // `:active` num ancestral segue o mesmo caminho, com a sua chave.
+            if !styles.hover_ancestral.is_empty() {
+                let (mut quer_hover, mut quer_active) = (false, false);
+                for c in &styles.hover_ancestral {
+                    if (c.hover || c.active) && c.casa_identidade(el) {
+                        quer_hover |= c.hover;
+                        quer_active |= c.active;
+                    }
+                }
+                let inst = mix(context.path, node.node_id);
+                if quer_hover {
+                    let chave = format!("__hover.{inst:x}");
+                    el.hover = context.get(&chave).as_deref() == Some("true");
+                    hover_key = Some(chave);
+                }
+                if quer_active {
+                    let chave = format!("__active.{inst:x}");
+                    el.active = context.get(&chave).as_deref() == Some("true");
+                    active_key = Some(chave);
+                }
             }
         }
         let needs_lookup =
@@ -3367,7 +3375,9 @@ fn eval_owned(
     // `.gss`): `button`, `select`, `comboedit` e `menu`. Para eles a regra é
     // traduzida aqui para o formato interno — o fundo da classe vira o `color`
     // do widget, a cor da classe vira o rótulo —, e o resto do motor segue igual.
-    let css_proprio = cor_css()
+    // Os builtins da lib são escritos no sentido do CSS: dentro de um deles a
+    // regra vale mesmo num app que ainda pede `gss_color = legacy`.
+    let css_proprio = (cor_css() || escopo_builtin(scope))
         && matches!(
             node.kind,
             NodeType::Button { .. }
@@ -4837,6 +4847,7 @@ fn eval_owned(
             drag_reorder_key: node.drag_reorder_key().map(str::to_string),
             item_key: node.item_key().map(str::to_string),
             hover_key: hover_key.clone(),
+            active_key: active_key.clone(),
         }),
         form: crate::parser::caixa(crate::parser::FormBits {
             form_control: node.form_control().map(|s| process_tpl(s, context)),
@@ -5175,7 +5186,14 @@ mod tests {
             ancestors: Default::default(),
             pending_root: Default::default(),
         };
-        evaluate_node(&parse(xml), &HashMap::default(), templates, &styles, None).unwrap()
+        evaluate_node(
+            &parse(xml),
+            &crate::ContextMap::default(),
+            templates,
+            &styles,
+            None,
+        )
+        .unwrap()
     }
 
     /// Frente 5: `.cartao:hover .titulo` — o cartão tem o ponteiro rastreado, e o
@@ -5205,7 +5223,14 @@ mod tests {
             d.contains("ff0000").then_some(())
         };
 
-        let fora = evaluate_node(&xml, &HashMap::default(), &templates, &styles(), None).unwrap();
+        let fora = evaluate_node(
+            &xml,
+            &crate::ContextMap::default(),
+            &templates,
+            &styles(),
+            None,
+        )
+        .unwrap();
         let chave = fora.hover_key().expect("o cartão é rastreado").to_string();
         assert!(
             fora.children[0].hover_key().is_none(),
@@ -5213,10 +5238,56 @@ mod tests {
         );
         assert_eq!(cor(&fora), None);
 
-        let mut ctx: ContextMap = HashMap::default();
+        let mut ctx: ContextMap = crate::ContextMap::default();
         ctx.insert(chave, "true".into());
         let dentro = evaluate_node(&xml, &ctx, &templates, &styles(), None).unwrap();
         assert!(cor(&dentro).is_some(), "{:?}", dentro.children[0]);
+    }
+
+    /// `.cartao:active .titulo` — o cartão tem o botão rastreado (só ele, e só o
+    /// `:active`: sem `:hover` no `.gss`, nada de `__hover`).
+    #[test]
+    fn active_em_ancestral_recolore_o_descendente() {
+        let global = vec![StyleSheet::parse(".cartao:active .titulo { color: #ff0000; }").unwrap()];
+        let by_component: HashMap<String, Vec<StyleSheet>> = HashMap::default();
+        let styles = || StyleContext {
+            global: &global,
+            by_component: &by_component,
+            viewport: None,
+            has_tag_rules: false,
+            has_complex_rules: true,
+            has_structural: false,
+            hover_ancestral: global.iter().flat_map(|s| s.compostos_de_hover()).collect(),
+            posicao: Default::default(),
+            posicao_fixa: Default::default(),
+            ancestors: Default::default(),
+            pending_root: Default::default(),
+        };
+        let xml = parse(r#"<column class="cartao"><text class="titulo" content="t"/></column>"#);
+        let templates = HashMap::default();
+        let cor = |n: &UiNode| format!("{:?}", n.children[0]).contains("ff0000");
+
+        let solto = evaluate_node(
+            &xml,
+            &crate::ContextMap::default(),
+            &templates,
+            &styles(),
+            None,
+        )
+        .unwrap();
+        assert!(solto.hover_key().is_none(), "só `:active` no .gss");
+        let chave = solto
+            .active_key()
+            .expect("o cartão é rastreado")
+            .to_string();
+        assert!(chave.starts_with("__active."), "{chave}");
+        assert!(solto.children[0].active_key().is_none());
+        assert!(!cor(&solto));
+
+        let mut ctx: ContextMap = crate::ContextMap::default();
+        ctx.insert(chave, "true".into());
+        let apertado = evaluate_node(&xml, &ctx, &templates, &styles(), None).unwrap();
+        assert!(cor(&apertado), "{:?}", apertado.children[0]);
     }
 
     /// Avalia `node` contra `ctx`, sem stylesheet nenhum.
@@ -5421,7 +5492,7 @@ mod tests {
             ancestors: Default::default(),
             pending_root: Default::default(),
         };
-        let mut ctx: ContextMap = HashMap::default();
+        let mut ctx: ContextMap = crate::ContextMap::default();
         ctx.insert("itens".to_string(), r#"["a","b"]"#.to_string());
         ctx.insert("modo".to_string(), "claro".to_string());
         let mut cache = EvalCache::default();
@@ -5459,7 +5530,7 @@ mod tests {
     /// é interpolada aqui, com o mesmo teste de verdade do `if`.
     #[test]
     fn hidden_e_disabled_resolvem_placeholder_do_contexto() {
-        let mut ctx = HashMap::default();
+        let mut ctx = crate::ContextMap::default();
         ctx.insert("oculto".to_string(), "true".to_string());
         ctx.insert("travado".to_string(), "false".to_string());
 
@@ -5485,7 +5556,7 @@ mod tests {
     /// e uma chave ausente resolve para vazio, que não é verdade.
     #[test]
     fn hidden_literal_e_chave_ausente_seguem_valendo() {
-        let ctx = HashMap::default();
+        let ctx = crate::ContextMap::default();
         let node = parse(r#"<button text="x" hidden="true" />"#);
         let out = eval_ctx(&node, &ctx);
         assert_eq!(out.hidden, Some(true));

@@ -7,7 +7,7 @@ widget; `{var}` interpola o contexto; `script` carrega o comportamento em Luau;
 ## Estrutura
 
 ```gv
-screen(title = "Olá", size = "480 320") {
+screen(title = "Olá", size = [480, 320]) {
   resources {
     style """
       .tela { padding: 24; spacing: 16; align_x: center; }
@@ -20,8 +20,8 @@ screen(title = "Olá", size = "480 320") {
     """
   }
   column(class = tela) {
-    text("Olá {nome|visitante}", class = titulo)
-    button("Clique", on_click = fazer_algo)
+    text("Olá {@nome ?? 'visitante'}", class = titulo)
+    button("Clique", on_click = fazer_algo())
   }
 }
 ```
@@ -67,11 +67,11 @@ expr := cond ? a : b            (sem o ": b", falso dá "")
 - Texto entre aspas interpola `@chave` também dentro da expressão: `@atual == "@alvo"` compara com o valor de `alvo`. `@@` é o `@` literal. `in` aceita lista literal, array JSON da chave ou texto separado por vírgula/espaço.
 
 ```gv
-button("Salvar", if = @sujo && !@ocupado, on_click = salvar)
+button("Salvar", if = @sujo && !@ocupado, on_click = salvar())
 text("{@total > 9 ? '9+' : @total}", if = @total > 0)
 text("nenhum item", if = @itens is empty)
-button("Rede", class:aba--ativa = @aba == "rede", on_click = ir("rede"))
-svg(src = @maximizada ? "restaurar.svg" : "maximizar.svg")
+button("Rede", :class.aba--ativa = @aba == "rede", on_click = ir("rede"))
+svg(:src = @maximizada ? "restaurar.svg" : "maximizar.svg")
 ```
 
 ### Condicional e laço — duas formas, uma semântica
@@ -91,7 +91,7 @@ svg(src = @maximizada ? "restaurar.svg" : "maximizar.svg")
 `class:nome = expr` acrescenta a classe `nome` quando a expressão é verdadeira; convive com o `class =` fixo:
 
 ```gv
-button(class = nav_item, class:nav_item--active = @view in @alvo, on_click = @acao)
+button(class = nav_item, :class.nav_item--active = @view in @alvo, on_click = @acao)
 ```
 
 ### Ações com argumentos
@@ -308,9 +308,9 @@ reveal(open = @mostrar, duration = 180) {
 Cursor arrastável numa faixa — o `QSlider`. Como o `textinput`, **não grava a chave sozinho**: dispara `on_change` com o valor novo e quem grava é o app.
 
 ```gv
-slider(:value = volume, min = 0, max = 100, on_change = ajustar, width = 320)
-slider(:value = brilho, min = 0, max = 1, step = 0.05, on_change = mudar)
-slider(:value = graves, min = -10, max = 10, default = 0, on_change = eq)
+slider(::value = @volume, min = 0, max = 100, on_change = ajustar(), width = 320)
+slider(::value = @brilho, min = 0, max = 1, step = 0.05, on_change = mudar())
+slider(::value = @graves, min = -10, max = 10, default = 0, on_change = eq())
 ```
 
 | prop | default | o que faz |
@@ -330,8 +330,8 @@ slider(:value = graves, min = -10, max = 10, default = 0, on_change = eq)
 Uma opção de um grupo mutuamente exclusivo — o `QRadioButton`. O grupo **é a chave**, não um nó pai: `group` é o **nome** da chave (como o `checked` do `checkbox`), e a opção fica marcada quando o valor guardado ali é igual ao `value` dela.
 
 ```gv
-radio(label = Grátis, value = free, :group = plano, on_change = escolher)
-radio(label = Pro, value = pro, :group = plano, on_change = escolher)
+radio(label = Grátis, value = free, ::group = @plano, on_change = escolher())
+radio(label = Pro, value = pro, ::group = @plano, on_change = escolher())
 ```
 
 | prop | o que faz |
@@ -349,9 +349,9 @@ Os três campos de data/hora do Qt (`QDateEdit`, `QTimeEdit`, `QDateTimeEdit`) �
 Edição por **seções**: clique numa (ano, mês, dia, hora, minuto, segundo) e ela ganha o realce da paleta; as setas ▴▾ passam a mexer **naquela** seção. Um controle cobre o valor inteiro — não há prop de passo.
 
 ```gv
-dateedit(value = nascimento, format = br)
-timeedit(:value = alarme, seconds = true)
-datetimeedit(value = agendado, on_change = validar)
+dateedit(::value = @nascimento, format = br)
+timeedit(::value = @alarme, seconds = true)
+datetimeedit(::value = @agendado, on_change = validar())
 ```
 
 | tag | seções | o que grava na chave |
@@ -379,8 +379,8 @@ datetimeedit(value = agendado, on_change = validar)
 A **grade** do Qt (`QCalendarWidget`) — e, pelas mesmas linhas de render, o seletor de mês/ano e o de intervalo. **Uma primitiva só**; a tag decide o que um clique grava.
 
 ```gv
-calendar(:value = entrada, today = @hoje)
-calendar(:value = entrada, on_change = validar_entrada, min = @hoje)
+calendar(::value = @entrada, today = @hoje)
+calendar(::value = @entrada, on_change = validar_entrada(), min = @hoje)
 monthyearpicker(value = competencia)
 daterangepicker(start = entrada, end = saida, months = 2, today = @hoje)
 ```
@@ -413,8 +413,8 @@ daterangepicker(start = entrada, end = saida, months = 2, today = @hoje)
 `QLineEdit` com `setInputMask`: guarda o valor **cru** na chave e exibe mascarado — a mesma separação valor/exibição do `dateedit`.
 
 ```gv
-maskedinput(:value = cpf, mask = cpf)
-maskedinput(:value = placa, mask = "AAA#*##")
+maskedinput(::value = @cpf, mask = cpf)
+maskedinput(::value = @placa, mask = "AAA#*##")
 ```
 
 | símbolo | aceita |
@@ -439,8 +439,8 @@ Qualquer outro caractere é **literal**. Presets: `cpf`, `cnpj`, `telefone`/`pho
 `« ‹ 1 … 4 [5] 6 … 20 › »`. A janela de números anda com a página e gruda nas pontas; as setas ficam **inertes** no limite.
 
 ```gv
-pagination(:value = pagina, total = @total_paginas)
-pagination(:value = pagina, total = @total_paginas, window = 3, ends = false, on_change = repaginar)
+pagination(::value = @pagina, total = @total_paginas)
+pagination(::value = @pagina, total = @total_paginas, window = 3, ends = false, on_change = repaginar())
 ```
 
 | prop | default | o que faz |
@@ -457,9 +457,9 @@ O widget conta **páginas**, não itens: recortar a lista é do app, porque só 
 A nota por estrelas, com pré-visualização ao passar o mouse.
 
 ```gv
-rating(:value = nota)
-rating(:value = nota, max = 10, size = 15, color = #F9E2AF)
-rating(:value = media, read_only = true)
+rating(::value = @nota)
+rating(::value = @nota, max = 10, size = 15, color = #F9E2AF)
+rating(::value = @media, read_only = true)
 ```
 
 | prop | default | o que faz |
@@ -478,7 +478,7 @@ Clicar na estrela já marcada **zera** a nota.
 O painel que **flutua sobre a tela**, ancorado a um gatilho — ou, no `popup`, centrado na janela. **Uma primitiva só**; a tag decide se há âncora.
 
 ```gv
-popover(:value = menu_usuario, placement = bottom, align = end) {
+popover(::value = @menu_usuario, placement = bottom, align = end) {
   button(slot = anchor, text = "Antônio ▾")
   column("…", class = painel)
 }
@@ -508,8 +508,8 @@ popup(value = atalhos) {
 O campo que **filtra enquanto se digita** (`QCompleter`), com a lista num painel ancorado.
 
 ```gv
-autocomplete(:value = cidade, :items = cidades, placeholder = "Cidade…")
-autocomplete(:value = servico, :items = servicos, on_select = escolher_servico)
+autocomplete(::value = @cidade, ::items = @cidades, placeholder = "Cidade…")
+autocomplete(::value = @servico, ::items = @servicos, on_select = escolher_servico())
 ```
 
 | prop | default | o que faz |
@@ -559,7 +559,7 @@ Props: `spacing`, `row_spacing` (sem ele, o `spacing`), `align_y`. Não passa pe
 A tabela (`QTableView`/`QHeaderView`). **Uma primitiva só**: o cabeçalho é a tabela **sem o corpo**, para quem monta as linhas à mão.
 
 ```gv
-tableview(:items = linhas, :columns = colunas, :value = escolhida, :sort = ordem, :widths = larguras, height = 320, width = fill)
+tableview(::items = @linhas, ::columns = @colunas, ::value = @escolhida, ::sort = @ordem, ::widths = @larguras, height = 320, width = fill)
 tableheader(columns = colunas, sort = ordem, width = fill)
 ```
 
@@ -584,14 +584,14 @@ tableheader(columns = colunas, sort = ordem, width = fill)
 No lugar do `columns`, as colunas podem ser filhas da tabela — e aí cada uma pode ter **corpo**, o modelo da célula, avaliado uma vez por linha com a linha em `@var.<campo>`. Qualquer nó serve: badge, botão, componente.
 
 ```gv
-tableview(:items = containers, :sort = ordem, var = c, row_key = id,
+tableview(::items = @containers, ::sort = @ordem, var = c, row_key = id,
           header_class = "thead th", row_class = "trow td", height = fill) {
   tablecolumn(key = name, label = NOME, class = col_nome) {
     text(class = td_key, content = "@c.name")
   }
   tablecolumn(key = image, label = IMAGEM, width = fill)   // sem corpo: o texto do campo
   tablecolumn(label = "AÇÃO", width = 120) {
-    button(on_click = remover:@c.id, text = Remover)
+    button(on_click = remover(@c.id), text = Remover)
   }
 }
 ```
@@ -619,7 +619,7 @@ tableview(:items = containers, :sort = ordem, var = c, row_key = id,
 A árvore (`QTreeView`), com nós que abrem e fecham.
 
 ```gv
-treeview(:items = arvore, :value = no, :open = abertos, indent = 18, height = 280)
+treeview(::items = @arvore, ::value = @no, ::open = @abertos, indent = 18, height = 280)
 ```
 
 | prop | default | o que faz |
@@ -638,7 +638,7 @@ treeview(:items = arvore, :value = no, :open = abertos, indent = 18, height = 28
 A navegação Miller do Finder: uma lista por nível.
 
 ```gv
-columnview(:items = arvore, :value = caminho, column_width = 190, height = 240)
+columnview(::items = @arvore, ::value = @caminho, column_width = 190, height = 240)
 ```
 
 Props: `items` (a mesma árvore do `treeview`), `value` (o caminho escolhido), `column_width` (default `180`), `on_select`.
@@ -649,7 +649,7 @@ A trilha **inteira** fica acesa até a folha, não só a ponta — é metade do 
 O knob rotativo (`QDial`). Arrasta o anel, clica num ponto dele ou rola a roda — e o valor vai para a chave que o markup nomeia, como num `slider`.
 
 ```gv
-dial(:value = volume, min = 0, max = 11, step = 1, notches = 11, show_value = true)
+dial(::value = @volume, min = 0, max = 11, step = 1, notches = 11, show_value = true)
 ```
 
 | prop | default | o que faz |
@@ -668,7 +668,7 @@ dial(:value = volume, min = 0, max = 11, step = 1, notches = 11, show_value = tr
 O medidor de arco. **Apresentacional**: não escreve nada e não recebe clique — por isso `value` aceita também um número escrito à mão.
 
 ```gv
-gauge(:value = cpu, max = 100, unit = "%", label = CPU, needle = true, bands = "[{\"to\":60,\"color\":\"#A6E3A1\"},{\"to\":85,\"color\":\"#F9E2AF\"},{\"to\":100,\"color\":\"#F38BA8\"}]")
+gauge(::value = @cpu, max = 100, unit = "%", label = CPU, needle = true, bands = "[{\"to\":60,\"color\":\"#A6E3A1\"},{\"to\":85,\"color\":\"#F9E2AF\"},{\"to\":100,\"color\":\"#F38BA8\"}]")
 ```
 
 | prop | default | o que faz |
@@ -686,8 +686,8 @@ gauge(:value = cpu, max = 100, unit = "%", label = CPU, needle = true, bands = "
 Dígitos de sete segmentos (`QLCDNumber`). O valor é lido como **texto** e só vira número formatado quando parseia como tal — é o que deixa um `12:34` de relógio passar inteiro.
 
 ```gv
-lcdnumber(:value = relogio, size = 52)
-lcdnumber(:value = volume, digits = 3, pad = true, color = #F9E2AF)
+lcdnumber(::value = @relogio, size = 52)
+lcdnumber(::value = @volume, digits = 3, pad = true, color = #F9E2AF)
 ```
 
 Props: `value`, `digits` (o `setDigitCount`; `0` = o que vier), `size` (altura do dígito, default `44`), `color`, `decimals`, `pad` (enche com `0` em vez de espaço), `ghost` (default `true`: desenha os segmentos apagados num tom fraco).
@@ -704,10 +704,10 @@ Os gráficos. `items` é a convenção de sempre — o **nome** de uma chave com
 
 ```gv
 sparkline(items = latencia, width = 180, height = 30)
-linechart(:items = vendas, min = 0, area = true, points = true)
-barchart(:items = vendas, colorful = true)
-piechart(:items = fatias, size = 190, percentages = true)
-donut(:items = fatias, size = 190, colors = "#89B4FA,#A6E3A1")
+linechart(::items = @vendas, min = 0, area = true, points = true)
+barchart(::items = @vendas, colorful = true)
+piechart(::items = @fatias, size = 190, percentages = true)
+donut(::items = @fatias, size = 190, colors = "#89B4FA,#A6E3A1")
 ```
 
 | prop | vale para | o que faz |
@@ -734,7 +734,7 @@ donut(:items = fatias, size = 190, colors = "#89B4FA,#A6E3A1")
 ```
 
 ```gv
-linechart(:series = carga, min = 0, grid = true)
+linechart(::series = @carga, min = 0, grid = true)
 ```
 
 ### `space` (`spacer`)
@@ -767,13 +767,13 @@ Agrupa `form_control`s. Renderiza como uma `column` (aceita `spacing`,
 qualquer campo ao envio (e avança o foco para o próximo, Tab-like).
 
 ```gv
-form(name = cadastro, on_submit = salvar, on_validation_error = apontar) {
+form(name = cadastro, on_submit = salvar(), on_validation_error = apontar()) {
   input(form_control = nome, rules = "required|minlen:3", msg = "informe o nome")
   maskedinput(form_control = cpf, rules = "required|digits:11", mask = cpf)
-  spinbox(form_control = idade, :value = idade, rules = "gte:18", min = 14, max = 90)
-  select(form_control = uf, :options = ufs, rules = required)
+  spinbox(form_control = idade, ::value = @idade, rules = "gte:18", min = 14, max = 90)
+  select(form_control = uf, ::options = @ufs, rules = required)
   checkbox(form_control = aceite, rules = accepted, label = "Aceito os termos")
-  button(type = reset, text = Limpar, on_click = limpar)
+  button(type = reset, text = Limpar, on_click = limpar())
   button(type = submit, text = Salvar)
 }
 ```
@@ -830,16 +830,16 @@ A faixa de menus da janela, ancorada onde o markup a escreveu. Filhos: `menu`.
 row(class = barra) {
   menubar {
     menu(label = Arquivo) {
-      menuitem(label = Novo, on_click = novo)
-      menuitem(label = Abrir, on_click = abrir)
+      menuitem(label = Novo, on_click = novo())
+      menuitem(label = Abrir, on_click = abrir())
       menu(label = Recentes) {
-        menuitem(label = "projeto-a.gv", on_click = "abrir_recente:a")
+        menuitem(label = "projeto-a.gv", on_click = abrir_recente("a"))
       }
       menuseparator
-      menuitem(label = Sair, on_click = sair)
+      menuitem(label = Sair, on_click = sair())
     }
     menu(label = Editar) {
-      menuitem(label = Copiar, on_click = copiar)
+      menuitem(label = Copiar, on_click = copiar())
     }
   }
 }
@@ -875,7 +875,7 @@ ctx.menu_dinamico = [[
 ```
 
 ```gv
-menu(label = Dinâmico, :items = menu_dinamico)
+menu(label = Dinâmico, ::items = @menu_dinamico)
 ```
 
 ### `menuitem`
@@ -910,9 +910,9 @@ contextmenu {
   container(class = cartao) {
     text("Clique com o botão direito aqui")
   }
-  menuitem(label = Renomear, on_click = renomear)
+  menuitem(label = Renomear, on_click = renomear())
   menuseparator
-  menuitem(label = Excluir, on_click = excluir)
+  menuitem(label = Excluir, on_click = excluir())
 }
 ```
 
@@ -959,7 +959,7 @@ container {
 card(title = Servidor) {
   text(content = "uptime 31 dias")
   template(slot = footer) {
-    button(text = Reiniciar, on_click = reiniciar)
+    button(text = Reiniciar, on_click = reiniciar())
   }
 }
 ```
@@ -1007,12 +1007,12 @@ A mesma casca do `screen` para um `.gv` que é pedaço de tela (importado por ou
 Dentro do cabeçalho, agrupa o que a tela precisa e não aparece: `style`, `script`, `link`, `import` e `component(name = "…")`. O que estiver fora dele (ainda dentro do cabeçalho) é o layout. É opcional — com uma ou duas declarações, elas podem ficar soltas dentro do cabeçalho.
 
 ### `app` — a raiz de um app com telas
-É a **raiz do arquivo** (a única tag no topo) e descreve o aplicativo; as telas são filhas dele. Atributos: `id` (obrigatório), `single_instance`, `remember_geometry`, `antialiasing` (booleanos), `toast_period` e `reload_period` (ms), `font` (a família padrão), `mono_font` (a família do `font: mono` do `.gss`), `busy_buttons` (o [botão ocupado automático](#botão-ocupado-automático)) e `busy_release = toast`, `truthy = typed` (a regra de verdade dos tipos), `imports = local` (o `as` de um import vale só no arquivo que importou; global só com `link(…, global = true)` no `resources` do app), `gss_strict` (propriedade desconhecida no `.gss` vira erro), `gss_color` (`legacy`, o padrão, ou `css`: `color` é sempre a cor do conteúdo), `application_id` (Linux) e os da **janela principal** — `size`, `min_size`, `max_size`, `fixed_size`, `resizable`, `decorations`, `icon`. O `id` dá nome ao diretório de dados (`$XDG_DATA_HOME/<id>`, `%APPDATA%\<id>`, `~/Library/Application Support/<id>`), onde a geometria lembrada e o `storage` gravam e que o markup lê como `{__data_dir}`, e é a chave da instância única. Por isso só aceita letras, dígitos, `-`, `_` e `.`. Filhos: um `resources` (declarações **globais**: `link` de tema/`.gss`/dados, `component(name)`, `import`, `dialog`, `font(src, family)` — uma fonte embutida — e a `tray`) e as `screen`. `app` e `tray` **só existem na raiz**: dentro do `resources` de uma tela são erro de parse. É lido antes do boot, e o builder Rust (`.single_instance(…)`, `.storage_dir(…)`) vence o markup onde é usado.
+É a **raiz do arquivo** (a única tag no topo) e descreve o aplicativo; as telas são filhas dele. Atributos: `id` (obrigatório), `single_instance`, `remember_geometry`, `antialiasing` (booleanos), `toast_period` e `reload_period` (ms), `font` (a família padrão), `mono_font` (a família do `font: mono` do `.gss`), `busy_buttons` (o [botão ocupado automático](#botão-ocupado-automático)) e `busy_release = toast`, `truthy = typed` (a regra de verdade dos tipos), `imports = local` (o `as` de um import vale só no arquivo que importou; global só com `link(…, global = true)` no `resources` do app), `gss_strict` (propriedade desconhecida no `.gss` vira erro), `gss_color` (`css`, o padrão desde a 0.171: `color` é sempre a cor do conteúdo; ou `legacy`, depreciado: o `color` de um `button` é o fundo), `application_id` (Linux) e os da **janela principal** — `size`, `min_size`, `max_size`, `fixed_size`, `resizable`, `decorations`, `icon`. O `id` dá nome ao diretório de dados (`$XDG_DATA_HOME/<id>`, `%APPDATA%\<id>`, `~/Library/Application Support/<id>`), onde a geometria lembrada e o `storage` gravam e que o markup lê como `{__data_dir}`, e é a chave da instância única. Por isso só aceita letras, dígitos, `-`, `_` e `.`. Filhos: um `resources` (declarações **globais**: `link` de tema/`.gss`/dados, `component(name)`, `import`, `dialog`, `font(src, family)` — uma fonte embutida — e a `tray`) e as `screen`. `app` e `tray` **só existem na raiz**: dentro do `resources` de uma tela são erro de parse. É lido antes do boot, e o builder Rust (`.single_instance(…)`, `.storage_dir(…)`) vence o markup onde é usado.
 
 Cada `screen(name = "…")` filha leva `name` (o de `navigate_to`/`open_window`), `initial` (no máximo uma; sem nenhuma vale a primeira), `title` e `src`. Inline (corpo escrito ali), por arquivo (`src="views/ajustes.gv"`, raiz `screen`/`component` de sempre) ou **sem corpo e sem `src`** — servida por um `impl Component` que o `.main` do `main.rs` registra com esse nome. `size`/`icon`/… numa `screen` sob o `app` são erro: a janela é do app, e o tamanho de uma filha vai em `open_window("tela", { size = "420 300" })`. Os nomes de componente são do app inteiro (repetir um é erro).
 
 ```gv
-app(id = meu_app, single_instance = true, remember_geometry = true, size = "980 640") {
+app(id = meu_app, single_instance = true, remember_geometry = true, size = [980, 640]) {
   resources {
     link(rel = stylesheet, href = "views/app.gss")
     tray("…", icon = "views/assets/icone.png")
@@ -1028,7 +1028,7 @@ O ícone de bandeja, no `resources` do `app` raiz. Atributos: `icon` (obrigatór
 ```gv
 tray(icon = "views/assets/icone.png", tooltip = "Meu App") {
   item(label = Abrir, on_click = "tray:open")
-  check(label = Avisos, :checked = "{avisos}", on_click = alternar_avisos)
+  check(label = Avisos, :checked = "{avisos}", on_click = alternar_avisos())
   separator
   item(label = Sair, on_click = "tray:quit")
 }
@@ -1119,7 +1119,7 @@ tray(icon = "views/assets/icone.png", tooltip = "Meu App") {
   item(label = Abrir, on_click = "tray:open")
   check(label = Notificações, :checked = "{__notifications}", on_click = "notifications:toggle")
   separator
-  item(label = Sincronizar, on_click = sincronizar)
+  item(label = Sincronizar, on_click = sincronizar())
   // vai ao script da principal
   item(label = Sair, on_click = "tray:quit")
 }
@@ -1201,7 +1201,7 @@ Onde há um par base/refinamento (`item_class` + `selected_class`, `tab_class` +
 prop: `class` no uso já a alcança.
 
 ```gv
-listview(:items = servicos, :value = qual, selected = @qual, item_class = linha, selected_class = linha_ativa)
+listview(::items = @servicos, ::value = @qual, selected = @qual, item_class = linha, selected_class = linha_ativa)
 ```
 
 ### `badge`
@@ -1211,9 +1211,9 @@ Rótulo/etiqueta ("pílula") embutido. Props: `badge_text` (`badge`), `badge_bg`
 Campo numérico com os degraus de somar/subtrair — o `QSpinBox` do Qt. Clicar soma ou subtrai `step`, saturando em `min`/`max`; a aritmética roda no widget, em Rust, **sem código do lado do app**.
 
 ```gv
-spinbox(:value = quantidade, min = 1, max = 99)
-spinbox(:value = preco, min = 0, max = 10, step = 0.25, width = 90)
-spinbox(:value = zoom, min = 25, max = 400, step = 25, layout = inline)
+spinbox(::value = @quantidade, min = 1, max = 99)
+spinbox(::value = @preco, min = 0, max = 10, step = 0.25, width = 90)
+spinbox(::value = @zoom, min = 25, max = 400, step = 25, layout = inline)
 ```
 
 | prop | default | o que faz |
@@ -1265,8 +1265,8 @@ avatar(initials = AF, bg = #89B4FA, fg = #11111B)
 Um grupo de opções exclusivas montado de uma coleção do contexto — o `QButtonGroup`. Ao contrário da primitiva `radio`, ele **grava a chave sozinho**: nenhum handler no app.
 
 ```gv
-radiogroup(:value = plano, :items = planos)
-radiogroup(:value = plano, :items = planos, layout = row)
+radiogroup(::value = @plano, ::items = @planos)
+radiogroup(::value = @plano, ::items = @planos, layout = row)
 ```
 
 | prop | default | o que faz |
@@ -1289,8 +1289,8 @@ Moldura com título — o `QGroupBox`.
 
 ```gv
 groupbox(title = Rede) {
-  checkbox(label = "Usar proxy", :checked = usar_proxy)
-  button(text = Salvar, on_click = salvar)
+  checkbox(label = "Usar proxy", ::checked = @usar_proxy)
+  button(text = Salvar, on_click = salvar())
 }
 ```
 
@@ -1336,7 +1336,7 @@ card(title = Servidor, subtitle = produção, width = 250) {
 card(title = Servidor) {
   text(content = "uptime 31 dias")
   template(slot = footer) {
-    button(text = Reiniciar, on_click = reiniciar)
+    button(text = Reiniciar, on_click = reiniciar())
   }
 }
 ```
@@ -1346,9 +1346,9 @@ A faixa de ações e o botão-ícone dela — o `QToolBar` e o `QToolButton`.
 
 ```gv
 toolbar {
-  toolbutton(icon = "📄", text = Novo, layout = beside, tooltip = Novo, on_click = novo)
+  toolbutton(icon = "📄", text = Novo, layout = beside, tooltip = Novo, on_click = novo())
   rule(direction = vertical)
-  toolbutton(icon = "🗑", tooltip = Excluir, on_click = excluir)
+  toolbutton(icon = "🗑", tooltip = Excluir, on_click = excluir())
 }
 ```
 
@@ -1378,8 +1378,8 @@ Props: `message`, `padding` (`4 10`), `spacing` (`10`), `size` (`12`), `divider`
 `QListWidget`: a lista rolável cujo item escolhido mora numa chave — o `tabbar` na vertical, com scroll.
 
 ```gv
-listview(:items = servicos, :value = servico, selected = @servico, height = 240)
-listview(:items = servicos, :value = marcados, selected = @marcados, mode = multi)
+listview(::items = @servicos, ::value = @servico, selected = @servico, height = 240)
+listview(::items = @servicos, ::value = @marcados, selected = @marcados, mode = multi)
 ```
 
 | `mode` | a chave guarda | o destaque testa |
@@ -1397,7 +1397,7 @@ Os dois modos do mesmo widget: o accordion guarda um **conjunto** de seções ab
 ```gv
 accordion {
   accordionitem(title = Rede, value = abertas, open = @abertas, id = rede) {
-    input(:value = host)
+    input(::value = @host)
   }
   accordionitem("…", title = Disco, value = abertas, open = @abertas, id = disco)
 }
@@ -1416,8 +1416,8 @@ Props do item: `title`, `sub` (segunda linha, opcional), `value` (**nome** da ch
 `QDialogButtonBox`: a fileira de botões de um formulário, com **papéis** e a ordem decidida pela plataforma.
 
 ```gv
-buttonbox(accept = Salvar, on_accept = salvar, reject = Cancelar, on_reject = cancelar, destructive = Excluir, on_destructive = excluir) {
-  button(text = Ajuda, on_click = ajuda, padding = "8 16")
+buttonbox(accept = Salvar, on_accept = salvar(), reject = Cancelar, on_reject = cancelar(), destructive = Excluir, on_destructive = excluir()) {
+  button(text = Ajuda, on_click = ajuda(), padding = "8 16")
 }
 ```
 
@@ -1435,7 +1435,7 @@ buttonbox(accept = Salvar, on_accept = salvar, reject = Cancelar, on_reject = ca
 A fileira de abas — o `QTabBar`. Só a **barra**; para a barra **mais a página**, ver o `tabs` logo abaixo.
 
 ```gv
-tabbar(:value = aba, active = @aba, :items = abas)
+tabbar(::value = @aba, active = @aba, ::items = @abas)
 if @aba == "geral" { … }
 ```
 
@@ -1452,7 +1452,7 @@ if @aba == "geral" { … }
 O `QTabWidget` inteiro: a barra **mais** a página. `addTab(widget, "Geral")` do Qt é um `template(slot = geral)`.
 
 ```gv
-tabs(:value = aba, active = @aba, :items = abas) {
+tabs(::value = @aba, active = @aba, ::items = @abas) {
   template("… a página Geral …", slot = geral)
   template("… a página Rede …", slot = rede)
 }
@@ -1477,10 +1477,10 @@ A gaveta lateral: um painel que **desliza** para dentro e para fora, **empurrand
 
 ```gv
 row(width = fill, height = fill) {
-  drawer("…", :value = menu, open = @menu, size = 260)
+  drawer("…", ::value = @menu, open = @menu, size = 260)
   column("… o conteúdo da tela …", width = fill)
 }
-button(text = "☰", on_click = "drawer::toggle:menu")
+button(text = "☰", on_click = drawer(":toggle:menu"))
 ```
 
 | prop | default | o que faz |
@@ -1517,7 +1517,7 @@ resources {
     }
     actions {
       button("Cancelar")
-      button("Salvar", on_click = salvar)
+      button("Salvar", on_click = salvar())
     }
   }
 }
@@ -1610,7 +1610,7 @@ escreve a chave.
 Páginas, cabeçalho de passo e a fileira de botões.
 
 ```gv
-wizard(:value = passo, active = @passo, steps = "plano,dominio,revisao", titles = "Plano,Domínio,Revisão", valid = @passo_valido, on_finish = criar) {
+wizard(::value = @passo, active = @passo, steps = "plano,dominio,revisao", titles = "Plano,Domínio,Revisão", valid = @passo_valido, on_finish = criar()) {
   template("…", slot = plano)
   template("…", slot = dominio)
   template("…", slot = revisao)
@@ -1646,7 +1646,7 @@ column(width = fill) {
     template("…", slot = plano)
     template("…", slot = revisao)
   }
-  wizardnav(:value = passo, active = @passo, steps = "plano,revisao", titles = "Plano,Revisão", on_finish = criar, header = false)
+  wizardnav(::value = @passo, active = @passo, steps = "plano,revisao", titles = "Plano,Revisão", on_finish = criar(), header = false)
 }
 ```
 
@@ -1675,7 +1675,7 @@ Para um modal seu, escreva um `dialog(name = "…")` (ver a seção acima).
 Anel de matiz mais o quadrado saturação × valor. Escreve `#rrggbb` na chave.
 
 ```gv
-colorwheel(:value = cor, size = 230)
+colorwheel(::value = @cor, size = 230)
 ```
 
 | prop | default | o que faz |
@@ -1698,7 +1698,7 @@ do `tableheader`, aplicada a um container em vez de a um cabeçalho: mesma
 chave de trilhas, mesmo formato do `columns` do `grid`.
 
 ```gv
-splitter(:sizes = painel) {
+splitter(::sizes = @painel) {
   column("…", class = lateral)
   column("…", class = conteudo)
 }
@@ -1720,7 +1720,7 @@ Páginas trocadas arrastando (`QML SwipeView`). É `stackview` escolhendo por
 **posição** em vez de nome de slot, porque é a posição que um arrasto move.
 
 ```gv
-swipeview(:value = pagina, threshold = 140) {
+swipeview(::value = @pagina, threshold = 140) {
   column("… página 0 …")
   column("… página 1 …")
 }
@@ -1740,7 +1740,7 @@ A faixa com dois cursores. **Duas** chaves nomeadas — a mesma forma do
 `daterangepicker(range)`.
 
 ```gv
-rangeslider(:start = preco_min, :end = preco_max, min = 0, max = 1000, step = 10, size = 300)
+rangeslider(::start = @preco_min, ::end = @preco_max, min = 0, max = 1000, step = 10, size = 300)
 ```
 
 | prop | default | o que faz |
@@ -1763,7 +1763,7 @@ A roleta de valores (`QML Tumbler`) — o `dial` desenrolado numa linha. Arrasta
 na vertical ou rola a roda.
 
 ```gv
-tumbler(:value = mes, items = meses, visible = 5, size = 150)
+tumbler(::value = @mes, items = meses, visible = 5, size = 150)
 ```
 
 | prop | default | o que faz |
@@ -1784,7 +1784,7 @@ O botão que só dispara depois de segurado — a metade do arrasto em que **o q
 anda é o tempo, não o pixel**.
 
 ```gv
-delaybutton(text = Apagar, on_press = apagar_tudo, delay = 1400, size = 96)
+delaybutton(text = Apagar, on_press = apagar_tudo(), delay = 1400, size = 96)
 ```
 
 | prop | default | o que faz |
@@ -1803,7 +1803,7 @@ que está engasgando e num que não está.
 O retângulo de seleção arrastado sobre uma área (`QRubberBand`).
 
 ```gv
-rubberband(items = caixas, :selection = marcados, on_select = lacou, height = 200)
+rubberband(items = caixas, ::selection = @marcados, on_select = lacou(), height = 200)
 ```
 
 | prop | default | o que faz |
@@ -1818,7 +1818,7 @@ condicional lê e a mesma do `listview(mode = multi)` — o que o laço escreveu
 se consulta sem conversão:
 
 ```gv
-template("…", if = @marcados, contains = api)
+template("…", if = "api" in @marcados)
 ```
 
 Ele **desenha os alvos** que conhece, e não só a faixa. O `QRubberBand` não faz
@@ -1832,7 +1832,7 @@ Os pontinhos de página (`QML PageIndicator`). É **a mesma primitiva** do
 `linechart` sem moldura.
 
 ```gv
-swipeview("…", :value = pagina)
+swipeview("…", ::value = @pagina)
 pageindicator(value = pagina, total = 3)
 ```
 
@@ -1852,8 +1852,8 @@ coletor que varre a árvore avaliada, e o `resources` não é árvore.
 
 ```gv
 column(class = tela) {
-  shortcut(key = ctrl+s, on_press = salvar)
-  shortcut(key = ctrl+shift+p, on_press = buscar)
+  shortcut(key = ctrl+s, on_press = salvar())
+  shortcut(key = ctrl+shift+p, on_press = buscar())
   …
 }
 ```
@@ -1876,7 +1876,7 @@ valor: digitar acrescenta, Backspace apaga o último, Ctrl+V cola o código
 inteiro.
 
 ```gv
-otpinput(:value = codigo, length = 6, on_complete = verificar)
+otpinput(::value = @codigo, length = 6, on_complete = verificar())
 ```
 
 | prop | default | o que faz |
@@ -1896,7 +1896,7 @@ Entra na ordem de Tab; Esc ou clicar fora tira o foco.
 O campo que captura uma combinação (`QKeySequenceEdit`).
 
 ```gv
-shortcutinput(:value = atalho_salvar)
+shortcutinput(::value = @atalho_salvar)
 ```
 
 | prop | default | o que faz |
@@ -1972,7 +1972,7 @@ escrevendo nelas.
 ```gv
 mdiarea {
   mdisubwindow(title = Editor, x_var = ed_x, y_var = ed_y, w_var = ed_w, h_var = ed_h) {
-    textarea(:value = doc)
+    textarea(::value = @doc)
   }
 }
 ```
@@ -2051,7 +2051,7 @@ literal — os dois com o mesmo nome e sentido oposto confundiria os dois lados.
 `badge` com um "×" que remove.
 
 ```gv
-chip(label = produção, on_remove = "remover_tag:producao")
+chip(label = produção, on_remove = remover_tag("producao"))
 ```
 
 | prop | default | o que faz |
@@ -2075,7 +2075,7 @@ skeleton(width = 200, height = 16)
 Botão de duas linhas — título forte, descrição apagada — com uma seta.
 
 ```gv
-commandlink(title = "Instalação típica", description = Recomendado, on_click = ir)
+commandlink(title = "Instalação típica", description = Recomendado, on_click = ir())
 ```
 
 | prop | default | o que faz |
@@ -2088,7 +2088,7 @@ commandlink(title = "Instalação típica", description = Recomendado, on_click 
 Um `button` com `border_radius` total — um círculo.
 
 ```gv
-roundbutton(text = +, color = #89B4FA, on_click = novo, size = 48)
+roundbutton(text = +, color = #89B4FA, on_click = novo(), size = 48)
 ```
 
 | prop | default | o que faz |
@@ -2115,7 +2115,7 @@ Cargo `system-fonts`, as famílias do SO também entram na lista.
 A lista de famílias, **cada uma desenhada nela mesma** — o `QFontComboBox`.
 
 ```gv
-fontselect(:value = fonte, selected = @fonte, preview = "Sphinx of black quartz")
+fontselect(::value = @fonte, selected = @fonte, preview = "Sphinx of black quartz")
 ```
 
 | prop | default | o que faz |
@@ -2136,10 +2136,10 @@ família.
 **Dois filhos**: o painel (0) e o centro (1). N painéis = `dock` aninhados.
 
 ```gv
-dock(:mode = lado, edge = left, :size = tam, :float_x = px, :float_y = py, title = Explorador, on_change = salvar_layout) {
+dock(::mode = @lado, edge = left, ::size = @tam, ::float_x = @px, ::float_y = @py, title = Explorador, on_change = salvar_layout()) {
   tree(items = arvore, value = no, abertos = @abertos)
   // painel
-  texteditor(:value = doc)
+  texteditor(::value = @doc)
   // centro
 }
 ```
@@ -2210,7 +2210,7 @@ do `tooltip=`.
 
 ```gv
 button(text = "?", on_click = "whatsthis:toggle")
-slider(:value = v, whats_this = "Arrasta para ajustar o volume.")
+slider(::value = @v, whats_this = "Arrasta para ajustar o volume.")
 ```
 
 ## A fase gpui-kit (0.161–0.166)
@@ -2230,8 +2230,8 @@ descrição (`slot`).
 
 ```gv
 alert("Backup atrasado", variant = warning, description = "O último rodou há 3 dias.")
-alert("{aviso}", variant = @aviso_tipo, on_close = fechar_aviso, if = @aviso) {
-  button("Ver logs", on_click = ver_logs)
+alert("{aviso}", variant = @aviso_tipo, on_close = fechar_aviso(), if = @aviso) {
+  button("Ver logs", on_click = ver_logs())
 }
 ```
 
@@ -2271,8 +2271,8 @@ Pares rótulo → valor (a "ficha" de um item), com a coluna de rótulos de
 largura fixa.
 
 ```gv
-descriptionlist(:items = ficha)
-descriptionlist(:items = ficha, layout = vertical)
+descriptionlist(::items = @ficha)
+descriptionlist(::items = @ficha, layout = vertical)
 ```
 
 ```lua
@@ -2299,12 +2299,12 @@ A casca de um campo de formulário: rótulo, `*` de obrigatório, o controle (de
 a ajuda e o erro.
 
 ```gv
-form(on_submit = salvar) {
+form(on_submit = salvar()) {
   field(label = Nome, required = true, error = @erro_nome) {
     input(form_control = nome, rules = required)
   }
   field(label = Porta, label_position = left, description = "1 a 65535") {
-    spinbox(form_control = porta, :value = porta)
+    spinbox(form_control = porta, ::value = @porta)
   }
 }
 ```
@@ -2332,8 +2332,8 @@ O botão com menu. Com `on_click`, *split button* (ação principal + "▾"); se
 o botão inteiro abre o menu.
 
 ```gv
-dropdownbutton(label = Deploy, on_click = deploy, :items = deploy_extras) {
-  menuitem(label = Reverter, on_click = reverter)
+dropdownbutton(label = Deploy, on_click = deploy(), ::items = @deploy_extras) {
+  menuitem(label = Reverter, on_click = reverter())
 }
 ```
 
@@ -2349,8 +2349,8 @@ dropdownbutton(label = Deploy, on_click = deploy, :items = deploy_extras) {
 | `button_class` | — | classe do botão (as duas metades); com `color`/`gradient` pinta como um `button` do app (fundo, rótulo, `:hover`, `:disabled`, `padding`, `size`, `border_radius`). `class` no uso segue pintando a raiz |
 
 ```gv
-dropdownbutton(label = Deploy, on_click = deploy, button_class = "btn btn--primary", disabled = @busy_deploy) {
-  menuitem(label = Reverter, on_click = reverter, disabled = @busy_deploy)
+dropdownbutton(label = Deploy, on_click = deploy(), button_class = "btn btn--primary", disabled = @busy_deploy) {
+  menuitem(label = Reverter, on_click = reverter(), disabled = @busy_deploy)
 }
 ```
 
@@ -2363,7 +2363,7 @@ O campo com acessórios numa moldura só.
 
 ```gv
 inputgroup(prefix = "https://", action = Copiar, on_action = "clipboard:dominio") {
-  input(:value = dominio, on_change = dominio)
+  input(::value = @dominio, on_change = dominio())
 }
 ```
 
@@ -2389,8 +2389,8 @@ A paleta de comandos: um campo que filtra uma lista de ações enquanto se
 digita. O clique num item chama `on_select` **na tela** com o `id`.
 
 ```gv
-shortcut(key = ctrl+k, on_press = abrir_paleta)
-command(:items = comandos, :value = busca, filter = @busca, on_select = executar, if = @paleta)
+shortcut(key = ctrl+k, on_press = abrir_paleta())
+command(::items = @comandos, ::value = @busca, filter = @busca, on_select = executar(), if = @paleta)
 ```
 
 ```lua

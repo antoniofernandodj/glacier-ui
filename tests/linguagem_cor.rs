@@ -28,8 +28,8 @@ fn modo_css_background_e_fundo_color_e_rotulo() {
     """
   }
   column {
-    button("Classe", class = btn, on_click = x)
-    button("Inline", background = "#ABCDEF", color = "#123456", on_click = x)
+    button("Classe", class = btn, on_click = x())
+    button("Inline", background = "#ABCDEF", color = "#123456", on_click = x())
   }
 }
 "##,

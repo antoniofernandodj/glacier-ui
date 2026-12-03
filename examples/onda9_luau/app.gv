@@ -1,5 +1,5 @@
 screen(
-  title = "Glacier — Onda 9 (Luau)", size = "1000 740", min_size = "860 620",
+  title = "Glacier — Onda 9 (Luau)", size = [1000, 740], min_size = [860, 620],
 ) {
   resources {
     link(rel = stylesheet, href = "examples/onda9_luau/app.gss")
@@ -12,8 +12,8 @@ screen(
     // é árvore. Do lado Luau despacham funções comuns (`salvar()` e
     // `buscar()` no app.luau), e é por isso que o habilitador B não precisou
     // de global nenhum: um atalho não é um tipo novo de evento.
-    shortcut(key = ctrl+s, on_press = salvar)
-    shortcut(key = ctrl+shift+p, on_press = buscar)
+    shortcut(key = ctrl+s, on_press = salvar())
+    shortcut(key = ctrl+shift+p, on_press = buscar())
 
     row(class = barra) {
       text(
@@ -52,14 +52,14 @@ screen(
               class = nota,
             )
 
-            splitter(:sizes = painel_h, min = 120, class = divide) {
+            splitter(::sizes = @painel_h, min = 120, class = divide) {
               column(class = painel) {
                 text(class = secao, content = "Lateral")
                 text(class = chave, content = "painel_h = @painel_h")
               }
 
               splitter(
-                :sizes = painel_v, direction = v, min = 80,
+                ::sizes = @painel_v, direction = v, min = 80,
                 class = divide_interno,
               ) {
                 column(class = painel) {
@@ -81,7 +81,7 @@ screen(
               text(class = secao, content = "RangeSlider — duas chaves")
 
               rangeslider(
-                :start = preco_min, :end = preco_max, min = 0, max = 1000,
+                ::start = @preco_min, ::end = @preco_max, min = 0, max = 1000,
                 step = 10,
                 size = 260,
               )
@@ -105,10 +105,10 @@ screen(
               text(class = secao, content = "Tumbler — a coleção é uma tabela")
 
               row(class = roletas) {
-                tumbler(:value = mes, items = meses, visible = 5, size = 140)
+                tumbler(::value = @mes, items = meses, visible = 5, size = 140)
 
                 tumbler(
-                  :value = regiao,
+                  ::value = @regiao,
                   items = "norte,nordeste,centro-oeste,sudeste,sul",
                   visible = 5, size = 140,
                 )
@@ -143,7 +143,7 @@ screen(
             )
 
             swipeview(
-              :value = pagina, threshold = 130, on_change = virou,
+              ::value = @pagina, threshold = 130, on_change = virou(),
               class = paginas,
             ) {
               column(class = pagina) {
@@ -195,7 +195,7 @@ screen(
 
               row(class = acoes) {
                 delaybutton(
-                  text = Segure, on_press = apagar_tudo, delay = 1400,
+                  text = Segure, on_press = apagar_tudo(), delay = 1400,
                   size = 88,
                 )
 
@@ -216,18 +216,18 @@ screen(
               text(class = secao, content = "Shortcut + ShortcutInput")
 
               row(class = acoes) {
-                button(text = "Salvar (pelo botão)", on_click = salvar)
+                button(text = "Salvar (pelo botão)", on_click = salvar())
                 text(class = valor, content = "@{salvamentos}x")
               }
 
               row(class = campo_atalho) {
                 text(class = rotulo, content = "Salvar")
-                shortcutinput(:value = atalho_salvar)
+                shortcutinput(::value = @atalho_salvar)
               }
 
               row(class = campo_atalho) {
                 text(class = rotulo, content = "Buscar")
-                shortcutinput(:value = atalho_buscar)
+                shortcutinput(::value = @atalho_buscar)
               }
 
               text(
@@ -257,7 +257,7 @@ screen(
             )
 
             rubberband(
-              items = caixas, :selection = marcados, on_select = lacou,
+              items = caixas, ::selection = @marcados, on_select = lacou(),
               class = arena,
               height = 190,
             )

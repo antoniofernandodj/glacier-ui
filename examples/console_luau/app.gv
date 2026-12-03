@@ -1,5 +1,5 @@
 screen(
-  title = "Glacier — console (Luau)", size = "720 520", min_size = "620 440",
+  title = "Glacier — console (Luau)", size = [720, 520], min_size = [620, 440],
 ) {
   resources {
     link(rel = stylesheet, href = "examples/console_luau/app.gss")
@@ -22,15 +22,15 @@ screen(
       )
 
       row(class = acoes) {
-        button(text = "log de cada nível", on_click = log_tudo)
-        button(text = console.table, on_click = mostrar_tabela)
+        button(text = "log de cada nível", on_click = log_tudo())
+        button(text = console.table, on_click = mostrar_tabela())
       }
 
       column(class = bloco) {
         text(class = secao, content = "config ao vivo")
         row(class = acoes) {
-          button(text = "ciclar nível", on_click = ciclar_nivel)
-          button(text = "alternar cor", on_click = alternar_cor)
+          button(text = "ciclar nível", on_click = ciclar_nivel())
+          button(text = "alternar cor", on_click = alternar_cor())
         }
 
         text(class = estado, content = "nível: @nivel · cor: @cor")

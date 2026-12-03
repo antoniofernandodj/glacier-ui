@@ -7,7 +7,7 @@ screen(title = "Glacier - ciclo de vida (início)") {
   }
 
   container(class = caixa) {
-    column(class = "coluna coluna_2") {
+    column(class = [coluna, coluna_2]) {
       text(content = "Início", class = titulo)
       text(
         """
@@ -17,7 +17,7 @@ screen(title = "Glacier - ciclo de vida (início)") {
         class = texto,
       )
 
-      button("Ir para o monitor", on_click = ir_monitor, class = botao)
+      button("Ir para o monitor", on_click = ir_monitor(), class = botao)
       text(content = "— último estado do monitor —", class = destaque)
       text(content = "ciclo: @ciclo", class = texto_2)
       text(content = "SSE: @sse_status", class = texto_2)

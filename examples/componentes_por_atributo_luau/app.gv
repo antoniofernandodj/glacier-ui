@@ -1,4 +1,4 @@
-screen(title = "Glacier - Componentes por atributo (Luau)", size = "900 720") {
+screen(title = "Glacier - Componentes por atributo (Luau)", size = [900, 720]) {
   resources {
     link(
       rel = theme,
@@ -95,22 +95,22 @@ screen(title = "Glacier - Componentes por atributo (Luau)", size = "900 720") {
     scrollable(class = rolagem) {
       column(class = corpo) {
         row(class = acoes) {
-          button(text = "Adicionar contato", on_click = adicionar)
+          button(text = "Adicionar contato", on_click = adicionar())
 
           button(
             "Remover todos",
-            class = btn-fraco, on_click = remover_todos
+            class = btn-fraco, on_click = remover_todos()
           )
 
           button(
             "Trocar cabeçalho",
             class = btn-fraco,
-            on_click = trocar_cabecalho
+            on_click = trocar_cabecalho()
           )
         }
 
         textinput(
-          class = filtro, :value = busca, on_change = filtrar,
+          class = filtro, ::value = @busca, on_change = filtrar(),
           placeholder = "Buscar por nome…",
         )
 

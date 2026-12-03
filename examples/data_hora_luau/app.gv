@@ -1,4 +1,4 @@
-screen(title = "Glacier - Data e Hora (Luau)", size = "700 580") {
+screen(title = "Glacier - Data e Hora (Luau)", size = [700, 580]) {
   resources {
     link(rel = stylesheet, href = "examples/data_hora_luau/app.gss")
     // O fundo da janela é do TEMA, não de um `background` na raiz: pintar
@@ -38,14 +38,14 @@ screen(title = "Glacier - Data e Hora (Luau)", size = "700 580") {
 
     row(class = linha) {
       text(content = "Entrada", class = texto_2)
-      dateedit(value = checkin, format = br, on_change = set_checkin)
-      timeedit(:value = chegada, on_change = set_chegada)
+      dateedit(::value = @checkin, format = br, on_change = set_checkin())
+      timeedit(::value = @chegada, on_change = set_chegada())
       text(content = "dia e hora da chegada", class = nota)
     }
 
     row(class = linha) {
       text(content = "Saída", class = texto_2)
-      dateedit(value = checkout, format = br, on_change = set_checkout)
+      dateedit(::value = @checkout, format = br, on_change = set_checkout())
       text(content = "tem de ser depois da entrada", class = nota)
     }
 
@@ -54,24 +54,24 @@ screen(title = "Glacier - Data e Hora (Luau)", size = "700 580") {
     // com um `YYYY-MM-DD` não dá certo como texto puro — ver o script.
     row(class = linha) {
       text(content = "Lembrete", class = texto_2)
-      datetimeedit(value = lembrete, on_change = set_lembrete)
+      datetimeedit(::value = @lembrete, on_change = set_lembrete())
       text(content = "tem de cair até o dia da entrada", class = nota)
     }
 
     // Presets: o script escreve as chaves direto, sem passar pelo widget.
     row(class = linha_2) {
       text(content = "Chegada", class = texto_2)
-      button(text = Manhã, on_click = turno_manha, class = botao)
-      button(text = Tarde, on_click = turno_tarde, class = botao)
-      button(text = Noite, on_click = turno_noite, class = botao)
+      button(text = Manhã, on_click = turno_manha(), class = botao)
+      button(text = Tarde, on_click = turno_tarde(), class = botao)
+      button(text = Noite, on_click = turno_noite(), class = botao)
     }
 
     // Estes dois são `date.add` puro: deslocam o valor corrente sem que o
     // script precise saber quantos dias tem o mês.
     row(class = linha_2) {
       text(content = "Período", class = texto_2)
-      button(text = "+1 noite", on_click = mais_uma_noite, class = botao)
-      button(text = "Adiar 1 mês", on_click = daqui_um_mes, class = botao)
+      button(text = "+1 noite", on_click = mais_uma_noite(), class = botao)
+      button(text = "Adiar 1 mês", on_click = daqui_um_mes(), class = botao)
 
       text(
         content = "mês anda pelo calendário: 31/01 + 1 mês = 28/02",
@@ -85,7 +85,7 @@ screen(title = "Glacier - Data e Hora (Luau)", size = "700 580") {
     column(class = coluna_2) {
       text(content = "@periodo", class = destaque)
       text(content = "@resumo", class = texto_3)
-      text(if = @aviso, not_equals = "", content = "@aviso", class = texto_4)
+      text(if = @aviso != "", content = "@aviso", class = texto_4)
     }
 
     text(

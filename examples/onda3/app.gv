@@ -1,4 +1,4 @@
-screen(title = "Glacier - Onda 3", size = "960 760") {
+screen(title = "Glacier - Onda 3", size = [960, 760]) {
   resources {
     link(rel = stylesheet, href = "examples/onda3/app.gss")
     // O fundo da janela é do TEMA, não de um `background` na raiz: pintar
@@ -24,7 +24,7 @@ screen(title = "Glacier - Onda 3", size = "960 760") {
         class = texto,
       )
 
-      tabbar(:value = aba, active = @aba, :items = abas)
+      tabbar(::value = @aba, active = @aba, ::items = @abas)
     }
 
     scrollable(class = rolagem) {
@@ -43,7 +43,7 @@ screen(title = "Glacier - Onda 3", size = "960 760") {
                   class = nota,
                 )
 
-                calendar(:value = dia, today = @hoje)
+                calendar(::value = @dia, today = @hoje)
 
                 row(class = linha_2) {
                   badge(badge_text = dia, badge_bg = #89B4FA, badge_size = 11)
@@ -71,7 +71,7 @@ screen(title = "Glacier - Onda 3", size = "960 760") {
                 )
 
                 calendar(
-                  :value = entrega, on_change = set_entrega, today = @hoje,
+                  ::value = @entrega, on_change = set_entrega(), today = @hoje,
                   min = @hoje,
                   max = @limite, first_day = monday,
                 )
@@ -98,10 +98,10 @@ screen(title = "Glacier - Onda 3", size = "960 760") {
               )
 
               row(class = linha) {
-                calendar(:value = dia, today = @hoje)
+                calendar(::value = @dia, today = @hoje)
 
                 calendar(
-                  :value = dia, today = @hoje, first_day = monday,
+                  ::value = @dia, today = @hoje, first_day = monday,
                   day_names = "Su Mo Tu We Th Fr Sa",
                   month_names = "January February March April May June July August September October November December",
                 )
@@ -126,7 +126,7 @@ screen(title = "Glacier - Onda 3", size = "960 760") {
             row(class = linha) {
               groupbox(title = "Competência (YYYY-MM)", class = grupo) {
                 monthyearpicker(
-                  value = competencia, on_change = set_competencia,
+                  value = competencia, on_change = set_competencia(),
                   today = @hoje,
                 )
 
@@ -149,7 +149,7 @@ screen(title = "Glacier - Onda 3", size = "960 760") {
                   class = nota_4,
                 )
 
-                calendar(:value = exercicio, mode = year, today = @hoje)
+                calendar(::value = @exercicio, mode = year, today = @hoje)
 
                 row(class = linha_2) {
                   badge(
@@ -178,7 +178,7 @@ screen(title = "Glacier - Onda 3", size = "960 760") {
 
             groupbox(title = Reserva, class = grupo) {
               daterangepicker(
-                start = entrada, end = saida, on_change = set_periodo,
+                start = entrada, end = saida, on_change = set_periodo(),
                 months = 2,
                 today = @hoje, min = @hoje,
               )
@@ -191,7 +191,7 @@ screen(title = "Glacier - Onda 3", size = "960 760") {
               }
 
               text(content = "@noites", class = destaque)
-              button(text = Limpar, on_click = limpar, class = botao)
+              button(text = Limpar, on_click = limpar(), class = botao)
             }
 
             groupbox(title = "O mês visível pode vir de fora", flat = true) {
@@ -206,16 +206,16 @@ screen(title = "Glacier - Onda 3", size = "960 760") {
               )
 
               row(class = linha_4) {
-                calendar(:value = dia, :month = mes_visivel, today = @hoje)
+                calendar(::value = @dia, ::month = @mes_visivel, today = @hoje)
 
                 column(class = coluna_5) {
                   button(
-                    text = "Ir para janeiro", on_click = ir_janeiro,
+                    text = "Ir para janeiro", on_click = ir_janeiro(),
                     class = botao,
                   )
 
                   button(
-                    text = "Ir para dezembro", on_click = ir_dezembro,
+                    text = "Ir para dezembro", on_click = ir_dezembro(),
                     class = botao,
                   )
 

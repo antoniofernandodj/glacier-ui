@@ -158,9 +158,13 @@ fn texto_nao_vazio_e_verdadeiro() {
     assert!(textos(m.evaluated("verdade").unwrap()).is_empty());
 }
 
-/// As formas antigas continuam valendo, sem mudar de sentido.
+/// As formas antigas são erro desde a 0.171; com a válvula
+/// (`set_formas_antigas_erro(false)`, ou `GLACIER_FORMAS_ANTIGAS=aviso`) voltam
+/// a carregar, sem mudar de sentido. Nenhum teste deste binário liga o erro de
+/// volta, então desligar aqui não corre com os outros.
 #[test]
 fn formas_antigas_continuam() {
+    glacier_ui::gv::set_formas_antigas_erro(false);
     let mut m = motor_com(
         "antigas",
         r#"component {
@@ -246,8 +250,8 @@ fn classe_condicional_liga_e_desliga_a_regra() {
     """
   }
   column {
-    text("A", class = item, class:item--ativo = @view == "a")
-    text("B", class:grande = @view in ["b", "c"])
+    text("A", class = item, :class.item--ativo = @view == "a")
+    text("B", :class.grande = @view in ["b", "c"])
   }
 }
 "#,
@@ -268,7 +272,7 @@ fn classe_condicional_liga_e_desliga_a_regra() {
 fn atributo_qualquer_com_ternario() {
     let m_src = r#"component {
   column {
-    svg(src = @maximizada ? "restaurar.svg" : "maximizar.svg")
+    svg(:src = @maximizada ? "restaurar.svg" : "maximizar.svg")
   }
 }
 "#;
@@ -375,8 +379,8 @@ fn i18n_curto_igual_ao_longo() {
         r#"component {
   column {
     text(t("comum.salvar"))
-    text("{t('comum.salvar')}")
-    button(t("comum.n_itens", n = @total), on_click = nada)
+    text(t("comum.salvar"))
+    button(t("comum.n_itens", n = @total), on_click = nada())
   }
 }
 "#,
@@ -405,9 +409,9 @@ fn botao_ocupado_automatico() {
         "ocupado",
         r#"component {
   column {
-    button("Salvar", on_click = salvar)
+    button("Salvar", on_click = salvar())
     button("Exportar", on_click = exportar(@id))
-    button("Livre", on_click = salvar, busy = false)
+    button("Livre", on_click = salvar(), busy = false)
   }
 }
 "#,

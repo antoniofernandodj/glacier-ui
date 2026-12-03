@@ -21,7 +21,7 @@ screen(title = "Glacier - navegação via script Lua · Dashboard") {
     column(class = coluna) {
       text(content = "Painel", class = titulo)
       text(content = "Bem-vindo, @usuario!", class = texto)
-      button(text = Sair, on_click = sair, class = botao)
+      button(text = Sair, on_click = sair(), class = botao)
     }
   }
 }

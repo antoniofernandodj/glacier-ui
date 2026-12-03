@@ -73,10 +73,10 @@ svg(src = @maximizada ? "restaurar.svg" : "maximizar.svg")
 ### Ações
 
 ```gv
-on_click = salvar                       // handler sem argumento
+on_click = salvar()                     // handler sem argumento
 on_click = exportar(@item.key, true)    // handler(chave, true) — tipados no Luau
 on_click = window.resize("nw")          // embutido: vira window:resize:nw
-on_click = copiar:@id                   // forma antiga (um argumento texto) — depreciada
+on_click = copiar:@id                   // forma antiga — erro desde a 0.171
 ```
 
 O argumento literal chega com o tipo (`true` é booleano, `3` é número); o que vem de uma
@@ -119,12 +119,14 @@ text(:count = @{n} + 1)              //   (e só aqui o valor é expressão)
 text("oi", class = [btn, btn--lg, @extra])   // lista de classes
 row(size = [1280, 820])              // par numérico como lista
 row(:class.ativa = @view == @alvo)   // classe condicional
-text("{@total ?? "nenhum"}")       // `??` no lugar de `{total|nenhum}`
+text("{@total ?? 'nenhum'}")       // `??` no lugar de `{total|nenhum}`
 ```
 
-Sem `:` o valor é literal ou interpolação (`"texto com @{n}"`), como sempre. A
-forma antiga de ligação (`:value = nome`, com o nome nu) continua valendo e é
-avisada — `glacier fmt --migrate` escreve `::value = @nome`.
+Sem `:` o valor é literal ou interpolação (`"texto com @{n}"`), como sempre; `@x`
+sozinho é o valor da chave. A forma antiga de ligação (`:value = nome`, com o nome
+nu) é **erro desde a 0.171** — `glacier fmt --migrate` escreve `::value = @nome`
+quando o atributo é uma ligação do widget, e `value = nome` quando não é (o `:` ali
+só marcava; `:value = @nome` entregaria o **valor** onde o widget lê o **nome**).
 
 ### Ação é sempre chamada
 
@@ -135,8 +137,11 @@ button("_", on_click = window.minimize())          // embutidos, mesma regra
 button("Ir", on_click = "app:ir(@destino)")        // escapa do dono do componente
 ```
 
-`on_click = salvar` e `window:minimize` são depreciados (aviso com `arquivo:linha`,
-o `fmt --migrate` reescreve, a `feat!` torna erro). O `glacier check` lê as
+`on_click = salvar` e `on_click = ir:painel` são **erro de parse desde a 0.171** num
+arquivo `.gv` (o `fmt --migrate` reescreve). O embutido do motor com alvo
+(`window:minimize`, `"audio:play:x"`) segue aceito, com aviso. `salvar()` e `salvar`
+são a mesma ação no despacho: o `()` vazio não chega ao handler, e um componente
+Rust recebe `exportar(@id)` como `exportar:<id>`. O `glacier check` lê as
 assinaturas `--!strict` dos `.luau` da árvore e acusa handler inexistente (com o
 nome mais próximo), aridade errada e argumento do tipo errado.
 
@@ -219,12 +224,13 @@ fica desabilitado, um segundo disparo da mesma ação é descartado, o `type = s
 `:is(a, b)`.
 
 `:hover` num ancestral (`.cartao:hover .cartao__titulo`) recolore os filhos quando o
-ponteiro está sobre o cartão. Só o nó que casa o composto do ancestral tem o ponteiro
-rastreado — sem regra assim, custo nenhum.
+ponteiro está sobre o cartão; `:active` num ancestral (`.cartao:active .cartao__titulo`),
+enquanto o botão está apertado sobre ele (0.171). Só o nó que casa o composto do
+ancestral tem o ponteiro rastreado — sem regra assim, custo nenhum. O aperto sobre um
+widget interativo de dentro (um `button`) é dele, não do ancestral.
 
-Fora, com o motivo no erro: `+`/`~`, os outros estados num ancestral (`:focus`,
-`:active`… vêm do widget no desenho), `[attr]` (use classe condicional no `.gv`),
-`::pseudo`.
+Fora, com o motivo no erro: `+`/`~`, `:focus`/`:disabled`/`:invalid` num ancestral
+(vêm do widget no desenho), `[attr]` (use classe condicional no `.gv`), `::pseudo`.
 
 ### Aninhamento
 
@@ -253,10 +259,11 @@ Outros: `cursor transition display` (e `hidden`, depreciado).
 
 ### Cor
 
-`app(gss_color = css)`: `background` é o fundo e `color` a cor do conteúdo em **todo**
-widget. Sem ele (`legacy`, o padrão por enquanto), o `color` de `button`, `select`,
-`comboedit` e `menu` é o fundo e o rótulo é `text_color`. `glacier fmt --migrate-color`
-converte e liga o `css`.
+`background` é o fundo e `color` a cor do conteúdo em **todo** widget — o padrão desde a
+0.171. `app(gss_color = legacy)` (depreciado, sai numa versão seguinte) volta ao sentido
+antigo: o `color` de `button`, `select`, `comboedit` e `menu` é o fundo e o rótulo é
+`text_color`. `glacier fmt --migrate-color` converte (o `.gss`, os `style` dos `.gv` e a
+cor inline desses quatro) e tira o `gss_color` do `app`.
 
 ### Tema
 
@@ -277,3 +284,14 @@ tipo de cada chave que a árvore conhece — `boolean` do que um `.luau` gravou 
 bool, `string` de um `prop(type = string)`, `table` de uma lista, `any` do que só o
 markup lê. É o que faz o editor saber o que o motor injeta; a reserva
 `[string]: any` no fim pode ser tirada para fechar o contrato.
+
+## Formas antigas: erro desde a 0.171
+
+Num arquivo `.gv`, as formas que a 0.170 só avisava são **erro de parse**, com a linha e
+a dica do `glacier fmt --migrate`: ação sem parênteses, `:attr = nome`, `class:x = …`,
+`{x|padrão}`, `template(if/:for_each)`, `equals =`/`not_equals =`/`one_of =`,
+`:for_each` num nó e a expressão composta sem `:` (`disabled = @a && @b`). Seguem só
+avisados `@x == "true"` (é uma comparação válida de texto) e o embutido do motor com
+alvo entre aspas. Para carregar um app enquanto ele não foi migrado:
+`GLACIER_FORMAS_ANTIGAS=aviso` (ou `glacier_ui::gv::set_formas_antigas_erro(false)`).
+Os templates embutidos em Rust (`Template::Inline`) não passam pela regra.

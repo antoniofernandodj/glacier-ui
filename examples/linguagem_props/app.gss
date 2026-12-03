@@ -13,8 +13,8 @@
 .linha  { spacing: 10; align_y: center; }
 
 .btn {
-  color: #5865F2;
-  text_color: #FFFFFF;
+  background: #5865F2;
+  color: #FFFFFF;
   padding: 6 14;
   border_radius: 5;
 }

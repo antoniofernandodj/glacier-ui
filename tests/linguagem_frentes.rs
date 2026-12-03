@@ -61,9 +61,10 @@ fn as_formas_novas_chegam_ao_xml_interno() {
     assert!(x.contains("class=\"tela tela--apertada\""), "{x}");
     // Par numérico virou a string que o atributo sempre esperou.
     assert!(x.contains("size=\"940 900\""), "{x}");
-    // Toda ação está na forma de chamada.
-    assert!(x.contains("on_click=\"salvar_lento()"), "{x}");
-    assert!(!x.contains("on_click=\"testar_verdade\""), "{x}");
+    // Toda ação está na forma de chamada; a sem argumento chega ao XML como o
+    // nome nu (0.171: `nome()` e `nome` são a mesma ação no despacho).
+    assert!(x.contains("on_click=\"salvar_lento\""), "{x}");
+    assert!(x.contains("on_click=\"testar_verdade\""), "{x}");
 }
 
 #[test]

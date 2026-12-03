@@ -85,7 +85,7 @@ screen(
           text(class = rotulo, content = "Nascimento")
 
           dateedit(
-            class = campo, value = f_nasc, format = br, calendar_popup = true,
+            class = campo, ::value = @f_nasc, format = br, calendar_popup = true,
             today = @hoje,
           )
         }

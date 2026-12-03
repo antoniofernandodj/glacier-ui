@@ -1,4 +1,4 @@
-screen(title = "Glacier - Onda 5 (Luau)", size = "1000 800") {
+screen(title = "Glacier - Onda 5 (Luau)", size = [1000, 800]) {
   resources {
     // O fundo da janela é do TEMA, não de um `background` na raiz: pintar
     // um nó `fill/fill` com a cor que o tema já pinta é uma camada a mais
@@ -16,7 +16,7 @@ screen(title = "Glacier - Onda 5 (Luau)", size = "1000 800") {
     script(src = "scripts/app.luau")
   }
 
-  column(class = "tela coluna") {
+  column(class = [tela, coluna]) {
     column(class = cabecalho) {
       row(class = linha_titulo) {
         // O gatilho da gaveta NÃO mora dentro dela: o `drawer` não desenha
@@ -60,7 +60,7 @@ screen(title = "Glacier - Onda 5 (Luau)", size = "1000 800") {
       // A gaveta EMPURRA, não cobre: ela é filha desta `row`, com a largura
       // animada de 0 até 220. Um painel que cobre a tela é um `popover`
       // colado na borda, e o motor já tem um.
-      drawer(:value = gaveta, open = @gaveta, size = 220, panel_class = gaveta) {
+      drawer(::value = @gaveta, open = @gaveta, size = 220, panel_class = gaveta) {
         text(class = gaveta_titulo, content = "Atalhos")
 
         text(
@@ -72,20 +72,20 @@ screen(title = "Glacier - Onda 5 (Luau)", size = "1000 800") {
         )
 
         button(
-          class = "btn_gaveta botao", text = Painéis, on_click = ir:paineis,
+          class = [btn_gaveta, botao], text = Painéis, on_click = ir("paineis"),
         )
 
-        button(class = "btn_gaveta botao", text = Busca, on_click = ir:busca)
+        button(class = [btn_gaveta, botao], text = Busca, on_click = ir("busca"))
 
         button(
           "A gaveta",
-          class = "btn_gaveta botao", on_click = ir:gaveta
+          class = [btn_gaveta, botao], on_click = ir("gaveta")
         )
 
         space
 
         button(
-          class = "btn_gaveta botao", text = Fechar,
+          class = [btn_gaveta, botao], text = Fechar,
           on_click = drawer::toggle:gaveta,
         )
       }
@@ -97,7 +97,7 @@ screen(title = "Glacier - Onda 5 (Luau)", size = "1000 800") {
           // lista de abas aparecia duas vezes — uma em `items` e outra numa
           // escada de `se`/`senão`.
           tabs(
-            :value = aba, active = @aba, :items = abas, tab_class = aba,
+            ::value = @aba, active = @aba, ::items = @abas, tab_class = aba,
             tab_active_class = aba_ativa, page_spacing = 18,
           ) {
             // PÁGINA 1 — Popover e Popup ================================
@@ -116,7 +116,7 @@ screen(title = "Glacier - Onda 5 (Luau)", size = "1000 800") {
 
                 row(class = linha_larga) {
                   popover(
-                    :value = menu_usuario, placement = bottom, align = start,
+                    ::value = @menu_usuario, placement = bottom, align = start,
                   ) {
                     button("Antônio ▾", slot = anchor, class = btn)
 
@@ -125,18 +125,18 @@ screen(title = "Glacier - Onda 5 (Luau)", size = "1000 800") {
                       rule
 
                       button(
-                        class = "btn_painel botao", text = Perfil,
-                        on_click = escolher:perfil,
+                        class = [btn_painel, botao], text = Perfil,
+                        on_click = escolher("perfil"),
                       )
 
                       button(
-                        class = "btn_painel botao", text = Preferências,
-                        on_click = escolher:prefs,
+                        class = [btn_painel, botao], text = Preferências,
+                        on_click = escolher("prefs"),
                       )
 
                       button(
-                        class = "btn_painel botao", text = Sair,
-                        on_click = escolher:sair,
+                        class = [btn_painel, botao], text = Sair,
+                        on_click = escolher("sair"),
                       )
                     }
                   }
@@ -145,7 +145,7 @@ screen(title = "Glacier - Onda 5 (Luau)", size = "1000 800") {
                   // com `start` ele sairia da janela, e o clamp o colaria na
                   // borda torto.
                   popover(
-                    :value = filtros, placement = bottom, align = end,
+                    ::value = @filtros, placement = bottom, align = end,
                     panel_width = 280,
                   ) {
                     button("Filtros ▾", slot = anchor, class = btn)
@@ -171,13 +171,13 @@ screen(title = "Glacier - Onda 5 (Luau)", size = "1000 800") {
                       // A ação é o próprio nome da chave, e o handler da tela
                       // é o braço genérico `chave if value.is_some()`.
                       checkbox(
-                        label = "Só os que estão no ar", :checked = so_no_ar,
-                        on_toggle = so_no_ar,
+                        label = "Só os que estão no ar", ::checked = @so_no_ar,
+                        on_toggle = so_no_ar(),
                       )
 
                       checkbox(
-                        label = "Incluir arquivados", :checked = arquivados,
-                        on_toggle = arquivados,
+                        label = "Incluir arquivados", ::checked = @arquivados,
+                        on_toggle = arquivados(),
                       )
 
                       rule
@@ -186,8 +186,8 @@ screen(title = "Glacier - Onda 5 (Luau)", size = "1000 800") {
                         text(class = rotulo_sm, content = "Uso máx.")
 
                         slider(
-                          :value = uso_max, min = 0, max = 100, step = 5,
-                          on_change = uso_max, class = controle,
+                          ::value = @uso_max, min = 0, max = 100, step = 5,
+                          on_change = uso_max(), class = controle,
                         )
 
                         text(class = valor, content = "@uso_max%")
@@ -197,7 +197,7 @@ screen(title = "Glacier - Onda 5 (Luau)", size = "1000 800") {
 
                   // `placement="right"` é o submenu: vira para a esquerda
                   // sozinho quando encosta na borda direita da janela.
-                  popover(:value = lateral, placement = right, align = start) {
+                  popover(::value = @lateral, placement = right, align = start) {
                     button("Ao lado ›", slot = anchor, class = btn)
 
                     column(class = painel) {
@@ -233,7 +233,7 @@ screen(title = "Glacier - Onda 5 (Luau)", size = "1000 800") {
                   popup(value = atalhos) {
                     button("Mostrar atalhos", slot = anchor, class = btn)
 
-                    column(class = "painel painel_largo") {
+                    column(class = [painel, painel_largo]) {
                       text(
                         class = painel_titulo,
                         content = "Atalhos de teclado",
@@ -295,7 +295,7 @@ screen(title = "Glacier - Onda 5 (Luau)", size = "1000 800") {
                   text(class = rotulo, content = "Cidade")
 
                   autocomplete(
-                    :value = cidade, :items = cidades,
+                    ::value = @cidade, ::items = @cidades,
                     placeholder = "digite três letras…", width = 280,
                   )
                 }
@@ -307,9 +307,9 @@ screen(title = "Glacier - Onda 5 (Luau)", size = "1000 800") {
                   // não o rótulo. É o contrato do `textinput` mais uma
                   // vez.
                   autocomplete(
-                    :value = servico_busca, :items = servicos,
+                    ::value = @servico_busca, ::items = @servicos,
                     placeholder = "api, banco, fila…",
-                    on_select = escolher_servico, width = 280,
+                    on_select = escolher_servico(), width = 280,
                   )
                 }
 
@@ -335,7 +335,7 @@ screen(title = "Glacier - Onda 5 (Luau)", size = "1000 800") {
                   text(class = rotulo, content = "Entrada")
 
                   dateedit(
-                    value = entrada, format = br, calendar_popup = true,
+                    ::value = @entrada, format = br, calendar_popup = true,
                     today = @hoje,
                     width = 180,
                   )
@@ -347,7 +347,7 @@ screen(title = "Glacier - Onda 5 (Luau)", size = "1000 800") {
                   text(class = rotulo, content = "Saída")
 
                   dateedit(
-                    value = saida, format = br, calendar_popup = true,
+                    ::value = @saida, format = br, calendar_popup = true,
                     today = @hoje,
                     min = @entrada, width = 180,
                   )

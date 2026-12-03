@@ -25,8 +25,8 @@
 .marca   { size: 10; bold: true; color: var(--faint); padding: 4 6 12 6; }
 
 .conteudo { width: fill; height: fill; padding: 26 30; spacing: 14; }
-.menu_btn { color: var(--raised); text_color: var(--text); padding: 6 12; border_radius: 6; }
-.menu_btn:hover { color: var(--overlay); }
+.menu_btn { background: var(--raised); color: var(--text); padding: 6 12; border_radius: 6; }
+.menu_btn:hover { background: var(--overlay); }
 .rota     { width: fill; height: fill; }
 
 /* Uma tela de categoria: título + a coluna de demos. */
@@ -48,11 +48,11 @@
 .coluna { spacing: 8; }
 
 /* Botões dos demos. */
-.btn        { color: var(--raised); text_color: var(--text); padding: 8 16; border_radius: 6; }
-.btn:hover  { color: var(--overlay); }
-.btn:active { color: var(--accent); text_color: #11111B; }
-.btn_prim         { color: var(--accent); text_color: #11111B; bold: true; padding: 8 16; border_radius: 6; }
-.btn_prim:hover   { color: #A6C8FF; }
+.btn { background: var(--raised); color: var(--text); padding: 8 16; border_radius: 6; }
+.btn:hover { background: var(--overlay); }
+.btn:active { background: var(--accent); color: #11111B; }
+.btn_prim { background: var(--accent); color: #11111B; bold: true; padding: 8 16; border_radius: 6; }
+.btn_prim:hover { background: #A6C8FF; }
 
 /* Campos. */
 .campo  { width: fill; padding: 9 11; border_radius: 6; }

@@ -8,6 +8,57 @@ incompatíveis. Toda quebra vem listada em **Quebras** com o que fazer para migr
 
 ---
 
+## glacier-ui 0.171.0 · glacier-cli 0.30.2 · glacier-view 0.34.1 — 2026-12-03 — `feat!`: contexto tipado, cor do CSS, formas antigas como erro
+
+Plano: `docs/arquivados/PLANO_0171_TIPOS_COR_FORMAS.md`; detalhes nas rodadas (4) e (5)
+do `TODO.md`. A CLI só re-embute os presets, o `AGENTS.md` e as extensões.
+
+### Quebras
+
+- **`ContextMap` não é mais um `HashMap<String, String>`.** É um tipo próprio
+  (`glacier_ui::ContextMap`) cuja entrada guarda o texto **e** o tipo (`glacier_ui::Value`:
+  `Null | Bool | Number | String | List | Object`). A API de mapa continua (`get`, `insert`,
+  `iter`, `entry`, `retain`, `extend`, `FromIterator`, serde); troque `HashMap::default()`
+  por `ContextMap::default()` onde um contexto é esperado. `insert` de texto apaga o tipo;
+  para gravar com tipo, `insert_value`/`insert_tagged`, e para ler, `value`/`tag`.
+  `Context::with_types` saiu (use `Context::new`), e `Context` ganhou `set_value`/`get_value`.
+- **Cor do CSS é o padrão.** `background` é o fundo e `color` o conteúdo em todo widget,
+  inclusive `button`, `select`, `comboedit` e `menu`. Para migrar: `glacier fmt
+  --migrate-color` (troca `.gss` e o `color` inline desses quatro, e tira o `gss_color` do
+  `app`). `app(gss_color = legacy)` ainda volta ao sentido antigo, com aviso, e sai numa
+  versão seguinte. Os builtins seguem o CSS mesmo num app `legacy`.
+- **Forma antiga do `.gv` é erro de parse** num arquivo: `on_x = nome` (sem parênteses),
+  `:attr = nome`, `class:x = …`, `{x|padrão}`, `template(if/:for_each)`, `equals =`/
+  `not_equals =`/`one_of =`, `:for_each` num nó e a expressão composta sem `:`. Para
+  migrar: `glacier fmt --migrate`. Enquanto isso, `GLACIER_FORMAS_ANTIGAS=aviso` (ou
+  `glacier_ui::gv::set_formas_antigas_erro(false)`) carrega como antes. Seguem só avisados
+  `@x == "true"` e o embutido do motor com alvo entre aspas (`"audio:play:x"`). Os
+  templates `Template::Inline` não passam pela regra.
+- **Tabela de ligações** ganhou `command` (`items`, `value`), `descriptionlist` e
+  `dropdownbutton` (`items`), `otpinput` e `dateedit`/`datepicker`/`datetimeedit`
+  (`value`): escreva `::value = @x`. Sem o `:`, é ligação sem marca (erro no estrito).
+
+### Mudou
+
+- `nome()` sem argumento chega ao XML e ao handler como `nome`: um builtin que acrescenta
+  sufixo ao nome da ação (`command(on_select = executar())` → `executar:novo`) voltou a
+  funcionar com a forma de chamada.
+- Componente Rust recebe a forma de chamada no protocolo dele: `alternar(@s.id)` chega ao
+  `update` como `alternar:3` (`component::acao_para_rust`). `Component::entende_chamada`
+  (padrão `false`) diz quem prefere o JSON dos argumentos — o componente Luau.
+- `fmt --migrate`: `:x = nome` fora da tabela de ligações vira `x = nome` (antes `:x =
+  @nome`, que entregava o **valor** onde o widget lia o **nome**); `"alternar:@s.id"`
+  entre aspas vira `alternar(@s.id)`; `{x|padrão}` dentro de texto entre aspas vira
+  `{@x ?? 'padrão'}`; `prop(default = …)` não ganha `:`.
+- Sem o mapa de tipos paralelo, o avaliador não clona mais os tipos do contexto a cada
+  passe.
+- `check`: três falsos positivos achados no rustploy-gui — `if = @p.image_class == "x"`
+  não é mais o uso da classe `=`; `if = @x != ""` não é teste nu de verdade; e o
+  `::checked` de `checkbox`/`toggle` não conta como chave que "recebe texto" no risco do
+  `truthy = typed` (grava `"true"`/`"false"`, o mesmo valor nas duas regras).
+
+---
+
 ## glacier-ui 0.170.1 · glacier-cli 0.30.1 — 2026-12-03 — os presets na escrita da 0.170
 
 O smoke da CLI 0.30.0 (`glacier new` + `glacier check`) achou os presets ainda na escrita

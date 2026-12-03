@@ -1060,7 +1060,6 @@ impl LuauComponent {
                 Some((v, tag)) => ctx.set_tagged(&d.nome, v, tag),
                 None => {
                     ctx.data.remove(&d.nome);
-                    ctx.types.map_mut().remove(&d.nome);
                 }
             }
         }
@@ -1705,9 +1704,14 @@ impl Component for LuauComponent {
     }
 
     fn update(&mut self, action: &str, value: Option<&str>, ctx: &mut Context) {
+        // O fallback é o `inner` em Rust: recebe a ação no protocolo dele.
         self.dispatch(action, value, ctx, |inner, ctx| {
-            inner.update(action, value, ctx)
+            inner.update(&crate::component::acao_para_rust(action), value, ctx)
         });
+    }
+
+    fn entende_chamada(&self) -> bool {
+        true
     }
 
     fn on_form_submit(&mut self, action: &str, ctx: &mut Context) {
@@ -3526,7 +3530,6 @@ pub(crate) fn acao_com_argumentos(func: &str) -> Option<(&str, Vec<serde_json::V
 mod tests {
     use super::*;
     use crate::ContextMap;
-    use std::collections::HashMap;
 
     /// Roda `func`/`value` contra um mapa de contexto e devolve o mapa mutado,
     /// exercitando o mesmo caminho de `update`.
@@ -3549,7 +3552,7 @@ mod tests {
             "c",
         )
         .unwrap();
-        let mut data = HashMap::default();
+        let mut data = crate::ContextMap::default();
         data.insert("contador".into(), "0".into());
         let data = drive(&comp, "incrementar", None, data);
         // Coerção de string numérica + volta a inteiro (não "1.0").
@@ -3566,7 +3569,12 @@ mod tests {
             "c",
         )
         .unwrap();
-        let data = drive(&comp, r#"salvar(["a:b",true,3])"#, None, HashMap::default());
+        let data = drive(
+            &comp,
+            r#"salvar(["a:b",true,3])"#,
+            None,
+            crate::ContextMap::default(),
+        );
         assert_eq!(data.get("r").map(String::as_str), Some("a:b|boolean|4"));
     }
 
@@ -3582,7 +3590,7 @@ mod tests {
     fn onchange_recebe_o_valor() {
         let comp = LuauComponent::from_source("function set_nome(v) ctx.nome = v end", "t.gv", "c")
             .unwrap();
-        let data = drive(&comp, "set_nome", Some("Ana"), HashMap::default());
+        let data = drive(&comp, "set_nome", Some("Ana"), crate::ContextMap::default());
         assert_eq!(data.get("nome").map(String::as_str), Some("Ana"));
     }
 
@@ -3590,7 +3598,7 @@ mod tests {
     fn atribuir_nil_remove_a_chave_no_contexto() {
         let comp = LuauComponent::from_source("function limpar() ctx.temp = nil end", "t.gv", "c")
             .unwrap();
-        let mut data = HashMap::default();
+        let mut data = crate::ContextMap::default();
         data.insert("temp".into(), "algo".into());
         data.insert("manter".into(), "ok".into());
         let data = drive(&comp, "limpar", None, data);
@@ -3606,7 +3614,7 @@ mod tests {
     #[test]
     fn acao_sem_funcao_e_ignorada() {
         let comp = LuauComponent::from_source("function a() end", "t.gv", "c").unwrap();
-        let mut data = HashMap::default();
+        let mut data = crate::ContextMap::default();
         data.insert("x".into(), "keep".into());
         let data = drive(&comp, "inexistente", None, data);
         assert_eq!(data.get("x").map(String::as_str), Some("keep"));
@@ -3622,7 +3630,12 @@ mod tests {
             "c",
         )
         .unwrap();
-        let data = drive(&comp, "open_service:abc", None, HashMap::default());
+        let data = drive(
+            &comp,
+            "open_service:abc",
+            None,
+            crate::ContextMap::default(),
+        );
         assert_eq!(data.get("aberto").map(String::as_str), Some("abc"));
     }
 
@@ -3632,7 +3645,12 @@ mod tests {
         // valor do input em seguida.
         let comp =
             LuauComponent::from_source("function field(k, v) ctx[k] = v end", "t.gv", "c").unwrap();
-        let data = drive(&comp, "field:nome", Some("Ana"), HashMap::default());
+        let data = drive(
+            &comp,
+            "field:nome",
+            Some("Ana"),
+            crate::ContextMap::default(),
+        );
         assert_eq!(data.get("nome").map(String::as_str), Some("Ana"));
     }
 
@@ -3647,7 +3665,7 @@ mod tests {
             "c",
         )
         .unwrap();
-        let data = drive(&comp, "salvar", None, HashMap::default());
+        let data = drive(&comp, "salvar", None, crate::ContextMap::default());
         assert_eq!(data.get("via").map(String::as_str), Some("exato"));
     }
 
@@ -3659,7 +3677,7 @@ mod tests {
             "c",
         )
         .unwrap();
-        let mut data = HashMap::default();
+        let mut data = crate::ContextMap::default();
         let mut ctx = Context::new(&mut data);
         comp.run("go", None, &mut ctx);
         assert_eq!(ctx.toasts.len(), 1);
@@ -3671,7 +3689,7 @@ mod tests {
     fn toast_aceita_string_curta() {
         let comp =
             LuauComponent::from_source("function go() toast('oi') end", "t.gv", "c").unwrap();
-        let mut data = HashMap::default();
+        let mut data = crate::ContextMap::default();
         let mut ctx = Context::new(&mut data);
         comp.run("go", None, &mut ctx);
         assert_eq!(ctx.toasts.len(), 1);
@@ -3687,7 +3705,7 @@ mod tests {
             "c",
         )
         .unwrap();
-        let mut data = HashMap::default();
+        let mut data = crate::ContextMap::default();
         let mut ctx = Context::new(&mut data);
         comp.run("go", None, &mut ctx);
         match &ctx.dialog {
@@ -3717,7 +3735,7 @@ mod tests {
             "c",
         )
         .unwrap();
-        let mut data = HashMap::default();
+        let mut data = crate::ContextMap::default();
         let mut ctx = Context::new(&mut data);
         comp.run("go", None, &mut ctx);
         match &ctx.dialog {
@@ -3745,7 +3763,7 @@ mod tests {
                 "c",
             )
             .unwrap();
-            let mut data = HashMap::default();
+            let mut data = crate::ContextMap::default();
             let id = {
                 let mut ctx = Context::new(&mut data);
                 comp.run("go", None, &mut ctx);
@@ -3784,7 +3802,7 @@ mod tests {
                 "c",
             )
             .unwrap();
-            let mut data = HashMap::default();
+            let mut data = crate::ContextMap::default();
             let id = {
                 let mut ctx = Context::new(&mut data);
                 comp.run("go", None, &mut ctx);
@@ -3814,7 +3832,7 @@ mod tests {
             "c",
         )
         .unwrap();
-        let mut data = HashMap::default();
+        let mut data = crate::ContextMap::default();
         let id = {
             let mut ctx = Context::new(&mut data);
             comp.run("salvar", None, &mut ctx);
@@ -3879,7 +3897,7 @@ mod tests {
             "c",
         )
         .unwrap();
-        let mut data = HashMap::default();
+        let mut data = crate::ContextMap::default();
         let id = {
             let mut ctx = Context::new(&mut data);
             comp.run("salvar", None, &mut ctx);
@@ -3926,7 +3944,7 @@ mod tests {
             "c",
         )
         .unwrap();
-        let mut data = HashMap::default();
+        let mut data = crate::ContextMap::default();
         let id = {
             let mut ctx = Context::new(&mut data);
             comp.run("salvar", None, &mut ctx);
@@ -3957,7 +3975,7 @@ mod tests {
             "c",
         )
         .unwrap();
-        let mut data = HashMap::default();
+        let mut data = crate::ContextMap::default();
         let (ida, idb) = {
             let mut ctx = Context::new(&mut data);
             comp.run("a", None, &mut ctx);
@@ -4008,7 +4026,7 @@ mod tests {
             default: "0".into(),
             tag: Some(Tag::Number),
         }]);
-        let mut data = HashMap::default();
+        let mut data = crate::ContextMap::default();
         data.insert("n".to_string(), "global".to_string());
         let id = {
             let mut ctx = Context::new(&mut data);
@@ -4047,7 +4065,7 @@ mod tests {
             default: "1".into(),
             tag: Some(Tag::Number),
         }]);
-        let mut data = HashMap::default();
+        let mut data = crate::ContextMap::default();
         let timer = {
             let mut ctx = Context::new(&mut data);
             ctx.instancia = Some("i9".into());
@@ -4071,7 +4089,7 @@ mod tests {
             "c",
         )
         .unwrap();
-        let mut data = HashMap::default();
+        let mut data = crate::ContextMap::default();
         let id = {
             let mut ctx = Context::new(&mut data);
             comp.run("quebrado", None, &mut ctx);
@@ -4103,10 +4121,9 @@ mod tests {
             "c",
         )
         .unwrap();
-        let mut data = HashMap::default();
-        let mut tags = crate::ctx_types::TagMap::default();
+        let mut data = ContextMap::default();
         let id = {
-            let mut ctx = Context::with_types(&mut data, &mut tags);
+            let mut ctx = Context::new(&mut data);
             comp.run("salvar", None, &mut ctx);
             match ctx.dialog {
                 Some(crate::component::DialogAction::ShowResumable(_, id, _)) => id,
@@ -4114,18 +4131,12 @@ mod tests {
             }
         };
         // Frente 1: `spinner(if = @__busy.salvar)` testa o booleano, não o texto.
-        assert_eq!(
-            crate::ctx_types::tag_valida(&tags, &data, "__busy.salvar"),
-            Some(crate::ctx_types::Tag::Bool)
-        );
+        assert_eq!(data.tag("__busy.salvar"), Some(crate::ctx_types::Tag::Bool));
         {
-            let mut ctx = Context::with_types(&mut data, &mut tags);
+            let mut ctx = Context::new(&mut data);
             comp.resume_dialog(id, DialogOutcome::Cancelled, &mut ctx);
         }
-        assert_eq!(
-            crate::ctx_types::tag_valida(&tags, &data, "__busy.salvar"),
-            Some(crate::ctx_types::Tag::Bool)
-        );
+        assert_eq!(data.tag("__busy.salvar"), Some(crate::ctx_types::Tag::Bool));
         assert_eq!(data.get("__busy.salvar").map(String::as_str), Some("false"));
     }
 
@@ -4137,7 +4148,7 @@ mod tests {
             "c",
         )
         .unwrap();
-        let mut data = HashMap::default();
+        let mut data = crate::ContextMap::default();
         let mut ctx = Context::new(&mut data);
         comp.run("go", None, &mut ctx);
         assert_eq!(
@@ -4174,7 +4185,7 @@ mod tests {
                 "c",
             )
             .unwrap();
-            let mut data = HashMap::default();
+            let mut data = crate::ContextMap::default();
             let id = {
                 let mut ctx = Context::new(&mut data);
                 comp.run("go", None, &mut ctx);
@@ -4208,7 +4219,7 @@ mod tests {
             "c",
         )
         .unwrap();
-        let mut data = HashMap::default();
+        let mut data = crate::ContextMap::default();
         let id = {
             let mut ctx = Context::new(&mut data);
             comp.run("go", None, &mut ctx);
@@ -4247,7 +4258,7 @@ mod tests {
             "c",
         )
         .unwrap();
-        let d = drive(&comp, "go", None, HashMap::default());
+        let d = drive(&comp, "go", None, crate::ContextMap::default());
         assert_eq!(d.get("d_nil").map(String::as_str), Some("true"));
         assert_eq!(d.get("d_type").map(String::as_str), Some("nil"));
         assert_eq!(d.get("safe").map(String::as_str), Some("vazio"));
@@ -4265,7 +4276,7 @@ mod tests {
             "c",
         )
         .unwrap();
-        let d = drive(&comp, "go", None, HashMap::default());
+        let d = drive(&comp, "go", None, crate::ContextMap::default());
         assert_eq!(d.get("obj").map(String::as_str), Some("{}"));
         assert_eq!(d.get("arr").map(String::as_str), Some("[]"));
         assert_eq!(
@@ -4280,7 +4291,12 @@ mod tests {
         // no script deve gravar ctx.url com o texto digitado — o loop que o
         // Form do Rust fechava, agora nativo para componentes Luau.
         let comp = LuauComponent::from_source("function init() end", "t.gv", "c").unwrap();
-        let data = drive(&comp, "url", Some("https://x.tech"), HashMap::default());
+        let data = drive(
+            &comp,
+            "url",
+            Some("https://x.tech"),
+            crate::ContextMap::default(),
+        );
         assert_eq!(data.get("url").map(String::as_str), Some("https://x.tech"));
     }
 
@@ -4288,7 +4304,7 @@ mod tests {
     fn acao_simples_sem_value_e_sem_funcao_e_ignorada() {
         // Sem função e sem value, nada acontece (não cria chave espúria).
         let comp = LuauComponent::from_source("function a() end", "t.gv", "c").unwrap();
-        let data = drive(&comp, "inexistente", None, HashMap::default());
+        let data = drive(&comp, "inexistente", None, crate::ContextMap::default());
         assert_eq!(data.get("inexistente"), None);
     }
 
@@ -4300,7 +4316,7 @@ mod tests {
             "c",
         )
         .unwrap();
-        let data = drive(&comp, "init", None, HashMap::default());
+        let data = drive(&comp, "init", None, crate::ContextMap::default());
         assert_eq!(data.get("contador").map(String::as_str), Some("5"));
     }
 
@@ -4312,7 +4328,7 @@ mod tests {
             "c",
         )
         .unwrap();
-        let mut data = HashMap::default();
+        let mut data = crate::ContextMap::default();
         data.insert("raw".into(), r#"{"nome":"web","n":3}"#.into());
         let data = drive(&comp, "go", None, data);
         assert_eq!(data.get("nome").map(String::as_str), Some("web"));
@@ -4328,7 +4344,7 @@ mod tests {
             "c",
         )
         .unwrap();
-        let data = drive(&comp, "go", None, HashMap::default());
+        let data = drive(&comp, "go", None, crate::ContextMap::default());
         // Tabela 1-indexada sequencial → array JSON, na ordem.
         assert_eq!(
             data.get("out").map(String::as_str),
@@ -4351,7 +4367,7 @@ mod tests {
             "c",
         )
         .unwrap();
-        let mut data = HashMap::default();
+        let mut data = crate::ContextMap::default();
         data.insert(
             "raw".into(),
             r#"[{"name":"web","running":true},{"name":"db","running":false}]"#.into(),
@@ -4391,7 +4407,7 @@ mod tests {
             "c",
         )
         .unwrap();
-        let mut data = HashMap::default();
+        let mut data = crate::ContextMap::default();
 
         // Duas ações separadas, como dois cliques do usuário.
         {
@@ -4422,7 +4438,7 @@ mod tests {
             "c",
         )
         .unwrap();
-        let mut data = HashMap::default();
+        let mut data = crate::ContextMap::default();
 
         // 1) roda a ação: `fetch` cede, a corrotina suspende e um PendingFetch aparece.
         let id;
@@ -4461,7 +4477,7 @@ mod tests {
             "c",
         )
         .unwrap();
-        let mut data = HashMap::default();
+        let mut data = crate::ContextMap::default();
 
         // init abre o stream: um StreamRequest aparece e a corrotina NÃO fica
         // suspensa (sse não bloqueia como fetch).
@@ -4513,7 +4529,7 @@ mod tests {
             "c",
         )
         .unwrap();
-        let mut data = HashMap::default();
+        let mut data = crate::ContextMap::default();
 
         let id;
         {
@@ -4550,7 +4566,7 @@ mod tests {
             "c",
         )
         .unwrap();
-        let mut data = HashMap::default();
+        let mut data = crate::ContextMap::default();
 
         let id;
         {
@@ -4579,7 +4595,7 @@ mod tests {
             "c",
         )
         .unwrap();
-        let mut data = HashMap::default();
+        let mut data = crate::ContextMap::default();
         let mut ctx = Context::new(&mut data);
         comp.run("go", None, &mut ctx);
         // Abriu um WebSocket e enfileirou um `send` — sem suspender.
@@ -4626,7 +4642,7 @@ mod tests {
         .unwrap();
 
         let comp = LuauComponent::from_file(tpl.to_str().unwrap(), "c").unwrap();
-        let mut data = HashMap::default();
+        let mut data = crate::ContextMap::default();
         data.insert("n".into(), "41".into());
         let data = drive(&comp, "incrementar", None, data);
         assert_eq!(data.get("n").map(String::as_str), Some("42"));
@@ -4650,7 +4666,7 @@ mod tests {
             "c",
         )
         .unwrap();
-        let mut data = HashMap::default();
+        let mut data = crate::ContextMap::default();
         data.insert("path".into(), alvo.to_str().unwrap().to_string());
         let data = drive(&comp, "gravar", None, data);
 
@@ -4713,7 +4729,7 @@ mod tests {
             "c",
         )
         .unwrap();
-        let mut data = HashMap::default();
+        let mut data = crate::ContextMap::default();
         data.insert("msg".into(), "ola".into());
         let data = drive(&comp, "grita", None, data);
         assert_eq!(data.get("msg").map(String::as_str), Some("OLA!"));
@@ -4737,7 +4753,7 @@ mod tests {
             "c",
         )
         .unwrap();
-        let data = drive(&comp, "checar", None, HashMap::default());
+        let data = drive(&comp, "checar", None, crate::ContextMap::default());
         assert_eq!(data.get("cargas").map(String::as_str), Some("1"));
         assert_eq!(data.get("mesmo").map(String::as_str), Some("true"));
         let _ = std::fs::remove_dir_all(&dir);
@@ -4763,7 +4779,7 @@ mod tests {
             "c",
         )
         .unwrap();
-        let mut data = HashMap::default();
+        let mut data = crate::ContextMap::default();
 
         // A chamada ao módulo suspende a corrotina num fetch — prova de que o
         // `fetch` do prelúdio funciona dentro do módulo importado.
@@ -4818,7 +4834,7 @@ mod tests {
             "c",
         )
         .unwrap();
-        let mut data = HashMap::default();
+        let mut data = crate::ContextMap::default();
         let mut ctx = Context::new(&mut data);
         comp.run("carregar", None, &mut ctx);
         let f = &ctx.fetches[0];
@@ -4842,7 +4858,7 @@ mod tests {
             "c",
         )
         .unwrap();
-        let mut data = HashMap::default();
+        let mut data = crate::ContextMap::default();
         let mut ctx = Context::new(&mut data);
         comp.run("salvar", None, &mut ctx);
         let f = &ctx.fetches[0];
@@ -4867,7 +4883,7 @@ mod tests {
             "c",
         )
         .unwrap();
-        let mut data = HashMap::default();
+        let mut data = crate::ContextMap::default();
         let mut ctx = Context::new(&mut data);
         comp.run("carregar", None, &mut ctx);
         assert!(
@@ -4889,7 +4905,7 @@ mod tests {
             "c",
         )
         .unwrap();
-        let mut data = HashMap::default();
+        let mut data = crate::ContextMap::default();
         let mut ctx = Context::new(&mut data);
         comp.run("carregar", None, &mut ctx);
         assert_eq!(ctx.fetches[0].timeout_ms, Some(1500));
@@ -4910,7 +4926,7 @@ mod tests {
             "c",
         )
         .unwrap();
-        let mut data = HashMap::default();
+        let mut data = crate::ContextMap::default();
 
         // Tentativa 1: suspende num fetch.
         let id1 = {
@@ -4953,7 +4969,7 @@ mod tests {
             "c",
         )
         .unwrap();
-        let mut data = HashMap::default();
+        let mut data = crate::ContextMap::default();
         let id = {
             let mut ctx = Context::new(&mut data);
             comp.run("carregar", None, &mut ctx);
@@ -4985,7 +5001,7 @@ mod tests {
             "c",
         )
         .unwrap();
-        let mut data = HashMap::default();
+        let mut data = crate::ContextMap::default();
         let mut ctx = Context::new(&mut data);
         comp.run("carregar", None, &mut ctx);
         let f = &ctx.fetches[0];
@@ -5038,7 +5054,7 @@ mod tests {
              end"
         );
         let comp = LuauComponent::from_source(&src, "t.gv", "c").unwrap();
-        let data = drive(&comp, "ir", None, HashMap::default());
+        let data = drive(&comp, "ir", None, crate::ContextMap::default());
 
         assert_eq!(
             data.get("n").map(String::as_str),
@@ -5074,7 +5090,7 @@ mod tests {
              end"
         );
         let comp = LuauComponent::from_source(&src, "t.gv", "c").unwrap();
-        let data = drive(&comp, "ir", None, HashMap::default());
+        let data = drive(&comp, "ir", None, crate::ContextMap::default());
         let linhas: Vec<String> = serde_json::from_str(data.get("linhas").unwrap()).unwrap();
         assert_eq!(linhas.len(), 1);
         assert!(linhas[0].starts_with("[api]"));
@@ -5092,7 +5108,7 @@ mod tests {
              end"
         );
         let comp = LuauComponent::from_source(&src, "t.gv", "c").unwrap();
-        let data = drive(&comp, "ir", None, HashMap::default());
+        let data = drive(&comp, "ir", None, crate::ContextMap::default());
         let linhas: Vec<String> = serde_json::from_str(data.get("linhas").unwrap()).unwrap();
         let tudo = linhas.join("\n");
         assert!(tudo.contains('┌') && tudo.contains('┼') && tudo.contains('└'));
@@ -5112,7 +5128,7 @@ mod tests {
         )
         .unwrap();
         // Não deve derrubar o processo: o erro é logado e a ação vira no-op.
-        let data = drive(&comp, "usar", None, HashMap::default());
+        let data = drive(&comp, "usar", None, crate::ContextMap::default());
         assert!(data.is_empty());
         // A resolução em si devolve None para um módulo ausente.
         assert!(
@@ -5142,7 +5158,7 @@ mod tests {
         std::fs::write(scripts.join("m.luau"), "return { hi = \"ok\" }").unwrap();
 
         let comp = LuauComponent::from_file(dir.join("app.gv").to_str().unwrap(), "app").unwrap();
-        let data = drive(&comp, "go", None, HashMap::default());
+        let data = drive(&comp, "go", None, crate::ContextMap::default());
         assert_eq!(data.get("v").map(String::as_str), Some("ok"));
         let _ = std::fs::remove_dir_all(&dir);
     }
@@ -5177,7 +5193,7 @@ mod tests {
         std::fs::write(pkg.join("b.luau"), "return { msg = \"irmao-ok\" }").unwrap();
 
         let comp = LuauComponent::from_file(dir.join("app.gv").to_str().unwrap(), "app").unwrap();
-        let data = drive(&comp, "go", None, HashMap::default());
+        let data = drive(&comp, "go", None, crate::ContextMap::default());
         assert_eq!(data.get("v").map(String::as_str), Some("irmao-ok"));
         let _ = std::fs::remove_dir_all(&dir);
     }
@@ -5209,7 +5225,7 @@ mod tests {
         std::fs::write(scripts.join("shared.luau"), "return { msg = \"subiu-ok\" }").unwrap();
 
         let comp = LuauComponent::from_file(dir.join("app.gv").to_str().unwrap(), "app").unwrap();
-        let data = drive(&comp, "go", None, HashMap::default());
+        let data = drive(&comp, "go", None, crate::ContextMap::default());
         assert_eq!(data.get("v").map(String::as_str), Some("subiu-ok"));
         let _ = std::fs::remove_dir_all(&dir);
     }
@@ -5252,7 +5268,7 @@ mod tests {
         std::fs::write(pb.join("x.luau"), "return { name = \"de-b\" }").unwrap();
 
         let comp = LuauComponent::from_file(dir.join("app.gv").to_str().unwrap(), "app").unwrap();
-        let data = drive(&comp, "go", None, HashMap::default());
+        let data = drive(&comp, "go", None, crate::ContextMap::default());
         assert_eq!(data.get("a").map(String::as_str), Some("de-a"));
         assert_eq!(data.get("b").map(String::as_str), Some("de-b"));
         let _ = std::fs::remove_dir_all(&dir);
@@ -5266,7 +5282,7 @@ mod tests {
         let comp = LuauComponent::from_file("examples/imports_luau/app.gv", "app").unwrap();
         // init() não usa rede; só semeia o estado — prova que os módulos
         // resolveram e o script rodou.
-        let data = drive(&comp, "init", None, HashMap::default());
+        let data = drive(&comp, "init", None, crate::ContextMap::default());
         assert_eq!(data.get("status").map(String::as_str), Some("pronto"));
     }
 
@@ -5302,7 +5318,7 @@ mod tests {
     fn navigate_pede_navegacao_ao_motor() {
         let comp = LuauComponent::from_source("function ir() navigate('perfil') end", "t.gv", "c")
             .unwrap();
-        let mut data = HashMap::default();
+        let mut data = crate::ContextMap::default();
         let mut ctx = Context::new(&mut data);
         comp.run("ir", None, &mut ctx);
         match ctx.nav {
@@ -5315,7 +5331,7 @@ mod tests {
     fn navigate_back_pede_volta_ao_motor() {
         let comp = LuauComponent::from_source("function voltar() navigate_back() end", "t.gv", "c")
             .unwrap();
-        let mut data = HashMap::default();
+        let mut data = crate::ContextMap::default();
         let mut ctx = Context::new(&mut data);
         comp.run("voltar", None, &mut ctx);
         assert!(matches!(ctx.nav, Some(crate::component::Nav::Back)));
@@ -5326,7 +5342,7 @@ mod tests {
         let comp =
             LuauComponent::from_source("function escuro() set_style('qt-escuro') end", "t.gv", "c")
                 .unwrap();
-        let mut data = HashMap::default();
+        let mut data = crate::ContextMap::default();
         let mut ctx = Context::new(&mut data);
         comp.run("escuro", None, &mut ctx);
         assert_eq!(ctx.style.as_deref(), Some("qt-escuro"));
@@ -5341,7 +5357,7 @@ mod tests {
             "c",
         )
         .unwrap();
-        let mut data = HashMap::default();
+        let mut data = crate::ContextMap::default();
         let mut ctx = Context::new(&mut data);
         comp.run("abrir", None, &mut ctx);
         assert_eq!(
@@ -5367,7 +5383,7 @@ mod tests {
             "c",
         )
         .unwrap();
-        let mut data = HashMap::default();
+        let mut data = crate::ContextMap::default();
         let mut ctx = Context::new(&mut data);
         comp.run("abrir", None, &mut ctx);
         assert_eq!(ctx.windows.len(), 1);
@@ -5385,7 +5401,7 @@ mod tests {
             "c",
         )
         .unwrap();
-        let mut data = HashMap::default();
+        let mut data = crate::ContextMap::default();
         let mut ctx = Context::new(&mut data);
         comp.run("avisar", None, &mut ctx);
         assert_eq!(
@@ -5408,7 +5424,7 @@ mod tests {
             "c",
         )
         .unwrap();
-        let mut data = HashMap::default();
+        let mut data = crate::ContextMap::default();
         let mut ctx = Context::new(&mut data);
         comp.run("avisar", None, &mut ctx);
         assert_eq!(ctx.notifications.len(), 1);
@@ -5422,7 +5438,7 @@ mod tests {
         let comp =
             LuauComponent::from_source("function avisar() notify('build pronto') end", "t.gv", "c")
                 .unwrap();
-        let mut data = HashMap::default();
+        let mut data = crate::ContextMap::default();
         let mut ctx = Context::new(&mut data);
         comp.run("avisar", None, &mut ctx);
         assert_eq!(ctx.notifications.len(), 1);
@@ -5438,7 +5454,7 @@ mod tests {
             "c",
         )
         .unwrap();
-        let mut data = HashMap::default();
+        let mut data = crate::ContextMap::default();
         let mut ctx = Context::new(&mut data);
         comp.run("abrir", None, &mut ctx);
         assert_eq!(ctx.windows.len(), 1);
@@ -5457,7 +5473,7 @@ mod tests {
             "c",
         )
         .unwrap();
-        let mut data = HashMap::default();
+        let mut data = crate::ContextMap::default();
         let mut ctx = Context::new(&mut data);
         comp.run("abrir", None, &mut ctx);
         assert_eq!(ctx.windows.len(), 1);
@@ -5475,7 +5491,7 @@ mod tests {
             "c",
         )
         .unwrap();
-        let mut data = HashMap::default();
+        let mut data = crate::ContextMap::default();
         let mut ctx = Context::new(&mut data);
         comp.run("enviar", None, &mut ctx);
         assert_eq!(ctx.broadcasts.len(), 1);
@@ -5489,7 +5505,7 @@ mod tests {
     fn close_window_pede_fechar_a_propria_janela() {
         let comp =
             LuauComponent::from_source("function sair() close_window() end", "t.gv", "c").unwrap();
-        let mut data = HashMap::default();
+        let mut data = crate::ContextMap::default();
         let mut ctx = Context::new(&mut data);
         assert!(!ctx.close_self);
         comp.run("sair", None, &mut ctx);
@@ -5509,7 +5525,7 @@ mod tests {
             "c",
         )
         .unwrap();
-        let mut data = HashMap::default();
+        let mut data = crate::ContextMap::default();
         let mut ctx = Context::new(&mut data);
         comp.on_broadcast_inner("project_created", "{\"name\":\"api\"}", &mut ctx)
             .unwrap();
@@ -5532,7 +5548,7 @@ mod tests {
             "c",
         )
         .unwrap();
-        let mut data = HashMap::default();
+        let mut data = crate::ContextMap::default();
         let mut ctx = Context::new(&mut data);
         comp.init(&mut ctx);
         let escopos: Vec<bool> = ctx.streams.iter().map(|r| r.scope_screen).collect();
@@ -5548,7 +5564,7 @@ mod tests {
             "c",
         )
         .unwrap();
-        let mut data = HashMap::default();
+        let mut data = crate::ContextMap::default();
         let mut ctx = Context::new(&mut data);
         Component::on_enter(&mut comp, &mut ctx);
         assert_eq!(ctx.get("ev").map(String::as_str), Some("entrou"));
@@ -5568,7 +5584,7 @@ mod tests {
             "c",
         )
         .unwrap();
-        let mut data = HashMap::default();
+        let mut data = crate::ContextMap::default();
         let mut ctx = Context::new(&mut data);
         comp.init(&mut ctx);
         assert!(ctx.stream_cmds.is_empty());
@@ -5587,7 +5603,7 @@ mod tests {
             "c",
         )
         .unwrap();
-        let mut data = HashMap::default();
+        let mut data = crate::ContextMap::default();
 
         let id;
         {
@@ -5617,7 +5633,7 @@ mod tests {
             "c",
         )
         .unwrap();
-        let mut data = HashMap::default();
+        let mut data = crate::ContextMap::default();
 
         let id;
         {
@@ -5645,7 +5661,7 @@ mod tests {
             "c",
         )
         .unwrap();
-        let mut data = HashMap::default();
+        let mut data = crate::ContextMap::default();
 
         let first_id;
         {
@@ -5693,7 +5709,7 @@ mod tests {
             "c",
         )
         .unwrap();
-        let mut data = HashMap::default();
+        let mut data = crate::ContextMap::default();
 
         let first_id;
         {
@@ -5724,7 +5740,7 @@ mod tests {
             "c",
         )
         .unwrap();
-        let mut data = HashMap::default();
+        let mut data = crate::ContextMap::default();
         {
             let mut ctx = Context::new(&mut data);
             comp.run("quebra", None, &mut ctx);
@@ -5746,7 +5762,7 @@ mod tests {
         let comp =
             LuauComponent::from_source("function quebra() error('deu ruim') end", "t.gv", "c")
                 .unwrap();
-        let mut data = HashMap::default();
+        let mut data = crate::ContextMap::default();
         let mut ctx = Context::new(&mut data);
         comp.run("quebra", None, &mut ctx);
         assert_eq!(
@@ -5765,7 +5781,7 @@ mod tests {
             "c",
         )
         .unwrap();
-        let data = drive(&comp, "ir", None, HashMap::default());
+        let data = drive(&comp, "ir", None, crate::ContextMap::default());
         let raw = data
             .get("obj")
             .expect("ctx.obj deveria ter sido gravado (serializado como JSON)");
@@ -5782,7 +5798,7 @@ mod tests {
             "c",
         )
         .unwrap();
-        let data = drive(&comp, "ir", None, HashMap::default());
+        let data = drive(&comp, "ir", None, crate::ContextMap::default());
         assert_eq!(
             data.get("ruim"),
             None,
@@ -5799,7 +5815,7 @@ mod tests {
             "c",
         )
         .unwrap();
-        let mut data = HashMap::default();
+        let mut data = crate::ContextMap::default();
         {
             let mut ctx = Context::new(&mut data);
             ctx.set_viewport((1024.0, 768.0));
@@ -5817,14 +5833,14 @@ mod tests {
                       function carregar() ctx.contador = storage.get('contador') end";
 
         let comp1 = LuauComponent::from_source(script, path.to_str().unwrap(), "app").unwrap();
-        let mut data = HashMap::default();
+        let mut data = crate::ContextMap::default();
         data.insert("contador".into(), "7".into());
         let _ = drive(&comp1, "salvar", None, data);
 
         // Nova instância (simula reiniciar o processo): mesmo `path`/nome, então
         // o mesmo arquivo `.glacier-storage/app.json` — deveria ler o valor salvo.
         let comp2 = LuauComponent::from_source(script, path.to_str().unwrap(), "app").unwrap();
-        let data2 = drive(&comp2, "carregar", None, HashMap::default());
+        let data2 = drive(&comp2, "carregar", None, crate::ContextMap::default());
         assert_eq!(data2.get("contador").map(String::as_str), Some("7"));
 
         let _ = std::fs::remove_dir_all(&dir);
@@ -5845,7 +5861,7 @@ mod tests {
             "app",
         )
         .unwrap();
-        let data = drive(&comp, "fluxo", None, HashMap::default());
+        let data = drive(&comp, "fluxo", None, crate::ContextMap::default());
         assert_eq!(
             data.get("depois"),
             None,
@@ -5889,7 +5905,7 @@ mod tests {
             "c",
         )
         .unwrap();
-        let data = drive(&comp, "checar", None, HashMap::default());
+        let data = drive(&comp, "checar", None, crate::ContextMap::default());
         assert_eq!(
             data.get("tem_io").map(String::as_str),
             Some("false"),
@@ -5927,7 +5943,7 @@ mod tests {
             "c",
         )
         .unwrap();
-        let data = drive(&comp, "checar", None, HashMap::default());
+        let data = drive(&comp, "checar", None, crate::ContextMap::default());
         let g = |k: &str| data.get(k).map(String::as_str);
         // 31/01 + 1 mês gruda no fim de fevereiro, como o QDateEdit ao trocar
         // a seção do mês — e o ano bissexto muda a resposta.
@@ -5973,7 +5989,7 @@ mod tests {
             "c",
         )
         .unwrap();
-        let data = drive(&comp, "checar", None, HashMap::default());
+        let data = drive(&comp, "checar", None, crate::ContextMap::default());
         let g = |k: &str| data.get(k).map(String::as_str);
         assert_eq!(g("texto"), Some("true"), "a comparação ingênua mente");
         assert_eq!(g("certo"), Some("true"), "08:00 é depois da meia-noite");
@@ -6010,7 +6026,7 @@ mod tests {
             "c",
         )
         .unwrap();
-        let data = drive(&comp, "checar", None, HashMap::default());
+        let data = drive(&comp, "checar", None, crate::ContextMap::default());
         let g = |k: &str| data.get(k).map(String::as_str);
         assert_eq!(g("epoch_z"), Some("0"));
         // O mesmo relógio de parede três horas a oeste é três horas DEPOIS.
@@ -6049,7 +6065,7 @@ mod tests {
             "c",
         )
         .unwrap();
-        let data = drive(&comp, "checar", None, HashMap::default());
+        let data = drive(&comp, "checar", None, crate::ContextMap::default());
         let g = |k: &str| data.get(k).map(String::as_str);
         assert_eq!(g("mesmo"), Some("0"), "o mesmo instante em duas escritas");
         assert_eq!(g("ida_volta"), Some("0"));
@@ -6081,7 +6097,7 @@ mod tests {
             "c",
         )
         .unwrap();
-        let data = drive(&comp, "checar", None, HashMap::default());
+        let data = drive(&comp, "checar", None, crate::ContextMap::default());
         let hoje = data.get("hoje").expect("date.today()");
         assert_eq!(hoje.len(), 10, "today = YYYY-MM-DD, deu {hoje}");
         assert_eq!(data.get("agora").map(String::len), Some(16));
@@ -6095,7 +6111,7 @@ mod tests {
     fn exemplo_navegacao_luau_login_correto_navega_para_o_dashboard() {
         let comp =
             LuauComponent::from_file("examples/navegacao_luau/login.gv", "login_luau").unwrap();
-        let mut data = HashMap::default();
+        let mut data = crate::ContextMap::default();
         data.insert("usuario".into(), "admin".into());
         data.insert("senha".into(), "123".into());
         let mut ctx = Context::new(&mut data);
@@ -6110,7 +6126,7 @@ mod tests {
     fn exemplo_navegacao_luau_login_errado_nao_navega_e_seta_erro() {
         let comp =
             LuauComponent::from_file("examples/navegacao_luau/login.gv", "login_luau").unwrap();
-        let mut data = HashMap::default();
+        let mut data = crate::ContextMap::default();
         data.insert("usuario".into(), "quemquer".into());
         data.insert("senha".into(), "errada".into());
         {
@@ -6129,7 +6145,7 @@ mod tests {
         let comp =
             LuauComponent::from_file("examples/navegacao_luau/dashboard.gv", "dashboard_luau")
                 .unwrap();
-        let mut data = HashMap::default();
+        let mut data = crate::ContextMap::default();
         data.insert("senha".into(), "123".into());
         {
             let mut ctx = Context::new(&mut data);
@@ -6146,7 +6162,7 @@ mod tests {
 
         let comp =
             LuauComponent::from_file("examples/robustez_luau/robustez.gv", "robustez").unwrap();
-        let mut data = HashMap::default();
+        let mut data = crate::ContextMap::default();
 
         // init() lê o storage (vazio na primeira vez) e semeia os defaults.
         {
@@ -6211,7 +6227,7 @@ mod tests {
         }
         let comp2 =
             LuauComponent::from_file("examples/robustez_luau/robustez.gv", "robustez").unwrap();
-        let mut data2 = HashMap::default();
+        let mut data2 = crate::ContextMap::default();
         {
             let mut ctx2 = Context::new(&mut data2);
             comp2.run("init", None, &mut ctx2);
@@ -6244,7 +6260,7 @@ mod tests {
             "c",
         )
         .unwrap();
-        drive(&comp, "escrever", None, HashMap::default());
+        drive(&comp, "escrever", None, crate::ContextMap::default());
 
         let conteudo =
             std::fs::read_to_string(&alvo).expect("o arquivo (e o diretório) foi criado");
@@ -6278,7 +6294,7 @@ mod tests {
             "c",
         )
         .unwrap();
-        let data = drive(&comp, "gravar", None, HashMap::default());
+        let data = drive(&comp, "gravar", None, crate::ContextMap::default());
         assert_eq!(std::fs::read(&alvo).unwrap(), b"\0\xff\xc0\x01fim");
         assert_eq!(data.get("tamanho").map(String::as_str), Some("7"));
         assert_eq!(data.get("igual").map(String::as_str), Some("true"));
@@ -6302,7 +6318,7 @@ mod tests {
             "c",
         )
         .unwrap();
-        let data = drive(&comp, "testar", None, HashMap::default());
+        let data = drive(&comp, "testar", None, crate::ContextMap::default());
         assert_eq!(data.get("texto").map(String::as_str), Some("AP+Ab2s="));
         assert_eq!(data.get("volta").map(String::as_str), Some("true"));
         assert_eq!(data.get("invalido").map(String::as_str), Some("true"));
@@ -6338,7 +6354,7 @@ mod tests {
             "c",
         )
         .unwrap();
-        let data = drive(&comp, "compactar", None, HashMap::default());
+        let data = drive(&comp, "compactar", None, crate::ContextMap::default());
         assert_eq!(
             data.get("ok").map(String::as_str),
             Some("true"),
@@ -6390,7 +6406,7 @@ mod tests {
             "c",
         )
         .unwrap();
-        let data = drive(&comp, "ida_e_volta", None, HashMap::default());
+        let data = drive(&comp, "ida_e_volta", None, crate::ContextMap::default());
         assert_eq!(
             data.get("ok").map(String::as_str),
             Some("true"),

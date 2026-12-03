@@ -1,5 +1,5 @@
 screen(
-  title = "Glacier — CRUD com SQLite", size = "560 640", min_size = "420 480",
+  title = "Glacier — CRUD com SQLite", size = [560, 640], min_size = [420, 480],
 ) {
   resources {
     link(rel = theme, href = "examples/sqlite_crud/theme.json")
@@ -88,19 +88,18 @@ screen(
 
     row(class = form) {
       textinput(
-        class = campo, :value = novo, on_change = definir_novo,
-        placeholder = "Nova tarefa…",
+        class = campo, ::value = @novo, placeholder = "Nova tarefa…",
       )
 
-      button(class = add, text = Adicionar, on_click = adicionar)
+      button(class = add, text = Adicionar, on_click = adicionar())
     }
 
     column(class = lista) {
-      row(class = item, :for_each = tarefas, var = t) {
-        button(class = check, text = @t.marca, on_click = alternar:@t.id)
-        text(class = feito, if = @t.feito, equals = 1, content = "@t.titulo")
+      row(class = item, each = @tarefas as t) {
+        button(class = check, text = @t.marca, on_click = alternar(@t.id))
+        text(class = feito, if = @t.feito == "1", content = "@t.titulo")
         text(class = pendente, else, content = "@t.titulo")
-        button(class = del, text = excluir, on_click = excluir:@t.id)
+        button(class = del, text = excluir, on_click = excluir(@t.id))
       }
     }
 
@@ -108,7 +107,7 @@ screen(
       """
         nenhuma tarefa ainda — o banco vive no diretório temporário do SO
       """,
-      if = @total, equals = 0, class = vazio,
+      if = @total == "0", class = vazio,
     )
   }
 }

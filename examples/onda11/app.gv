@@ -1,4 +1,4 @@
-screen(title = "Glacier — Onda 11", size = "1080 760", min_size = "900 640") {
+screen(title = "Glacier — Onda 11", size = [1080, 760], min_size = [900, 640]) {
   resources {
     link(rel = stylesheet, href = "examples/onda11/app.gss")
   }
@@ -10,7 +10,7 @@ screen(title = "Glacier — Onda 11", size = "1080 760", min_size = "900 640") {
       text(class = status, content = "@status")
     }
 
-    tabbar(:items = abas, :value = aba, selected = @aba, class = abas)
+    tabbar(::items = @abas, ::value = @aba, selected = @aba, class = abas)
 
     // ══ 1 + 2: Stack, NotificationDot, SplashScreen ══════════════════
     if @aba == "empilhamento" {
@@ -25,7 +25,7 @@ screen(title = "Glacier — Onda 11", size = "1080 760", min_size = "900 640") {
             class = lead,
           )
 
-          column(class = "bloco bloco-fill") {
+          column(class = [bloco, bloco-fill]) {
             text(class = secao, content = "SplashScreen")
 
             text(
@@ -38,7 +38,7 @@ screen(title = "Glacier — Onda 11", size = "1080 760", min_size = "900 640") {
               class = nota,
             )
 
-            button(text = "reabrir a splash", on_click = abrir_splash)
+            button(text = "reabrir a splash", on_click = abrir_splash())
 
             splashscreen(
               show = @carregando, height = 220, class = demo-splash,
@@ -54,7 +54,7 @@ screen(title = "Glacier — Onda 11", size = "1080 760", min_size = "900 640") {
                 column(class = splash-conteudo) {
                   text(class = splash-titulo, content = "Glacier UI")
                   spinner
-                  button(text = "pronto — fechar", on_click = fechar_splash)
+                  button(text = "pronto — fechar", on_click = fechar_splash())
                 }
               }
             }
@@ -71,7 +71,7 @@ screen(title = "Glacier — Onda 11", size = "1080 760", min_size = "900 640") {
                 text(anchor = top-right, class = marca, content = "TR")
                 text(anchor = left, class = marca, content = "L")
                 text(
-                  anchor = center, class = "marca marca-centro",
+                  anchor = center, class = [marca, marca-centro],
                   content = "C",
                 )
                 text(anchor = right, class = marca, content = "R")
@@ -102,7 +102,7 @@ screen(title = "Glacier — Onda 11", size = "1080 760", min_size = "900 640") {
                   }
                 }
 
-                button(text = alternar, on_click = alternar_notificacao)
+                button(text = alternar, on_click = alternar_notificacao())
               }
 
               text(
@@ -192,8 +192,7 @@ screen(title = "Glacier — Onda 11", size = "1080 760", min_size = "900 640") {
               qrcode(content = @qr_texto, width = 120, height = 120)
 
               textinput(
-                :value = qr_texto, on_change = qr_texto,
-                placeholder = "conteúdo do QR",
+                ::value = @qr_texto, placeholder = "conteúdo do QR",
               )
             }
 
@@ -202,8 +201,8 @@ screen(title = "Glacier — Onda 11", size = "1080 760", min_size = "900 640") {
 
               row(class = chip-linha) {
                 chip(
-                  :for_each = tags, var = tag, label = @tag,
-                  on_remove = remover_tag:@tag,
+                  each = @tags as tag, label = @tag,
+                  on_remove = remover_tag(@tag),
                 )
               }
 
@@ -228,19 +227,19 @@ screen(title = "Glacier — Onda 11", size = "1080 760", min_size = "900 640") {
           }
 
           row(class = linha) {
-            column(class = "bloco bloco-largo") {
+            column(class = [bloco, bloco-largo]) {
               text(class = secao, content = "CommandLink")
 
               commandlink(
                 title = "Instalação típica",
                 description = "Recomendado para a maioria dos usuários",
-                on_click = instalar_tipica,
+                on_click = instalar_tipica(),
               )
 
               commandlink(
                 title = "Instalação customizada",
                 description = "Escolha componentes individualmente",
-                on_click = instalar_custom,
+                on_click = instalar_custom(),
               )
             }
 
@@ -248,7 +247,7 @@ screen(title = "Glacier — Onda 11", size = "1080 760", min_size = "900 640") {
               text(class = secao, content = "RoundButton")
 
               roundbutton(
-                text = +, color = #89B4FA, on_click = novo_item, size = 48,
+                text = +, color = #89B4FA, on_click = novo_item(), size = 48,
               )
             }
           }

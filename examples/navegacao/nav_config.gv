@@ -8,15 +8,15 @@ screen(title = "Glacier - Navegação · Configurações") {
   }
 
   container(class = caixa) {
-    column(class = "coluna coluna_5") {
+    column(class = [coluna, coluna_5]) {
       text(content = "Configurações", class = titulo)
 
       column(class = coluna_2) {
         text(content = "Nome de exibição", class = destaque)
 
         input(
-          placeholder = "Seu nome...", :value = user_name,
-          on_change = user_name, class = campo,
+          placeholder = "Seu nome...", ::value = @user_name,
+          class = campo,
         )
       }
 

@@ -1,4 +1,4 @@
-screen(title = "Glacier - Onda 2", size = "880 660") {
+screen(title = "Glacier - Onda 2", size = [880, 660]) {
   resources {
     link(rel = stylesheet, href = "examples/onda2/app.gss")
     // O fundo da janela é do TEMA, não de um `background` na raiz: pintar
@@ -18,17 +18,17 @@ screen(title = "Glacier - Onda 2", size = "880 660") {
     toolbar {
       toolbutton(
         icon = "📄", text = Novo, layout = beside, tooltip = "Novo documento",
-        on_click = novo,
+        on_click = novo(),
       )
 
       toolbutton(
         icon = "💾", text = Salvar, layout = beside, tooltip = Salvar,
-        on_click = salvar,
+        on_click = salvar(),
       )
 
       rule(direction = vertical)
 
-      toolbutton(icon = "🗑", tooltip = "Excluir (só ícone)", on_click = excluir)
+      toolbutton(icon = "🗑", tooltip = "Excluir (só ícone)", on_click = excluir())
     }
 
     // 10. TabBar ===
@@ -36,7 +36,7 @@ screen(title = "Glacier - Onda 2", size = "880 660") {
     // VALOR atual dela, para o destaque. Os dois andam em par porque o
     // template não consegue ler a chave cujo nome está numa prop.
     container(class = caixa) {
-      tabbar(:value = aba, active = @aba, :items = abas)
+      tabbar(::value = @aba, active = @aba, ::items = @abas)
     }
 
     scrollable(class = rolagem) {
@@ -59,28 +59,28 @@ screen(title = "Glacier - Onda 2", size = "880 660") {
               // vai para a direita da linha do título, não
               // para dentro da moldura.
               template(slot = actions) {
-                toolbutton(icon = "↻", tooltip = Recarregar, on_click = novo)
+                toolbutton(icon = "↻", tooltip = Recarregar, on_click = novo())
               }
 
               checkbox(
-                label = "Usar proxy", :checked = usar_proxy, on_toggle = nada,
+                label = "Usar proxy", ::checked = @usar_proxy, on_toggle = nada(),
               )
 
               row(class = linha) {
                 text(content = "Host", class = texto_2)
-                input(:value = host, class = campo)
+                input(::value = @host, class = campo)
               }
 
               row(class = linha) {
                 text(content = "Porta", class = texto_2)
-                spinbox(:value = porta, min = 1, max = 65535, width = 90)
+                spinbox(::value = @porta, min = 1, max = 65535, width = 90)
               }
 
               // ESTE é o ponto do slot: a ação sai de dentro do
               // GroupBox e chega no update da TELA, sem virar
               // `GroupBox::salvar_rede`.
               button(
-                text = "Salvar rede", on_click = salvar_rede, class = botao,
+                text = "Salvar rede", on_click = salvar_rede(), class = botao,
               )
             }
 
@@ -91,7 +91,7 @@ screen(title = "Glacier - Onda 2", size = "880 660") {
               row(class = linha) {
                 text(content = "Timeout (s)", class = texto_3)
                 spinbox(
-                  :value = timeout, min = 5, max = 300, step = 5, width = 90,
+                  ::value = @timeout, min = 5, max = 300, step = 5, width = 90,
                 )
               }
             }
@@ -184,7 +184,7 @@ screen(title = "Glacier - Onda 2", size = "880 660") {
                 // preenche: os dois cartões ao lado não
                 // pagam nem a linha divisória.
                 template(slot = footer) {
-                  button(text = Reiniciar, on_click = salvar, class = botao_2)
+                  button(text = Reiniciar, on_click = salvar(), class = botao_2)
                 }
               }
 

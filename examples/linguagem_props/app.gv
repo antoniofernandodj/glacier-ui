@@ -6,7 +6,7 @@
 // Para ver o erro de tipo, troque `ativo = true` do primeiro Selo por
 // `ativo = talvez` e rode de novo: a tela não carrega, e o terminal diz
 //   a prop 'ativo' de 'Selo' é do tipo bool, e recebeu 'talvez'
-screen(title = "Props com tipo", size = "620 520") {
+screen(title = "Props com tipo", size = [620, 520]) {
   resources {
     link(rel = stylesheet, href = "examples/linguagem_props/app.gss")
     link(rel = import, href = "selo.component.gv", as = Selo)
@@ -40,7 +40,7 @@ screen(title = "Props com tipo", size = "620 520") {
     row(class = linha) {
       button("−1", class = btn, on_click = muda(-1))
       button("+1", class = btn, on_click = muda(1))
-      toggle(label = "Online", :checked = online, on_toggle = online)
+      toggle(label = "Online", ::checked = @online)
     }
 
     text("Para ver o erro de tipo, troque ativo = true por ativo = talvez no app.gv.", class = nota)

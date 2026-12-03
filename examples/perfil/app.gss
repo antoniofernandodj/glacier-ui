@@ -23,8 +23,8 @@
 .destaque { size: 14; bold: true; color: #A6ADC8; }
 .campo { width: fill; padding: 10; }
 .linha_2 { spacing: 10; width: fill; }
-.botao { color: #89B4FA; width: fill; padding: 8; }
-.botao_2 { color: #F5C2E7; width: fill; padding: 8; }
+.botao { background: #89B4FA; width: fill; padding: 8; }
+.botao_2 { background: #F5C2E7; width: fill; padding: 8; }
 .caixa_3 {
   padding: 20;
   width: 300;

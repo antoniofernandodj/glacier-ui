@@ -4,14 +4,14 @@ screen(title = "Glacier - ciclo de vida (Rust)") {
   }
 
   container(class = tela) {
-    column(class = "coluna coluna_2") {
+    column(class = [coluna, coluna_2]) {
       text(class = titulo, content = "Início")
       text(
         class = info,
         content = "Entradas no painel: @entradas · saídas: @saidas",
       )
       text(class = info, content = "Último gancho: @ultimo")
-      button("Ir para o painel", class = botao, on_click = ir)
+      button("Ir para o painel", class = botao, on_click = ir())
     }
   }
 }

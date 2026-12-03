@@ -84,7 +84,7 @@ esqueleto da tela.
 /* ── Nós de DENTRO dos builtins (0.89) ─────────────────────────────────── */
 
 .aba       { border_radius: 6; }
-.aba_ativa { color: var(--realce); text_color: var(--texto); }
+.aba_ativa { background: var(--realce); color: var(--texto); }
 
 /* ── Selos ─────────────────────────────────────────────────────────────── */
 

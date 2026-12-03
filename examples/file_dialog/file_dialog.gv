@@ -14,10 +14,10 @@ screen(title = "Glacier - Diálogos de Arquivo") {
       .title       { color: #ECEFF4; size: 20; bold: true; }
       .hint        { color: #D8DEE9; size: 13; }
       .actions     { spacing: 10; }
-      .btn         { padding: 8 16; }
-      .btn-primary { color: #5E81AC; }
-      .btn-accent  { color: #B48EAD; }
-      .btn-warn    { color: #D08770; }
+      .btn { padding: 8 16; }
+      .btn-primary { background: #5E81AC; }
+      .btn-accent { background: #B48EAD; }
+      .btn-warn { background: #D08770; }
       .divider     { width: 600; }
       .result      { color: #A3BE8C; size: 14; }
     """
@@ -69,22 +69,22 @@ screen(title = "Glacier - Diálogos de Arquivo") {
 
     row(class = actions) {
       button(
-        text = "Abrir arquivo", on_click = abrir_arquivo,
-        class = "btn btn-primary",
+        text = "Abrir arquivo", on_click = abrir_arquivo(),
+        class = [btn, btn-primary],
       )
 
       button(
-        text = "Abrir vários", on_click = abrir_varios,
-        class = "btn btn-primary",
+        text = "Abrir vários", on_click = abrir_varios(),
+        class = [btn, btn-primary],
       )
 
       button(
-        text = "Salvar como", on_click = salvar_como, class = "btn btn-accent",
+        text = "Salvar como", on_click = salvar_como(), class = [btn, btn-accent],
       )
 
       button(
-        text = "Escolher pasta", on_click = escolher_pasta,
-        class = "btn btn-warn",
+        text = "Escolher pasta", on_click = escolher_pasta(),
+        class = [btn, btn-warn],
       )
     }
 

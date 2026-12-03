@@ -60,7 +60,7 @@ examples/http_client_luau/app.gss — visual da tela.
 }
 
 .btn-fraco {
-  color: var(--faixa);
+  background: var(--faixa);
 }
 
 .bloco {

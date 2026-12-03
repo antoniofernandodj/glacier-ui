@@ -23,23 +23,23 @@ screen(title = "Glacier - Toasts") {
       )
 
       row(class = linha) {
-        button(text = Info, on_click = mostrar_info, class = botao)
+        button(text = Info, on_click = mostrar_info(), class = botao)
 
-        button(text = Sucesso, on_click = mostrar_sucesso, class = botao_2)
+        button(text = Sucesso, on_click = mostrar_sucesso(), class = botao_2)
 
-        button(text = Aviso, on_click = mostrar_aviso, class = botao_3)
+        button(text = Aviso, on_click = mostrar_aviso(), class = botao_3)
 
-        button(text = Erro, on_click = mostrar_erro, class = botao_4)
+        button(text = Erro, on_click = mostrar_erro(), class = botao_4)
       }
 
       row(class = linha_2) {
         button(
-          text = "Com título + duração longa", on_click = mostrar_com_titulo,
+          text = "Com título + duração longa", on_click = mostrar_com_titulo(),
           class = botao_5,
         )
 
         button(
-          text = "Empilhar vários", on_click = mostrar_varios, class = botao_6,
+          text = "Empilhar vários", on_click = mostrar_varios(), class = botao_6,
         )
       }
 

@@ -3,7 +3,7 @@
 // onde o texto é fixo e chaves do contexto onde o script formata.
 //
 //   WGPU_BACKEND=gl cargo run --example i18n_luau
-app(id = i18n_luau, size = "1024 768") {
+app(id = i18n_luau, size = [1024, 768]) {
   resources {
     link(rel = stylesheet, href = "examples/i18n/app.gss")
     script(src = "scripts/app.luau")
@@ -12,18 +12,18 @@ app(id = i18n_luau, size = "1024 768") {
   screen(name = home, initial = true, title = "i18n (Luau)") {
     container(class = caixa) {
       column(class = coluna) {
-        text("{t('titulo')}", class = titulo)
+        text(t("titulo"), class = titulo)
         text("{ola}", class = corpo)
         text("{itens}", class = corpo)
 
         row(class = linha) {
-          button(text = "{t('botao.mais')}", on_click = "app::mais")
-          button(text = "{t('botao.menos')}", on_click = "app::menos")
+          button(text = t("botao.mais"), on_click = "app::mais")
+          button(text = t("botao.menos"), on_click = "app::menos")
         }
 
-        text("{t('rotulo.preco')}", class = rotulo)
+        text(t("rotulo.preco"), class = rotulo)
         text("{preco_fmt}", class = corpo)
-        text("{t('rotulo.data')}", class = rotulo)
+        text(t("rotulo.data"), class = rotulo)
         text("{quando_fmt}", class = corpo)
 
         text("{t('rotulo.idioma')}: {__locale}", class = rotulo)

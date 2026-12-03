@@ -6,7 +6,7 @@ component {
       name = dlg_do_comp, title = X
     ) {
       column {
-        textinput(:value = __dialog.v, on_change = __dialog.v)
+        textinput(::value = @__dialog.v)
       }
 
       actions {
@@ -16,5 +16,5 @@ component {
     }
   }
 
-  button(text = editar, on_click = dialog:dlg_do_comp)
+  button(text = editar, on_click = dialog.dlg_do_comp())
 }
