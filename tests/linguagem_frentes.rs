@@ -20,7 +20,17 @@ fn o_exemplo_dessugara_e_parseia() {
     for rel in [APP, CARTAO] {
         let src = ler(rel);
         let xml = gv::desugar(&src).unwrap_or_else(|d| panic!("{rel}: {} (linha {})", d.message, d.line));
-        glacier_ui::parser::UiNode::parse_gv_in(&src, Some(rel)).unwrap_or_else(|e| panic!("{rel}: {e}"));
+        // O `app.gv` é um manifesto (raiz `app`), não uma tela: parseia pelo
+        // caminho do manifesto.
+        if rel == APP {
+            // O caminho de verdade: o motor registra o manifesto (telas, script,
+            // imports) a partir do arquivo — a raiz do crate é o diretório de trabalho.
+            glacier_ui::GlacierUI::new()
+                .register_app(rel)
+                .unwrap_or_else(|e| panic!("{rel}: {e}"));
+        } else {
+            glacier_ui::parser::UiNode::parse_gv_in(&src, Some(rel)).unwrap_or_else(|e| panic!("{rel}: {e}"));
+        }
         // O `state` virou contrato do componente, não nó de layout.
         if rel == CARTAO {
             assert!(xml.contains("<props>"), "{xml}");
@@ -33,13 +43,13 @@ fn o_exemplo_dessugara_e_parseia() {
 #[test]
 fn as_formas_novas_chegam_ao_xml_interno() {
     let x = gv::desugar(&ler(APP)).unwrap();
-    // Uma via: `badge(:text = @ativo ? "tipado" : "textual")`.
-    assert!(x.contains(r#"text="{(@ativo ? "tipado" : "textual")}"#) || x.contains(":text=\""), "{x}");
+    // Uma via: `text(:content = @ativo ? "tipado" : "textual")` — a expressão inteira.
+    assert!(x.contains(r#"content="{@ativo ? &quot;tipado&quot; : &quot;textual&quot;}""#), "{x}");
     // Vínculo nos dois sentidos: a ligação interna pelo NOME da chave.
     assert!(x.contains(":value=\"resposta\""), "{x}");
     assert!(x.contains(":checked=\"ativo\""), "{x}");
     // Classe condicional com ponto e lista de classes.
-    assert!(x.contains(":class.ativa") || x.contains("class=\"{(@ativo) ? 'ativa' : ''}\""), "{x}");
+    assert!(x.contains("class=\"selo {(@ativo) ? 'selo--on' : ''}\""), "{x}");
     assert!(x.contains("class=\"tela tela--apertada\""), "{x}");
     // Par numérico virou a string que o atributo sempre esperou.
     assert!(x.contains("size=\"940 900\""), "{x}");
@@ -50,17 +60,48 @@ fn as_formas_novas_chegam_ao_xml_interno() {
 
 #[test]
 fn o_exemplo_nao_usa_nenhuma_das_formas_que_o_plano_mata() {
-    let src = format!("{}\n{}", ler(APP), ler(CARTAO));
+    // Só o CÓDIGO: o exemplo cita as formas antigas em comentário e num texto
+    // explicativo, e isso é o que ele deve fazer.
+    let sem_comentario_nem_texto = |t: &str| -> String {
+        t.lines()
+            .map(|l| {
+                let l = l.split("//").next().unwrap_or("");
+                let l = l.split("--").next().unwrap_or("");
+                let mut out = String::new();
+                let mut dentro = false;
+                for c in l.chars() {
+                    if c == '"' {
+                        dentro = !dentro;
+                    } else if !dentro {
+                        out.push(c);
+                    }
+                }
+                out
+            })
+            .collect::<Vec<_>>()
+            .join("\n")
+    };
+    let sem_comentario = |t: &str| -> String {
+        t.lines()
+            .map(|l| l.split("//").next().unwrap_or("").split("--").next().unwrap_or(""))
+            .collect::<Vec<_>>()
+            .join("\n")
+    };
+    let codigo = format!("{}\n{}", sem_comentario(&ler(APP)), sem_comentario(&ler(CARTAO)));
+    for proibido in ["== \"true\"", "!= \"true\"", "== \"false\"", "|}"] {
+        assert!(!codigo.contains(proibido), "sobrou a forma antiga `{proibido}` no exemplo");
+    }
+    let src = format!(
+        "{}\n{}",
+        sem_comentario_nem_texto(&ler(APP)),
+        sem_comentario_nem_texto(&ler(CARTAO))
+    );
     for proibido in [
-        "== \"true\"",
-        "!= \"true\"",
-        "== \"false\"",
         "json.encode",
         "form_control",
         "text_color",
         "window:",
         "field:",
-        "|}", // `{chave|padrão}`
     ] {
         assert!(!src.contains(proibido), "sobrou a forma antiga `{proibido}` no exemplo");
     }

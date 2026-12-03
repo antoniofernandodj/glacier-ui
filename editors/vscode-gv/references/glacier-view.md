@@ -926,10 +926,10 @@ entre ele e o `popover`, que é ancorado de propósito (ver a seção do
 
 ## Controle de fluxo e composição
 
-### `each`
+### `each` (`foreach`, `for`)
 Repete por item. Forma curta (um nó): `row(each = @servicos as s, class = linha)`. Bloco: `each @servicos as s { … }`, com os atributos do laço entre parênteses depois da variável — `key`/`reorder_key` (identidade do item), `fallback` (componente desenhado quando a lista é vazia) e `on_reorder` (arrastar para reordenar). Dentro do corpo, `@s.campo` lê o item, e `@itens.0.nome` desce por índice. A tag `foreach(items, var)` (`for`) continua aceita; o atributo `:for_each = x, var = v` num nó está depreciado.
 
-### `if` / `else if` / `else`
+### `if` / `else if` (`elseif`) / `else`
 Condição por [expressão](#expressões). Forma curta: `if = expr` em qualquer nó, e `else` (marcador) no irmão **imediatamente seguinte**. Bloco: `if expr { … } else if expr { … } else { … }`. `else` fora de posição é erro de parse.
 
 - `matches = @busca` — **busca de texto**: ao lado de um `if =`, casa quando cada palavra do valor aparece, sem diferenciar maiúsculas, no valor da condição. Agulha vazia casa sempre. `text("{s.nome}", if = @s.nome, matches = @busca)` filtra uma lista sem uma linha de script; é o que o `command` usa por dentro.

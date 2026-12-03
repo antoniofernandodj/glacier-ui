@@ -29,7 +29,6 @@
   height: fill;
   padding: 26;
   spacing: 14;
-  background: var(--fundo);
 }
 
 .cabecalho {

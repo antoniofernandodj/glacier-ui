@@ -1,4 +1,12 @@
-.tela   { padding: 24; spacing: 14; width: fill; height: fill; background: #1E1F22; }
+@theme {
+  background: #1E1F22;
+  text: #DBDEE1;
+  primary: #5865F2;
+  success: #3BA55D;
+  danger: #ED4245;
+}
+
+.tela   { padding: 24; spacing: 14; width: fill; height: fill; }
 .titulo { size: 22; bold: true; }
 .codigo { size: 12; font: mono; color: #949BA4; }
 .nota   { size: 13; color: #949BA4; }

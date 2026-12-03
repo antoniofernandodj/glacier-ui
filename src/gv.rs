@@ -783,16 +783,30 @@ impl Parser {
             // `:attr = …` de UMA via. O nome nu depois do `:` é a ligação antiga
             // (`:value = progresso`), ainda aceita e avisada; o resto é expressão.
             if dois {
+                // `:attr = "texto"`: uma string não precisa de `:` para ser uma via
+                // (seria o mesmo que `attr = "texto"`), então é a ligação antiga com
+                // o nome interpolado — `template(:for_each = "{items}")`, a forma dos
+                // builtins. Antes da 0.170 era isso, e continua sendo.
+                if self.peek() == Some('"') && !self.starts_with("\"\"\"") {
+                    let cru = self.value()?;
+                    attrs.push(Attr { name: format!(":{name}"), value: cru, line });
+                    self.skip_ws()?;
+                    if self.peek() == Some(',') {
+                        self.bump();
+                    }
+                    continue;
+                }
                 let nu = matches!(self.peek(), Some(c) if c.is_alphabetic() || c == '_');
                 if nu {
                     let m = self.mark();
                     let cru = self.value()?;
                     if crate::expr::eh_caminho(&cru) && !self.starts_with("(") {
-                        self.avisos.push((
+                        // O `:for_each = x` tem aviso próprio (vira `each = @x as v`).
+                        if name != "for_each" { self.avisos.push((
                             line,
                             "ligacao-nu",
                             "`:attr = nome` está depreciado — o vínculo nos dois sentidos é `::attr = @nome`, e uma via é `:attr = @nome`",
-                        ));
+                        )); }
                         attrs.push(Attr { name: format!(":{name}"), value: cru, line });
                         self.skip_ws()?;
                         if self.peek() == Some(',') {
