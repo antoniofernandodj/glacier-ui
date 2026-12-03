@@ -289,22 +289,66 @@
     "property": {
       "patterns": [
         {
-          "comment": "Classe condicional: `class:nome = expr` liga a classe quando a expressão é verdadeira.",
-          "match": "(?<![\\w.])(class)(:)([A-Za-z_][\\w-]*)(\\s*=)",
+          "comment": "Classe condicional: `:class.nome = expr` (antes `class:nome`) liga a classe quando a expressão é verdadeira.",
+          "match": "(?<![\\w.])(:)?(class)([.:])([A-Za-z_][\\w-]*)(\\s*=)",
           "captures": {
+            "1": {
+              "name": "punctuation.definition.binding.glacier-view"
+            },
+            "2": {
+              "name": "entity.other.attribute-name.glacier-view"
+            },
+            "3": {
+              "name": "punctuation.separator.glacier-view"
+            },
+            "4": {
+              "name": "entity.other.attribute-name.class.glacier-view"
+            },
+            "5": {
+              "name": "punctuation.separator.key-value.glacier-view"
+            }
+          }
+        },
+        {
+          "comment": "Lista de classes: `class = [btn, \"outra\", @extra]` — cada nome com a cor de classe.",
+          "begin": "(?<![\\w.:-])(class)(\\s*=\\s*)(\\[)",
+          "beginCaptures": {
             "1": {
               "name": "entity.other.attribute-name.glacier-view"
             },
             "2": {
-              "name": "punctuation.separator.glacier-view"
+              "name": "punctuation.separator.key-value.glacier-view"
             },
             "3": {
-              "name": "entity.other.attribute-name.class.glacier-view"
-            },
-            "4": {
-              "name": "punctuation.separator.key-value.glacier-view"
+              "name": "punctuation.section.brackets.begin.glacier-view"
             }
-          }
+          },
+          "end": "\\]",
+          "endCaptures": {
+            "0": {
+              "name": "punctuation.section.brackets.end.glacier-view"
+            }
+          },
+          "patterns": [
+            {
+              "include": "#comment"
+            },
+            {
+              "include": "#interpolation"
+            },
+            {
+              "match": ",",
+              "name": "punctuation.separator.glacier-view"
+            },
+            {
+              "match": "\"",
+              "name": "punctuation.definition.string.glacier-view"
+            },
+            {
+              "match": "[A-Za-z_][\\w.-]*",
+              "name": "entity.other.attribute-name.class.glacier-view"
+            }
+          ]
         },
         {
           "comment": "Propriedade de ação (on_press, onChange, aoClicar…): o valor é o nome de um handler.",

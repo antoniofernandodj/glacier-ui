@@ -1835,7 +1835,7 @@ dependencies = [
 
 [[package]]
 name = "glacier-cli"
-version = "0.30.3"
+version = "0.30.4"
 
 [[package]]
 name = "glacier-ui"

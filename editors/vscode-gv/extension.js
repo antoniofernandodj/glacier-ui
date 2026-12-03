@@ -913,6 +913,7 @@ function* iterAttrs(attrsText, attrsStart) {
     const start = attrsStart + m.index + m[0].length - quoted.length + 1;
     yield {
       name: m[2],
+      nameStart: attrsStart + m.index + m[1].length,
       bound: m[1] === ":",
       value: quoted.slice(1, -1),
       start,
@@ -943,6 +944,25 @@ function* classTokens(value, valueStart) {
     if (m[0].includes("{")) continue;
     yield { name: m[0], start: valueStart + m.index, end: valueStart + m.index + m[0].length };
   }
+}
+
+/**
+ * The `.gss` selectors one attribute names, as `{ kind, name, start, end }`:
+ * the tokens of `class`/`id`'s value, or the class written in the NAME of a
+ * conditional class (`:class.ativa = expr`, formerly `class:ativa`).
+ */
+function* selectorTokens(attr) {
+  const lower = attr.name.toLowerCase();
+  const cond = /^class[.:]/.exec(lower);
+  if (cond) {
+    const name = attr.name.slice(cond[0].length);
+    const start = attr.nameStart + cond[0].length;
+    yield { kind: "class", name, start, end: start + name.length };
+    return;
+  }
+  const kind = CLASS_ATTRS.has(lower) ? "class" : ID_ATTRS.has(lower) ? "id" : null;
+  if (!kind) return;
+  for (const t of classTokens(attr.value, attr.start)) yield { kind, ...t };
 }
 
 // ---------------------------------------------------------------------------
@@ -2563,10 +2583,8 @@ async function provideDocumentLinks(document) {
     //     screen with no `link` of its own commonly still uses classes an
     //     `app.gss` loaded elsewhere declares.
     for (const attr of iterAttrs(tag.attrsText, tag.attrsStart)) {
-      const lower = attr.name.toLowerCase();
-      const kind = CLASS_ATTRS.has(lower) ? "class" : ID_ATTRS.has(lower) ? "id" : null;
-      if (!kind) continue;
-      for (const t of classTokens(attr.value, attr.start)) {
+      for (const t of selectorTokens(attr)) {
+        const { kind } = t;
         const link = new vscode.DocumentLink(range(t.start, t.end));
         const prefix = kind === "class" ? "." : "#";
         link.tooltip = `Go to ${prefix}${t.name}`;
@@ -2808,6 +2826,13 @@ function classify(document, position) {
     const pathAttrs = (canon ? PATH_ATTRS[canon] : undefined) || [];
     const wanted = pathAttrs.map((n) => n.toLowerCase());
     for (const attr of iterAttrs(tag.attrsText, tag.attrsStart)) {
+      // A class/id token wins, wherever it sits: a conditional class keeps
+      // its name in the attribute NAME, outside the value checked below.
+      for (const t of selectorTokens(attr)) {
+        if (offset >= t.start && offset <= t.end) {
+          return { kind: t.kind === "class" ? "class" : "styleId", name: t.name };
+        }
+      }
       if (offset < attr.start || offset > attr.end) continue;
       const lower = attr.name.toLowerCase();
       if (isActionAttr(lower)) {
@@ -2848,14 +2873,8 @@ function classify(document, position) {
         }
         return null;
       }
-      // Inside class="a b" / id="unico": which token is the cursor on?
-      if (CLASS_ATTRS.has(lower) || ID_ATTRS.has(lower)) {
-        const kind = CLASS_ATTRS.has(lower) ? "class" : "styleId";
-        for (const t of classTokens(attr.value, attr.start)) {
-          if (offset >= t.start && offset <= t.end) return { kind, name: t.name };
-        }
-        return null;
-      }
+      // Inside class="a b" / id="unico", but between the tokens.
+      if (CLASS_ATTRS.has(lower) || ID_ATTRS.has(lower)) return null;
       if (wanted.includes(lower)) return { kind: "path", value: attr.value };
       // Any other attribute of a component tag may be a `prop(component)`.
       // Whether it is depends on the component's props, which only the

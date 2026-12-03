@@ -8,6 +8,18 @@ incompatíveis. Toda quebra vem listada em **Quebras** com o que fazer para migr
 
 ---
 
+## glacier-view 0.34.2 · glacier-cli 0.30.4 — 2026-12-03 — links e cores do `.gss` na lista de classes
+
+### Corrigido
+- **`class = [a, b]` volta a ligar no `.gss`** (Ctrl+clique e F12), inclusive em lista
+  de várias linhas e com nomes entre aspas. A classe condicional
+  `:class.ativa = expr` também liga, pelo nome — e deixa de apagar os atributos que
+  vinham depois dela na mesma linha.
+- **Cores:** os nomes dentro de `class = [ … ]` e o de `:class.ativa` ganham a cor de
+  classe.
+
+---
+
 ## glacier-ui 0.171.1 · glacier-cli 0.30.3 — 2026-12-03 — `check` sem falso positivo em componente com `state`
 
 ### Corrigido

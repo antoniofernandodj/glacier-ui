@@ -252,6 +252,11 @@ class Parser {
         this.i++;
         w.text += ":" + this.ident().text;
       }
+      // `:class.ativa = expr`: a classe condicional da 0.170.
+      if (w.text === ":class" && this.peek() === "." && isIdent(this.peek(1))) {
+        this.i++;
+        w.text += "." + this.ident().text;
+      }
       this.skipWs();
       // um marcador (`else`, `component`): sem `= valor`, o mesmo que `nome=""`
       if (this.peek() === "," || this.peek() === ")") {
@@ -262,7 +267,9 @@ class Parser {
       this.i++;
       this.skipWs();
       try {
-        node.attrs.push({ name: w.text, nameOff: w.off, v: this.value() });
+        const v = this.value();
+        if (w.text === "class" && v.raw.startsWith("[")) v.raw = listaDeClasses(v.raw);
+        node.attrs.push({ name: w.text, nameOff: w.off, v });
       } catch (_) {
         // `nome =` sem valor ainda: o atributo fica de fora
       }
@@ -420,6 +427,15 @@ class Parser {
     }
     if (this.peek() === "{") this.block(node);
   }
+}
+
+/**
+ * `[a, "b", @c]` → as palavras separadas por espaço, como o motor entrega
+ * (`lista_de_itens`, src/gv.rs). A pontuação e os comentários viram espaço no
+ * lugar, sem mudar o comprimento: cada nome continua no seu deslocamento.
+ */
+function listaDeClasses(raw) {
+  return raw.replace(/\/\/[^\n]*|\/\*[\s\S]*?(?:\*\/|$)|[\[\],"]/g, (m) => m.replace(/[^\n]/g, " "));
 }
 
 // ── emissão ──────────────────────────────────────────────────────────────
