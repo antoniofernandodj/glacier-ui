@@ -700,7 +700,10 @@ impl GlacierDaemon {
                         }
                     }
                     Err(erro) => {
-                        eprintln!("font(src = \"{}\"): não consegui ler a fonte: {erro}", f.src)
+                        eprintln!(
+                            "font(src = \"{}\"): não consegui ler a fonte: {erro}",
+                            f.src
+                        )
                     }
                 }
             }
@@ -1167,10 +1170,10 @@ impl Runtime {
                 //
                 // E o que o `init` das telas pediu — `fetch`, `after`, `every` —, que só
                 // aqui tem um loop de tarefas para rodar.
-                let init = self
-                    .windows
-                    .get_mut(&id)
-                    .map(|e| e.take_init_tasks().map(move |m| DaemonMessage::Ui { id, msg: m }));
+                let init = self.windows.get_mut(&id).map(|e| {
+                    e.take_init_tasks()
+                        .map(move |m| DaemonMessage::Ui { id, msg: m })
+                });
                 match init {
                     Some(t) => Task::batch([query_maximized(id), t]),
                     None => query_maximized(id),
@@ -2252,9 +2255,12 @@ mod tests {
             "abridor"
         }
         fn template(&self) -> Template {
-            Template::Inline(r##"
+            Template::Inline(
+                r##"
 text(content = x)
-"##.to_string())
+"##
+                .to_string(),
+            )
         }
         fn update(&mut self, action: &str, _v: Option<&str>, ctx: &mut Context) {
             match action {
@@ -2346,9 +2352,12 @@ text(content = x)
             "emissor"
         }
         fn template(&self) -> Template {
-            Template::Inline(r##"
+            Template::Inline(
+                r##"
 text(content = x)
-"##.to_string())
+"##
+                .to_string(),
+            )
         }
         fn update(&mut self, action: &str, _v: Option<&str>, ctx: &mut Context) {
             match action {
@@ -2364,9 +2373,12 @@ text(content = x)
             "receptor"
         }
         fn template(&self) -> Template {
-            Template::Inline(r##"
+            Template::Inline(
+                r##"
 text(content = x)
-"##.to_string())
+"##
+                .to_string(),
+            )
         }
         fn update(&mut self, _a: &str, _v: Option<&str>, _c: &mut Context) {}
         fn on_broadcast(&mut self, event: &str, payload: &str, ctx: &mut Context) {

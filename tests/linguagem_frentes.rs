@@ -19,7 +19,8 @@ const CARTAO: &str = "examples/linguagem_frentes/cartao.component.gv";
 fn o_exemplo_dessugara_e_parseia() {
     for rel in [APP, CARTAO] {
         let src = ler(rel);
-        let xml = gv::desugar(&src).unwrap_or_else(|d| panic!("{rel}: {} (linha {})", d.message, d.line));
+        let xml =
+            gv::desugar(&src).unwrap_or_else(|d| panic!("{rel}: {} (linha {})", d.message, d.line));
         // O `app.gv` é um manifesto (raiz `app`), não uma tela: parseia pelo
         // caminho do manifesto.
         if rel == APP {
@@ -29,7 +30,8 @@ fn o_exemplo_dessugara_e_parseia() {
                 .register_app(rel)
                 .unwrap_or_else(|e| panic!("{rel}: {e}"));
         } else {
-            glacier_ui::parser::UiNode::parse_gv_in(&src, Some(rel)).unwrap_or_else(|e| panic!("{rel}: {e}"));
+            glacier_ui::parser::UiNode::parse_gv_in(&src, Some(rel))
+                .unwrap_or_else(|e| panic!("{rel}: {e}"));
         }
         // O `state` virou contrato do componente, não nó de layout.
         if rel == CARTAO {
@@ -44,12 +46,18 @@ fn o_exemplo_dessugara_e_parseia() {
 fn as_formas_novas_chegam_ao_xml_interno() {
     let x = gv::desugar(&ler(APP)).unwrap();
     // Uma via: `text(:content = @ativo ? "tipado" : "textual")` — a expressão inteira.
-    assert!(x.contains(r#"content="{@ativo ? &quot;tipado&quot; : &quot;textual&quot;}""#), "{x}");
+    assert!(
+        x.contains(r#"content="{@ativo ? &quot;tipado&quot; : &quot;textual&quot;}""#),
+        "{x}"
+    );
     // Vínculo nos dois sentidos: a ligação interna pelo NOME da chave.
     assert!(x.contains(":value=\"resposta\""), "{x}");
     assert!(x.contains(":checked=\"ativo\""), "{x}");
     // Classe condicional com ponto e lista de classes.
-    assert!(x.contains("class=\"selo {(@ativo) ? 'selo--on' : ''}\""), "{x}");
+    assert!(
+        x.contains("class=\"selo {(@ativo) ? 'selo--on' : ''}\""),
+        "{x}"
+    );
     assert!(x.contains("class=\"tela tela--apertada\""), "{x}");
     // Par numérico virou a string que o atributo sempre esperou.
     assert!(x.contains("size=\"940 900\""), "{x}");
@@ -83,13 +91,27 @@ fn o_exemplo_nao_usa_nenhuma_das_formas_que_o_plano_mata() {
     };
     let sem_comentario = |t: &str| -> String {
         t.lines()
-            .map(|l| l.split("//").next().unwrap_or("").split("--").next().unwrap_or(""))
+            .map(|l| {
+                l.split("//")
+                    .next()
+                    .unwrap_or("")
+                    .split("--")
+                    .next()
+                    .unwrap_or("")
+            })
             .collect::<Vec<_>>()
             .join("\n")
     };
-    let codigo = format!("{}\n{}", sem_comentario(&ler(APP)), sem_comentario(&ler(CARTAO)));
+    let codigo = format!(
+        "{}\n{}",
+        sem_comentario(&ler(APP)),
+        sem_comentario(&ler(CARTAO))
+    );
     for proibido in ["== \"true\"", "!= \"true\"", "== \"false\"", "|}"] {
-        assert!(!codigo.contains(proibido), "sobrou a forma antiga `{proibido}` no exemplo");
+        assert!(
+            !codigo.contains(proibido),
+            "sobrou a forma antiga `{proibido}` no exemplo"
+        );
     }
     let src = format!(
         "{}\n{}",
@@ -103,14 +125,17 @@ fn o_exemplo_nao_usa_nenhuma_das_formas_que_o_plano_mata() {
         "window:",
         "field:",
     ] {
-        assert!(!src.contains(proibido), "sobrou a forma antiga `{proibido}` no exemplo");
+        assert!(
+            !src.contains(proibido),
+            "sobrou a forma antiga `{proibido}` no exemplo"
+        );
     }
 }
 
 #[test]
 fn o_check_da_arvore_do_exemplo_nao_acusa_handler_faltando() {
     // A Frente 6: cada ação do `.gv` tem de existir no `.luau` com aquela aridade.
-    let raiz = std::path::Path::new(env!("CARGO_MANIFEST_DIR")).join("examples/linguagem_frentes");
+    let _raiz = std::path::Path::new(env!("CARGO_MANIFEST_DIR")).join("examples/linguagem_frentes");
     let acoes: Vec<_> = glacier_ui::handlers::acoes(&ler(APP))
         .into_iter()
         .map(|a| a.handler)
@@ -125,7 +150,11 @@ fn o_check_da_arvore_do_exemplo_nao_acusa_handler_faltando() {
             continue;
         }
         let existe = funcoes.iter().any(|f| f.nome == a.handler);
-        assert!(existe, "o handler `{}` do exemplo não está no script", a.handler);
+        assert!(
+            existe,
+            "o handler `{}` do exemplo não está no script",
+            a.handler
+        );
     }
 }
 

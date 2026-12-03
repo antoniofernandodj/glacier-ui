@@ -122,7 +122,16 @@ mod tests {
 
     #[test]
     fn numero_volta_ao_mesmo_valor() {
-        for n in [0.0, 1.0, -7.0, 3.5, 0.1, 1e300, 1.5e-9, 9_007_199_254_740_992.0] {
+        for n in [
+            0.0,
+            1.0,
+            -7.0,
+            3.5,
+            0.1,
+            1e300,
+            1.5e-9,
+            9_007_199_254_740_992.0,
+        ] {
             let t = numero_para_texto(n).unwrap();
             assert_eq!(texto_para_numero(&t), Some(n), "{t}");
         }

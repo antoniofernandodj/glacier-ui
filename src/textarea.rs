@@ -670,12 +670,12 @@ where
                             return;
                         }
                     }
-                    Event::Mouse(mouse::Event::ButtonReleased(mouse::Button::Left)) => {
-                        if state.scroll_drag.take().is_some() {
-                            shell.capture_event();
-                            shell.request_redraw();
-                            return;
-                        }
+                    Event::Mouse(mouse::Event::ButtonReleased(mouse::Button::Left))
+                        if state.scroll_drag.take().is_some() =>
+                    {
+                        shell.capture_event();
+                        shell.request_redraw();
+                        return;
                     }
                     _ => {}
                 }
@@ -1178,11 +1178,7 @@ enum Ime {
 /// além da largura do campo ficava escondido, com a janela parada no começo. Aqui o cursor
 /// manda: se sai pela direita a janela anda até ele, se sai pela esquerda volta, e com o cursor
 /// no fim do texto a janela encosta nele (apagar não deixa um vazio à direita).
-fn hscroll_to_follow_caret<H: Highlighter>(
-    editor: &Editor,
-    state: &State<H>,
-    width: f32,
-) -> f32 {
+fn hscroll_to_follow_caret<H: Highlighter>(editor: &Editor, state: &State<H>, width: f32) -> f32 {
     const MARGIN: f32 = 2.0;
     let mut hs = state.hscroll.get();
 

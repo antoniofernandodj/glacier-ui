@@ -114,7 +114,7 @@ diferentes exigem trocar o prefixo à mão (o mesmo vale para os nomes importado
       ver `PRIMITIVAS.md`)*
 - [x] Slots nomeados documentados para componente **do app** (não só builtin), com
       `fallback` e verificação: slot preenchido que o componente não declara é erro.
-      *(`GlacierError::UnknownSlot`; fora quando o template escolhe por valor)*
+      *(aviso na carga, não erro — a regra de não quebrar app; fora quando o template escolhe por valor)*
 - [x] `spread` valida contra `props`: campo do objeto que não é prop é ignorado com aviso
       uma vez; prop obrigatória faltando no objeto é erro.
 - [x] Eventos de saída tipados (`prop(type = action)` já existe): documentar o padrão

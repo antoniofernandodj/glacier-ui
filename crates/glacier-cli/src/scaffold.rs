@@ -126,8 +126,8 @@ pub fn preset(id: &str) -> Option<&'static Preset> {
 /// Extensões cujo conteúdo passa pela substituição de marcadores. O resto
 /// (ícones, fontes) é copiado byte a byte — um `replace` num PNG o corromperia.
 const TEXTUAIS: &[&str] = &[
-    "gv", "gss", "luau", "rs", "toml", "json", "md", "luaurc", "txt", "bat", "sh",
-    "html", "conf", "jsonc",
+    "gv", "gss", "luau", "rs", "toml", "json", "md", "luaurc", "txt", "bat", "sh", "html", "conf",
+    "jsonc",
 ];
 
 /// Arquivos textuais que não têm extensão nenhuma. Sem esta lista o `Makefile`
@@ -458,7 +458,11 @@ mod testes {
 
             let cfg = crate::config::Config::carregar(&destino, None)
                 .unwrap_or_else(|e| panic!("preset '{}': {e}", p.id));
-            assert!(cfg.origem().is_some(), "preset '{}' sem glacier.jsonc", p.id);
+            assert!(
+                cfg.origem().is_some(),
+                "preset '{}' sem glacier.jsonc",
+                p.id
+            );
 
             // As configurações que o arquivo anuncia também têm que existir e
             // valer: o comentário do arquivo manda o usuário digitá-las.
@@ -485,7 +489,11 @@ mod testes {
                 .iter()
                 .filter(|(c, _)| c.starts_with("tests/") && c.ends_with(".test.luau"))
                 .collect();
-            assert!(!testes.is_empty(), "preset '{}' sem tests/*.test.luau", p.id);
+            assert!(
+                !testes.is_empty(),
+                "preset '{}' sem tests/*.test.luau",
+                p.id
+            );
             for (caminho, bytes) in testes {
                 let texto = std::str::from_utf8(bytes).expect("UTF-8");
                 assert!(

@@ -117,9 +117,7 @@ impl Serie {
                             outro => outro.to_string(),
                         })
                         .unwrap_or_else(|| (i + 1).to_string());
-                    let valor = campo(&["value", "y"])
-                        .and_then(numero)
-                        .unwrap_or(0.0);
+                    let valor = campo(&["value", "y"]).and_then(numero).unwrap_or(0.0);
                     Ponto { rotulo, valor }
                 }
                 outro => Ponto {

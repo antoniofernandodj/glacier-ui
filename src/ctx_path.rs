@@ -196,7 +196,10 @@ mod tests {
 
     #[test]
     fn folhas_numero_booleano_e_container() {
-        let c = ctx(&[("d", r#"{"n":3,"f":1.5,"b":true,"o":{"k":1},"l":[1,2],"z":null}"#)]);
+        let c = ctx(&[(
+            "d",
+            r#"{"n":3,"f":1.5,"b":true,"o":{"k":1},"l":[1,2],"z":null}"#,
+        )]);
         assert_eq!(lê(&c, "d.n").as_deref(), Some("3"));
         assert_eq!(lê(&c, "d.f").as_deref(), Some("1.5"));
         assert_eq!(lê(&c, "d.b").as_deref(), Some("true"));

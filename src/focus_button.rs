@@ -52,7 +52,9 @@ impl Focusable for Estado {
     }
 }
 
-impl<'a, Message: Clone + 'a> Widget<Message, iced::Theme, iced::Renderer> for FocusButton<'a, Message> {
+impl<'a, Message: Clone + 'a> Widget<Message, iced::Theme, iced::Renderer>
+    for FocusButton<'a, Message>
+{
     fn tag(&self) -> tree::Tag {
         tree::Tag::of::<Estado>()
     }
@@ -77,8 +79,15 @@ impl<'a, Message: Clone + 'a> Widget<Message, iced::Theme, iced::Renderer> for F
         self.botao.as_widget().size_hint()
     }
 
-    fn layout(&mut self, tree: &mut Tree, renderer: &iced::Renderer, limits: &layout::Limits) -> layout::Node {
-        self.botao.as_widget_mut().layout(&mut tree.children[0], renderer, limits)
+    fn layout(
+        &mut self,
+        tree: &mut Tree,
+        renderer: &iced::Renderer,
+        limits: &layout::Limits,
+    ) -> layout::Node {
+        self.botao
+            .as_widget_mut()
+            .layout(&mut tree.children[0], renderer, limits)
     }
 
     fn draw(
@@ -91,9 +100,15 @@ impl<'a, Message: Clone + 'a> Widget<Message, iced::Theme, iced::Renderer> for F
         cursor: mouse::Cursor,
         viewport: &Rectangle,
     ) {
-        self.botao
-            .as_widget()
-            .draw(&tree.children[0], renderer, theme, style, layout, cursor, viewport);
+        self.botao.as_widget().draw(
+            &tree.children[0],
+            renderer,
+            theme,
+            style,
+            layout,
+            cursor,
+            viewport,
+        );
         if tree.state.downcast_ref::<Estado>().focado {
             use iced::advanced::Renderer as _;
             let b = layout.bounds();
@@ -106,7 +121,11 @@ impl<'a, Message: Clone + 'a> Widget<Message, iced::Theme, iced::Renderer> for F
                         width: b.width + 4.0,
                         height: b.height + 4.0,
                     },
-                    border: Border { color: cor, width: 2.0, radius: 6.0.into() },
+                    border: Border {
+                        color: cor,
+                        width: 2.0,
+                        radius: 6.0.into(),
+                    },
                     ..Default::default()
                 },
                 Color::TRANSPARENT,
@@ -155,7 +174,9 @@ impl<'a, Message: Clone + 'a> Widget<Message, iced::Theme, iced::Renderer> for F
                     }
                 }
                 // Clicar fora tira o foco: sem isso o anel ficaria preso.
-                Event::Mouse(mouse::Event::ButtonPressed(_)) if !cursor.is_over(layout.bounds()) => {
+                Event::Mouse(mouse::Event::ButtonPressed(_))
+                    if !cursor.is_over(layout.bounds()) =>
+                {
                     estado.focado = false;
                     shell.request_redraw();
                 }
@@ -182,9 +203,13 @@ impl<'a, Message: Clone + 'a> Widget<Message, iced::Theme, iced::Renderer> for F
         viewport: &Rectangle,
         renderer: &iced::Renderer,
     ) -> mouse::Interaction {
-        self.botao
-            .as_widget()
-            .mouse_interaction(&tree.children[0], layout, cursor, viewport, renderer)
+        self.botao.as_widget().mouse_interaction(
+            &tree.children[0],
+            layout,
+            cursor,
+            viewport,
+            renderer,
+        )
     }
 
     fn overlay<'b>(
@@ -195,9 +220,13 @@ impl<'a, Message: Clone + 'a> Widget<Message, iced::Theme, iced::Renderer> for F
         viewport: &Rectangle,
         translation: Vector,
     ) -> Option<overlay::Element<'b, Message, iced::Theme, iced::Renderer>> {
-        self.botao
-            .as_widget_mut()
-            .overlay(&mut tree.children[0], layout, renderer, viewport, translation)
+        self.botao.as_widget_mut().overlay(
+            &mut tree.children[0],
+            layout,
+            renderer,
+            viewport,
+            translation,
+        )
     }
 }
 

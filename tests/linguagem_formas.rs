@@ -43,9 +43,9 @@ fn if_na_raiz_unica_do_componente_vale() {
     m.register_component("tela_g14", d.join("tela_g14.gv").to_str().unwrap())
         .unwrap();
     m.define_data("aba", "outra");
-    assert_eq!(textos(&m.evaluated("tela_g14").unwrap()), ["fim"]);
+    assert_eq!(textos(m.evaluated("tela_g14").unwrap()), ["fim"]);
     m.define_data("aba", "logs");
-    assert_eq!(textos(&m.evaluated("tela_g14").unwrap()), ["PAINEL", "fim"]);
+    assert_eq!(textos(m.evaluated("tela_g14").unwrap()), ["PAINEL", "fim"]);
 }
 
 /// O `else` como atributo logo depois do `if =` continua valendo.
@@ -58,7 +58,7 @@ fn else_como_atributo_no_lugar_certo() {
     m.register_component("else_ok", d.join("else_ok.gv").to_str().unwrap())
         .unwrap();
     m.define_data("x", "");
-    assert_eq!(textos(&m.evaluated("else_ok").unwrap()), ["B"]);
+    assert_eq!(textos(m.evaluated("else_ok").unwrap()), ["B"]);
 }
 
 /// Um nó entre o `if =` e o `else` muda o sentido do `else` — agora é erro, com a
@@ -66,13 +66,20 @@ fn else_como_atributo_no_lugar_certo() {
 #[test]
 fn else_longe_do_if_e_erro_de_posicao() {
     let src = "component {\n  column {\n    text(\"A\", if = @x)\n    text(\"meio\")\n    text(\"B\", else)\n  }\n}\n";
-    let err = UiNode::parse_gv_in(src, Some("else_ruim.gv")).unwrap_err().to_string();
+    let err = UiNode::parse_gv_in(src, Some("else_ruim.gv"))
+        .unwrap_err()
+        .to_string();
     assert!(err.contains(":5"), "devia apontar a linha 5: {err}");
-    assert!(err.contains("linha 4"), "devia citar o irmão da linha 4: {err}");
+    assert!(
+        err.contains("linha 4"),
+        "devia citar o irmão da linha 4: {err}"
+    );
     assert!(err.contains("bloco"), "devia sugerir o bloco: {err}");
 
     let src = "component {\n  column {\n    text(\"B\", else)\n  }\n}\n";
-    let err = UiNode::parse_gv_in(src, Some("else_primeiro.gv")).unwrap_err().to_string();
+    let err = UiNode::parse_gv_in(src, Some("else_primeiro.gv"))
+        .unwrap_err()
+        .to_string();
     assert!(err.contains("primeiro do bloco"), "{err}");
 }
 
@@ -96,7 +103,7 @@ fn each_como_atributo_repete_o_no() {
     m.register_component("each_curto", d.join("each_curto.gv").to_str().unwrap())
         .unwrap();
     m.define_data("servicos", r#"[{"nome":"api"},{"nome":"web"}]"#);
-    assert_eq!(textos(&m.evaluated("each_curto").unwrap()), ["api", "web"]);
+    assert_eq!(textos(m.evaluated("each_curto").unwrap()), ["api", "web"]);
 }
 
 /// As formas que saem são listadas com a linha e a forma nova.
@@ -106,7 +113,11 @@ fn formas_depreciadas_sao_listadas() {
     let f = glacier_ui::gv::formas_depreciadas(src).unwrap();
     let linhas: Vec<u32> = f.iter().map(|(l, _)| *l).collect();
     assert_eq!(linhas, [3, 4, 7], "{f:#?}");
-    assert!(f[0].1.contains("if = @x == \\\"y\\\"") || f[0].1.contains("equals"), "{}", f[0].1);
+    assert!(
+        f[0].1.contains("if = @x == \\\"y\\\"") || f[0].1.contains("equals"),
+        "{}",
+        f[0].1
+    );
 }
 
 /// A migração (`glacier fmt --migrate`) não muda o que a tela mostra: o mesmo
@@ -148,7 +159,7 @@ fn migracao_preserva_a_tela() {
             for (k, v) in ctx {
                 m.define_data(k, v);
             }
-            vistos.push(textos(&m.evaluated(nome).unwrap()));
+            vistos.push(textos(m.evaluated(nome).unwrap()));
         }
         assert_eq!(vistos[0], vistos[1], "migrado:\n{novo}");
     }

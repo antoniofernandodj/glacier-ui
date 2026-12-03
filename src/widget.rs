@@ -436,7 +436,12 @@ fn font_for(hint: Option<&str>) -> Option<Font> {
 /// Antes cada widget montava `Font { weight: Bold, ..Default::default() }`, que
 /// zera a **família** — o negrito caía na sans do sistema mesmo com
 /// `font: JetBrains Mono` na mesma regra, ou com outra fonte padrão no `app`.
-fn fonte_completa(hint: Option<&str>, bold: bool, peso: Option<u16>, italico: bool) -> Option<Font> {
+fn fonte_completa(
+    hint: Option<&str>,
+    bold: bool,
+    peso: Option<u16>,
+    italico: bool,
+) -> Option<Font> {
     if !bold && peso.is_none() && !italico {
         return font_for(hint);
     }
@@ -2863,10 +2868,7 @@ const DTPOP_PREFIX: &str = "__dtpop_";
 
 /// Os nomes que marcam o **gatilho** de um `popover`, no `slot` do filho.
 fn e_ancora(node: &UiNode) -> bool {
-    matches!(
-        node.slot_name().map(str::trim),
-        Some("anchor" | "trigger")
-    )
+    matches!(node.slot_name().map(str::trim), Some("anchor" | "trigger"))
 }
 
 /// Empilha um punhado de filhos num elemento só, sem embrulhar quando é um.
@@ -3286,8 +3288,7 @@ impl Coluna {
                 let campo = texto(o.get("key"))
                     .or_else(|| texto(o.get("id")))
                     .unwrap_or_default();
-                let rotulo = texto(o.get("label"))
-                    .unwrap_or_else(|| campo.clone());
+                let rotulo = texto(o.get("label")).unwrap_or_else(|| campo.clone());
                 let trilha = texto(o.get("width"))
                     .map(|w| crate::grid::Trilha::parse_uma(&w))
                     .unwrap_or(crate::grid::Trilha::Auto);
@@ -3754,7 +3755,12 @@ fn texto_de_faixa<'a>(
         .align_x(align);
     if let Some(r) = regra {
         let italico = matches!(r.font_style.as_deref(), Some("italic" | "oblique"));
-        if let Some(f) = fonte_completa(r.font.as_deref(), r.bold == Some(true), r.font_weight, italico) {
+        if let Some(f) = fonte_completa(
+            r.font.as_deref(),
+            r.bold == Some(true),
+            r.font_weight,
+            italico,
+        ) {
             t = t.font(f);
         }
         if let Some(c) = r.color.as_deref().and_then(parse_hex_color) {
@@ -4466,7 +4472,10 @@ pub(crate) fn precisa_juntar(
         .chars()
         .find(|c| !c.is_whitespace())
         .is_some_and(|c| {
-            matches!(c, '!' | '?' | ',' | '.' | ':' | ';' | ')' | ']' | '}' | '%' | '»' | '”' | '’' | '…')
+            matches!(
+                c,
+                '!' | '?' | ',' | '.' | ':' | ';' | ')' | ']' | '}' | '%' | '»' | '”' | '’' | '…'
+            )
         })
 }
 
@@ -4495,7 +4504,10 @@ struct EstiloParagrafo {
 
 /// Um parágrafo: os trechos (`TextSpan`) num `rich_text`, e — se algum é link — o
 /// embrulho que dá a ele foco de teclado (Tab, Enter, Espaço; ver `crate::link_focus`).
-fn paragrafo<'a>(spans: &'a [crate::parser::TextSpan], e: EstiloParagrafo) -> Element<'a, EngineMessage> {
+fn paragrafo<'a>(
+    spans: &'a [crate::parser::TextSpan],
+    e: EstiloParagrafo,
+) -> Element<'a, EngineMessage> {
     use iced::widget::{rich_text, span};
     // Os índices (em `spans`) dos trechos que são link, na ordem do texto: é a ordem
     // do foco de teclado.
@@ -4524,8 +4536,9 @@ fn paragrafo<'a>(spans: &'a [crate::parser::TextSpan], e: EstiloParagrafo) -> El
                 }
                 // Ver `precisa_juntar`: um caractere invisível na fronteira de estilo
                 // tira a palavra do atalho ASCII do `cosmic-text`.
-                let junta = anterior
-                    .is_some_and(|(ant, fant)| precisa_juntar(ant, Some(fant), &sp.content, Some(f)));
+                let junta = anterior.is_some_and(|(ant, fant)| {
+                    precisa_juntar(ant, Some(fant), &sp.content, Some(f))
+                });
                 anterior = Some((sp.content.as_str(), f));
                 let texto: std::borrow::Cow<'a, str> = if junta {
                     format!("{JUNTA_PALAVRA}{}", sp.content).into()
@@ -4630,18 +4643,35 @@ fn render_prose<'a>(
                     4 => 1.2,
                     _ => 1.05,
                 };
-                paragrafo(spans, EstiloParagrafo { size: Some(tam * escala), negrito: true, ..base })
+                paragrafo(
+                    spans,
+                    EstiloParagrafo {
+                        size: Some(tam * escala),
+                        negrito: true,
+                        ..base
+                    },
+                )
             }
-            Bloco::Citacao { paragrafos, autoria } => {
-                let barra = container(Space::new()).width(3).height(Length::Fill).style(|_| {
-                    container::Style {
+            Bloco::Citacao {
+                paragrafos,
+                autoria,
+            } => {
+                let barra = container(Space::new())
+                    .width(3)
+                    .height(Length::Fill)
+                    .style(|_| container::Style {
                         background: Some(Background::Color(Color::from_rgba(0.5, 0.5, 0.5, 0.6))),
                         ..Default::default()
-                    }
-                });
+                    });
                 let mut corpo = column![].spacing(6).width(Length::Fill);
                 for p in paragrafos {
-                    corpo = corpo.push(paragrafo(p, EstiloParagrafo { italico: true, ..base }));
+                    corpo = corpo.push(paragrafo(
+                        p,
+                        EstiloParagrafo {
+                            italico: true,
+                            ..base
+                        },
+                    ));
                 }
                 if !autoria.is_empty() {
                     corpo = corpo.push(paragrafo(
@@ -4655,10 +4685,17 @@ fn render_prose<'a>(
                 }
                 row![barra, corpo].spacing(10).height(Length::Shrink).into()
             }
-            Bloco::Lista { ordenada, itens: li } => {
+            Bloco::Lista {
+                ordenada,
+                itens: li,
+            } => {
                 let mut c = column![].spacing(4).width(Length::Fill);
                 for (n, item) in li.iter().enumerate() {
-                    let marcador = if *ordenada { format!("{}.", n + 1) } else { "•".to_string() };
+                    let marcador = if *ordenada {
+                        format!("{}.", n + 1)
+                    } else {
+                        "•".to_string()
+                    };
                     c = c.push(
                         row![text(marcador).size(tam), paragrafo(item, base)]
                             .spacing(8)
@@ -4691,7 +4728,11 @@ fn render_prose<'a>(
         };
         itens.push(el);
     }
-    let largura = if node.width.is_some() { parse_length(&node.width) } else { Length::Fill };
+    let largura = if node.width.is_some() {
+        parse_length(&node.width)
+    } else {
+        Length::Fill
+    };
     crate::overflow::clip(
         column(itens)
             .spacing(node.spacing.unwrap_or(10.0))
@@ -4770,9 +4811,13 @@ pub fn render_node<'a>(
             .into()
         }
         NodeType::Markdown { content, size } => crate::overflow::clip(
-            container(crate::markdown::view(content.as_str(), size.unwrap_or(16.0), assets))
-                .width(parse_length(&node.width))
-                .height(parse_length(&node.height)),
+            container(crate::markdown::view(
+                content.as_str(),
+                size.unwrap_or(16.0),
+                assets,
+            ))
+            .width(parse_length(&node.width))
+            .height(parse_length(&node.height)),
         )
         .into(),
         NodeType::Prose {
@@ -4907,7 +4952,8 @@ pub fn render_node<'a>(
                     let estilo = pintura.estilo(status);
                     match (transicao_estilo, slot_estilo.borrow().clone()) {
                         (Some(tr), Some(anim)) => {
-                            anim.borrow_mut().estilo(estilo, &tr, std::time::Instant::now())
+                            anim.borrow_mut()
+                                .estilo(estilo, &tr, std::time::Instant::now())
                         }
                         _ => estilo,
                     }
@@ -4917,11 +4963,17 @@ pub fn render_node<'a>(
                 // o `border_radius`. Agora o raio (único ou por canto) vale
                 // aqui também, com as cores do tema intactas: é o que deixa um
                 // botão colado na borda de um `inputgroup` arredondar só por fora.
-                let raio = raio_de(node.border_radius.unwrap_or(0.0), node.border_radius_corners());
+                let raio = raio_de(
+                    node.border_radius.unwrap_or(0.0),
+                    node.border_radius_corners(),
+                );
                 btn = btn.style(move |theme: &iced::Theme, status| {
                     let base = iced::widget::button::primary(theme, status);
                     iced::widget::button::Style {
-                        border: Border { radius: raio, ..base.border },
+                        border: Border {
+                            radius: raio,
+                            ..base.border
+                        },
                         ..base
                     }
                 });
@@ -4942,11 +4994,12 @@ pub fn render_node<'a>(
             // Botão de largura `Shrink` não encolhe abaixo do rótulo: sem isso,
             // numa linha apertada o iced entrega aos últimos botões só o que
             // sobrou e o texto vaza. Ver `crate::overflow`.
-            let el: Element<'a, EngineMessage> = if matches!(parse_length(&node.width), Length::Shrink) {
-                crate::overflow::no_shrink(btn).into()
-            } else {
-                btn.into()
-            };
+            let el: Element<'a, EngineMessage> =
+                if matches!(parse_length(&node.width), Length::Shrink) {
+                    crate::overflow::no_shrink(btn).into()
+                } else {
+                    btn.into()
+                };
             let el = if transicao.is_some() {
                 crate::transition::Transicionado::new(el, slot).into()
             } else {
@@ -6571,7 +6624,10 @@ pub fn render_node<'a>(
             on_change,
             on_complete,
         } => {
-            let atual = context.get(value_var.as_str()).map(String::as_str).unwrap_or("");
+            let atual = context
+                .get(value_var.as_str())
+                .map(String::as_str)
+                .unwrap_or("");
             let chave = value_var.clone();
             let acao = on_change.clone();
             // O contrato do `textinput`: sem `on_change`, o widget grava a
@@ -6580,7 +6636,10 @@ pub fn render_node<'a>(
                 if acao.is_empty() {
                     EngineMessage::ContextPatch(vec![(chave.clone(), v)])
                 } else {
-                    EngineMessage::UiInputChanged { action: acao.clone(), value: v }
+                    EngineMessage::UiInputChanged {
+                        action: acao.clone(),
+                        value: v,
+                    }
                 }
             };
             let mut w = crate::otp::OtpInput::new(
@@ -6879,7 +6938,12 @@ pub fn render_node<'a>(
             }
             sp.into()
         }
-        NodeType::Audio { name, controls, src, .. } => {
+        NodeType::Audio {
+            name,
+            controls,
+            src,
+            ..
+        } => {
             if !*controls {
                 return iced::widget::Space::new().width(0).height(0).into();
             }
@@ -6898,26 +6962,43 @@ pub fn render_node<'a>(
                 kind: InputKind::Number,
             };
             let barra: Element<'a, EngineMessage> = if dur > 0.0 {
-                slider(0.0..=dur as f32, pos as f32, ao_buscar).step(0.1f32).width(Length::Fill).into()
+                slider(0.0..=dur as f32, pos as f32, ao_buscar)
+                    .step(0.1f32)
+                    .width(Length::Fill)
+                    .into()
             } else {
                 // Duração desconhecida (um formato sem cabeçalho): barra parada.
-                slider(0.0..=1.0f32, 0.0, |_| EngineMessage::UiClick(String::new())).width(Length::Fill).into()
+                slider(0.0..=1.0f32, 0.0, |_| EngineMessage::UiClick(String::new()))
+                    .width(Length::Fill)
+                    .into()
             };
             let texto = match &st.erro {
                 Some(e) => format!("erro: {e}"),
                 None if dur > 0.0 => {
-                    format!("{} / {}", crate::audio::formata_tempo(pos), crate::audio::formata_tempo(dur))
+                    format!(
+                        "{} / {}",
+                        crate::audio::formata_tempo(pos),
+                        crate::audio::formata_tempo(dur)
+                    )
                 }
                 None if st.carregado => crate::audio::formata_tempo(pos),
                 None if src.trim().is_empty() => "sem arquivo".to_string(),
                 None => "carregando…".to_string(),
             };
-            let largura = if node.width.is_some() { parse_length(&node.width) } else { Length::Fixed(360.0) };
-            row![button(text(rotulo)).on_press(alternar), barra, text(texto).size(13)]
-                .spacing(node.spacing.unwrap_or(10.0))
-                .align_y(iced::Alignment::Center)
-                .width(largura)
-                .into()
+            let largura = if node.width.is_some() {
+                parse_length(&node.width)
+            } else {
+                Length::Fixed(360.0)
+            };
+            row![
+                button(text(rotulo)).on_press(alternar),
+                barra,
+                text(texto).size(13)
+            ]
+            .spacing(node.spacing.unwrap_or(10.0))
+            .align_y(iced::Alignment::Center)
+            .width(largura)
+            .into()
         }
         NodeType::Reveal {
             open,
@@ -6950,7 +7031,10 @@ pub fn render_node<'a>(
             }
             rv.into()
         }
-        NodeType::Column if node.virtualize.is_none() && node.children.iter().any(|c| c.item_key().is_some()) => {
+        NodeType::Column
+            if node.virtualize.is_none()
+                && node.children.iter().any(|c| c.item_key().is_some()) =>
+        {
             // Frente 5: um `each` com `key` dentro. O `keyed_column` casa o estado
             // dos widgets pela chave, não pela posição — inserir ou remover um item
             // no meio não leva o foco/texto/rolagem de um item para o vizinho. Um
@@ -6974,7 +7058,12 @@ pub fn render_node<'a>(
             }
             col = col.padding(parse_padding(&node.padding));
             let mut vistas = std::collections::HashSet::new();
-            for (i, child) in node.children.iter().filter(|c| c.hidden != Some(true)).enumerate() {
+            for (i, child) in node
+                .children
+                .iter()
+                .filter(|c| c.hidden != Some(true))
+                .enumerate()
+            {
                 let mut k = chave_de(child, 0);
                 // Chave repetida (dois itens com o mesmo `key`, ou o mesmo nó
                 // estático duas vezes): desempata pela posição.
@@ -6982,7 +7071,10 @@ pub fn render_node<'a>(
                     k = chave_de(child, i + 1);
                     vistas.insert(k);
                 }
-                col = col.push(k, render_node(child, context, editors, combos, assets, view));
+                col = col.push(
+                    k,
+                    render_node(child, context, editors, combos, assets, view),
+                );
             }
             if node.width.is_some() {
                 col = col.width(parse_length(&node.width));
@@ -7200,7 +7292,13 @@ pub fn render_node<'a>(
 
             let bg_opt = background_for(node);
             let br_opt = node.border_radius;
-            let bg_opt = if fundo_redundante(bg_opt, fundo_pai, br_opt, node.border_width, node.box_shadow()) {
+            let bg_opt = if fundo_redundante(
+                bg_opt,
+                fundo_pai,
+                br_opt,
+                node.border_width,
+                node.box_shadow(),
+            ) {
                 None
             } else {
                 bg_opt
@@ -7331,7 +7429,9 @@ pub fn render_node<'a>(
                 match pintado {
                     Some((n, col, gradiente)) => {
                         let pintura = PinturaBotao::de(n, col, gradiente, Some(raio));
-                        b.style(move |_theme: &iced::Theme, status: button::Status| pintura.estilo(status))
+                        b.style(move |_theme: &iced::Theme, status: button::Status| {
+                            pintura.estilo(status)
+                        })
                     }
                     None => b.style(move |theme: &iced::Theme, status: button::Status| {
                         estilo_gatilho_menu(variante.as_deref(), raio, theme, status)
@@ -7367,10 +7467,15 @@ pub fn render_node<'a>(
                         .width(Length::Fixed(1.0))
                         .height(Length::Fixed(altura))
                         .style(|_| container::Style {
-                            background: Some(Background::Color(Color::from_rgba(0.0, 0.0, 0.0, 0.3))),
+                            background: Some(Background::Color(Color::from_rgba(
+                                0.0, 0.0, 0.0, 0.3,
+                            ))),
                             ..container::Style::default()
                         });
-                    crate::overflow::no_shrink(row![principal, traco, seta].align_y(iced::alignment::Vertical::Center)).into()
+                    crate::overflow::no_shrink(
+                        row![principal, traco, seta].align_y(iced::alignment::Vertical::Center),
+                    )
+                    .into()
                 }
                 None => gatilho(label, iced::border::radius(r), pad_principal)
                     .on_press_maybe(abrir)
@@ -7464,24 +7569,42 @@ pub fn render_node<'a>(
         // hover/disabled); um fundo por trás apareceria cheio no `disabled`.
         let botao_gradiente =
             matches!(&node.kind, NodeType::Button { .. }) && node.gradient().is_some();
-        let bg_opt = if campo || botao_gradiente { None } else { background_for(node) };
+        let bg_opt = if campo || botao_gradiente {
+            None
+        } else {
+            background_for(node)
+        };
         let br_opt = if campo { None } else { node.border_radius };
         // Fase 11 do plano da linguagem: o mesmo fundo opaco do ancestral, num nó
         // sem borda, raio nem sombra, não muda um pixel — e custa uma caixa
         // pintada por quadro (`PRIMITIVAS.md`, "O que custa num quadro").
-        let bg_opt = if fundo_redundante(bg_opt, fundo_pai, br_opt, node.border_width, node.box_shadow()) {
+        let bg_opt = if fundo_redundante(
+            bg_opt,
+            fundo_pai,
+            br_opt,
+            node.border_width,
+            node.box_shadow(),
+        ) {
             None
         } else {
             bg_opt
         };
-        let br_cantos = if campo { None } else { node.border_radius_corners() };
+        let br_cantos = if campo {
+            None
+        } else {
+            node.border_radius_corners()
+        };
         let bw_opt = if campo {
             0.0
         } else {
             node.border_width.unwrap_or(0.0)
         };
         let bc_opt = node.border_color().and_then(parse_hex_color);
-        let sombra_opt = if campo { None } else { sombra(node.box_shadow()) };
+        let sombra_opt = if campo {
+            None
+        } else {
+            sombra(node.box_shadow())
+        };
 
         // `GLACIER_NO_PAINT` pula o embrulho inteiro: sem fundo, sem borda,
         // sem raio. É o interruptor que separa "lento por nó" de "lento por
@@ -7554,8 +7677,14 @@ pub fn render_node<'a>(
         // reavaliação recolore os descendentes pelo `.gss`.
         if let Some(chave) = node.hover_key() {
             ma = ma
-                .on_enter(EngineMessage::ContextPatch(vec![(chave.to_string(), "true".to_string())]))
-                .on_exit(EngineMessage::ContextPatch(vec![(chave.to_string(), "false".to_string())]));
+                .on_enter(EngineMessage::ContextPatch(vec![(
+                    chave.to_string(),
+                    "true".to_string(),
+                )]))
+                .on_exit(EngineMessage::ContextPatch(vec![(
+                    chave.to_string(),
+                    "false".to_string(),
+                )]));
         }
         if let Some(action) = node.on_press() {
             ma = ma.on_press(EngineMessage::UiClick(action.to_string()));
@@ -7665,7 +7794,12 @@ struct PinturaBotao {
 }
 
 impl PinturaBotao {
-    fn de(node: &UiNode, col: Color, gradiente: Option<Gradient>, raio: Option<iced::border::Radius>) -> Self {
+    fn de(
+        node: &UiNode,
+        col: Color,
+        gradiente: Option<Gradient>,
+        raio: Option<iced::border::Radius>,
+    ) -> Self {
         Self {
             col,
             gradiente,
@@ -7674,11 +7808,22 @@ impl PinturaBotao {
             disabled: node.disabled_style().cloned(),
             // Cor do rótulo: `text_color` da classe, senão branco (default
             // histórico). O `color` do botão é o fundo.
-            rotulo: node.text_color().and_then(parse_hex_color).unwrap_or(Color::WHITE),
+            rotulo: node
+                .text_color()
+                .and_then(parse_hex_color)
+                .unwrap_or(Color::WHITE),
             raio_fixo: raio.is_some(),
-            raio: raio.unwrap_or_else(|| raio_de(node.border_radius.unwrap_or(0.0), node.border_radius_corners())),
+            raio: raio.unwrap_or_else(|| {
+                raio_de(
+                    node.border_radius.unwrap_or(0.0),
+                    node.border_radius_corners(),
+                )
+            }),
             borda: node.border_width.unwrap_or(0.0),
-            cor_borda: node.border_color().and_then(parse_hex_color).unwrap_or(Color::TRANSPARENT),
+            cor_borda: node
+                .border_color()
+                .and_then(parse_hex_color)
+                .unwrap_or(Color::TRANSPARENT),
         }
     }
 
@@ -7701,7 +7846,11 @@ impl PinturaBotao {
                 overlay
                     .and_then(|r| r.background.as_deref())
                     .and_then(parse_hex_color)
-                    .map(|c| Gradient::Linear(Linear::new(Radians(0.0)).add_stop(0.0, c).add_stop(1.0, c)))
+                    .map(|c| {
+                        Gradient::Linear(
+                            Linear::new(Radians(0.0)).add_stop(0.0, c).add_stop(1.0, c),
+                        )
+                    })
             });
         let background = if let Some(g) = overlay_bg {
             Background::Gradient(g)
@@ -7736,7 +7885,10 @@ impl PinturaBotao {
                     b: (col.b * 0.9).min(1.0),
                     a: col.a,
                 },
-                Status::Disabled => Color { a: col.a * 0.5, ..col },
+                Status::Disabled => Color {
+                    a: col.a * 0.5,
+                    ..col
+                },
                 Status::Active => col,
             })
         };
@@ -7756,7 +7908,11 @@ impl PinturaBotao {
         button::Style {
             background: Some(background),
             text_color,
-            border: Border { radius, width, color: border_color },
+            border: Border {
+                radius,
+                width,
+                color: border_color,
+            },
             shadow: iced::Shadow::default(),
             snap: false,
         }
@@ -8464,20 +8620,35 @@ mod fonte_tests {
         // Raio, borda ou sombra mudam a forma: pinta.
         assert!(!fundo_redundante(bg, Some(c), Some(4.0), None, None));
         assert!(!fundo_redundante(bg, Some(c), None, Some(1.0), None));
-        assert!(!fundo_redundante(bg, Some(c), None, None, Some("0 2 8 #000")));
+        assert!(!fundo_redundante(
+            bg,
+            Some(c),
+            None,
+            None,
+            Some("0 2 8 #000")
+        ));
         // Outra cor, ou sem fundo por baixo: pinta.
         assert!(!fundo_redundante(bg, Some(Color::BLACK), None, None, None));
         assert!(!fundo_redundante(bg, None, None, None, None));
         // Translúcido nunca é redundante (somaria).
         let t = Color { a: 0.5, ..c };
-        assert!(!fundo_redundante(Some(Background::Color(t)), Some(t), None, None, None));
+        assert!(!fundo_redundante(
+            Some(Background::Color(t)),
+            Some(t),
+            None,
+            None,
+            None
+        ));
     }
 
     #[test]
     fn altura_de_linha_e_sombra() {
         use iced::widget::text::LineHeight;
         assert_eq!(altura_linha(Some("1.4")), Some(LineHeight::Relative(1.4)));
-        assert_eq!(altura_linha(Some("20px")), Some(LineHeight::Absolute(iced::Pixels(20.0))));
+        assert_eq!(
+            altura_linha(Some("20px")),
+            Some(LineHeight::Absolute(iced::Pixels(20.0)))
+        );
         let s = sombra(Some("0 2 8 #00000066")).unwrap();
         assert_eq!(s.offset, iced::Vector::new(0.0, 2.0));
         assert_eq!(s.blur_radius, 8.0);

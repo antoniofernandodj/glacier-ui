@@ -17,10 +17,7 @@ fn gvs(dir: &Path, out: &mut Vec<PathBuf>) {
         let p = entry.path();
         if p.is_dir() {
             gvs(&p, out);
-        } else if p
-            .extension()
-            .is_some_and(|e| e == "gv")
-        {
+        } else if p.extension().is_some_and(|e| e == "gv") {
             out.push(p);
         }
     }
@@ -30,8 +27,7 @@ fn gvs(dir: &Path, out: &mut Vec<PathBuf>) {
 /// na leitura.
 fn ler_markup(arquivo: &Path) -> String {
     let src = std::fs::read_to_string(arquivo).expect("ler template");
-    glacier_ui::gv::desugar(&src)
-        .unwrap_or_else(|d| panic!("{}: {}", arquivo.display(), d.message))
+    glacier_ui::gv::desugar(&src).unwrap_or_else(|d| panic!("{}: {}", arquivo.display(), d.message))
 }
 
 /// Tira os comentários para "a primeira tag" ser a primeira tag de verdade.

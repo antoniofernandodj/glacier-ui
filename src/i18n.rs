@@ -91,7 +91,11 @@ fn achata(prefixo: &str, v: &serde_json::Value, out: &mut HashMap<String, Msg>) 
                 out.insert(prefixo.to_string(), Msg::Plural(formas));
             } else {
                 for (k, v) in m {
-                    let chave = if prefixo.is_empty() { k.clone() } else { format!("{prefixo}.{k}") };
+                    let chave = if prefixo.is_empty() {
+                        k.clone()
+                    } else {
+                        format!("{prefixo}.{k}")
+                    };
                     achata(&chave, v, out);
                 }
             }
@@ -108,7 +112,9 @@ pub fn load_json(locale: &str, json: &str) -> Result<usize, String> {
     let v: serde_json::Value =
         serde_json::from_str(json).map_err(|e| format!("i18n `{locale}`: JSON inválido: {e}"))?;
     if !v.is_object() {
-        return Err(format!("i18n `{locale}`: a raiz do catálogo tem de ser um objeto"));
+        return Err(format!(
+            "i18n `{locale}`: a raiz do catálogo tem de ser um objeto"
+        ));
     }
     let mut plano = HashMap::new();
     achata("", &v, &mut plano);
@@ -134,8 +140,11 @@ pub fn load_dir(dir: &std::path::Path) -> Result<Vec<String>, String> {
         .collect();
     arquivos.sort();
     for p in arquivos {
-        let Some(nome) = p.file_stem().and_then(|s| s.to_str()) else { continue };
-        let txt = std::fs::read_to_string(&p).map_err(|e| format!("i18n: `{}`: {e}", p.display()))?;
+        let Some(nome) = p.file_stem().and_then(|s| s.to_str()) else {
+            continue;
+        };
+        let txt =
+            std::fs::read_to_string(&p).map_err(|e| format!("i18n: `{}`: {e}", p.display()))?;
         load_json(nome, &txt)?;
         achadas.push(nome.to_string());
     }
@@ -171,7 +180,11 @@ pub fn active() -> Option<String> {
 
 /// A locale padrão, se algum catálogo foi carregado.
 pub fn default_locale() -> Option<String> {
-    catalogo().read().unwrap_or_else(|e| e.into_inner()).padrao.clone()
+    catalogo()
+        .read()
+        .unwrap_or_else(|e| e.into_inner())
+        .padrao
+        .clone()
 }
 
 /// As locales carregadas, em ordem alfabética.
@@ -210,8 +223,7 @@ pub fn best_match(pedida: &str) -> Option<String> {
         return Some(i.to_string());
     }
     // `pt` pedido, só `pt-br` carregado.
-    let mut candidatos: Vec<&String> =
-        c.locales.keys().filter(|k| idioma(k) == i).collect();
+    let mut candidatos: Vec<&String> = c.locales.keys().filter(|k| idioma(k) == i).collect();
     candidatos.sort();
     candidatos.first().map(|s| (*s).clone())
 }
@@ -248,7 +260,11 @@ pub fn categoria_plural(lang: &str, n: f64) -> &'static str {
         "ja" | "zh" | "ko" | "vi" | "th" | "id" | "ms" => "other",
         // 0 e 1 são singular (e, em francês/português, o intervalo [0, 2))
         "fr" | "pt" => {
-            if (0.0..2.0).contains(&n.abs()) && (i == 0.0 || i == 1.0) { "one" } else { "other" }
+            if (0.0..2.0).contains(&n.abs()) && (i == 0.0 || i == 1.0) {
+                "one"
+            } else {
+                "other"
+            }
         }
         "ru" | "uk" | "be" => {
             if !inteiro {
@@ -292,7 +308,11 @@ pub fn categoria_plural(lang: &str, n: f64) -> &'static str {
         }
         // en, de, es, it, nl, sv, …: um é singular.
         _ => {
-            if inteiro && i == 1.0 { "one" } else { "other" }
+            if inteiro && i == 1.0 {
+                "one"
+            } else {
+                "other"
+            }
         }
     }
 }
@@ -323,7 +343,11 @@ pub fn formata_numero(locale: &str, valor: f64, casas: usize) -> String {
         }
         agrupado.push(ch);
     }
-    let sinal = if valor < 0.0 && bruto.chars().any(|c| c != '0' && c != '.') { "-" } else { "" };
+    let sinal = if valor < 0.0 && bruto.chars().any(|c| c != '0' && c != '.') {
+        "-"
+    } else {
+        ""
+    };
     if frac.is_empty() {
         format!("{sinal}{agrupado}")
     } else {
@@ -356,7 +380,11 @@ fn le_data(s: &str) -> Option<(i64, u32, u32)> {
     }
     let dia = s.split(['T', ' ']).next()?;
     let mut p = dia.split('-');
-    let (a, m, d) = (p.next()?.parse().ok()?, p.next()?.parse().ok()?, p.next()?.parse().ok()?);
+    let (a, m, d) = (
+        p.next()?.parse().ok()?,
+        p.next()?.parse().ok()?,
+        p.next()?.parse().ok()?,
+    );
     ((1..=12).contains(&m) && (1..=31).contains(&d)).then_some((a, m, d))
 }
 
@@ -365,10 +393,14 @@ pub fn formata_data(locale: &str, valor: &str) -> Option<String> {
     let (a, m, d) = le_data(valor)?;
     let l = norm(locale);
     Some(match idioma(&l) {
-        "en" if l == "en-gb" || l == "en-au" || l == "en-nz" || l == "en-in" => format!("{d:02}/{m:02}/{a:04}"),
+        "en" if l == "en-gb" || l == "en-au" || l == "en-nz" || l == "en-in" => {
+            format!("{d:02}/{m:02}/{a:04}")
+        }
         "en" => format!("{m:02}/{d:02}/{a:04}"),
         "pt" | "es" | "fr" | "it" | "el" | "vi" | "id" => format!("{d:02}/{m:02}/{a:04}"),
-        "de" | "ru" | "pl" | "cs" | "uk" | "tr" | "fi" | "nb" | "no" | "da" => format!("{d:02}.{m:02}.{a:04}"),
+        "de" | "ru" | "pl" | "cs" | "uk" | "tr" | "fi" | "nb" | "no" | "da" => {
+            format!("{d:02}.{m:02}.{a:04}")
+        }
         "ja" | "zh" => format!("{a:04}/{m:02}/{d:02}"),
         "ko" | "sv" | "lt" => format!("{a:04}-{m:02}-{d:02}"),
         "nl" => format!("{d:02}-{m:02}-{a:04}"),
@@ -422,7 +454,10 @@ pub fn translate(locale: &str, chave: &str, args: &HashMap<String, String>) -> S
                 .and_then(|v| v.trim().parse::<f64>().ok());
             let Some(n) = n else {
                 eprintln!("[glacier i18n] `{chave}` é plural e a chamada não passou `n=`");
-                return formas.get("other").map(|f| subst(f, args)).unwrap_or_else(|| chave.to_string());
+                return formas
+                    .get("other")
+                    .map(|f| subst(f, args))
+                    .unwrap_or_else(|| chave.to_string());
             };
             let l = norm(&loc);
             let cat = categoria_plural(idioma(&l), n);
@@ -433,14 +468,20 @@ pub fn translate(locale: &str, chave: &str, args: &HashMap<String, String>) -> S
             // `{n}` formatado pela locale (1.234 em pt, 1,234 em en), a menos que a chamada já o tenha formatado.
             let mut a = args.clone();
             for k in ["n", "count"] {
-                if let Some(v) = a.get(k).cloned() {
-                    if let Ok(x) = v.trim().parse::<f64>() {
-                        let casas = if x.fract() == 0.0 { 0 } else { v.split('.').nth(1).map_or(0, str::len) };
-                        a.insert(k.to_string(), formata_numero(&l, x, casas));
-                    }
+                if let Some(v) = a.get(k).cloned()
+                    && let Ok(x) = v.trim().parse::<f64>()
+                {
+                    let casas = if x.fract() == 0.0 {
+                        0
+                    } else {
+                        v.split('.').nth(1).map_or(0, str::len)
+                    };
+                    a.insert(k.to_string(), formata_numero(&l, x, casas));
                 }
             }
-            forma.map(|f| subst(f, &a)).unwrap_or_else(|| chave.to_string())
+            forma
+                .map(|f| subst(f, &a))
+                .unwrap_or_else(|| chave.to_string())
         }
     }
 }
@@ -458,7 +499,10 @@ pub fn translate_source(locale: &str, source: &str) -> String {
     };
     match acha(&c, &loc, source) {
         Some(Msg::Texto(t)) => t.clone(),
-        Some(Msg::Plural(f)) => f.get("other").cloned().unwrap_or_else(|| source.to_string()),
+        Some(Msg::Plural(f)) => f
+            .get("other")
+            .cloned()
+            .unwrap_or_else(|| source.to_string()),
         None => source.to_string(),
     }
 }
@@ -562,7 +606,10 @@ pub fn chama(
 /// Se `expr` (o texto entre `{` e `}`) é uma chamada `t(...)`, `num(...)` ou
 /// `date(...)`, avalia-a. `leitura` consulta o contexto — e, por ser o
 /// [`crate::eval::EvalCtx::get`], registra a dependência. `None` = não é uma chamada.
-pub fn avalia_chamada(expr: &str, leitura: &mut dyn FnMut(&str) -> Option<String>) -> Option<String> {
+pub fn avalia_chamada(
+    expr: &str,
+    leitura: &mut dyn FnMut(&str) -> Option<String>,
+) -> Option<String> {
     let e = expr.trim();
     let abre = e.find('(')?;
     let fn_nome = &e[..abre];
@@ -599,7 +646,11 @@ pub fn avalia_chamada(expr: &str, leitura: &mut dyn FnMut(&str) -> Option<String
         }
         "num" => {
             let valor = resolve(&Arg::de(&primeiro), leitura);
-            let casas = resto.first().map(|(_, a)| resolve(a, leitura)).and_then(|s| s.trim().parse().ok()).unwrap_or(0);
+            let casas = resto
+                .first()
+                .map(|(_, a)| resolve(a, leitura))
+                .and_then(|s| s.trim().parse().ok())
+                .unwrap_or(0);
             Some(match valor.trim().parse::<f64>() {
                 Ok(x) => formata_numero(&loc, x, casas),
                 Err(_) => valor,

@@ -67,8 +67,15 @@ impl Bloco {
         let junta = |s: &[TextSpan]| s.iter().map(|t| t.content.as_str()).collect::<String>();
         match self {
             Self::Paragrafo(s) | Self::Titulo { spans: s, .. } => junta(s),
-            Self::Citacao { paragrafos, autoria } => {
-                let mut t = paragrafos.iter().map(|p| junta(p)).collect::<Vec<_>>().join("\n\n");
+            Self::Citacao {
+                paragrafos,
+                autoria,
+            } => {
+                let mut t = paragrafos
+                    .iter()
+                    .map(|p| junta(p))
+                    .collect::<Vec<_>>()
+                    .join("\n\n");
                 if !autoria.is_empty() {
                     t.push_str("\n— ");
                     t.push_str(&junta(autoria));
@@ -135,7 +142,9 @@ pub enum No {
 
 impl No {
     fn attr(&self, nomes: &[&str]) -> Option<&str> {
-        let No::Elem { attrs, .. } = self else { return None };
+        let No::Elem { attrs, .. } = self else {
+            return None;
+        };
         nomes
             .iter()
             .find_map(|n| attrs.iter().find(|(k, _)| k.eq_ignore_ascii_case(n)))
@@ -148,7 +157,10 @@ pub fn de_xml(node: roxmltree::Node) -> Vec<No> {
     node.children()
         .filter_map(|c| {
             if c.is_text() {
-                Some(No::Texto(c.text().unwrap_or_default().to_string(), Some(c.range().start)))
+                Some(No::Texto(
+                    c.text().unwrap_or_default().to_string(),
+                    Some(c.range().start),
+                ))
             } else if c.is_element() {
                 Some(No::Elem {
                     tag: c.tag_name().name().to_ascii_lowercase(),
@@ -175,7 +187,11 @@ pub struct Erro {
 
 impl Erro {
     fn novo(msg: impl Into<String>, pos: Option<usize>) -> Self {
-        Self { msg: msg.into(), dica: None, pos }
+        Self {
+            msg: msg.into(),
+            dica: None,
+            pos,
+        }
     }
     fn dica(mut self, d: impl Into<String>) -> Self {
         self.dica = Some(d.into());
@@ -192,7 +208,19 @@ pub struct Opcoes {
 }
 
 const TAGS_BLOCO: &[&str] = &[
-    "p", "h1", "h2", "h3", "h4", "h5", "h6", "blockquote", "ul", "ol", "figure", "pre", "hr",
+    "p",
+    "h1",
+    "h2",
+    "h3",
+    "h4",
+    "h5",
+    "h6",
+    "blockquote",
+    "ul",
+    "ol",
+    "figure",
+    "pre",
+    "hr",
     "img",
 ];
 /// Contêineres que o HTML usa só para agrupar: o conteúdo deles é do `prose`.
@@ -203,13 +231,32 @@ const TAGS_TRANSPARENTES: &[&str] = &[
 /// Elementos cujo conteúdo nunca é texto de leitura: somem com tudo dentro.
 const TAGS_DESCARTADAS: &[&str] = &[
     "script", "style", "head", "title", "iframe", "object", "embed", "form", "input", "button",
-    "select", "textarea", "noscript", "template", "svg", "canvas", "audio", "video", "link", "meta",
-    "base",
+    "select", "textarea", "noscript", "template", "svg", "canvas", "audio", "video", "link",
+    "meta", "base",
 ];
 const TAGS_INLINE: &[&str] = &[
-    "b", "strong", "i", "em", "code", "u",
-    "underline", "s", "del", "strike", "a", "span", "br", "mark", "cite",
-    "small", "abbr", "kbd", "samp", "var", "sub", "sup",
+    "b",
+    "strong",
+    "i",
+    "em",
+    "code",
+    "u",
+    "underline",
+    "s",
+    "del",
+    "strike",
+    "a",
+    "span",
+    "br",
+    "mark",
+    "cite",
+    "small",
+    "abbr",
+    "kbd",
+    "samp",
+    "var",
+    "sub",
+    "sup",
 ];
 
 fn e_inline(tag: &str) -> bool {
@@ -279,7 +326,12 @@ fn nivel_bloco<'a>(
                         .dica("o prose só contém blocos (p, h2, blockquote, ul, figure…): escreva prose { p(\"o texto\") }"));
                 }
             }
-            No::Elem { tag, filhos: fs, pos, .. } => {
+            No::Elem {
+                tag,
+                filhos: fs,
+                pos,
+                ..
+            } => {
                 let tag = tag.as_str();
                 if TAGS_DESCARTADAS.contains(&tag) {
                     continue;
@@ -317,7 +369,12 @@ fn nivel_bloco<'a>(
 }
 
 fn bloco(no: &No, o: Opcoes, out: &mut Vec<Bloco>) -> Result<(), Erro> {
-    let No::Elem { tag, filhos, pos, .. } = no else { return Ok(()) };
+    let No::Elem {
+        tag, filhos, pos, ..
+    } = no
+    else {
+        return Ok(());
+    };
     match tag.as_str() {
         "p" => {
             let s = spans_de(filhos, o)?;
@@ -328,7 +385,10 @@ fn bloco(no: &No, o: Opcoes, out: &mut Vec<Bloco>) -> Result<(), Erro> {
         t @ ("h1" | "h2" | "h3" | "h4" | "h5" | "h6") => {
             let s = spans_de(&conteudo_de(no), o)?;
             if !s.is_empty() {
-                out.push(Bloco::Titulo { nivel: t.as_bytes()[1] - b'0', spans: s });
+                out.push(Bloco::Titulo {
+                    nivel: t.as_bytes()[1] - b'0',
+                    spans: s,
+                });
             }
         }
         "hr" => out.push(Bloco::Regua),
@@ -348,13 +408,14 @@ fn bloco(no: &No, o: Opcoes, out: &mut Vec<Bloco>) -> Result<(), Erro> {
                         }
                     }
                     No::Texto(t, _) if t.trim().is_empty() => {}
-                    No::Elem { tag, .. } if o.leniente && TAGS_DESCARTADAS.contains(&tag.as_str()) => {}
+                    No::Elem { tag, .. }
+                        if o.leniente && TAGS_DESCARTADAS.contains(&tag.as_str()) => {}
                     other => {
                         if o.leniente {
                             continue;
                         }
                         let (nome, p) = match other {
-                            No::Elem { tag, pos, .. } => (format!("{tag}"), *pos),
+                            No::Elem { tag, pos, .. } => (tag.to_string(), *pos),
                             No::Texto(_, p) => ("texto solto".to_string(), *p),
                         };
                         return Err(Erro::novo(format!("{nome} dentro de {tag}"), p)
@@ -362,23 +423,27 @@ fn bloco(no: &No, o: Opcoes, out: &mut Vec<Bloco>) -> Result<(), Erro> {
                     }
                 }
             }
-            out.push(Bloco::Lista { ordenada: tag == "ol", itens });
+            out.push(Bloco::Lista {
+                ordenada: tag == "ol",
+                itens,
+            });
         }
         "blockquote" => {
             let mut paragrafos = Vec::new();
             let mut autoria = Vec::new();
             let mut soltos: Vec<No> = Vec::new();
-            let flush_soltos = |soltos: &mut Vec<No>, paragrafos: &mut Vec<Vec<TextSpan>>| -> Result<(), Erro> {
-                if soltos.is_empty() {
-                    return Ok(());
-                }
-                let s = spans_de(soltos, o)?;
-                soltos.clear();
-                if !s.is_empty() {
-                    paragrafos.push(s);
-                }
-                Ok(())
-            };
+            let flush_soltos =
+                |soltos: &mut Vec<No>, paragrafos: &mut Vec<Vec<TextSpan>>| -> Result<(), Erro> {
+                    if soltos.is_empty() {
+                        return Ok(());
+                    }
+                    let s = spans_de(soltos, o)?;
+                    soltos.clear();
+                    if !s.is_empty() {
+                        paragrafos.push(s);
+                    }
+                    Ok(())
+                };
             for f in filhos {
                 match f {
                     No::Elem { tag, filhos, .. } if tag == "p" => {
@@ -408,7 +473,10 @@ fn bloco(no: &No, o: Opcoes, out: &mut Vec<Bloco>) -> Result<(), Erro> {
                 }
             }
             flush_soltos(&mut soltos, &mut paragrafos)?;
-            out.push(Bloco::Citacao { paragrafos, autoria });
+            out.push(Bloco::Citacao {
+                paragrafos,
+                autoria,
+            });
         }
         "img" => out.push(figura(no, &[], o)?),
         "figure" => {
@@ -440,8 +508,16 @@ fn bloco(no: &No, o: Opcoes, out: &mut Vec<Bloco>) -> Result<(), Erro> {
 }
 
 fn figura(img: &No, legenda: &[No], o: Opcoes) -> Result<Bloco, Erro> {
-    let pos = if let No::Elem { pos, .. } = img { *pos } else { None };
-    let src = img.attr(&["src", "source"]).unwrap_or_default().trim().to_string();
+    let pos = if let No::Elem { pos, .. } = img {
+        *pos
+    } else {
+        None
+    };
+    let src = img
+        .attr(&["src", "source"])
+        .unwrap_or_default()
+        .trim()
+        .to_string();
     if src.is_empty() && !o.leniente {
         return Err(Erro::novo("img sem src", pos));
     }
@@ -455,7 +531,9 @@ fn figura(img: &No, legenda: &[No], o: Opcoes) -> Result<Bloco, Erro> {
 /// Os filhos de um elemento, com o atributo `content` na frente: é como o `.gv` escreve
 /// o texto de `b("x")`, `h3("x")` ou `li("x")`.
 fn conteudo_de(no: &No) -> Vec<No> {
-    let No::Elem { filhos, .. } = no else { return Vec::new() };
+    let No::Elem { filhos, .. } = no else {
+        return Vec::new();
+    };
     let mut v = Vec::with_capacity(filhos.len() + 1);
     if let Some(c) = no.attr(&["content", "text"]) {
         v.push(No::Texto(c.to_string(), None));
@@ -500,6 +578,7 @@ pub fn colapsar_espaco(raw: &str) -> String {
     out
 }
 
+#[allow(clippy::needless_range_loop)] // o laço olha o vizinho (`spans[i - 1]`)
 fn spans_de(filhos: &[No], o: Opcoes) -> Result<Vec<TextSpan>, Erro> {
     let mut spans = Vec::new();
     coletar(filhos, &TextSpan::default(), o, &mut spans, 0)?;
@@ -519,7 +598,11 @@ fn spans_de(filhos: &[No], o: Opcoes) -> Result<Vec<TextSpan>, Erro> {
             anterior_termina_em_espaco = spans[i].content.ends_with(' ');
         }
     }
-    if let Some(ultimo) = spans.iter_mut().rev().find(|s| !s.content.is_empty() && s.content != "\n") {
+    if let Some(ultimo) = spans
+        .iter_mut()
+        .rev()
+        .find(|s| !s.content.is_empty() && s.content != "\n")
+    {
         ultimo.content = ultimo.content.trim_end().to_string();
     }
     spans.retain(|s| !s.content.is_empty());
@@ -544,7 +627,10 @@ fn coletar(
             No::Texto(t, _) => {
                 let content = colapsar_espaco(t);
                 if !content.is_empty() {
-                    out.push(TextSpan { content, ..base.clone() });
+                    out.push(TextSpan {
+                        content,
+                        ..base.clone()
+                    });
                 }
             }
             No::Elem { tag, pos, .. } => {
@@ -555,7 +641,10 @@ fn coletar(
                 let mut estilo = base.clone();
                 match tag {
                     "br" => {
-                        out.push(TextSpan { content: "\n".into(), ..base.clone() });
+                        out.push(TextSpan {
+                            content: "\n".into(),
+                            ..base.clone()
+                        });
                         continue;
                     }
                     "b" | "strong" => estilo.bold = true,
@@ -591,7 +680,9 @@ fn coletar(
 
 fn cor_valida(c: &str) -> bool {
     let c = c.trim();
-    c.starts_with('#') && matches!(c.len(), 4 | 7 | 9) && c[1..].chars().all(|ch| ch.is_ascii_hexdigit())
+    c.starts_with('#')
+        && matches!(c.len(), 4 | 7 | 9)
+        && c[1..].chars().all(|ch| ch.is_ascii_hexdigit())
 }
 
 fn ler_link(a: &No, o: Opcoes, pos: Option<usize>) -> Result<Option<SpanLink>, Erro> {
@@ -606,14 +697,20 @@ fn ler_link(a: &No, o: Opcoes, pos: Option<usize>) -> Result<Option<SpanLink>, E
         }));
     }
     // Dinâmico: nunca uma ação do app.
-    if let Some(attr) = navigate.map(|_| "navigate_to").or(on_click.map(|_| "on_click")) {
-        if !o.leniente {
-            return Err(Erro::novo(format!("`{attr}` não é permitido em conteúdo dinâmico"), pos)
+    if let Some(attr) = navigate
+        .map(|_| "navigate_to")
+        .or(on_click.map(|_| "on_click"))
+        && !o.leniente
+    {
+        return Err(Erro::novo(format!("`{attr}` não é permitido em conteúdo dinâmico"), pos)
                 .dica("um texto vindo de dado só pode ter links `href` (http, https ou mailto): uma ação do app não pode vir de um registro"));
-        }
     }
     Ok(match href {
-        Some(h) if href_seguro(&h) => Some(SpanLink { href: Some(h.trim().to_string()), navigate: None, on_click: None }),
+        Some(h) if href_seguro(&h) => Some(SpanLink {
+            href: Some(h.trim().to_string()),
+            navigate: None,
+            on_click: None,
+        }),
         // Esquema recusado (ou sem href): o texto fica, sem ser link.
         _ => None,
     })
@@ -671,17 +768,56 @@ fn entidade(nome: &str) -> Option<char> {
         return char::from_u32(cp).filter(|c| *c != '\0');
     }
     Some(match nome {
-        "amp" => '&', "lt" => '<', "gt" => '>', "quot" => '"', "apos" => '\'',
-        "nbsp" => '\u{a0}', "mdash" => '—', "ndash" => '–', "hellip" => '…',
-        "laquo" => '«', "raquo" => '»', "ldquo" => '“', "rdquo" => '”',
-        "lsquo" => '‘', "rsquo" => '’', "copy" => '©', "reg" => '®', "trade" => '™',
-        "euro" => '€', "middot" => '·', "bull" => '•', "deg" => '°', "sect" => '§',
-        "aacute" => 'á', "eacute" => 'é', "iacute" => 'í', "oacute" => 'ó', "uacute" => 'ú',
-        "agrave" => 'à', "egrave" => 'è', "acirc" => 'â', "ecirc" => 'ê', "ocirc" => 'ô',
-        "atilde" => 'ã', "otilde" => 'õ', "ccedil" => 'ç', "uuml" => 'ü', "ntilde" => 'ñ',
-        "Aacute" => 'Á', "Eacute" => 'É', "Iacute" => 'Í', "Oacute" => 'Ó', "Uacute" => 'Ú',
-        "Agrave" => 'À', "Acirc" => 'Â', "Ecirc" => 'Ê', "Ocirc" => 'Ô', "Atilde" => 'Ã',
-        "Otilde" => 'Õ', "Ccedil" => 'Ç',
+        "amp" => '&',
+        "lt" => '<',
+        "gt" => '>',
+        "quot" => '"',
+        "apos" => '\'',
+        "nbsp" => '\u{a0}',
+        "mdash" => '—',
+        "ndash" => '–',
+        "hellip" => '…',
+        "laquo" => '«',
+        "raquo" => '»',
+        "ldquo" => '“',
+        "rdquo" => '”',
+        "lsquo" => '‘',
+        "rsquo" => '’',
+        "copy" => '©',
+        "reg" => '®',
+        "trade" => '™',
+        "euro" => '€',
+        "middot" => '·',
+        "bull" => '•',
+        "deg" => '°',
+        "sect" => '§',
+        "aacute" => 'á',
+        "eacute" => 'é',
+        "iacute" => 'í',
+        "oacute" => 'ó',
+        "uacute" => 'ú',
+        "agrave" => 'à',
+        "egrave" => 'è',
+        "acirc" => 'â',
+        "ecirc" => 'ê',
+        "ocirc" => 'ô',
+        "atilde" => 'ã',
+        "otilde" => 'õ',
+        "ccedil" => 'ç',
+        "uuml" => 'ü',
+        "ntilde" => 'ñ',
+        "Aacute" => 'Á',
+        "Eacute" => 'É',
+        "Iacute" => 'Í',
+        "Oacute" => 'Ó',
+        "Uacute" => 'Ú',
+        "Agrave" => 'À',
+        "Acirc" => 'Â',
+        "Ecirc" => 'Ê',
+        "Ocirc" => 'Ô',
+        "Atilde" => 'Ã',
+        "Otilde" => 'Õ',
+        "Ccedil" => 'Ç',
         _ => return None,
     })
 }
@@ -704,7 +840,12 @@ pub fn parse_html(src: &str) -> Vec<No> {
 
     fn fecha(pilha: &mut Vec<Aberto>, raiz: &mut Vec<No>) {
         if let Some(a) = pilha.pop() {
-            let no = No::Elem { tag: a.tag, attrs: a.attrs, filhos: a.filhos, pos: Some(a.pos) };
+            let no = No::Elem {
+                tag: a.tag,
+                attrs: a.attrs,
+                filhos: a.filhos,
+                pos: Some(a.pos),
+            };
             match pilha.last_mut() {
                 Some(pai) => pai.filhos.push(no),
                 None => raiz.push(no),
@@ -717,12 +858,19 @@ pub fn parse_html(src: &str) -> Vec<No> {
             None => raiz.push(no),
         }
     }
-    let ci_starts = |i: usize, p: &str| b.get(i..i + p.len()).is_some_and(|x| x.eq_ignore_ascii_case(p.as_bytes()));
+    let ci_starts = |i: usize, p: &str| {
+        b.get(i..i + p.len())
+            .is_some_and(|x| x.eq_ignore_ascii_case(p.as_bytes()))
+    };
 
     while i < b.len() {
         if b[i] != b'<' {
             let fim = src[i..].find('<').map_or(b.len(), |f| i + f);
-            empurra(&mut pilha, &mut raiz, No::Texto(decodifica(&src[i..fim]), Some(i)));
+            empurra(
+                &mut pilha,
+                &mut raiz,
+                No::Texto(decodifica(&src[i..fim]), Some(i)),
+            );
             i = fim;
             continue;
         }
@@ -776,7 +924,8 @@ pub fn parse_html(src: &str) -> Vec<No> {
                 continue;
             }
             let ini = j;
-            while j < b.len() && !b[j].is_ascii_whitespace() && !matches!(b[j], b'=' | b'>' | b'/') {
+            while j < b.len() && !b[j].is_ascii_whitespace() && !matches!(b[j], b'=' | b'>' | b'/')
+            {
                 j += 1;
             }
             let nome = src[ini..j].to_ascii_lowercase();
@@ -819,7 +968,16 @@ pub fn parse_html(src: &str) -> Vec<No> {
                     None => break b.len(),
                 }
             };
-            empurra(&mut pilha, &mut raiz, No::Elem { tag, attrs, filhos: vec![], pos: Some(inicio) });
+            empurra(
+                &mut pilha,
+                &mut raiz,
+                No::Elem {
+                    tag,
+                    attrs,
+                    filhos: vec![],
+                    pos: Some(inicio),
+                },
+            );
             i = src[fim..].find('>').map_or(b.len(), |f| fim + f + 1);
             continue;
         }
@@ -827,34 +985,67 @@ pub fn parse_html(src: &str) -> Vec<No> {
         // `<p>` e `<li>` fecham o anterior do mesmo tipo; blocos fecham um `<p>` aberto.
         let fecha_p = matches!(
             tag.as_str(),
-            "p" | "h1" | "h2" | "h3" | "h4" | "h5" | "h6" | "ul" | "ol" | "blockquote" | "pre"
-                | "figure" | "hr" | "div" | "table"
+            "p" | "h1"
+                | "h2"
+                | "h3"
+                | "h4"
+                | "h5"
+                | "h6"
+                | "ul"
+                | "ol"
+                | "blockquote"
+                | "pre"
+                | "figure"
+                | "hr"
+                | "div"
+                | "table"
         );
-        if fecha_p {
-            if let Some(idx) = pilha.iter().rposition(|a| a.tag == "p") {
+        if fecha_p && let Some(idx) = pilha.iter().rposition(|a| a.tag == "p") {
+            while pilha.len() > idx {
+                fecha(&mut pilha, &mut raiz);
+            }
+        }
+        if tag == "li"
+            && let Some(idx) = pilha.iter().rposition(|a| a.tag == "li")
+        {
+            let dentro_de_lista = pilha[idx..].iter().all(|a| a.tag != "ul" && a.tag != "ol");
+            if dentro_de_lista {
                 while pilha.len() > idx {
                     fecha(&mut pilha, &mut raiz);
                 }
             }
         }
-        if tag == "li" {
-            if let Some(idx) = pilha.iter().rposition(|a| a.tag == "li") {
-                let dentro_de_lista = pilha[idx..].iter().all(|a| a.tag != "ul" && a.tag != "ol");
-                if dentro_de_lista {
-                    while pilha.len() > idx {
-                        fecha(&mut pilha, &mut raiz);
-                    }
-                }
-            }
-        }
 
         if VOID.contains(&tag.as_str()) || auto_fechada {
-            empurra(&mut pilha, &mut raiz, No::Elem { tag, attrs, filhos: vec![], pos: Some(inicio) });
+            empurra(
+                &mut pilha,
+                &mut raiz,
+                No::Elem {
+                    tag,
+                    attrs,
+                    filhos: vec![],
+                    pos: Some(inicio),
+                },
+            );
         } else if pilha.len() >= LIMITE_PROFUNDIDADE {
             // Fundo demais: a tag vira irmã em vez de mais um nível.
-            empurra(&mut pilha, &mut raiz, No::Elem { tag, attrs, filhos: vec![], pos: Some(inicio) });
+            empurra(
+                &mut pilha,
+                &mut raiz,
+                No::Elem {
+                    tag,
+                    attrs,
+                    filhos: vec![],
+                    pos: Some(inicio),
+                },
+            );
         } else {
-            pilha.push(Aberto { tag, attrs, filhos: vec![], pos: inicio });
+            pilha.push(Aberto {
+                tag,
+                attrs,
+                filhos: vec![],
+                pos: inicio,
+            });
         }
     }
     while !pilha.is_empty() {
@@ -895,12 +1086,21 @@ pub fn de_conteudo(sintaxe: Sintaxe, conteudo: &str) -> Vec<Bloco> {
 
 fn ler(sintaxe: Sintaxe, conteudo: &str) -> Vec<Bloco> {
     let erro = |msg: String| vec![Bloco::Erro(format!("prose ({}): {msg}", nome(sintaxe)))];
-    let o_estrito = Opcoes { confiavel: false, leniente: false };
+    let o_estrito = Opcoes {
+        confiavel: false,
+        leniente: false,
+    };
     match sintaxe {
         Sintaxe::Markdown => vec![Bloco::Markdown(conteudo.to_string())],
         Sintaxe::Html => {
             let nos = parse_html(conteudo);
-            match blocos(&nos, Opcoes { confiavel: false, leniente: true }) {
+            match blocos(
+                &nos,
+                Opcoes {
+                    confiavel: false,
+                    leniente: true,
+                },
+            ) {
                 Ok(b) => b,
                 Err(e) => erro(e.msg),
             }
@@ -919,7 +1119,9 @@ fn ler(sintaxe: Sintaxe, conteudo: &str) -> Vec<Bloco> {
             match blocos(&nos, o_estrito) {
                 Ok(b) => b,
                 Err(e) => {
-                    let linha = e.pos.map(|p| envolto[..p.min(envolto.len())].matches('\n').count() + 1);
+                    let linha = e
+                        .pos
+                        .map(|p| envolto[..p.min(envolto.len())].matches('\n').count() + 1);
                     let onde = linha.map(|l| format!("linha {l}: ")).unwrap_or_default();
                     let dica = e.dica.map(|d| format!(" ({d})")).unwrap_or_default();
                     erro(format!("{onde}{}{dica}", e.msg))

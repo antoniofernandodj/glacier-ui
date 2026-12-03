@@ -39,12 +39,14 @@ pub(crate) fn read_markup(
     if !crate::gv::eh_gv(path) {
         return Ok(content);
     }
-    crate::gv::desugar_em(&content, path).map(Cow::Owned).map_err(|d| {
-        std::io::Error::new(
-            std::io::ErrorKind::InvalidData,
-            crate::error::GlacierError::Xml(Box::new(d.in_file(path, &content))).to_string(),
-        )
-    })
+    crate::gv::desugar_em(&content, path)
+        .map(Cow::Owned)
+        .map_err(|d| {
+            std::io::Error::new(
+                std::io::ErrorKind::InvalidData,
+                crate::error::GlacierError::Xml(Box::new(d.in_file(path, &content))).to_string(),
+            )
+        })
 }
 
 /// Resolves logical asset paths to their contents.
@@ -431,7 +433,12 @@ mod tests {
         };
         assert!(assets.exists("gv/app.gv"));
         assert!(assets.exists("./gv/x/../app.gv"));
-        assert!(assets.read_to_string("gv/app.gv").unwrap().contains("screen("));
+        assert!(
+            assets
+                .read_to_string("gv/app.gv")
+                .unwrap()
+                .contains("screen(")
+        );
         assert!(!assets.exists("outro/app.gv"));
         assert_eq!(
             assets.read_to_string("gv/nao_existe").unwrap_err().kind(),

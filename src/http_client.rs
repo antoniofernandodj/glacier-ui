@@ -67,7 +67,13 @@ pub struct Request(PendingFetch);
 
 impl Request {
     pub fn new(url: impl Into<String>, method: &str) -> Self {
-        Self(PendingFetch::new(0, url.into(), method.to_string(), None, Vec::new()))
+        Self(PendingFetch::new(
+            0,
+            url.into(),
+            method.to_string(),
+            None,
+            Vec::new(),
+        ))
     }
 
     pub fn get(url: impl Into<String>) -> Self {
@@ -432,7 +438,11 @@ impl Client {
         let url = if qs.is_empty() {
             path
         } else {
-            format!("{path}{}{}", if path.contains('?') { '&' } else { '?' }, qs.join("&"))
+            format!(
+                "{path}{}{}",
+                if path.contains('?') { '&' } else { '?' },
+                qs.join("&")
+            )
         };
         let mut headers = self.headers.clone();
         headers.extend(p.headers.clone());

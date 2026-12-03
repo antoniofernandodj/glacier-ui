@@ -1080,7 +1080,8 @@ column {
     text(content = "vazio: {titulo}")
   }
 }
-"##.into(),
+"##
+            .into(),
         )
     }
     fn update(&mut self, _a: &str, _v: Option<&str>, _c: &mut glacier_ui::Context) {}
@@ -2126,10 +2127,7 @@ fn test_exemplo_luau_externo_ponta_a_ponta() {
 
     let mut motor = GlacierUI::new();
     motor
-        .register_component(
-            "contador",
-            "examples/contador_externo/contador_externo.gv",
-        )
+        .register_component("contador", "examples/contador_externo/contador_externo.gv")
         .expect("registrar a tela do exemplo");
     motor.set_initial_screen("contador");
 
@@ -2375,11 +2373,14 @@ impl Component for ChildComp {
         "ChildComp"
     }
     fn template(&self) -> Template {
-        Template::Inline(r##"
+        Template::Inline(
+            r##"
 container {
   button(text = C, on_click = ping)
 }
-"##.into())
+"##
+            .into(),
+        )
     }
     fn update(&mut self, action: &str, _v: Option<&str>, ctx: &mut Context) {
         if action == "ping" {
@@ -2402,7 +2403,7 @@ container {
   ChildComp
 }
 "##
-                .into(),
+            .into(),
         )
     }
     fn update(&mut self, action: &str, _v: Option<&str>, ctx: &mut Context) {
@@ -2628,8 +2629,16 @@ fn test_gss_size_and_bold_reach_a_textinput() {
     motor.register_component("titulo_input", path).unwrap();
 
     let n = motor.evaluated("titulo_input").unwrap();
-    assert_eq!(n.text_size(), Some(30.0), "size da classe chega ao textinput");
-    assert_eq!(n.text_bold(), Some(true), "bold da classe chega ao textinput");
+    assert_eq!(
+        n.text_size(),
+        Some(30.0),
+        "size da classe chega ao textinput"
+    );
+    assert_eq!(
+        n.text_bold(),
+        Some(true),
+        "bold da classe chega ao textinput"
+    );
 
     std::fs::remove_file(gss).ok();
     std::fs::remove_file(path).ok();
@@ -3833,7 +3842,7 @@ form(name = f, on_submit = s) {
   spinbox(:value = idade, form_control = idade, min = 14, max = 90, rules = "gte:18")
 }
 "##
-                .into(),
+            .into(),
         )
     }
     fn update(&mut self, _a: &str, _v: Option<&str>, _c: &mut Context) {}
@@ -4139,7 +4148,8 @@ fn tooltip_parses_interpolates_and_renders() {
     assert_eq!(ast_alias.tooltip(), Some("Ajuda 2"));
 
     let ast_pos =
-        UiNode::parse_xml(r#"<button text="x" tooltip="Ajuda" tooltip_position="left" />"#).unwrap();
+        UiNode::parse_xml(r#"<button text="x" tooltip="Ajuda" tooltip_position="left" />"#)
+            .unwrap();
     assert_eq!(ast_pos.tooltip_position(), Some("left"));
 
     // Sem tooltip, o campo fica None (não vira string vazia nem afeta o render).
@@ -4191,11 +4201,14 @@ impl Component for GaleriaMinima {
         "galeria_minima"
     }
     fn template(&self) -> Template {
-        Template::Inline(r##"
+        Template::Inline(
+            r##"
 container {
   button(text = Ok, on_click = ok)
 }
-"##.into())
+"##
+            .into(),
+        )
     }
     fn update(&mut self, _action: &str, _v: Option<&str>, _ctx: &mut Context) {}
 }
@@ -7391,11 +7404,14 @@ impl Component for TelaComFormImportado {
         "tela_form"
     }
     fn template(&self) -> Template {
-        Template::Inline(r##"
+        Template::Inline(
+            r##"
 column {
   include(src = filho_form)
 }
-"##.into())
+"##
+            .into(),
+        )
     }
     fn update(&mut self, _a: &str, _v: Option<&str>, _c: &mut Context) {}
     fn on_form_submit(&mut self, _a: &str, ctx: &mut Context) {
@@ -7475,9 +7491,7 @@ fn exemplo_seletores_estiliza_pelo_lugar_na_arvore() {
         }
     }
 
-    for (nome, arquivo) in [
-        ("seletores_gv", "examples/seletores_luau/app.gv"),
-    ] {
+    for (nome, arquivo) in [("seletores_gv", "examples/seletores_luau/app.gv")] {
         let mut motor = GlacierUI::new();
         motor.register_component(nome, arquivo).expect(arquivo);
         motor.set_initial_screen(nome);
@@ -7699,7 +7713,11 @@ fn test_gpui_alert_variante_titulo_e_fechar() {
     assert_eq!(ev.kind, NodeType::Row);
     assert_eq!(texto_de(&ev.children[0]), "⚠", "o glifo vem da variante");
     let corpo = &ev.children[1];
-    assert_eq!(texto_de(&corpo.children[0]), "Backup atrasado", "o texto sem nome é o título");
+    assert_eq!(
+        texto_de(&corpo.children[0]),
+        "Backup atrasado",
+        "o texto sem nome é o título"
+    );
     assert_eq!(texto_de(&corpo.children[1]), "Há 3 dias.");
     // O "×" é da TELA: `app:` tira o prefixo de dono.
     assert_eq!(clique_de(&ev.children[2]), "fechar");
@@ -7708,8 +7726,16 @@ fn test_gpui_alert_variante_titulo_e_fechar() {
 #[test]
 fn test_gpui_alert_sem_on_close_sem_x_e_icon_none() {
     let mut motor = GlacierUI::new();
-    let ev = tela_gpui(&mut motor, "t_alert2", r#"alert(title = "Só título", icon = none)"#);
-    assert_eq!(ev.children.len(), 1, "sem ícone e sem ×, só a coluna de texto");
+    let ev = tela_gpui(
+        &mut motor,
+        "t_alert2",
+        r#"alert(title = "Só título", icon = none)"#,
+    );
+    assert_eq!(
+        ev.children.len(),
+        1,
+        "sem ícone e sem ×, só a coluna de texto"
+    );
     assert_eq!(texto_de(&ev.children[0].children[0]), "Só título");
 
     let ev = tela_gpui(&mut motor, "t_alert3", r#"alert(title = "Info")"#);
@@ -7728,13 +7754,25 @@ fn test_gpui_descriptionlist_pares_e_valor_vazio() {
     let linha = &ev.children[0];
     assert_eq!(linha.kind, NodeType::Row);
     assert_eq!(texto_de(&linha.children[0]), "Imagem");
-    assert_eq!(linha.children[0].width.as_deref(), Some("140"), "rótulo com largura fixa");
+    assert_eq!(
+        linha.children[0].width.as_deref(),
+        Some("140"),
+        "rótulo com largura fixa"
+    );
     assert_eq!(texto_de(&linha.children[1]), "nginx");
     assert_eq!(texto_de(&ev.children[1].children[1]), "—", "valor ausente");
     assert_eq!(texto_de(&ev.children[2].children[1]), "—", "valor vazio");
 
-    let ev = tela_gpui(&mut motor, "t_dlv", r#"descriptionlist(:items = det, layout = vertical)"#);
-    assert_eq!(ev.children[0].kind, NodeType::Column, "vertical: rótulo em cima");
+    let ev = tela_gpui(
+        &mut motor,
+        "t_dlv",
+        r#"descriptionlist(:items = det, layout = vertical)"#,
+    );
+    assert_eq!(
+        ev.children[0].kind,
+        NodeType::Column,
+        "vertical: rótulo em cima"
+    );
 }
 
 #[test]
@@ -7756,7 +7794,11 @@ fn test_gpui_command_filtra_escreve_a_chave_e_delega() {
     );
     let campo = &ev.children[0];
     let on_change = match &campo.kind {
-        NodeType::TextInput { value_var, on_change, .. } => {
+        NodeType::TextInput {
+            value_var,
+            on_change,
+            ..
+        } => {
             assert_eq!(value_var, "busca", "value é o NOME da chave");
             on_change.clone()
         }
@@ -7764,10 +7806,17 @@ fn test_gpui_command_filtra_escreve_a_chave_e_delega() {
     };
     let lista = |ev: &UiNode| ev.children[1].children[0].children.clone();
     assert_eq!(lista(&ev).len(), 3, "busca vazia mostra tudo");
-    assert_eq!(clique_de(&lista(&ev)[0]), "executar:novo", "a escolha vai para a tela com o id");
+    assert_eq!(
+        clique_de(&lista(&ev)[0]),
+        "executar:novo",
+        "a escolha vai para a tela com o id"
+    );
     // O atalho sai num `kbd` (container > text) à direita.
     let linha = &lista(&ev)[0].children[0];
-    assert_eq!(texto_de(&linha.children.last().unwrap().children[0]), "Ctrl+N");
+    assert_eq!(
+        texto_de(&linha.children.last().unwrap().children[0]),
+        "Ctrl+N"
+    );
 
     // Digitar grava a chave sozinho (o `update` do widget) e refiltra:
     // palavras em qualquer ordem, sem caixa.
@@ -7775,7 +7824,10 @@ fn test_gpui_command_filtra_escreve_a_chave_e_delega() {
         action: on_change,
         value: "JAN nova".into(),
     });
-    assert_eq!(motor.context().get("busca").map(String::as_str), Some("JAN nova"));
+    assert_eq!(
+        motor.context().get("busca").map(String::as_str),
+        Some("JAN nova")
+    );
     let ev = motor.evaluated("t_cmd").unwrap().clone();
     assert_eq!(lista(&ev).len(), 1);
     assert_eq!(clique_de(&lista(&ev)[0]), "executar:novo");
@@ -7791,7 +7843,10 @@ fn test_gpui_command_filtra_escreve_a_chave_e_delega() {
 #[test]
 fn test_condicao_matches_busca_por_palavras() {
     let mut motor = GlacierUI::new();
-    motor.define_data("nomes", r#"[{"n":"Servidor de borda"},{"n":"Fila"},{"n":"Borda fria"}]"#);
+    motor.define_data(
+        "nomes",
+        r#"[{"n":"Servidor de borda"},{"n":"Fila"},{"n":"Borda fria"}]"#,
+    );
     motor.define_data("q", "BORDA");
     let ev = tela_gpui(
         &mut motor,
@@ -7823,7 +7878,11 @@ fn test_gpui_field_rotulo_obrigatorio_ajuda_e_erro() {
     let rotulo = &campo.children[0];
     assert_eq!(rotulo.kind, NodeType::Row);
     assert_eq!(texto_de(&rotulo.children[0]), "Nome");
-    assert_eq!(texto_de(&rotulo.children[1]), "*", "required desenha a marca");
+    assert_eq!(
+        texto_de(&rotulo.children[1]),
+        "*",
+        "required desenha a marca"
+    );
     assert!(
         matches!(&campo.children[1].kind, NodeType::TextInput { value_var, .. } if value_var == "nome"),
         "o controle do slot, ligado ao form_control: {:?}",
@@ -7844,7 +7903,11 @@ fn test_gpui_field_rotulo_obrigatorio_ajuda_e_erro() {
 #[test]
 fn test_gpui_field_sem_rotulo_e_rotulo_ao_lado() {
     let mut motor = GlacierUI::new();
-    let ev = tela_gpui(&mut motor, "t_field_nu", r#"field { input(form_control = x) }"#);
+    let ev = tela_gpui(
+        &mut motor,
+        "t_field_nu",
+        r#"field { input(form_control = x) }"#,
+    );
     assert_eq!(ev.children.len(), 1, "sem label nem ajuda, só o controle");
 
     let ev = tela_gpui(
@@ -7854,7 +7917,11 @@ fn test_gpui_field_sem_rotulo_e_rotulo_ao_lado() {
     );
     let linha = &ev.children[0];
     assert_eq!(linha.kind, NodeType::Row);
-    assert_eq!(linha.children[0].width.as_deref(), Some("140"), "coluna do rótulo");
+    assert_eq!(
+        linha.children[0].width.as_deref(),
+        Some("140"),
+        "coluna do rótulo"
+    );
     assert_eq!(texto_de(&linha.children[0].children[0]), "Porta");
 }
 
@@ -7880,7 +7947,10 @@ fn test_gpui_field_slot_aside_ao_lado_do_rotulo() {
 #[test]
 fn test_gpui_dropdownbutton_split_e_menu_inteiro() {
     let mut motor = GlacierUI::new();
-    motor.define_data("acoes", r#"[{"label":"Deploy sem cache","action":"deploy_limpo"}]"#);
+    motor.define_data(
+        "acoes",
+        r#"[{"label":"Deploy sem cache","action":"deploy_limpo"}]"#,
+    );
     let ev = tela_gpui(
         &mut motor,
         "t_dd_split",
@@ -7892,7 +7962,13 @@ fn test_gpui_dropdownbutton_split_e_menu_inteiro() {
     // (sem o prefixo do widget), e as duas metades saem do mesmo render.
     assert_eq!(ev.children.len(), 1);
     match &ev.children[0].kind {
-        NodeType::Menu { label, items, variant, on_click, .. } => {
+        NodeType::Menu {
+            label,
+            items,
+            variant,
+            on_click,
+            ..
+        } => {
             assert_eq!(label, "Deploy");
             assert_eq!(on_click.as_deref(), Some("deploy"));
             assert_eq!(items.as_deref(), Some("acoes"), "items é o NOME da chave");
@@ -7906,10 +7982,23 @@ fn test_gpui_dropdownbutton_split_e_menu_inteiro() {
         outro => panic!("esperava o menuitem, veio {outro:?}"),
     }
 
-    let ev = tela_gpui(&mut motor, "t_dd_menu", r#"dropdownbutton(label = Exportar, variant = flat)"#);
-    assert_eq!(ev.children.len(), 1, "sem on_click, o botão inteiro é o menu");
+    let ev = tela_gpui(
+        &mut motor,
+        "t_dd_menu",
+        r#"dropdownbutton(label = Exportar, variant = flat)"#,
+    );
+    assert_eq!(
+        ev.children.len(),
+        1,
+        "sem on_click, o botão inteiro é o menu"
+    );
     match &ev.children[0].kind {
-        NodeType::Menu { label, variant, on_click, .. } => {
+        NodeType::Menu {
+            label,
+            variant,
+            on_click,
+            ..
+        } => {
             assert_eq!(label, "Exportar ▾");
             assert_eq!(variant.as_deref(), Some("flat"));
             assert_eq!(*on_click, None, "sem on_click, não há split");
@@ -7933,7 +8022,11 @@ fn test_gpui_inputgroup_acessorios_e_campo_sem_borda() {
     assert_eq!(texto_de(&ev.children[2].children[0]), ",00");
     let campo = &ev.children[1];
     assert!(matches!(campo.kind, NodeType::TextInput { .. }));
-    assert_eq!(campo.border_width, Some(0.0), "o campo de dentro perde a borda própria");
+    assert_eq!(
+        campo.border_width,
+        Some(0.0),
+        "o campo de dentro perde a borda própria"
+    );
 
     // O slot nomeado vence a prop de mesmo nome.
     let ev = tela_gpui(
@@ -7959,7 +8052,10 @@ fn test_gpui_inputgroup_acessorios_e_campo_sem_borda() {
     assert_eq!(ev.children.len(), 2, "action ocupa o lugar do suffix");
     let botao = &ev.children[1];
     assert_eq!(clique_de(botao), "clipboard:dominio");
-    assert_eq!(botao.height, None, "altura natural (casa com a do campo), não `fill`");
+    assert_eq!(
+        botao.height, None,
+        "altura natural (casa com a do campo), não `fill`"
+    );
     assert_eq!(botao.padding.as_deref(), Some("5 14"));
     assert_eq!(botao.border_radius_corners(), Some([0.0, 5.0, 5.0, 0.0]));
 }
@@ -7968,9 +8064,19 @@ fn test_gpui_inputgroup_acessorios_e_campo_sem_borda() {
 fn test_border_radius_por_canto() {
     use glacier_ui::stylesheet::parse_raio_cantos;
     assert_eq!(parse_raio_cantos("6"), Some((6.0, None)));
-    assert_eq!(parse_raio_cantos("6 0"), Some((6.0, Some([6.0, 0.0, 6.0, 0.0]))));
-    assert_eq!(parse_raio_cantos("0 6 6 0"), Some((0.0, Some([0.0, 6.0, 6.0, 0.0]))));
-    assert_eq!(parse_raio_cantos("1 2 3"), None, "três valores não é forma aceita");
+    assert_eq!(
+        parse_raio_cantos("6 0"),
+        Some((6.0, Some([6.0, 0.0, 6.0, 0.0])))
+    );
+    assert_eq!(
+        parse_raio_cantos("0 6 6 0"),
+        Some((0.0, Some([0.0, 6.0, 6.0, 0.0])))
+    );
+    assert_eq!(
+        parse_raio_cantos("1 2 3"),
+        None,
+        "três valores não é forma aceita"
+    );
 
     // pela classe do .gss também
     let mut motor = GlacierUI::new();
@@ -7987,9 +8093,20 @@ column {
   button("b", border_radius = 4)
 }"#,
     );
-    let botoes: Vec<&UiNode> = ev.children.iter().filter(|n| matches!(n.kind, NodeType::Button { .. })).collect();
-    assert_eq!(botoes[0].border_radius_corners(), Some([6.0, 0.0, 0.0, 6.0]));
-    assert_eq!(botoes[1].border_radius_corners(), None, "raio único = sem cantos");
+    let botoes: Vec<&UiNode> = ev
+        .children
+        .iter()
+        .filter(|n| matches!(n.kind, NodeType::Button { .. }))
+        .collect();
+    assert_eq!(
+        botoes[0].border_radius_corners(),
+        Some([6.0, 0.0, 0.0, 6.0])
+    );
+    assert_eq!(
+        botoes[1].border_radius_corners(),
+        None,
+        "raio único = sem cantos"
+    );
 }
 
 // --- `otpinput` e `tooltip_delay` (0.164) -----------------------------------
@@ -8005,13 +8122,24 @@ fn test_gpui_otpinput_no_e_logica_de_digitar_e_colar() {
         r#"column { otpinput(:value = codigo, length = 4, mode = alnum, secure = true, on_complete = verificar) }"#,
     );
     match &ev.children[0].kind {
-        NodeType::OtpInput { value_var, length, mode, secure, on_complete, on_change, .. } => {
+        NodeType::OtpInput {
+            value_var,
+            length,
+            mode,
+            secure,
+            on_complete,
+            on_change,
+            ..
+        } => {
             assert_eq!(value_var, "codigo", "value é o NOME da chave");
             assert_eq!(length, "4");
             assert_eq!(mode, "alnum");
             assert!(*secure);
             assert_eq!(on_complete, "verificar");
-            assert!(on_change.is_empty(), "sem on_change, o widget grava a chave");
+            assert!(
+                on_change.is_empty(),
+                "sem on_change, o widget grava a chave"
+            );
         }
         outro => panic!("esperava o otpinput, veio {outro:?}"),
     }
@@ -8021,7 +8149,10 @@ fn test_gpui_otpinput_no_e_logica_de_digitar_e_colar() {
     assert_eq!(filtra("12-34-56-78", Modo::Digitos, 6), "123456");
     assert_eq!(filtra("a7k-2q9", Modo::Alfanumerico, 6), "A7K2Q9");
     // digitar: acrescenta até encher; recusa o que o modo não aceita
-    assert_eq!(acrescenta("12", "3", Modo::Digitos, 4).as_deref(), Some("123"));
+    assert_eq!(
+        acrescenta("12", "3", Modo::Digitos, 4).as_deref(),
+        Some("123")
+    );
     assert_eq!(acrescenta("1234", "5", Modo::Digitos, 4), None);
     assert_eq!(acrescenta("12", "x", Modo::Digitos, 4), None);
 }
@@ -8034,7 +8165,11 @@ fn test_tooltip_delay_unidades() {
     assert_eq!(parse_duracao("3s"), Some(Duration::from_secs(3)));
     assert_eq!(parse_duracao("1.5s"), Some(Duration::from_millis(1500)));
     assert_eq!(parse_duracao("600ms"), Some(Duration::from_millis(600)));
-    assert_eq!(parse_duracao("600"), Some(Duration::from_millis(600)), "número puro = ms");
+    assert_eq!(
+        parse_duracao("600"),
+        Some(Duration::from_millis(600)),
+        "número puro = ms"
+    );
     assert_eq!(parse_duracao(" 2 S "), Some(Duration::from_secs(2)));
     assert_eq!(parse_duracao("-1s"), None);
     assert_eq!(parse_duracao("3min"), None);
@@ -8067,8 +8202,17 @@ fn test_textinput_readonly_e_menu_disabled_por_chave() {
   }
 }"#,
     );
-    assert!(matches!(ev.children[0].kind, NodeType::TextInput { readonly: true, .. }));
-    assert!(matches!(ev.children[1].kind, NodeType::TextInput { readonly: false, .. }));
+    assert!(matches!(
+        ev.children[0].kind,
+        NodeType::TextInput { readonly: true, .. }
+    ));
+    assert!(matches!(
+        ev.children[1].kind,
+        NodeType::TextInput {
+            readonly: false,
+            ..
+        }
+    ));
 
     // o menu do dropdownbutton: desligado pela chave, e com o tooltip repassado
     let menu = &ev.children[2].children[0];

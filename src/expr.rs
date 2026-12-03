@@ -121,8 +121,12 @@ fn interpola(s: &str) -> Result<Expr, String> {
             let mut j = i + 1;
             while j < cs.len() {
                 let c = cs[j];
-                let continua = cs.get(j + 1).is_some_and(|n| n.is_alphanumeric() || *n == '_');
-                let ok = c.is_alphanumeric() || c == '_' || ((c == '.' || c == '-') && continua && !k.is_empty());
+                let continua = cs
+                    .get(j + 1)
+                    .is_some_and(|n| n.is_alphanumeric() || *n == '_');
+                let ok = c.is_alphanumeric()
+                    || c == '_'
+                    || ((c == '.' || c == '-') && continua && !k.is_empty());
                 if !ok {
                     break;
                 }
@@ -445,7 +449,9 @@ pub fn avalia_tipado(e: &Expr, ler: &mut dyn FnMut(&str) -> Option<Valor>) -> Va
                 .iter()
                 .map(|(k, v)| (k.clone(), avalia_tipado(v, ler).texto().into_owned()))
                 .collect();
-            chama(nome, &pos, &nomeados, &mut |k| ler(k).map(|v| v.texto().into_owned()))
+            chama(nome, &pos, &nomeados, &mut |k| {
+                ler(k).map(|v| v.texto().into_owned())
+            })
         }
     }
 }
@@ -519,13 +525,19 @@ pub fn parse(src: &str) -> Result<Expr, ErroExpr> {
 pub fn eh_caminho(s: &str) -> bool {
     let s = s.strip_prefix('@').unwrap_or(s);
     !s.is_empty()
-        && s.chars().next().is_some_and(|c| c.is_alphabetic() || c == '_')
-        && s.chars().all(|c| c.is_alphanumeric() || matches!(c, '_' | '.' | '-'))
+        && s.chars()
+            .next()
+            .is_some_and(|c| c.is_alphabetic() || c == '_')
+        && s.chars()
+            .all(|c| c.is_alphanumeric() || matches!(c, '_' | '.' | '-'))
         && !matches!(s, "true" | "false" | "null")
 }
 
+/// O cache de parse por texto de expressão.
+type CacheDeExpr = RefCell<HashMap<Box<str>, Result<Rc<Expr>, ErroExpr>>>;
+
 thread_local! {
-    static CACHE: RefCell<HashMap<Box<str>, Result<Rc<Expr>, ErroExpr>>> =
+    static CACHE: CacheDeExpr =
         RefCell::new(HashMap::new());
 }
 
@@ -549,7 +561,11 @@ struct Leitor<'s> {
 
 impl<'s> Leitor<'s> {
     fn novo(src: &'s str) -> Self {
-        Self { cs: src.chars().collect(), i: 0, _src: src }
+        Self {
+            cs: src.chars().collect(),
+            i: 0,
+            _src: src,
+        }
     }
 
     fn fim(&self) -> bool {
@@ -571,7 +587,10 @@ impl<'s> Leitor<'s> {
     }
 
     fn erro(&self, msg: impl Into<String>) -> ErroExpr {
-        ErroExpr { pos: self.i, msg: msg.into() }
+        ErroExpr {
+            pos: self.i,
+            msg: msg.into(),
+        }
     }
 
     fn resto_curto(&self) -> String {
@@ -592,7 +611,9 @@ impl<'s> Leitor<'s> {
     fn palavra(&mut self, w: &str) -> bool {
         let n = w.chars().count();
         let casa = self.cs[self.i..].iter().take(n).copied().eq(w.chars())
-            && !self.peek_at(n).is_some_and(|c| c.is_alphanumeric() || c == '_');
+            && !self
+                .peek_at(n)
+                .is_some_and(|c| c.is_alphanumeric() || c == '_');
         if casa {
             self.i += n;
         }
@@ -762,7 +783,10 @@ impl<'s> Leitor<'s> {
                     }
                 }
             }
-            Some(c) if c.is_ascii_digit() || (c == '-' && self.peek_at(1).is_some_and(|d| d.is_ascii_digit())) => {
+            Some(c)
+                if c.is_ascii_digit()
+                    || (c == '-' && self.peek_at(1).is_some_and(|d| d.is_ascii_digit())) =>
+            {
                 let ini = self.i;
                 self.i += 1;
                 while self.peek().is_some_and(|c| c.is_ascii_digit() || c == '.') {
@@ -771,7 +795,10 @@ impl<'s> Leitor<'s> {
                 let txt: String = self.cs[ini..self.i].iter().collect();
                 txt.parse::<f64>()
                     .map(|n| Expr::Lit(Valor::Num(n)))
-                    .map_err(|_| ErroExpr { pos: ini, msg: format!("número inválido `{txt}`") })
+                    .map_err(|_| ErroExpr {
+                        pos: ini,
+                        msg: format!("número inválido `{txt}`"),
+                    })
             }
             Some('@') => {
                 self.i += 1;
@@ -846,8 +873,12 @@ impl<'s> Leitor<'s> {
     fn caminho(&mut self) -> String {
         let mut s = String::new();
         while let Some(c) = self.peek() {
-            let continua = self.peek_at(1).is_some_and(|n| n.is_alphanumeric() || n == '_');
-            let ok = c.is_alphanumeric() || c == '_' || ((c == '.' || c == '-') && continua && !s.is_empty());
+            let continua = self
+                .peek_at(1)
+                .is_some_and(|n| n.is_alphanumeric() || n == '_');
+            let ok = c.is_alphanumeric()
+                || c == '_'
+                || ((c == '.' || c == '-') && continua && !s.is_empty());
             if !ok {
                 break;
             }
@@ -897,8 +928,10 @@ mod tests {
     use super::*;
 
     fn ctx(pares: &[(&str, &str)]) -> impl FnMut(&str) -> Option<String> {
-        let m: HashMap<String, String> =
-            pares.iter().map(|(k, v)| (k.to_string(), v.to_string())).collect();
+        let m: HashMap<String, String> = pares
+            .iter()
+            .map(|(k, v)| (k.to_string(), v.to_string()))
+            .collect();
         move |k| m.get(k).cloned()
     }
 
@@ -911,9 +944,24 @@ mod tests {
     #[test]
     fn texto_entre_aspas_interpola_chave() {
         // O `TabButton` do rustploy: `if @current == "@target"` compara valores.
-        assert_eq!(ev(r#"@current == "@target""#, &[("current", "logs"), ("target", "logs")]), "true");
-        assert_eq!(ev(r#"@current == "@target""#, &[("current", "logs"), ("target", "env")]), "false");
-        assert_eq!(ev(r#"@aba == "@tab.id""#, &[("aba", "web"), ("tab.id", "web")]), "true");
+        assert_eq!(
+            ev(
+                r#"@current == "@target""#,
+                &[("current", "logs"), ("target", "logs")]
+            ),
+            "true"
+        );
+        assert_eq!(
+            ev(
+                r#"@current == "@target""#,
+                &[("current", "logs"), ("target", "env")]
+            ),
+            "false"
+        );
+        assert_eq!(
+            ev(r#"@aba == "@tab.id""#, &[("aba", "web"), ("tab.id", "web")]),
+            "true"
+        );
         assert_eq!(ev(r#""v@versao.""#, &[("versao", "1.2")]), "v1.2.");
         assert_eq!(ev(r#"'@@admin'"#, &[("admin", "x")]), "@admin");
         assert_eq!(ev(r#""sem chave""#, &[]), "sem chave");
@@ -923,8 +971,17 @@ mod tests {
 
     #[test]
     fn precedencia_e_ou_nao() {
-        assert_eq!(ev("@a || @b && @c", &[("a", "false"), ("b", "true"), ("c", "false")]), "false");
-        assert_eq!(ev("(@a || @b) && !@c", &[("a", "true"), ("c", "false")]), "true");
+        assert_eq!(
+            ev(
+                "@a || @b && @c",
+                &[("a", "false"), ("b", "true"), ("c", "false")]
+            ),
+            "false"
+        );
+        assert_eq!(
+            ev("(@a || @b) && !@c", &[("a", "true"), ("c", "false")]),
+            "true"
+        );
         assert_eq!(ev("!@a", &[]), "true");
     }
 
@@ -947,7 +1004,11 @@ mod tests {
             assert_eq!(ev("@x ? 'v' : 'f'", &[("x", falso)]), "f", "{falso:?}");
         }
         for verdadeiro in ["true", "1", "abc", "[1]", "yes"] {
-            assert_eq!(ev("@x ? 'v' : 'f'", &[("x", verdadeiro)]), "v", "{verdadeiro:?}");
+            assert_eq!(
+                ev("@x ? 'v' : 'f'", &[("x", verdadeiro)]),
+                "v",
+                "{verdadeiro:?}"
+            );
         }
         assert_eq!(ev("@ausente ? 'v' : 'f'", &[]), "f");
     }
@@ -964,8 +1025,14 @@ mod tests {
 
     #[test]
     fn in_com_os_tres_formatos_de_lista() {
-        assert_eq!(ev("@k in [\"int\", \"double\"]", &[("k", "double")]), "true");
-        assert_eq!(ev("@k in @l", &[("k", "b"), ("l", "[\"a\",\"b\"]")]), "true");
+        assert_eq!(
+            ev("@k in [\"int\", \"double\"]", &[("k", "double")]),
+            "true"
+        );
+        assert_eq!(
+            ev("@k in @l", &[("k", "b"), ("l", "[\"a\",\"b\"]")]),
+            "true"
+        );
         assert_eq!(ev("@k in @l", &[("k", "b"), ("l", "a, b c")]), "true");
         assert_eq!(ev("\"x\" in @l", &[("l", "a b")]), "false");
         assert_eq!(ev("3 in [1, 2, 3]", &[]), "true");
@@ -977,7 +1044,10 @@ mod tests {
         assert_eq!(ev("@ok ? 'sim'", &[("ok", "false")]), "");
         assert_eq!(ev("largura|fill", &[]), "fill");
         assert_eq!(ev("largura|fill", &[("largura", "200")]), "200");
-        assert_eq!(ev("@a ? @b ? 1 : 2 : 3", &[("a", "true"), ("b", "false")]), "2");
+        assert_eq!(
+            ev("@a ? @b ? 1 : 2 : 3", &[("a", "true"), ("b", "false")]),
+            "2"
+        );
     }
 
     #[test]
@@ -996,7 +1066,10 @@ mod tests {
 
     #[test]
     fn json_guarda_o_tipo_dos_literais() {
-        assert_eq!(ev("json(@k, true, 3, 'x')", &[("k", "abc")]), r#"["abc",true,3,"x"]"#);
+        assert_eq!(
+            ev("json(@k, true, 3, 'x')", &[("k", "abc")]),
+            r#"["abc",true,3,"x"]"#
+        );
         assert_eq!(ev("json()", &[]), "[]");
     }
 
@@ -1006,7 +1079,11 @@ mod tests {
         let mut lidas = Vec::new();
         let mut ler = |k: &str| {
             lidas.push(k.to_string());
-            if k == "a" { Some("false".to_string()) } else { Some("true".to_string()) }
+            if k == "a" {
+                Some("false".to_string())
+            } else {
+                Some("true".to_string())
+            }
         };
         assert!(!avalia(&e, &mut ler).verdadeiro());
         assert_eq!(lidas, vec!["a"]);
@@ -1028,9 +1105,14 @@ mod tests {
 
     #[test]
     fn fim_do_atributo_respeita_aspas_e_parenteses() {
-        let cs: Vec<char> = "@a ? \"x, y\" : t('k', n = @b), outro = 1".chars().collect();
+        let cs: Vec<char> = "@a ? \"x, y\" : t('k', n = @b), outro = 1"
+            .chars()
+            .collect();
         let fim = fim_no_atributo(&cs, 0);
-        assert_eq!(cs[..fim].iter().collect::<String>(), "@a ? \"x, y\" : t('k', n = @b)");
+        assert_eq!(
+            cs[..fim].iter().collect::<String>(),
+            "@a ? \"x, y\" : t('k', n = @b)"
+        );
     }
 
     #[test]
@@ -1047,8 +1129,10 @@ mod tests {
 
     /// O contexto com tags: cada par `(chave, Valor)` existe de verdade.
     fn ctx_tipado(pares: &[(&str, Valor)]) -> impl FnMut(&str) -> Option<Valor> {
-        let m: HashMap<String, Valor> =
-            pares.iter().map(|(k, v)| (k.to_string(), v.clone())).collect();
+        let m: HashMap<String, Valor> = pares
+            .iter()
+            .map(|(k, v)| (k.to_string(), v.clone()))
+            .collect();
         move |k| m.get(k).cloned()
     }
 
@@ -1061,11 +1145,17 @@ mod tests {
     #[test]
     fn chave_tipada_chega_com_o_tipo() {
         // O `@x == "true"` do rustploy: com o tipo à mão, o teste é direto.
-        assert_eq!(evt("@ativo", &[("ativo", Valor::Bool(true))]), Valor::Bool(true));
+        assert_eq!(
+            evt("@ativo", &[("ativo", Valor::Bool(true))]),
+            Valor::Bool(true)
+        );
         assert!(!evt("@ativo", &[("ativo", Valor::Bool(false))]).verdadeiro());
         // Texto continua texto: com a regra textual (o padrão até a tela migrar)
         // "não" é falso; com a tipada, verdadeiro (`regra_de_verdade_tipada`).
-        let nao = evt("@nao_digitado", &[("nao_digitado", Valor::Texto("não".into()))]);
+        let nao = evt(
+            "@nao_digitado",
+            &[("nao_digitado", Valor::Texto("não".into()))],
+        );
         assert_eq!(nao, Valor::Texto("não".into()));
         assert!(texto_verdadeiro_tipado("não"));
         assert_eq!(evt("@n > 3", &[("n", Valor::Num(4.0))]), Valor::Bool(true));
@@ -1075,19 +1165,37 @@ mod tests {
     #[test]
     fn lista_nao_precisa_de_json_encode() {
         let l = Valor::Lista(vec![Valor::Num(1.0), Valor::Num(2.0)]);
-        assert_eq!(evt("@itens is not empty", &[("itens", l.clone())]), Valor::Bool(true));
-        assert_eq!(evt("@k in @itens", &[("k", Valor::Num(2.0)), ("itens", l.clone())]), Valor::Bool(true));
+        assert_eq!(
+            evt("@itens is not empty", &[("itens", l.clone())]),
+            Valor::Bool(true)
+        );
+        assert_eq!(
+            evt(
+                "@k in @itens",
+                &[("k", Valor::Num(2.0)), ("itens", l.clone())]
+            ),
+            Valor::Bool(true)
+        );
         // `json(@itens)` leva a lista como lista, não como texto.
         assert_eq!(evt("json(@itens)", &[("itens", l)]).texto(), "[[1,2]]");
     }
 
     #[test]
     fn coalescencia_le_so_o_ausente() {
-        assert_eq!(evt("@a ?? \"padrão\"", &[("a", Valor::Texto("x".into()))]).texto(), "x");
+        assert_eq!(
+            evt("@a ?? \"padrão\"", &[("a", Valor::Texto("x".into()))]).texto(),
+            "x"
+        );
         assert_eq!(evt("@a ?? \"padrão\"", &[]).texto(), "padrão");
         // Diferente do `|` antigo por texto: um valor existente vazioso é do app.
-        assert_eq!(evt("@a ?? \"padrão\"", &[("a", Valor::Texto(String::new()))]).texto(), "");
-        assert_eq!(evt("@a ?? @b ?? \"fim\"", &[("b", Valor::Num(2.0))]).texto(), "2");
+        assert_eq!(
+            evt("@a ?? \"padrão\"", &[("a", Valor::Texto(String::new()))]).texto(),
+            ""
+        );
+        assert_eq!(
+            evt("@a ?? @b ?? \"fim\"", &[("b", Valor::Num(2.0))]).texto(),
+            "2"
+        );
     }
 
     #[test]

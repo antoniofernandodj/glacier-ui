@@ -11,7 +11,8 @@ const IMAGE_EXTS: &[&str] = &[
 ];
 
 fn env(name: &str) -> String {
-    std::env::var(name).unwrap_or_else(|_| panic!("{name} não definido (rode dentro de um build.rs)"))
+    std::env::var(name)
+        .unwrap_or_else(|_| panic!("{name} não definido (rode dentro de um build.rs)"))
 }
 
 fn ext_lower(path: &Path) -> Option<String> {
@@ -86,11 +87,14 @@ fn copy_images(src: &Path, dst: &Path, max_dim: u32) {
         std::fs::create_dir_all(dst).expect("criar diretório de staging");
         let out = dst.join(entry.file_name());
         if matches!(ext, "png" | "webp" | "jpg" | "jpeg" | "gif" | "bmp") {
-            let bytes = std::fs::read(&path).unwrap_or_else(|e| panic!("lendo {}: {e}", path.display()));
+            let bytes =
+                std::fs::read(&path).unwrap_or_else(|e| panic!("lendo {}: {e}", path.display()));
             let staged = downscale_png(&bytes, max_dim).unwrap_or(bytes);
-            std::fs::write(&out, staged).unwrap_or_else(|e| panic!("gravando {}: {e}", out.display()));
+            std::fs::write(&out, staged)
+                .unwrap_or_else(|e| panic!("gravando {}: {e}", out.display()));
         } else {
-            std::fs::copy(&path, &out).unwrap_or_else(|e| panic!("copiando {}: {e}", path.display()));
+            std::fs::copy(&path, &out)
+                .unwrap_or_else(|e| panic!("copiando {}: {e}", path.display()));
         }
     }
 }
@@ -127,7 +131,8 @@ pub fn desktop_on_cargo_install(bin: &str, packaging: &str, env_var: &str) {
     println!("cargo:rerun-if-changed={packaging}/{bin}.desktop");
     println!("cargo:rerun-if-changed={packaging}/icons");
 
-    if std::env::var("CARGO_CFG_TARGET_OS").as_deref() != Ok("linux") || !cfg!(target_os = "linux") {
+    if std::env::var("CARGO_CFG_TARGET_OS").as_deref() != Ok("linux") || !cfg!(target_os = "linux")
+    {
         return;
     }
     match std::env::var(env_var).ok().as_deref() {
@@ -137,7 +142,9 @@ pub fn desktop_on_cargo_install(bin: &str, packaging: &str, env_var: &str) {
         _ => return,
     }
     if let Err(e) = write_desktop_entry(bin, packaging) {
-        println!("cargo:warning={bin}: não instalei o .desktop ({e}); use `{bin} --install-desktop`");
+        println!(
+            "cargo:warning={bin}: não instalei o .desktop ({e}); use `{bin} --install-desktop`"
+        );
     }
 }
 
@@ -161,7 +168,8 @@ fn write_desktop_entry(bin: &str, packaging: &str) -> Result<(), String> {
     };
     // Onde o `cargo install` vai pôr o binário: --root não chega aqui, então vale
     // CARGO_INSTALL_ROOT, CARGO_HOME ou ~/.cargo (o padrão do cargo).
-    let bin_dir = if let Some(r) = std::env::var_os("CARGO_INSTALL_ROOT").filter(|v| !v.is_empty()) {
+    let bin_dir = if let Some(r) = std::env::var_os("CARGO_INSTALL_ROOT").filter(|v| !v.is_empty())
+    {
         PathBuf::from(r).join("bin")
     } else if let Some(c) = std::env::var_os("CARGO_HOME").filter(|v| !v.is_empty()) {
         PathBuf::from(c).join("bin")
@@ -171,15 +179,25 @@ fn write_desktop_entry(bin: &str, packaging: &str) -> Result<(), String> {
     let exe = bin_dir.join(bin);
     let exe = exe.to_str().ok_or("caminho do executável não é UTF-8")?;
 
-    let desktop = std::fs::read_to_string(pkg.join(format!("{bin}.desktop"))).map_err(|e| e.to_string())?;
+    let desktop =
+        std::fs::read_to_string(pkg.join(format!("{bin}.desktop"))).map_err(|e| e.to_string())?;
     let apps = data.join("applications");
-    write_file(&apps.join(format!("{bin}.desktop")), exec_com(&desktop, exe).as_bytes())?;
+    write_file(
+        &apps.join(format!("{bin}.desktop")),
+        exec_com(&desktop, exe).as_bytes(),
+    )?;
 
     let dst = data.join("icons/hicolor");
     copy_tree(&pkg.join("icons/hicolor"), &dst)?;
 
-    let _ = std::process::Command::new("update-desktop-database").arg("-q").arg(&apps).status();
-    let _ = std::process::Command::new("gtk-update-icon-cache").arg("-qtf").arg(&dst).status();
+    let _ = std::process::Command::new("update-desktop-database")
+        .arg("-q")
+        .arg(&apps)
+        .status();
+    let _ = std::process::Command::new("gtk-update-icon-cache")
+        .arg("-qtf")
+        .arg(&dst)
+        .status();
     Ok(())
 }
 

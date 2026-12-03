@@ -52,7 +52,11 @@ impl std::fmt::Display for Colapso {
             (true, false) => "largura zero",
             _ => "altura zero",
         };
-        write!(f, "{}: {eixo} ({}×{})", self.caminho, self.largura, self.altura)
+        write!(
+            f,
+            "{}: {eixo} ({}×{})",
+            self.caminho, self.largura, self.altura
+        )
     }
 }
 
@@ -94,7 +98,12 @@ where
 
 /// Desce a árvore; reporta o nó colapsado mais EXTERNO de cada ramo (os filhos de
 /// um nó sem largura também não têm — dizer isso de cada um seria ruído).
-fn anda(no: &UiNode, medidas: &HashMap<u64, Size>, caminho: &mut Vec<String>, out: &mut Vec<Colapso>) {
+fn anda(
+    no: &UiNode,
+    medidas: &HashMap<u64, Size>,
+    caminho: &mut Vec<String>,
+    out: &mut Vec<Colapso>,
+) {
     if no.hidden == Some(true) {
         return;
     }
@@ -123,9 +132,10 @@ fn anda(no: &UiNode, medidas: &HashMap<u64, Size>, caminho: &mut Vec<String>, ou
 fn tem_conteudo(no: &UiNode) -> bool {
     match &no.kind {
         NodeType::Text { content, .. } => !content.trim().is_empty(),
-        NodeType::Column | NodeType::Row | NodeType::Container | NodeType::Stack => {
-            no.children.iter().any(|c| c.hidden != Some(true) && tem_conteudo(c))
-        }
+        NodeType::Column | NodeType::Row | NodeType::Container | NodeType::Stack => no
+            .children
+            .iter()
+            .any(|c| c.hidden != Some(true) && tem_conteudo(c)),
         NodeType::Fragment => no.children.iter().any(tem_conteudo),
         _ => true,
     }
@@ -133,7 +143,10 @@ fn tem_conteudo(no: &UiNode) -> bool {
 
 /// `width = 0`/`height = 0` declarados: zero de propósito.
 fn zero_de_proposito(no: &UiNode) -> bool {
-    let zero = |v: &Option<String>| v.as_deref().is_some_and(|s| s.trim().parse::<f32>() == Ok(0.0));
+    let zero = |v: &Option<String>| {
+        v.as_deref()
+            .is_some_and(|s| s.trim().parse::<f32>() == Ok(0.0))
+    };
     zero(&no.width) || zero(&no.height)
 }
 
@@ -193,7 +206,12 @@ where
         self.filho.as_widget().size_hint()
     }
 
-    fn layout(&mut self, tree: &mut Tree, renderer: &Renderer, limits: &layout::Limits) -> layout::Node {
+    fn layout(
+        &mut self,
+        tree: &mut Tree,
+        renderer: &Renderer,
+        limits: &layout::Limits,
+    ) -> layout::Node {
         let node = self.filho.as_widget_mut().layout(tree, renderer, limits);
         let sz = node.size();
         MEDIDAS.with(|m| {
@@ -212,11 +230,21 @@ where
         cursor: mouse::Cursor,
         viewport: &Rectangle,
     ) {
-        self.filho.as_widget().draw(tree, renderer, theme, style, layout, cursor, viewport);
+        self.filho
+            .as_widget()
+            .draw(tree, renderer, theme, style, layout, cursor, viewport);
     }
 
-    fn operate(&mut self, tree: &mut Tree, layout: Layout<'_>, renderer: &Renderer, op: &mut dyn Operation) {
-        self.filho.as_widget_mut().operate(tree, layout, renderer, op);
+    fn operate(
+        &mut self,
+        tree: &mut Tree,
+        layout: Layout<'_>,
+        renderer: &Renderer,
+        op: &mut dyn Operation,
+    ) {
+        self.filho
+            .as_widget_mut()
+            .operate(tree, layout, renderer, op);
     }
 
     fn update(
@@ -230,9 +258,9 @@ where
         shell: &mut Shell<'_, Message>,
         viewport: &Rectangle,
     ) {
-        self.filho
-            .as_widget_mut()
-            .update(tree, event, layout, cursor, renderer, clipboard, shell, viewport);
+        self.filho.as_widget_mut().update(
+            tree, event, layout, cursor, renderer, clipboard, shell, viewport,
+        );
     }
 
     fn mouse_interaction(

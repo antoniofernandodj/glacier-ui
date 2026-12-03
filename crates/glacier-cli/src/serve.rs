@@ -159,11 +159,7 @@ fn carregar_config(e: &Estilo, escolhida: Option<&str>) -> io::Result<Config> {
 }
 
 /// Os padrões vêm do `glacier.jsonc`; cada flag, se aparecer, vence.
-fn opcoes(
-    mut args: impl Iterator<Item = String>,
-    alvo: Alvo,
-    cfg: &Config,
-) -> io::Result<Opcoes> {
+fn opcoes(mut args: impl Iterator<Item = String>, alvo: Alvo, cfg: &Config) -> io::Result<Opcoes> {
     let wasm = alvo == Alvo::Wasm;
     let secao: &[&str] = if wasm {
         &["serve", "wasm"]
@@ -255,7 +251,10 @@ pub fn testar(e: &Estilo, argv: Vec<String>) -> io::Result<()> {
                 // O tamanho é opcional: `--layout 1024x700`, ou o padrão.
                 let mut resto = args.clone();
                 layout = Some(match resto.next() {
-                    Some(t) if t.contains(['x', 'X']) && t.chars().next().is_some_and(|c| c.is_ascii_digit()) => {
+                    Some(t)
+                        if t.contains(['x', 'X'])
+                            && t.chars().next().is_some_and(|c| c.is_ascii_digit()) =>
+                    {
                         args.next();
                         t
                     }
@@ -266,17 +265,18 @@ pub fn testar(e: &Estilo, argv: Vec<String>) -> io::Result<()> {
             "--verbose" => verbosidade = verbosidade.saturating_add(1).min(3),
             "--silent" => silencioso = true,
             "-F" | "--features" => {
-                features = Some(
-                    args.next()
-                        .ok_or_else(|| invalido(format!("`{arg}` precisa da lista de features")))?,
-                );
+                features =
+                    Some(args.next().ok_or_else(|| {
+                        invalido(format!("`{arg}` precisa da lista de features"))
+                    })?);
             }
             // `-v`, `-vv`, `-vvv`, `-s`, `-svvv`: letras de uma opção só, como
             // no resto do mundo Unix.
-            curta if curta.len() > 1
-                && curta.starts_with('-')
-                && !curta.starts_with("--")
-                && curta[1..].chars().all(|c| c == 'v' || c == 's') =>
+            curta
+                if curta.len() > 1
+                    && curta.starts_with('-')
+                    && !curta.starts_with("--")
+                    && curta[1..].chars().all(|c| c == 'v' || c == 's') =>
             {
                 for letra in curta[1..].chars() {
                     match letra {
@@ -322,7 +322,8 @@ pub fn testar(e: &Estilo, argv: Vec<String>) -> io::Result<()> {
     }
     let caminhos = std::env::join_paths(caminhos).map_err(io::Error::other)?;
     cmd.env("GLACIER_LUAU_PATH", caminhos);
-    cmd.env("GLACIER_TEST", &alvo).env("GLACIER_TEST_FILTER", &filtro);
+    cmd.env("GLACIER_TEST", &alvo)
+        .env("GLACIER_TEST_FILTER", &filtro);
     cmd.env("GLACIER_TEST_VERBOSE", verbosidade.to_string());
     cmd.env("GLACIER_TEST_SILENT", if silencioso { "1" } else { "0" });
     if let Some(tamanho) = &layout {
@@ -1134,7 +1135,12 @@ mod testes {
 
     #[test]
     fn desktop_repassa_o_que_vem_depois_do_separador() {
-        let op = opcoes(args(&["--release", "--", "--dev", "x"]), Alvo::Desktop, &Config::vazia()).unwrap();
+        let op = opcoes(
+            args(&["--release", "--", "--dev", "x"]),
+            Alvo::Desktop,
+            &Config::vazia(),
+        )
+        .unwrap();
         assert!(op.release);
         assert_eq!(op.resto, ["--dev", "x"]);
     }
@@ -1321,9 +1327,21 @@ mod testes {
 
     #[test]
     fn watch_e_so_do_wasm() {
-        assert!(opcoes(args(&["--watch"]), Alvo::Wasm, &Config::vazia()).unwrap().watch);
-        assert!(opcoes(args(&["-w"]), Alvo::Wasm, &Config::vazia()).unwrap().watch);
-        assert!(!opcoes(args(&[]), Alvo::Wasm, &Config::vazia()).unwrap().watch);
+        assert!(
+            opcoes(args(&["--watch"]), Alvo::Wasm, &Config::vazia())
+                .unwrap()
+                .watch
+        );
+        assert!(
+            opcoes(args(&["-w"]), Alvo::Wasm, &Config::vazia())
+                .unwrap()
+                .watch
+        );
+        assert!(
+            !opcoes(args(&[]), Alvo::Wasm, &Config::vazia())
+                .unwrap()
+                .watch
+        );
         assert!(opcoes(args(&["--watch"]), Alvo::Desktop, &Config::vazia()).is_err());
     }
 

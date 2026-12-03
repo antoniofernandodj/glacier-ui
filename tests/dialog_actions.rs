@@ -49,10 +49,17 @@ fn actions_viram_botoes_na_ordem_com_papeis_e_acoes() {
     assert_eq!(b[0].label, "Rejeitar");
     assert_eq!(b[0].action, DIALOG_CLOSE, "sem on_click só fecha");
     assert_eq!(b[0].role, ButtonRole::Neutral);
-    assert_eq!((b[1].label.as_str(), b[1].action.as_str()), ("Só o serviço", "so"));
+    assert_eq!(
+        (b[1].label.as_str(), b[1].action.as_str()),
+        ("Só o serviço", "so")
+    );
     assert_eq!(b[1].role, ButtonRole::Neutral, "role escrito manda");
     assert_eq!(b[2].action, "ok");
-    assert_eq!(b[2].role, ButtonRole::Accept, "com ação, o papel default é accept");
+    assert_eq!(
+        b[2].role,
+        ButtonRole::Accept,
+        "com ação, o papel default é accept"
+    );
     assert_eq!(b[3].role, ButtonRole::Destructive);
     assert_eq!(b[4].action, "dialog:outro", "encadeia noutro diálogo");
     std::fs::remove_file(&c).ok();
@@ -108,7 +115,10 @@ fn actions_mandam_sobre_buttons_e_vazio_nao_tem_botao() {
     assert_eq!(spec.buttons.len(), 1);
     assert_eq!(spec.buttons[0].label, "Novo");
     abre(&mut motor, "b");
-    assert!(motor.dialog().unwrap().buttons.is_empty(), "`actions` vazio = nenhum botão");
+    assert!(
+        motor.dialog().unwrap().buttons.is_empty(),
+        "`actions` vazio = nenhum botão"
+    );
     std::fs::remove_file(&c).ok();
 }
 
@@ -243,9 +253,21 @@ fn choice_vira_botao_que_devolve_valor() {
 fn choice_e_button_nao_se_misturam() {
     for (nome, actions, trecho) in [
         ("sem_value", r#"<choice text="A" />"#, "choice sem `value`"),
-        ("com_on_click", r#"<choice text="A" value="a" on_click="x" />"#, "choice com `on_click`"),
-        ("button_com_value", r#"<button text="A" value="a" />"#, "button com `value`"),
-        ("tag_estranha", r#"<text content="A" />"#, "dentro do actions"),
+        (
+            "com_on_click",
+            r#"<choice text="A" value="a" on_click="x" />"#,
+            "choice com `on_click`",
+        ),
+        (
+            "button_com_value",
+            r#"<button text="A" value="a" />"#,
+            "button com `value`",
+        ),
+        (
+            "tag_estranha",
+            r#"<text content="A" />"#,
+            "dentro do actions",
+        ),
     ] {
         let mut motor = GlacierUI::new();
         let c = escreve(
@@ -305,7 +327,11 @@ fn open_dialog_devolve_o_valor_do_choice_e_o_handler_continua() {
     let spec = motor.dialog().expect("open_dialog abriu o diálogo");
     assert_eq!(spec.title, "Plano");
     assert_eq!(motor.get_data("antes").map(String::as_str), Some("rodou"));
-    assert_eq!(motor.get_data("resultado"), None, "suspende: ainda não escolheu");
+    assert_eq!(
+        motor.get_data("resultado"),
+        None,
+        "suspende: ainda não escolheu"
+    );
     assert_eq!(
         motor.get_data("__dialog.plano").map(String::as_str),
         Some("1. db\n2. api"),
@@ -317,7 +343,10 @@ fn open_dialog_devolve_o_valor_do_choice_e_o_handler_continua() {
     motor.define_data("__dialog.nota", "digitado");
     let _ = motor.dispatch(&EngineMessage::DialogButton(aceitar));
     assert_eq!(motor.get_data("tipo").map(String::as_str), Some("string"));
-    assert_eq!(motor.get_data("resultado").map(String::as_str), Some("aceitou:svc-1"));
+    assert_eq!(
+        motor.get_data("resultado").map(String::as_str),
+        Some("aceitou:svc-1")
+    );
     assert_eq!(
         motor.get_data("lido").map(String::as_str),
         Some("digitado"),
@@ -334,14 +363,20 @@ fn open_dialog_devolve_o_valor_do_choice_e_o_handler_continua() {
     let _ = motor.dispatch(&EngineMessage::UiClick("pedir".into()));
     let so = motor.dialog().unwrap().buttons[1].action.clone();
     let _ = motor.dispatch(&EngineMessage::DialogButton(so));
-    assert_eq!(motor.get_data("resultado").map(String::as_str), Some("so:svc-1"));
+    assert_eq!(
+        motor.get_data("resultado").map(String::as_str),
+        Some("so:svc-1")
+    );
 
     // Rejeitar (um `button` que só fecha) devolve nil.
     let _ = motor.dispatch(&EngineMessage::UiClick("pedir".into()));
     let rej = motor.dialog().unwrap().buttons[0].action.clone();
     let _ = motor.dispatch(&EngineMessage::DialogButton(rej));
     assert_eq!(motor.get_data("tipo").map(String::as_str), Some("nil"));
-    assert_eq!(motor.get_data("resultado").map(String::as_str), Some("nada"));
+    assert_eq!(
+        motor.get_data("resultado").map(String::as_str),
+        Some("nada")
+    );
     std::fs::remove_file(&c).ok();
 }
 
@@ -379,13 +414,19 @@ fn open_dialog_ctx_semeia_o_dialogo_e_e_limpo_depois() {
 
     let _ = motor.dispatch(&EngineMessage::UiClick("pedir".into()));
     let spec = motor.dialog().expect("aberto");
-    assert_eq!(spec.title, "Plano 3", "o título lê {{__dialog.n}} na abertura");
+    assert_eq!(
+        spec.title, "Plano 3",
+        "o título lê {{__dialog.n}} na abertura"
+    );
     assert_eq!(spec.buttons[0].label, "Ok 3");
     assert_eq!(
         motor.get_data("__dialog.message").map(String::as_str),
         Some("1. db\n2. api")
     );
-    assert_eq!(motor.get_data("__dialog.ok").map(String::as_str), Some("true"));
+    assert_eq!(
+        motor.get_data("__dialog.ok").map(String::as_str),
+        Some("true")
+    );
 
     let ok = spec.buttons[0].action.clone();
     let _ = motor.dispatch(&EngineMessage::DialogButton(ok));

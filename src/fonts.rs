@@ -90,7 +90,10 @@ pub fn set_default(font: Font) {
 
 /// A fonte padrão do app, ou a do iced (`Font::DEFAULT`) se ninguém definiu.
 pub fn default_font() -> Font {
-    PADRAO.read().unwrap_or_else(|e| e.into_inner()).unwrap_or(Font::DEFAULT)
+    PADRAO
+        .read()
+        .unwrap_or_else(|e| e.into_inner())
+        .unwrap_or(Font::DEFAULT)
 }
 
 /// Define a mono do app — o alvo de `font: mono` / `font = mono`.
@@ -100,7 +103,9 @@ pub fn set_mono(font: Font) {
 
 /// A mono do app, ou a do sistema (`Font::MONOSPACE`) se ninguém definiu.
 pub fn mono_font() -> Font {
-    MONO.read().unwrap_or_else(|e| e.into_inner()).unwrap_or(Font::MONOSPACE)
+    MONO.read()
+        .unwrap_or_else(|e| e.into_inner())
+        .unwrap_or(Font::MONOSPACE)
 }
 
 /// Resolve um `font="..."`/`font-family` contra o registro, **sem diferenciar

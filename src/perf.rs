@@ -367,30 +367,6 @@ pub(crate) fn conta_nos(no: &crate::parser::UiNode) -> usize {
     1 + no.children.iter().map(conta_nos).sum::<usize>()
 }
 
-#[cfg(test)]
-mod tests {
-    use super::*;
-
-    /// O p95 tem de cair numa amostra existente, e o índice nunca passar do
-    /// fim — inclusive com um elemento só (onde média e p95 coincidem).
-    #[test]
-    fn p95_nao_passa_do_fim() {
-        let mut um = [Duration::from_millis(7)];
-        assert_eq!(med_p95(&mut um), (7.0, 7.0));
-
-        let mut cem: Vec<Duration> = (1..=100).map(Duration::from_millis).collect();
-        let (media, p95) = med_p95(&mut cem);
-        assert_eq!(media, 50.5);
-        assert_eq!(p95, 95.0, "o 95º de 1..=100");
-    }
-
-    /// Amostra vazia não pode dividir por zero nem indexar nada.
-    #[test]
-    fn p95_de_amostra_vazia() {
-        assert_eq!(med_p95(&mut []), (0.0, 0.0));
-    }
-}
-
 /// `GLACIER_PRIMEIRA_TELA=1` — imprime, uma vez, quantos ms se passaram desde o
 /// início do **processo** até o primeiro `view` montado. É a medida da Fase 0 do
 /// `PLANO_SUBSTITUIBILIDADE.md` ("tempo até a primeira tela").
@@ -420,8 +396,34 @@ pub(crate) fn primeira_tela() {
             Some((uptime - inicio / 100.0) * 1000.0)
         })();
         match ms {
-            Some(ms) => eprintln!("[glacier] primeira tela montada {ms:.0}ms após o início do processo"),
+            Some(ms) => {
+                eprintln!("[glacier] primeira tela montada {ms:.0}ms após o início do processo")
+            }
             None => eprintln!("[glacier] primeira tela montada (sem /proc: tempo indisponível)"),
         }
     });
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    /// O p95 tem de cair numa amostra existente, e o índice nunca passar do
+    /// fim — inclusive com um elemento só (onde média e p95 coincidem).
+    #[test]
+    fn p95_nao_passa_do_fim() {
+        let mut um = [Duration::from_millis(7)];
+        assert_eq!(med_p95(&mut um), (7.0, 7.0));
+
+        let mut cem: Vec<Duration> = (1..=100).map(Duration::from_millis).collect();
+        let (media, p95) = med_p95(&mut cem);
+        assert_eq!(media, 50.5);
+        assert_eq!(p95, 95.0, "o 95º de 1..=100");
+    }
+
+    /// Amostra vazia não pode dividir por zero nem indexar nada.
+    #[test]
+    fn p95_de_amostra_vazia() {
+        assert_eq!(med_p95(&mut []), (0.0, 0.0));
+    }
 }

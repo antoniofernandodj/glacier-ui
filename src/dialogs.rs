@@ -408,8 +408,16 @@ fn botao_de_acao(a: &crate::parser::DialogActionMeta) -> Option<DialogButton> {
     }
     // `choice`: devolve um valor (a ação é a sentinela com o valor dentro).
     if let Some(valor) = a.value.as_deref().map(str::trim) {
-        let role = a.role.as_deref().and_then(papel_de).unwrap_or(ButtonRole::Neutral);
-        return Some(DialogButton::new(label, format!("{CHOICE_PREFIX}{valor}"), role));
+        let role = a
+            .role
+            .as_deref()
+            .and_then(papel_de)
+            .unwrap_or(ButtonRole::Neutral);
+        return Some(DialogButton::new(
+            label,
+            format!("{CHOICE_PREFIX}{valor}"),
+            role,
+        ));
     }
     let acao = a.action.as_deref().map(str::trim).unwrap_or_default();
     let role = a
@@ -740,10 +748,23 @@ mod tests {
             ..Default::default()
         };
         let b = DialogSpec::from_meta(&meta).buttons;
-        assert_eq!(b.len(), 4, "rótulo vazio é descartado; `buttons` é ignorado");
-        assert_eq!((b[0].action.as_str(), b[0].role), (DIALOG_CLOSE, ButtonRole::Neutral));
-        assert_eq!((b[1].action.as_str(), b[1].role), ("so", ButtonRole::Neutral));
-        assert_eq!((b[2].action.as_str(), b[2].role), ("ok", ButtonRole::Accept));
+        assert_eq!(
+            b.len(),
+            4,
+            "rótulo vazio é descartado; `buttons` é ignorado"
+        );
+        assert_eq!(
+            (b[0].action.as_str(), b[0].role),
+            (DIALOG_CLOSE, ButtonRole::Neutral)
+        );
+        assert_eq!(
+            (b[1].action.as_str(), b[1].role),
+            ("so", ButtonRole::Neutral)
+        );
+        assert_eq!(
+            (b[2].action.as_str(), b[2].role),
+            ("ok", ButtonRole::Accept)
+        );
         assert_eq!(b[3].role, ButtonRole::Destructive);
     }
 

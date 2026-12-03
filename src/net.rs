@@ -35,19 +35,36 @@ struct Relato {
 }
 
 impl Relato {
-    fn novo(f: Option<crate::component::ProgressFn>, fase: crate::component::ProgressPhase, total: Option<u64>) -> Self {
-        Self { f, fase, total, ultimo: None }
+    fn novo(
+        f: Option<crate::component::ProgressFn>,
+        fase: crate::component::ProgressPhase,
+        total: Option<u64>,
+    ) -> Self {
+        Self {
+            f,
+            fase,
+            total,
+            ultimo: None,
+        }
     }
 
     fn feito(&mut self, done: u64) {
         let Some(f) = &self.f else { return };
         let fim = self.total == Some(done);
         let agora = std::time::Instant::now();
-        if !fim && self.ultimo.is_some_and(|t| agora.duration_since(t).as_millis() < 50) {
+        if !fim
+            && self
+                .ultimo
+                .is_some_and(|t| agora.duration_since(t).as_millis() < 50)
+        {
             return;
         }
         self.ultimo = Some(agora);
-        (f.0)(crate::component::Progress { phase: self.fase, done, total: self.total });
+        (f.0)(crate::component::Progress {
+            phase: self.fase,
+            done,
+            total: self.total,
+        });
     }
 }
 
@@ -268,28 +285,35 @@ async fn send(req: &PendingFetch) -> Result<FetchResult, Box<dyn std::error::Err
             Salto::Redireciona { status, location } => {
                 saltos += 1;
                 if saltos > req.max_redirects {
-                    return Err(format!("redirecionamentos demais (máximo {})", req.max_redirects).into());
+                    return Err(
+                        format!("redirecionamentos demais (máximo {})", req.max_redirects).into(),
+                    );
                 }
                 let destino = resolve_location(&atual.url, &location)
                     .ok_or_else(|| format!("Location inválido: {location}"))?;
                 if atual.url.starts_with("https://") && !destino.starts_with("https://") {
-                    return Err(format!("recusei o redirecionamento de https para http: {destino}").into());
+                    return Err(format!(
+                        "recusei o redirecionamento de https para http: {destino}"
+                    )
+                    .into());
                 }
                 // Outro host: as credenciais não vão junto.
                 if host_de(&atual.url) != host_de(&destino) {
                     atual.headers.retain(|(k, _)| {
-                        !k.eq_ignore_ascii_case("authorization") && !k.eq_ignore_ascii_case("cookie")
+                        !k.eq_ignore_ascii_case("authorization")
+                            && !k.eq_ignore_ascii_case("cookie")
                     });
                 }
                 // 301/302/303 viram GET sem corpo; 307/308 repetem o método e o corpo.
-                if matches!(status, 301 | 302 | 303) && !atual.method.eq_ignore_ascii_case("HEAD") {
+                if matches!(status, 301..=303) && !atual.method.eq_ignore_ascii_case("HEAD") {
                     atual.method = "GET".into();
                     atual.body = None;
                     atual.body_bytes = None;
                     atual.body_file = None;
                     atual.multipart = None;
                     atual.headers.retain(|(k, _)| {
-                        !k.eq_ignore_ascii_case("content-type") && !k.eq_ignore_ascii_case("content-length")
+                        !k.eq_ignore_ascii_case("content-type")
+                            && !k.eq_ignore_ascii_case("content-length")
                     });
                 }
                 atual.url = destino;
@@ -305,7 +329,10 @@ async fn send_salto(req: &PendingFetch) -> Result<Salto, Box<dyn std::error::Err
     let (raw_body, tipo_multipart) = match &req.multipart {
         Some(mp) => {
             let (bytes, boundary) = montar_multipart(mp).await?;
-            (bytes, Some(format!("multipart/form-data; boundary={boundary}")))
+            (
+                bytes,
+                Some(format!("multipart/form-data; boundary={boundary}")),
+            )
         }
         // Corpo binário (`body_base64`) vence o textual (`body`); quando nenhum foi
         // definido, corpo vazio.
@@ -326,7 +353,11 @@ async fn send_salto(req: &PendingFetch) -> Result<Salto, Box<dyn std::error::Err
         CorpoComProgresso {
             dados: Bytes::from(raw_body),
             pos: 0,
-            relato: Relato::novo(req.progress.clone(), crate::component::ProgressPhase::Upload, Some(total)),
+            relato: Relato::novo(
+                req.progress.clone(),
+                crate::component::ProgressPhase::Upload,
+                Some(total),
+            ),
         }
         .boxed()
     } else {
@@ -346,7 +377,10 @@ async fn send_salto(req: &PendingFetch) -> Result<Salto, Box<dyn std::error::Err
     // Cookies: os que o jar guarda para este host, a menos que o chamador mande o
     // próprio `Cookie` ou desligue (`cookies = false`).
     if req.cookies
-        && !req.headers.iter().any(|(k, _)| k.eq_ignore_ascii_case("cookie"))
+        && !req
+            .headers
+            .iter()
+            .any(|(k, _)| k.eq_ignore_ascii_case("cookie"))
         && let Some(c) = cookie_header(&req.url)
     {
         builder = builder.header(hyper::header::COOKIE, c);
@@ -388,7 +422,10 @@ async fn send_salto(req: &PendingFetch) -> Result<Salto, Box<dyn std::error::Err
             .get(hyper::header::LOCATION)
             .and_then(|v| v.to_str().ok())
     {
-        return Ok(Salto::Redireciona { status, location: location.to_string() });
+        return Ok(Salto::Redireciona {
+            status,
+            location: location.to_string(),
+        });
     }
     // Lê o Content-Encoding ANTES de consumir o corpo.
     let gzipped = response
@@ -408,7 +445,11 @@ async fn send_salto(req: &PendingFetch) -> Result<Salto, Box<dyn std::error::Err
     }
     let raw = if req.progress.is_some() || req.max_bytes.is_some() {
         // Recebe quadro a quadro para relatar; o total é o `Content-Length`.
-        let mut relato = Relato::novo(req.progress.clone(), crate::component::ProgressPhase::Download, total);
+        let mut relato = Relato::novo(
+            req.progress.clone(),
+            crate::component::ProgressPhase::Download,
+            total,
+        );
         let mut corpo = response.into_body();
         let mut acc: Vec<u8> = Vec::new();
         while let Some(quadro) = corpo.frame().await {
@@ -985,9 +1026,11 @@ mod tests {
                 let cabecalho = String::from_utf8_lossy(&recebido[..fim]).to_lowercase();
                 assert!(cabecalho.contains(&format!("content-length: {}", esperado.len())));
                 assert_eq!(&recebido[fim..], &esperado[..]);
-                sock.write_all(b"HTTP/1.1 200 OK\r\nContent-Length: 2\r\nConnection: close\r\n\r\nok")
-                    .await
-                    .unwrap();
+                sock.write_all(
+                    b"HTTP/1.1 200 OK\r\nContent-Length: 2\r\nConnection: close\r\n\r\nok",
+                )
+                .await
+                .unwrap();
                 sock.flush().await.unwrap();
             });
 
@@ -1005,7 +1048,13 @@ mod tests {
             assert_eq!(res.body, "ok");
 
             // Arquivo que não existe: falha local, sem rede.
-            let mut ruim = PendingFetch::new(2, format!("http://{addr}/x"), "POST".into(), None, Vec::new());
+            let mut ruim = PendingFetch::new(
+                2,
+                format!("http://{addr}/x"),
+                "POST".into(),
+                None,
+                Vec::new(),
+            );
             ruim.body_file = Some(dir.join("nao-existe").to_string_lossy().into_owned());
             let res = perform(ruim).await;
             assert!(!res.ok);
@@ -1016,9 +1065,18 @@ mod tests {
 
     #[test]
     fn resolve_location_cobre_absoluta_raiz_e_relativa() {
-        assert_eq!(resolve_location("https://a.com/x/y", "https://b.com/z").unwrap(), "https://b.com/z");
-        assert_eq!(resolve_location("https://a.com/x/y", "/z").unwrap(), "https://a.com/z");
-        assert_eq!(resolve_location("https://a.com/x/y", "z").unwrap(), "https://a.com/x/z");
+        assert_eq!(
+            resolve_location("https://a.com/x/y", "https://b.com/z").unwrap(),
+            "https://b.com/z"
+        );
+        assert_eq!(
+            resolve_location("https://a.com/x/y", "/z").unwrap(),
+            "https://a.com/z"
+        );
+        assert_eq!(
+            resolve_location("https://a.com/x/y", "z").unwrap(),
+            "https://a.com/x/z"
+        );
     }
 
     #[test]
@@ -1157,13 +1215,19 @@ fn cookie_header(url: &str) -> Option<String> {
 
 /// Guarda os `Set-Cookie` de uma resposta. `Max-Age <= 0` apaga o cookie.
 fn guarda_cookies(url: &str, headers: &hyper::HeaderMap) {
-    let Ok(uri) = url.parse::<hyper::Uri>() else { return };
-    let Some(chave) = host_chave(&uri) else { return };
+    let Ok(uri) = url.parse::<hyper::Uri>() else {
+        return;
+    };
+    let Some(chave) = host_chave(&uri) else {
+        return;
+    };
     let mut novos = Vec::new();
     for v in headers.get_all(hyper::header::SET_COOKIE) {
         let Ok(texto) = v.to_str() else { continue };
         let mut partes = texto.split(';');
-        let Some((nome, valor)) = partes.next().and_then(|p| p.split_once('=')) else { continue };
+        let Some((nome, valor)) = partes.next().and_then(|p| p.split_once('=')) else {
+            continue;
+        };
         let mut c = Cookie {
             nome: nome.trim().to_string(),
             valor: valor.trim().to_string(),
@@ -1180,7 +1244,11 @@ fn guarda_cookies(url: &str, headers: &hyper::HeaderMap) {
                 "secure" => c.seguro = true,
                 "max-age" => match val.trim().parse::<i64>() {
                     Ok(n) if n <= 0 => apagar = true,
-                    Ok(n) => c.expira = Some(std::time::Instant::now() + std::time::Duration::from_secs(n as u64)),
+                    Ok(n) => {
+                        c.expira = Some(
+                            std::time::Instant::now() + std::time::Duration::from_secs(n as u64),
+                        )
+                    }
                     Err(_) => {}
                 },
                 _ => {}
@@ -1229,12 +1297,21 @@ async fn montar_multipart(
         .duration_since(std::time::UNIX_EPOCH)
         .map(|d| d.as_nanos())
         .unwrap_or(0);
-    let boundary = format!("----glacier{nanos:x}{:x}", N.fetch_add(1, Ordering::Relaxed));
+    let boundary = format!(
+        "----glacier{nanos:x}{:x}",
+        N.fetch_add(1, Ordering::Relaxed)
+    );
     let mut corpo: Vec<u8> = Vec::new();
     // Aspas e quebras de linha no nome quebrariam o cabeçalho (e seriam injeção nele).
     let limpa = |s: &str| s.replace(['"', '\r', '\n'], "_");
     for (nome, valor) in &mp.fields {
-        corpo.extend_from_slice(format!("--{boundary}\r\nContent-Disposition: form-data; name=\"{}\"\r\n\r\n", limpa(nome)).as_bytes());
+        corpo.extend_from_slice(
+            format!(
+                "--{boundary}\r\nContent-Disposition: form-data; name=\"{}\"\r\n\r\n",
+                limpa(nome)
+            )
+            .as_bytes(),
+        );
         corpo.extend_from_slice(valor.as_bytes());
         corpo.extend_from_slice(b"\r\n");
     }
@@ -1249,7 +1326,10 @@ async fn montar_multipart(
                 .unwrap_or("arquivo")
                 .to_string()
         });
-        let tipo = f.content_type.as_deref().unwrap_or("application/octet-stream");
+        let tipo = f
+            .content_type
+            .as_deref()
+            .unwrap_or("application/octet-stream");
         corpo.extend_from_slice(
             format!(
                 "--{boundary}\r\nContent-Disposition: form-data; name=\"{}\"; filename=\"{}\"\r\nContent-Type: {}\r\n\r\n",
@@ -1266,10 +1346,11 @@ async fn montar_multipart(
     Ok((corpo, boundary))
 }
 
-
 // ──── Rust API ────
 
-pub use crate::component::{AbortHandle, Multipart, MultipartFile, Progress, ProgressFn, ProgressPhase};
+pub use crate::component::{
+    AbortHandle, Multipart, MultipartFile, Progress, ProgressFn, ProgressPhase,
+};
 pub use crate::http_client::{Client, ErrorInfo, Request, RequestBuilder, RequestParts, Response};
 
 /// Forget the stored cookies for `host` (or all of them with `None`).

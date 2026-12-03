@@ -137,7 +137,11 @@ impl RenderInputs {
     /// Ver [`crate::stylesheet::StyleSheet::compostos_de_hover`].
     pub fn compostos_de_hover(&self) -> Vec<crate::stylesheet::Compound> {
         let mut out: Vec<crate::stylesheet::Compound> = Vec::new();
-        for s in self.stylesheets.iter().chain(self.component_stylesheets.values().flatten()) {
+        for s in self
+            .stylesheets
+            .iter()
+            .chain(self.component_stylesheets.values().flatten())
+        {
             for c in s.compostos_de_hover() {
                 if !out.contains(&c) {
                     out.push(c);

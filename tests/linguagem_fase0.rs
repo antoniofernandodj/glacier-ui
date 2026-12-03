@@ -2,8 +2,8 @@
 //! armadilha e que precisa ficar travado por teste — tag dentro de comentário
 //! no `.gv` e vírgula de seletor dentro de `@media` no `.gss`.
 
-use glacier_ui::stylesheet::parse_gss;
 use glacier_ui::UiNode;
+use glacier_ui::stylesheet::parse_gss;
 
 /// Uma tag literal num comentário `//`, num comentário `/* */` dentro de
 /// `style """…"""` e num comentário entre atributos não quebra o parse.
@@ -52,8 +52,14 @@ fn virgula_dentro_de_media_aplica_a_cada_parte() {
 #[test]
 fn virgula_com_estado_e_combinador() {
     let sheet = parse_gss(".a:hover, .b > .c { size: 7; }\n").unwrap();
-    assert!(!sheet.states.is_empty(), "o `.a:hover` devia virar regra de estado");
-    assert!(!sheet.complex.is_empty(), "o `.b > .c` devia virar regra composta");
+    assert!(
+        !sheet.states.is_empty(),
+        "o `.a:hover` devia virar regra de estado"
+    );
+    assert!(
+        !sheet.complex.is_empty(),
+        "o `.b > .c` devia virar regra composta"
+    );
 }
 
 // ── Fase 8: aninhamento no `.gss` ────────────────────────────────────────────
@@ -96,7 +102,9 @@ fn erro_no_aninhado_aponta_a_linha_certa() {
 /// A regra sem fechar continua erro (o aninhamento não engole o resto do arquivo).
 #[test]
 fn regra_sem_fechar_continua_erro() {
-    let e = parse_gss(".a { size: 1;\n.b { size: 2; }\n").unwrap_err().to_string();
+    let e = parse_gss(".a { size: 1;\n.b { size: 2; }\n")
+        .unwrap_err()
+        .to_string();
     assert!(e.contains("nunca é fechada"), "{e}");
 }
 
@@ -111,6 +119,8 @@ fn is_com_estados_vira_duas_regras() {
 /// `:not` só aceita composto simples, com erro que diz o porquê.
 #[test]
 fn not_com_combinador_e_erro() {
-    let e = parse_gss(".a:not(.b > .c) { size: 1; }\n").unwrap_err().to_string();
+    let e = parse_gss(".a:not(.b > .c) { size: 1; }\n")
+        .unwrap_err()
+        .to_string();
     assert!(e.contains("só compostos simples"), "{e}");
 }

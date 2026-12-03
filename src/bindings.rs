@@ -31,40 +31,19 @@ const TABELA: &[Linha] = &[
     (&["textinput", "input"], &["value"]),
     (&["textarea", "texteditor"], &["value"]),
     (&["maskedinput"], &["value"]),
-    (
-        &["checkbox", "check"],
-        &["checked", "value"],
-    ),
-    (
-        &["toggle", "toggler"],
-        &["checked", "value"],
-    ),
+    (&["checkbox", "check"], &["checked", "value"]),
+    (&["toggle", "toggler"], &["checked", "value"]),
     (&["progressbar", "progress"], &["value"]),
     (&["timeedit", "timepicker"], &["value"]),
     (
         &["calendar"],
-        &[
-            "value",
-            "start",
-            "end",
-            "month",
-            "mesvisivel",
-        ],
+        &["value", "start", "end", "month", "mesvisivel"],
     ),
-    (
-        &["pagination"],
-        &["value", "page"],
-    ),
+    (&["pagination"], &["value", "page"]),
     (&["wizardnav"], &["value", "step"]),
-    (
-        &["colorwheel"],
-        &["value", "color"],
-    ),
+    (&["colorwheel"], &["value", "color"]),
     (&["rating"], &["value"]),
-    (
-        &["popover"],
-        &["value", "open"],
-    ),
+    (&["popover"], &["value", "open"]),
     (
         &["autocomplete", "completer"],
         &["value", "items", "options"],
@@ -72,90 +51,41 @@ const TABELA: &[Linha] = &[
     (
         &["tableview"],
         &[
-            "items",
-            "rows",
-            "columns",
-            "cols",
-            "value",
-            "selected",
-            "sort",
-            "widths",
-            "resize",
+            "items", "rows", "columns", "cols", "value", "selected", "sort", "widths", "resize",
         ],
     ),
     (
         &["treeview"],
-        &[
-            "items", "nodes", "value", "selected", "open", "expanded",
-        ],
+        &["items", "nodes", "value", "selected", "open", "expanded"],
     ),
-    (
-        &["columnview"],
-        &[
-            "items", "nodes", "value", "path", ],
-    ),
+    (&["columnview"], &["items", "nodes", "value", "path"]),
     (&["dial", "knob"], &["value"]),
     (&["gauge"], &["value"]),
     (&["lcdnumber", "lcd"], &["value"]),
-    (
-        &["linechart"],
-        &["items", "data", "series"],
-    ),
-    (
-        &["barchart"],
-        &["items", "data"],
-    ),
+    (&["linechart"], &["items", "data", "series"]),
+    (&["barchart"], &["items", "data"]),
     (&["piechart", "donut"], &["items", "data"]),
-    (
-        &["splitter"],
-        &["sizes", "value"],
-    ),
+    (&["splitter"], &["sizes", "value"]),
     (
         &["dock", "dockwidget"],
         &[
-            "mode", "value", "size", "sizes", "floatx",
-            "floaty", "x", "y",
+            "mode", "value", "size", "sizes", "floatx", "floaty", "x", "y",
         ],
     ),
     (&["mdisubwindow"], &["x", "y", "w", "h"]),
-    (
-        &["swipeview"],
-        &["value", "index"],
-    ),
-    (
-        &["rangeslider"],
-        &["start", "from", "end", "to"],
-    ),
+    (&["swipeview"], &["value", "index"]),
+    (&["rangeslider"], &["start", "from", "end", "to"]),
     (&["tumbler"], &["value"]),
-    (
-        &["rubberband"],
-        &["selection", "value", "selected"],
-    ),
+    (&["rubberband"], &["selection", "value", "selected"]),
     (&["shortcutinput", "keysequenceedit"], &["value"]),
-    (
-        &["radio", "radiobutton"],
-        &[
-            "group",
-            "checked",
-            "selected",
-            ],
-    ),
+    (&["radio", "radiobutton"], &["group", "checked", "selected"]),
     (&["slider"], &["value"]),
     (
         &["select", "dropdown", "comboedit", "editablecombo"],
-        &[
-            "value",
-            "selected",
-            "items",
-            "options",
-            "source",
-            ],
+        &["value", "selected", "items", "options", "source"],
     ),
     (&["menuitem"], &["checked"]),
-    (
-        &["menu", "contextmenu"],
-        &["items", "options"],
-    ),
+    (&["menu", "contextmenu"], &["items", "options"]),
     // — qualquer tag: a repetição lê o NOME da chave com a lista —
     (&["*"], &["for_each", "foreach", "each", "repeat"]),
     // — builtins (as props que viram nome de chave por dentro) —

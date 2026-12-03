@@ -99,7 +99,12 @@ screen(title = Contador, size = "320 240") {
    |---|---|
    | `align = center`, `class = "tela"` | **texto**, sempre |
    | `content = @token` | o **valor** da chave `token` (mostrado, e atualizado quando ela muda) |
-   | `:value = token` | a **ligação**: o nome da chave, para o widget ler **e gravar** |
+   | `::value = @token` | a **ligação** nos dois sentidos: o widget lê **e grava** a chave `token` |
+   | `:disabled = @a && !@b` | uma **expressão** de uma via (o `:` diz que é expressão) |
+
+   Desde a 0.170 a ligação é `::value = @token`; a forma antiga `:value = token`
+   ainda funciona, avisada pelo `glacier check`, e o `glacier fmt --migrate` a
+   reescreve. O mesmo para a ação: é sempre chamada, `on_click = salvar()`.
 
    Um `input` precisa da etiqueta e não do conteúdo, porque para gravar o que
    se digita ele precisa saber **em qual gaveta**. Entregar o valor onde o
@@ -1150,7 +1155,10 @@ app(id = meu-app, single_instance = true, remember_geometry = true, size = "960 
 | `font` | a família padrão de todas as janelas — uma registrada por `font` (abaixo) ou pelo builder |
 | `antialiasing` | `"false"` desliga o MSAA |
 | `reload_period` / `toast_period` | período do hot-reload e da expiração de toasts, em **milissegundos** inteiros positivos |
-| `busy_buttons` | `true`: todo `button` com `on_click` fica desabilitado enquanto o handler está suspenso (num `fetch`, num diálogo) — ver "Botão ocupado automático" |
+| `busy_buttons` | `true`: todo `button` com `on_click` (e o `type = submit` de um `form`) fica desabilitado enquanto o handler está suspenso (num `fetch`, num diálogo) — ver "Botão ocupado automático" |
+| `busy_release` | `toast`: o primeiro `toast` da ação libera o botão (a resposta chegou), sem esperar o handler terminar |
+| `truthy` | `typed`: falso é só `false`, `0`, `null`, `""`, `[]`, `{}` — `"não"`, `"no"`, `"off"` viram texto (verdadeiro). Ligue depois que o `glacier check` não listar mais teste de verdade em chave de texto |
+| `imports` | `local`: o `as = X` de um `link(rel = import)` vale só no arquivo que importou; nome do app inteiro só com `global = true` no `app.gv` |
 | `gss_strict` | `true`: propriedade desconhecida no `.gss` é **erro**, não aviso |
 | `gss_color` | `css`: `background` é o fundo e `color` a cor do conteúdo em **todo** widget; `legacy` (o padrão por enquanto) mantém o `color` de `button` como fundo |
 | `mono_font` | a família que `font: mono` resolve (sem ela, a mono do sistema) |
@@ -2920,7 +2928,20 @@ para `each`.
 | `template(slot = footer)` | no uso: etiqueta o conteúdo para aquele buraco |
 
 Conteúdo sem `slot` vai para o `slot` sem nome. Um `slot(name = x)` que
-ninguém preencheu simplesmente não desenha nada.
+ninguém preencheu desenha a reserva escrita dentro dele (ou nada). Conteúdo
+etiquetado para um slot que o componente **não declara** é avisado na carga.
+
+Um componente que usa outro **repassa** o que recebeu: `Interno { slot() }` dá
+ao de dentro o conteúdo de quem usou o de fora, e `slot(name = x, slot = y)`
+repassa o `x` de fora para o `y` de dentro.
+
+**Estado do componente.** `state { aberto = false, toques = 0 }` dentro de um
+`component` declara o estado **de cada instância**: dois cartões na mesma tela (ou
+um por item de `each`) têm cada um o seu. Dentro do componente, `@aberto` lê o da
+instância, `toggle(::checked = @aberto)` grava nele e o `ctx.aberto` do script do
+componente é o dela — também depois de um `fetch` no meio do handler. `@app.x` lê
+o global. Num `each @l as v (key = id) { … }` a identidade é o item: reordenar a
+lista leva o estado junto (e a coluna mantém foco e texto digitado de cada item).
 
 **Recursos.**
 
@@ -3500,10 +3521,11 @@ O motor só aceita a forma com sublinhado, a mesma dos atributos do `.gv`.
 ### Pseudo-estados
 
 Cinco de interação, pendurados no **último** seletor — `.botao:hover`,
-`row > button:hover`. Num **ancestral** (`row:hover > text`) é erro de parse,
-com a alternativa na mensagem: o estado vem do widget no desenho, e um
-contêiner não tem hover — faça do cartão um `button`, ou use classe
-condicional (`class:x--on = …`) para o vizinho reagir:
+`row > button:hover`. Num **ancestral** só o `:hover` vale (`.cartao:hover
+.cartao__titulo`): o motor rastreia o ponteiro sobre o nó do cartão (só quando
+existe uma regra assim) e recolore os filhos. `:focus`/`:active` num ancestral
+são erro de parse, com a alternativa na mensagem (classe condicional,
+`:class.x--on = …`):
 
 ```gss
 .botao          { background: #313244; }
@@ -3972,11 +3994,14 @@ Com `app(busy_buttons = true)`, todo `button` com `on_click` fica
 `fetch` deixa de existir sem uma linha de script:
 
 ```gv
-app(id = meu-app, busy_buttons = true) { … }
+app(id = meu-app, busy_buttons = true, busy_release = toast) { … }
 
-button("Salvar", on_click = salvar)          // desabilita sozinho durante o salvar
-button("Baixar", on_click = baixar(@url))    // o nome do handler é o que vem antes do (
-button("Sempre ativo", on_click = salvar, busy = false)  // desliga num nó
+button("Salvar", on_click = salvar())          // desabilita sozinho durante o salvar
+button("Baixar", on_click = baixar(@url))      // o nome do handler é o que vem antes do (
+button("Sempre ativo", on_click = salvar(), busy = false)  // desliga num nó
+form(on_submit = criar()) {
+  button("Criar", type = submit)               // ocupado pelo on_submit do form
+}
 ```
 
 - O motor grava a chave **`__busy.<handler>`** (`true`/`false`) enquanto a
@@ -3985,7 +4010,12 @@ button("Sempre ativo", on_click = salvar, busy = false)  // desliga num nó
   o automático.
 - Botões que chamam o **mesmo** handler ficam ocupados juntos — é a mesma
   ação em curso.
-- O botão volta ao normal quando o handler termina, com sucesso ou erro.
+- Um segundo clique na mesma ação enquanto ela roda é **descartado** (não só
+  desenhado como desabilitado).
+- O botão volta ao normal quando o handler termina, com sucesso ou erro — ou
+  antes: no primeiro `toast` da ação com `busy_release = toast`, ou quando o
+  handler chama `busy.release()` (a resposta chegou; o resto é releitura).
+- Não escreva `disabled = @busy_x` à mão: `glacier fmt --migrate` o tira.
 
 ### Módulos, e onde o estado tipado mora
 

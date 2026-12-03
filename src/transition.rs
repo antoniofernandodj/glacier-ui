@@ -90,7 +90,10 @@ pub fn parse(s: &str) -> Option<Transicao> {
         curva: Curva::Ease,
     };
     let mut achou_duracao = false;
-    for tok in s.split(|c: char| c.is_whitespace() || c == ',').filter(|x| !x.is_empty()) {
+    for tok in s
+        .split(|c: char| c.is_whitespace() || c == ',')
+        .filter(|x| !x.is_empty())
+    {
         let tl = tok.to_ascii_lowercase();
         if let Some(ms) = tl.strip_suffix("ms").and_then(|n| n.parse::<f32>().ok()) {
             if !achou_duracao {
@@ -295,7 +298,12 @@ where
         self.filho.as_widget().size_hint()
     }
 
-    fn layout(&mut self, tree: &mut Tree, renderer: &Renderer, limits: &layout::Limits) -> layout::Node {
+    fn layout(
+        &mut self,
+        tree: &mut Tree,
+        renderer: &Renderer,
+        limits: &layout::Limits,
+    ) -> layout::Node {
         self.filho
             .as_widget_mut()
             .layout(&mut tree.children[0], renderer, limits)
@@ -311,10 +319,24 @@ where
         cursor: mouse::Cursor,
         viewport: &Rectangle,
     ) {
-        self.filho.as_widget().draw(&tree.children[0], renderer, theme, style, layout, cursor, viewport);
+        self.filho.as_widget().draw(
+            &tree.children[0],
+            renderer,
+            theme,
+            style,
+            layout,
+            cursor,
+            viewport,
+        );
     }
 
-    fn operate(&mut self, tree: &mut Tree, layout: Layout<'_>, renderer: &Renderer, op: &mut dyn Operation) {
+    fn operate(
+        &mut self,
+        tree: &mut Tree,
+        layout: Layout<'_>,
+        renderer: &Renderer,
+        op: &mut dyn Operation,
+    ) {
         self.filho
             .as_widget_mut()
             .operate(&mut tree.children[0], layout, renderer, op);
@@ -347,7 +369,9 @@ where
             Event::Mouse(mouse::Event::ButtonPressed(mouse::Button::Left)) if dentro => {
                 p.pressionado.set(true);
             }
-            Event::Mouse(mouse::Event::ButtonReleased(mouse::Button::Left)) => p.pressionado.set(false),
+            Event::Mouse(mouse::Event::ButtonReleased(mouse::Button::Left)) => {
+                p.pressionado.set(false)
+            }
             _ => {}
         }
         let chave = if dentro && p.pressionado.get() {
@@ -365,7 +389,9 @@ where
         }
         // O estilo só muda no `draw`: enquanto ele não rodou ou a animação anda, pede o
         // próximo quadro — senão ela congelaria até o próximo evento do usuário.
-        if matches!(event, Event::Window(window::Event::RedrawRequested(_))) && (a.animando || a.pendente) {
+        if matches!(event, Event::Window(window::Event::RedrawRequested(_)))
+            && (a.animando || a.pendente)
+        {
             shell.request_redraw();
         }
     }
@@ -378,9 +404,13 @@ where
         viewport: &Rectangle,
         renderer: &Renderer,
     ) -> mouse::Interaction {
-        self.filho
-            .as_widget()
-            .mouse_interaction(&tree.children[0], layout, cursor, viewport, renderer)
+        self.filho.as_widget().mouse_interaction(
+            &tree.children[0],
+            layout,
+            cursor,
+            viewport,
+            renderer,
+        )
     }
 
     fn overlay<'b>(
@@ -391,9 +421,13 @@ where
         viewport: &Rectangle,
         translation: Vector,
     ) -> Option<overlay::Element<'b, Message, Theme, Renderer>> {
-        self.filho
-            .as_widget_mut()
-            .overlay(&mut tree.children[0], layout, renderer, viewport, translation)
+        self.filho.as_widget_mut().overlay(
+            &mut tree.children[0],
+            layout,
+            renderer,
+            viewport,
+            translation,
+        )
     }
 }
 
@@ -408,4 +442,3 @@ where
         Element::new(w)
     }
 }
-

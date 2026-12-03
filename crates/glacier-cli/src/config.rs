@@ -317,14 +317,14 @@ pub fn extrair_configuracao(argv: Vec<String>) -> io::Result<(Option<String>, Ve
             resto.extend(it.by_ref());
             break;
         }
-        let valor = if arg == "-c" || arg == "--configuration" {
-            Some(
-                it.next()
-                    .ok_or_else(|| invalido(format!("`{arg}` precisa do nome de uma configuração")))?,
-            )
-        } else {
-            arg.strip_prefix("--configuration=").map(str::to_owned)
-        };
+        let valor =
+            if arg == "-c" || arg == "--configuration" {
+                Some(it.next().ok_or_else(|| {
+                    invalido(format!("`{arg}` precisa do nome de uma configuração"))
+                })?)
+            } else {
+                arg.strip_prefix("--configuration=").map(str::to_owned)
+            };
         match valor {
             Some(v) => nome = Some(v),
             None => resto.push(arg),
@@ -370,10 +370,7 @@ mod testes {
 
     #[test]
     fn a_base_vale_quando_nao_ha_configuracao() {
-        let c = cfg(
-            r#"{ "serve": { "wasm": { "port": 3000 } } }"#,
-            None,
-        );
+        let c = cfg(r#"{ "serve": { "wasm": { "port": 3000 } } }"#, None);
         assert_eq!(c.porta(&["serve", "wasm", "port"]), Some(3000));
         assert_eq!(c.origem(), Some("glacier.jsonc"));
     }
@@ -423,7 +420,10 @@ mod testes {
             r#"{ "default_configuration": "x", "configurations": {} }"#,
             None,
         );
-        assert!(e.contains("default_configuration") && e.contains("nenhuma"), "{e}");
+        assert!(
+            e.contains("default_configuration") && e.contains("nenhuma"),
+            "{e}"
+        );
     }
 
     #[test]
@@ -450,7 +450,10 @@ mod testes {
     #[test]
     fn porta_fora_da_faixa_e_recusada() {
         for ruim in ["0", "65536", "80.5", "-1"] {
-            let e = erro(&format!(r#"{{ "serve": {{ "wasm": {{ "port": {ruim} }} }} }}"#), None);
+            let e = erro(
+                &format!(r#"{{ "serve": {{ "wasm": {{ "port": {ruim} }} }} }}"#),
+                None,
+            );
             assert!(e.contains("1 a 65535"), "{ruim}: {e}");
         }
     }
@@ -461,7 +464,10 @@ mod testes {
             r#"{ "configurations": { "dev": { "default_configuration": "x" } } }"#,
             None,
         );
-        assert!(e.contains("configurations.dev.default_configuration"), "{e}");
+        assert!(
+            e.contains("configurations.dev.default_configuration"),
+            "{e}"
+        );
     }
 
     #[test]
@@ -500,7 +506,9 @@ mod testes {
         std::fs::create_dir_all(&dir).unwrap();
 
         assert!(Config::carregar(&dir, None).unwrap().origem().is_none());
-        let e = Config::carregar(&dir, Some("dev")).err().expect("deveria falhar");
+        let e = Config::carregar(&dir, Some("dev"))
+            .err()
+            .expect("deveria falhar");
         assert!(e.to_string().contains("glacier.jsonc"), "{e}");
 
         std::fs::write(dir.join(NOME), r#"{ "test": { "release": true } }"#).unwrap();

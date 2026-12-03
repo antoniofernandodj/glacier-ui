@@ -207,7 +207,9 @@ impl AbortHandle {
 
     /// Cancela: todo `fetch` que usa este controle termina como cancelado.
     pub fn abort(&self) {
-        self.0.abortado.store(true, std::sync::atomic::Ordering::SeqCst);
+        self.0
+            .abortado
+            .store(true, std::sync::atomic::Ordering::SeqCst);
         if let Ok(mut w) = self.0.wakers.lock() {
             for waker in w.drain(..) {
                 waker.wake();

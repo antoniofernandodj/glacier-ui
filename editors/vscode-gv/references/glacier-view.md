@@ -123,7 +123,7 @@ Tipos: `string`, `number`, `bool`, `list`, `object`, `action`, `component`. Lite
 
 ### Botão ocupado automático
 
-Com `app(busy_buttons = true)`, um `button` fica desabilitado enquanto o handler do próprio `on_click` está suspenso (num `fetch`, num `dialog.confirm`…). Dois botões com o mesmo handler ficam ocupados juntos. O estado é a chave `__busy.<handler>`; `busy = false` desliga num nó e `busy = @x` troca a condição.
+Com `app(busy_buttons = true)`, um `button` fica desabilitado enquanto o handler do próprio `on_click` está suspenso (num `fetch`, num `dialog.confirm`…); o `button(type = submit)` de um `form` é ocupado pelo `on_submit`. Dois botões com o mesmo handler ficam ocupados juntos, e um segundo clique na ação em curso é descartado. O estado é a chave bool `__busy.<handler>`; `busy = false` desliga num nó e `busy = @x` troca a condição. `app(busy_release = toast)` libera no primeiro `toast` da ação, e `busy.release()` no Luau libera na hora.
 
 ### Formas depreciadas
 
@@ -939,7 +939,7 @@ Condição por [expressão](#expressões). Forma curta: `if = expr` em qualquer 
 Agrupa nós sem desenhar caixa: o uso que resta é `template(slot = nome) { … }`, para mandar vários nós a um slot nomeado. Como condição ou laço (`template(if = …)`, `template(:for_each = …)`) está depreciado — use o `if`/`each` de bloco.
 
 ### `slot`
-O buraco que o conteúdo escrito **entre as tags** de um componente preenche: `groupbox("…")` renderiza esse `…` onde o template do `groupbox` escreveu `slot`.
+O buraco que o conteúdo escrito **entre as tags** de um componente preenche: `groupbox("…")` renderiza esse `…` onde o template do `groupbox` escreveu `slot`. Dentro de um componente que usa outro, `Interno { slot() }` **repassa** o conteúdo recebido, e `slot(name = x, slot = y)` repassa o `x` para o `y` do de dentro (0.170). Conteúdo etiquetado para um slot que o componente não declara é avisado.
 
 ```gv
 // no template do componente
@@ -1001,11 +1001,13 @@ Raiz que declara o título (e, num arquivo avulso, os metadados da **janela**) e
 ### `component`
 A mesma casca do `screen` para um `.gv` que é pedaço de tela (importado por outro template), não janela. Agrupa declarações igual e **não leva atributo nenhum** — `title`/`size` ali seriam promessa sem efeito, e viram erro de parse com a explicação.
 
+`state { aberto = false, toques = 0 }` declara o estado **de cada instância** do componente (0.170): `@aberto` lê o da instância, `::checked = @aberto` grava nele e o `ctx.aberto` do script do componente é o dela. Num `each … (key = id)` a identidade é o item. `@app.x` lê o global.
+
 ### `resources`
 Dentro do cabeçalho, agrupa o que a tela precisa e não aparece: `style`, `script`, `link`, `import` e `component(name = "…")`. O que estiver fora dele (ainda dentro do cabeçalho) é o layout. É opcional — com uma ou duas declarações, elas podem ficar soltas dentro do cabeçalho.
 
 ### `app` — a raiz de um app com telas
-É a **raiz do arquivo** (a única tag no topo) e descreve o aplicativo; as telas são filhas dele. Atributos: `id` (obrigatório), `single_instance`, `remember_geometry`, `antialiasing` (booleanos), `toast_period` e `reload_period` (ms), `font` (a família padrão), `mono_font` (a família do `font: mono` do `.gss`), `busy_buttons` (o [botão ocupado automático](#botão-ocupado-automático)), `gss_strict` (propriedade desconhecida no `.gss` vira erro), `gss_color` (`legacy`, o padrão, ou `css`: `color` é sempre a cor do conteúdo), `application_id` (Linux) e os da **janela principal** — `size`, `min_size`, `max_size`, `fixed_size`, `resizable`, `decorations`, `icon`. O `id` dá nome ao diretório de dados (`$XDG_DATA_HOME/<id>`, `%APPDATA%\<id>`, `~/Library/Application Support/<id>`), onde a geometria lembrada e o `storage` gravam e que o markup lê como `{__data_dir}`, e é a chave da instância única. Por isso só aceita letras, dígitos, `-`, `_` e `.`. Filhos: um `resources` (declarações **globais**: `link` de tema/`.gss`/dados, `component(name)`, `import`, `dialog`, `font(src, family)` — uma fonte embutida — e a `tray`) e as `screen`. `app` e `tray` **só existem na raiz**: dentro do `resources` de uma tela são erro de parse. É lido antes do boot, e o builder Rust (`.single_instance(…)`, `.storage_dir(…)`) vence o markup onde é usado.
+É a **raiz do arquivo** (a única tag no topo) e descreve o aplicativo; as telas são filhas dele. Atributos: `id` (obrigatório), `single_instance`, `remember_geometry`, `antialiasing` (booleanos), `toast_period` e `reload_period` (ms), `font` (a família padrão), `mono_font` (a família do `font: mono` do `.gss`), `busy_buttons` (o [botão ocupado automático](#botão-ocupado-automático)) e `busy_release = toast`, `truthy = typed` (a regra de verdade dos tipos), `imports = local` (o `as` de um import vale só no arquivo que importou; global só com `link(…, global = true)` no `resources` do app), `gss_strict` (propriedade desconhecida no `.gss` vira erro), `gss_color` (`legacy`, o padrão, ou `css`: `color` é sempre a cor do conteúdo), `application_id` (Linux) e os da **janela principal** — `size`, `min_size`, `max_size`, `fixed_size`, `resizable`, `decorations`, `icon`. O `id` dá nome ao diretório de dados (`$XDG_DATA_HOME/<id>`, `%APPDATA%\<id>`, `~/Library/Application Support/<id>`), onde a geometria lembrada e o `storage` gravam e que o markup lê como `{__data_dir}`, e é a chave da instância única. Por isso só aceita letras, dígitos, `-`, `_` e `.`. Filhos: um `resources` (declarações **globais**: `link` de tema/`.gss`/dados, `component(name)`, `import`, `dialog`, `font(src, family)` — uma fonte embutida — e a `tray`) e as `screen`. `app` e `tray` **só existem na raiz**: dentro do `resources` de uma tela são erro de parse. É lido antes do boot, e o builder Rust (`.single_instance(…)`, `.storage_dir(…)`) vence o markup onde é usado.
 
 Cada `screen(name = "…")` filha leva `name` (o de `navigate_to`/`open_window`), `initial` (no máximo uma; sem nenhuma vale a primeira), `title` e `src`. Inline (corpo escrito ali), por arquivo (`src="views/ajustes.gv"`, raiz `screen`/`component` de sempre) ou **sem corpo e sem `src`** — servida por um `impl Component` que o `.main` do `main.rs` registra com esse nome. `size`/`icon`/… numa `screen` sob o `app` são erro: a janela é do app, e o tamanho de uma filha vai em `open_window("tela", { size = "420 300" })`. Os nomes de componente são do app inteiro (repetir um é erro).
 

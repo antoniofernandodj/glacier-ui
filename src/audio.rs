@@ -61,7 +61,11 @@ pub struct Opcoes {
 
 impl Default for Opcoes {
     fn default() -> Self {
-        Opcoes { autoplay: false, repetir: false, volume: 1.0 }
+        Opcoes {
+            autoplay: false,
+            repetir: false,
+            volume: 1.0,
+        }
     }
 }
 
@@ -90,7 +94,11 @@ pub fn acao_do_evento(ev: &Evento) -> Option<String> {
 pub fn formata_tempo(segundos: f64) -> String {
     let s = segundos.max(0.0).round() as u64;
     let (h, m, s) = (s / 3600, (s / 60) % 60, s % 60);
-    if h > 0 { format!("{h}:{m:02}:{s:02}") } else { format!("{m}:{s:02}") }
+    if h > 0 {
+        format!("{h}:{m:02}:{s:02}")
+    } else {
+        format!("{m}:{s:02}")
+    }
 }
 
 #[cfg(feature = "audio")]
@@ -103,7 +111,11 @@ mod real {
     use std::time::Duration;
 
     enum Cmd {
-        Registra { nome: String, src: String, opts: Opcoes },
+        Registra {
+            nome: String,
+            src: String,
+            opts: Opcoes,
+        },
         Play(String),
         Pause(String),
         Toggle(String),
@@ -143,7 +155,10 @@ mod real {
     static ULTIMO_CMD: std::sync::atomic::AtomicU64 = std::sync::atomic::AtomicU64::new(0);
     fn agora_ms() -> u64 {
         static T0: OnceLock<std::time::Instant> = OnceLock::new();
-        T0.get_or_init(std::time::Instant::now).elapsed().as_millis() as u64 + 1
+        T0.get_or_init(std::time::Instant::now)
+            .elapsed()
+            .as_millis() as u64
+            + 1
     }
 
     /// Manda um comando, subindo a thread na primeira vez.
@@ -201,10 +216,8 @@ mod real {
             match rx.recv_timeout(Duration::from_millis(50)) {
                 Ok(cmd) => {
                     // O dispositivo é aberto sob demanda, uma vez.
-                    let precisa_saida = matches!(
-                        cmd,
-                        Cmd::Registra { .. } | Cmd::Play(_) | Cmd::Toggle(_)
-                    );
+                    let precisa_saida =
+                        matches!(cmd, Cmd::Registra { .. } | Cmd::Play(_) | Cmd::Toggle(_));
                     if precisa_saida && saida.is_none() {
                         saida = Some(
                             DeviceSinkBuilder::open_default_sink()
@@ -244,10 +257,20 @@ mod real {
                                     if tocando {
                                         player.play();
                                     }
-                                    e.retratos.lock().unwrap_or_else(|x| x.into_inner()).remove(&nome);
+                                    e.retratos
+                                        .lock()
+                                        .unwrap_or_else(|x| x.into_inner())
+                                        .remove(&nome);
                                     slots.insert(
                                         nome,
-                                        Slot { src, player, opts, duracao: dur, terminou: false, tocando },
+                                        Slot {
+                                            src,
+                                            player,
+                                            opts,
+                                            duracao: dur,
+                                            terminou: false,
+                                            tocando,
+                                        },
                                     );
                                 }
                                 Err(m) => falha(&nome, m),
@@ -280,17 +303,17 @@ mod real {
                             if let Some(s) = slots.get_mut(&n) {
                                 let alvo = Duration::from_secs_f64(secs.max(0.0));
                                 // Voltar de um fim: recarrega, porque a fila esvaziou.
-                                if s.terminou || s.player.empty() {
-                                    if let (Ok((dec, _)), Some(Ok(sink))) = (abre(&s.src), &saida) {
-                                        s.player.stop();
-                                        s.player = Player::connect_new(sink.mixer());
-                                        s.player.set_volume(s.opts.volume);
-                                        s.player.append(dec);
-                                        if !s.tocando {
-                                            s.player.pause();
-                                        }
-                                        s.terminou = false;
+                                if (s.terminou || s.player.empty())
+                                    && let (Ok((dec, _)), Some(Ok(sink))) = (abre(&s.src), &saida)
+                                {
+                                    s.player.stop();
+                                    s.player = Player::connect_new(sink.mixer());
+                                    s.player.set_volume(s.opts.volume);
+                                    s.player.append(dec);
+                                    if !s.tocando {
+                                        s.player.pause();
                                     }
+                                    s.terminou = false;
                                 }
                                 if let Err(err) = s.player.try_seek(alvo) {
                                     eprintln!("[glacier audio] seek em `{n}`: {err}");
@@ -324,12 +347,12 @@ mod real {
                         }
                     }
                     for nome in reiniciar {
-                        if let (Some(s), Some(Ok(sink))) = (slots.get_mut(&nome), &saida) {
-                            if let Ok((dec, _)) = abre(&s.src) {
-                                s.player = Player::connect_new(sink.mixer());
-                                s.player.set_volume(s.opts.volume);
-                                s.player.append(dec);
-                            }
+                        if let (Some(s), Some(Ok(sink))) = (slots.get_mut(&nome), &saida)
+                            && let Ok((dec, _)) = abre(&s.src)
+                        {
+                            s.player = Player::connect_new(sink.mixer());
+                            s.player.set_volume(s.opts.volume);
+                            s.player.append(dec);
                         }
                     }
                     publica(&slots);
@@ -369,11 +392,18 @@ mod real {
             .entry(nome.to_string())
             .or_default()
             .erro = Some(msg.clone());
-        e.eventos.lock().unwrap_or_else(|x| x.into_inner()).push(Evento::Erro(nome.to_string(), msg));
+        e.eventos
+            .lock()
+            .unwrap_or_else(|x| x.into_inner())
+            .push(Evento::Erro(nome.to_string(), msg));
     }
 
     pub fn registra(nome: &str, src: &str, opts: Opcoes) {
-        envia(Cmd::Registra { nome: nome.into(), src: src.into(), opts });
+        envia(Cmd::Registra {
+            nome: nome.into(),
+            src: src.into(),
+            opts,
+        });
     }
     pub fn play(n: &str) {
         envia(Cmd::Play(n.into()));
@@ -394,15 +424,25 @@ mod real {
         envia(Cmd::Volume(n.into(), v));
     }
     pub fn status(n: &str) -> Status {
-        estado().retratos.lock().unwrap_or_else(|x| x.into_inner()).get(n).cloned().unwrap_or_default()
+        estado()
+            .retratos
+            .lock()
+            .unwrap_or_else(|x| x.into_inner())
+            .get(n)
+            .cloned()
+            .unwrap_or_default()
     }
     pub fn ativo() -> bool {
-        let recente = agora_ms()
-            .saturating_sub(ULTIMO_CMD.load(std::sync::atomic::Ordering::Relaxed))
-            < 600
-            && ULTIMO_CMD.load(std::sync::atomic::Ordering::Relaxed) != 0;
+        let recente =
+            agora_ms().saturating_sub(ULTIMO_CMD.load(std::sync::atomic::Ordering::Relaxed)) < 600
+                && ULTIMO_CMD.load(std::sync::atomic::Ordering::Relaxed) != 0;
         recente
-            || estado().retratos.lock().unwrap_or_else(|x| x.into_inner()).values().any(|s| s.tocando)
+            || estado()
+                .retratos
+                .lock()
+                .unwrap_or_else(|x| x.into_inner())
+                .values()
+                .any(|s| s.tocando)
     }
     pub fn drena_eventos() -> Vec<Evento> {
         std::mem::take(&mut *estado().eventos.lock().unwrap_or_else(|x| x.into_inner()))
@@ -416,7 +456,9 @@ mod real {
 mod real {
     use super::*;
     pub fn registra(nome: &str, _src: &str, _opts: Opcoes) {
-        eprintln!("[glacier audio] `{nome}`: este build não tem a feature `audio` (cargo add glacier-ui --features audio)");
+        eprintln!(
+            "[glacier audio] `{nome}`: este build não tem a feature `audio` (cargo add glacier-ui --features audio)"
+        );
     }
     pub fn play(_: &str) {}
     pub fn pause(_: &str) {}
@@ -425,7 +467,10 @@ mod real {
     pub fn seek(_: &str, _: f64) {}
     pub fn set_volume(_: &str, _: f32) {}
     pub fn status(_: &str) -> Status {
-        Status { erro: Some("feature `audio` desligada".into()), ..Default::default() }
+        Status {
+            erro: Some("feature `audio` desligada".into()),
+            ..Default::default()
+        }
     }
     pub fn ativo() -> bool {
         false
@@ -438,17 +483,24 @@ mod real {
     }
 }
 
-pub use real::{ativo, compilado, drena_eventos, pause, play, registra, seek, set_volume, status, stop, toggle};
+pub use real::{
+    ativo, compilado, drena_eventos, pause, play, registra, seek, set_volume, status, stop, toggle,
+};
 
 /// Registra também as ações de evento do nó (ver [`Acoes`]).
 pub fn registra_acoes(nome: &str, a: Acoes) {
-    acoes().lock().unwrap_or_else(|e| e.into_inner()).insert(nome.to_string(), a);
+    acoes()
+        .lock()
+        .unwrap_or_else(|e| e.into_inner())
+        .insert(nome.to_string(), a);
 }
 
 /// Aplica uma ação embutida `audio:<verbo>:<nome>` (com `valor` para `seek`/`volume`).
 /// `true` se a ação era de áudio.
 pub fn aplica_acao(acao: &str, valor: Option<&str>) -> bool {
-    let Some(resto) = acao.strip_prefix("audio:") else { return false };
+    let Some(resto) = acao.strip_prefix("audio:") else {
+        return false;
+    };
     let (verbo, nome) = resto.split_once(':').unwrap_or((resto, ""));
     let num = valor.and_then(|v| v.trim().parse::<f64>().ok());
     match verbo {

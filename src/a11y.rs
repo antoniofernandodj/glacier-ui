@@ -36,7 +36,12 @@ fn le_cor(s: &str) -> Option<(u8, u8, u8, u8)> {
             let a = it.next().map(dobra).unwrap_or(Some(255))?;
             Some((r, g, b, a))
         }
-        6 | 8 => Some((par(&h[0..2])?, par(&h[2..4])?, par(&h[4..6])?, if h.len() == 8 { par(&h[6..8])? } else { 255 })),
+        6 | 8 => Some((
+            par(&h[0..2])?,
+            par(&h[2..4])?,
+            par(&h[4..6])?,
+            if h.len() == 8 { par(&h[6..8])? } else { 255 },
+        )),
         _ => None,
     }
 }
@@ -45,7 +50,11 @@ fn le_cor(s: &str) -> Option<(u8, u8, u8, u8)> {
 fn luminancia((r, g, b, _): (u8, u8, u8, u8)) -> f64 {
     let lin = |c: u8| {
         let c = c as f64 / 255.0;
-        if c <= 0.03928 { c / 12.92 } else { ((c + 0.055) / 1.055).powf(2.4) }
+        if c <= 0.03928 {
+            c / 12.92
+        } else {
+            ((c + 0.055) / 1.055).powf(2.4)
+        }
     };
     0.2126 * lin(r) + 0.7152 * lin(g) + 0.0722 * lin(b)
 }
@@ -95,11 +104,49 @@ pub fn aviso_de_contraste(
 /// Os valores aceitos em `role="…"` (ARIA, em minúsculas). Fora desta lista o atributo é
 /// ignorado com aviso.
 pub const PAPEIS: &[&str] = &[
-    "button", "link", "checkbox", "radio", "switch", "textbox", "searchbox", "slider", "progressbar",
-    "img", "heading", "list", "listitem", "table", "row", "cell", "columnheader", "tab", "tablist",
-    "tabpanel", "menu", "menubar", "menuitem", "dialog", "alert", "status", "group", "region",
-    "navigation", "main", "separator", "article", "document", "form", "combobox", "spinbutton",
-    "tree", "treeitem", "tooltip", "toolbar", "paragraph", "blockquote", "none",
+    "button",
+    "link",
+    "checkbox",
+    "radio",
+    "switch",
+    "textbox",
+    "searchbox",
+    "slider",
+    "progressbar",
+    "img",
+    "heading",
+    "list",
+    "listitem",
+    "table",
+    "row",
+    "cell",
+    "columnheader",
+    "tab",
+    "tablist",
+    "tabpanel",
+    "menu",
+    "menubar",
+    "menuitem",
+    "dialog",
+    "alert",
+    "status",
+    "group",
+    "region",
+    "navigation",
+    "main",
+    "separator",
+    "article",
+    "document",
+    "form",
+    "combobox",
+    "spinbutton",
+    "tree",
+    "treeitem",
+    "tooltip",
+    "toolbar",
+    "paragraph",
+    "blockquote",
+    "none",
 ];
 
 /// O que o leitor de tela diz de um nó, independente do `accesskit` (testável sem a feature).
@@ -119,7 +166,10 @@ pub struct Descricao {
 /// checkbox).
 pub fn descreve(no: &UiNode, ler: &dyn Fn(&str) -> Option<String>) -> Descricao {
     use crate::parser::NodeType as N;
-    let mut d = Descricao { oculto: no.aria_hidden(), ..Default::default() };
+    let mut d = Descricao {
+        oculto: no.aria_hidden(),
+        ..Default::default()
+    };
     let verdadeiro = |k: &str| ler(k).is_some_and(|v| crate::widget::is_truthy(&v));
     match &no.kind {
         N::Text { content, .. } => d.nome = Some(content.clone()),
@@ -131,7 +181,12 @@ pub fn descreve(no: &UiNode, ler: &dyn Fn(&str) -> Option<String>) -> Descricao 
             d.papel = Some("button");
             d.nome = Some(text.clone());
         }
-        N::TextInput { placeholder, value_var, secure, .. } => {
+        N::TextInput {
+            placeholder,
+            value_var,
+            secure,
+            ..
+        } => {
             d.papel = Some("textbox");
             d.nome = Some(placeholder.clone()).filter(|p| !p.is_empty());
             if !*secure {
@@ -142,17 +197,26 @@ pub fn descreve(no: &UiNode, ler: &dyn Fn(&str) -> Option<String>) -> Descricao 
             d.papel = Some("textbox");
             d.valor = ler(value_var);
         }
-        N::Checkbox { label, checked_var, .. } => {
+        N::Checkbox {
+            label, checked_var, ..
+        } => {
             d.papel = Some("checkbox");
             d.nome = Some(label.clone());
             d.marcado = Some(verdadeiro(checked_var));
         }
-        N::Toggle { label, checked_var, .. } => {
+        N::Toggle {
+            label, checked_var, ..
+        } => {
             d.papel = Some("switch");
             d.nome = Some(label.clone());
             d.marcado = Some(verdadeiro(checked_var));
         }
-        N::Radio { label, value, group_var, .. } => {
+        N::Radio {
+            label,
+            value,
+            group_var,
+            ..
+        } => {
             d.papel = Some("radio");
             d.nome = Some(label.clone());
             d.marcado = Some(ler(group_var).is_some_and(|g| &g == value));
@@ -165,7 +229,11 @@ pub fn descreve(no: &UiNode, ler: &dyn Fn(&str) -> Option<String>) -> Descricao 
             d.papel = Some("progressbar");
             d.valor = ler(value_var);
         }
-        N::Select { value_var, placeholder, .. } => {
+        N::Select {
+            value_var,
+            placeholder,
+            ..
+        } => {
             d.papel = Some("combobox");
             d.nome = Some(placeholder.clone()).filter(|p| !p.is_empty());
             d.valor = ler(value_var);
@@ -186,7 +254,7 @@ pub fn descreve(no: &UiNode, ler: &dyn Fn(&str) -> Option<String>) -> Descricao 
         }
         N::TableView { .. } => d.papel = Some("table"),
         N::TreeView { .. } => d.papel = Some("tree"),
-        N::Menu { .. } | N::MenuBar { .. } => d.papel = Some("menu"),
+        N::Menu { .. } | N::MenuBar => d.papel = Some("menu"),
         N::MenuItem { .. } => d.papel = Some("menuitem"),
         N::Scrollable { .. } => d.papel = Some("region"),
         N::Spinner { .. } => {
@@ -355,9 +423,9 @@ pub mod arvore {
             if matches!(role, Role::Button | Role::Link | Role::MenuItem) {
                 n.add_action(Action::Click);
                 let acao = match &no.kind {
-                    crate::parser::NodeType::Button { on_click: Some(a), .. } if !a.is_empty() => {
-                        Some(a.clone())
-                    }
+                    crate::parser::NodeType::Button {
+                        on_click: Some(a), ..
+                    } if !a.is_empty() => Some(a.clone()),
                     _ => no.on_press().map(str::to_string),
                 };
                 if let Some(a) = acao {
@@ -371,11 +439,16 @@ pub mod arvore {
 
         fn bloco(&mut self, b: &crate::prose::Bloco, caminho: &[usize]) -> Option<NodeId> {
             use crate::prose::Bloco;
-            let texto = |spans: &[crate::parser::TextSpan]| spans.iter().map(|s| s.content.as_str()).collect::<String>();
+            let texto = |spans: &[crate::parser::TextSpan]| {
+                spans.iter().map(|s| s.content.as_str()).collect::<String>()
+            };
             let (role, nome, nivel) = match b {
                 Bloco::Paragrafo(s) => (Role::Paragraph, texto(s), None),
                 Bloco::Titulo { nivel, spans } => (Role::Heading, texto(spans), Some(*nivel)),
-                Bloco::Citacao { paragrafos, autoria } => {
+                Bloco::Citacao {
+                    paragrafos,
+                    autoria,
+                } => {
                     let mut t: Vec<String> = paragrafos.iter().map(|p| texto(p)).collect();
                     if !autoria.is_empty() {
                         t.push(format!("— {}", texto(autoria)));
@@ -418,7 +491,12 @@ pub mod arvore {
         titulo: &str,
         ler: &dyn Fn(&str) -> Option<String>,
     ) -> (TreeUpdate, HashMap<NodeId, String>) {
-        let mut c = Construtor { nos: Vec::new(), acoes: HashMap::new(), usados: Default::default(), ler };
+        let mut c = Construtor {
+            nos: Vec::new(),
+            acoes: HashMap::new(),
+            usados: Default::default(),
+            ler,
+        };
         c.usados.insert(RAIZ.0);
         let filhos = c.no(raiz, &mut vec![0]);
         let mut janela = Node::new(Role::Window);
@@ -452,7 +530,11 @@ pub mod arvore {
             if r.action != Action::Click {
                 return;
             }
-            let a = self.0.lock().ok().and_then(|m| m.get(&r.target_node).cloned());
+            let a = self
+                .0
+                .lock()
+                .ok()
+                .and_then(|m| m.get(&r.target_node).cloned());
             if let Some(a) = a {
                 crate::external::sender().click(a);
             }
@@ -485,7 +567,11 @@ pub mod arvore {
                 Desativacao,
             );
             adaptador.update_window_focus_state(true);
-            Some(Ponte { adaptador: Mutex::new(adaptador), ultima, acoes })
+            Some(Ponte {
+                adaptador: Mutex::new(adaptador),
+                ultima,
+                acoes,
+            })
         })
     }
 
@@ -496,7 +582,10 @@ pub mod arvore {
         let (tree, acoes) = constroi(raiz, titulo, ler);
         *p.acoes.lock().unwrap_or_else(|e| e.into_inner()) = acoes;
         *p.ultima.lock().unwrap_or_else(|e| e.into_inner()) = Some(tree.clone());
-        p.adaptador.lock().unwrap_or_else(|e| e.into_inner()).update_if_active(|| tree);
+        p.adaptador
+            .lock()
+            .unwrap_or_else(|e| e.into_inner())
+            .update_if_active(|| tree);
     }
 }
 

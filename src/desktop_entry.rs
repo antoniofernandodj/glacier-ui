@@ -61,7 +61,10 @@ fn install(entry: &DesktopEntry, assets: &dyn AssetSource) -> Result<(), String>
         .read_to_string(&format!("{base}{id}.desktop"))
         .map_err(|e| format!("{base}{id}.desktop: {e}"))?;
     let apps = data.join("applications");
-    write(&apps.join(format!("{id}.desktop")), exec_com(&desktop, exe).as_bytes())?;
+    write(
+        &apps.join(format!("{id}.desktop")),
+        exec_com(&desktop, exe).as_bytes(),
+    )?;
 
     let hicolor = data.join("icons/hicolor");
     for size in SIZES {
@@ -74,8 +77,14 @@ fn install(entry: &DesktopEntry, assets: &dyn AssetSource) -> Result<(), String>
     }
 
     // Best-effort: sem essas ferramentas o menu só atualiza no próximo login.
-    let _ = Command::new("update-desktop-database").arg("-q").arg(&apps).status();
-    let _ = Command::new("gtk-update-icon-cache").arg("-qtf").arg(&hicolor).status();
+    let _ = Command::new("update-desktop-database")
+        .arg("-q")
+        .arg(&apps)
+        .status();
+    let _ = Command::new("gtk-update-icon-cache")
+        .arg("-qtf")
+        .arg(&hicolor)
+        .status();
 
     println!("Instalado em {} (Exec={exe})", data.display());
     Ok(())

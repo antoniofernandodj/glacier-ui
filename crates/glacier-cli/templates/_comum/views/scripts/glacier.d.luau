@@ -255,6 +255,9 @@ declare function sse(url: string, opts: StreamOptions?): StreamHandle
 declare function websocket(url: string, opts: StreamOptions?): StreamHandle
 
 declare function toast(opts: any): ()
+-- O botão ocupado (`app(busy_buttons = true)`): solta o botão desta ação antes de o
+-- handler terminar — a resposta chegou, o resto é releitura.
+declare busy: { release: () -> () }
 declare function notify(opts: any): ()
 declare function copy(text: any): ()
 declare function confirm(opts: any): boolean

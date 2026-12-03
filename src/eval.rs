@@ -185,12 +185,7 @@ pub fn normalize_bare_directives(xml: &str) -> String {
                     //
                     // `component` é o marcador de
                     // `prop(component, name = vazio)` (ver `PropDecl`).
-                    const BARE_WORDS: &[&str] = &[
-                        "not_empty",
-                        "component",
-                        "empty",
-                        "else",
-                    ];
+                    const BARE_WORDS: &[&str] = &["not_empty", "component", "empty", "else"];
 
                     let mut matched_len = None;
                     let mut replaced_with = None;
@@ -735,7 +730,8 @@ impl<'a> EvalCtx<'a> {
                 return (Some(std::borrow::Cow::Owned(v)), d);
             }
             if let Some((v, d)) = crate::ctx_path::resolver(key, |k| {
-                self.exata(k).map(|(v, d)| (std::borrow::Cow::Borrowed(v), d))
+                self.exata(k)
+                    .map(|(v, d)| (std::borrow::Cow::Borrowed(v), d))
             }) {
                 return (Some(v), d);
             }
@@ -1301,7 +1297,9 @@ fn avisar_tipo_de_prop(componente: &str, prop: &str, tipo: &str, valor: &str) {
     static VISTOS: std::sync::Mutex<Option<std::collections::HashSet<String>>> =
         std::sync::Mutex::new(None);
     let mut g = VISTOS.lock().unwrap_or_else(|e| e.into_inner());
-    if g.get_or_insert_with(Default::default).insert(format!("{componente}\0{prop}")) {
+    if g.get_or_insert_with(Default::default)
+        .insert(format!("{componente}\0{prop}"))
+    {
         eprintln!(
             "glacier-ui: a prop '{prop}' de '{componente}' é do tipo {tipo} e recebeu '{valor}' do contexto"
         );
@@ -1338,7 +1336,8 @@ pub fn busy_buttons() -> bool {
 /// `app(busy_release = toast)`: o primeiro `toast` de uma corrotina libera o
 /// handler dela, em vez de esperar a corrotina terminar (o comportamento do
 /// `busy.luau` do rustploy — Frente 4 do `TODO.md`).
-static BUSY_RELEASE_TOAST: std::sync::atomic::AtomicBool = std::sync::atomic::AtomicBool::new(false);
+static BUSY_RELEASE_TOAST: std::sync::atomic::AtomicBool =
+    std::sync::atomic::AtomicBool::new(false);
 
 pub fn set_busy_release_toast(sim: bool) {
     BUSY_RELEASE_TOAST.store(sim, std::sync::atomic::Ordering::Relaxed);
@@ -1397,7 +1396,12 @@ fn ocupado(node: &UiNode, context: &EvalCtx) -> Option<bool> {
 /// A ação que um clique neste nó dispara, em forma de nome de handler: o
 /// `on_click` do botão comum, o `on_submit` do form para um `type = submit`.
 fn acao_do_botao(node: &UiNode, context: &EvalCtx) -> Option<String> {
-    let NodeType::Button { on_click, button_type, .. } = &node.kind else {
+    let NodeType::Button {
+        on_click,
+        button_type,
+        ..
+    } = &node.kind
+    else {
         return None;
     };
     let acao = match button_type {
@@ -1418,7 +1422,8 @@ fn anotar_acao_livre(nome: &str) {
         return;
     }
     let mut g = ACOES_LIVRES.write().unwrap_or_else(|e| e.into_inner());
-    g.get_or_insert_with(Default::default).insert(nome.to_string());
+    g.get_or_insert_with(Default::default)
+        .insert(nome.to_string());
 }
 
 /// A reentrada deste handler é permitida (`busy = false` em algum nó)?
@@ -1483,12 +1488,16 @@ impl Drop for TiposGuarda {
 fn refazer_pelo_tipo(base: &ContextMap, key: &str, texto: String) -> crate::expr::Valor {
     use crate::ctx_types::Tag;
     use crate::expr::Valor;
-    let tag = TIPOS
-        .with(|t| t.borrow().as_ref().and_then(|m| crate::ctx_types::tag_valida(m, base, key)));
+    let tag = TIPOS.with(|t| {
+        t.borrow()
+            .as_ref()
+            .and_then(|m| crate::ctx_types::tag_valida(m, base, key))
+    });
     match tag {
         Some(Tag::Bool) => Valor::Bool(texto.trim() == "true"),
-        Some(Tag::Number) => crate::ctx_types::texto_para_numero(&texto)
-            .map_or(Valor::Texto(texto), Valor::Num),
+        Some(Tag::Number) => {
+            crate::ctx_types::texto_para_numero(&texto).map_or(Valor::Texto(texto), Valor::Num)
+        }
         Some(Tag::Json) => match serde_json::from_str::<serde_json::Value>(texto.trim()) {
             Ok(serde_json::Value::Array(a)) => {
                 Valor::Lista(a.into_iter().map(crate::expr::de_json).collect())
@@ -1791,8 +1800,17 @@ fn expand_children(
                     // Variáveis do item numa CAMADA sobre o contexto, sem
                     // clonar a base (ver `EvalCtx`).
                     let (layer, this_key) = item_layer(item, var, reorder_key.as_deref(), context);
-                    let item_ctx =
-                        context.with(&layer, styles.salt(mix(mix(child.node_id, index as u64), if styles.has_structural { arr.len() as u64 } else { 0 })));
+                    let item_ctx = context.with(
+                        &layer,
+                        styles.salt(mix(
+                            mix(child.node_id, index as u64),
+                            if styles.has_structural {
+                                arr.len() as u64
+                            } else {
+                                0
+                            },
+                        )),
+                    );
 
                     if cacheable && reuse(&item_ctx, cache, out) {
                         continue;
@@ -1928,7 +1946,7 @@ fn expand_children(
                 clone.set_if_not_equals(None);
                 clone.set_if_one_of(None);
                 clone.set_if_contains(None);
-                    clone.set_if_matches(None);
+                clone.set_if_matches(None);
                 clone.if_empty = false;
                 clone.if_not_empty = false;
                 out.push(eval_owned(
@@ -1996,7 +2014,11 @@ fn expand_children(
                             &layer,
                             styles.salt(mix(
                                 mix(child.node_id, index as u64),
-                                if styles.has_structural { arr.len() as u64 } else { 0 },
+                                if styles.has_structural {
+                                    arr.len() as u64
+                                } else {
+                                    0
+                                },
                             )),
                         );
 
@@ -2395,8 +2417,14 @@ fn interpola_bloco(
     let sp = |s: &[crate::parser::TextSpan]| interpola_spans(s, context, owner);
     match b {
         Bloco::Paragrafo(s) => Bloco::Paragrafo(sp(s)),
-        Bloco::Titulo { nivel, spans } => Bloco::Titulo { nivel: *nivel, spans: sp(spans) },
-        Bloco::Citacao { paragrafos, autoria } => Bloco::Citacao {
+        Bloco::Titulo { nivel, spans } => Bloco::Titulo {
+            nivel: *nivel,
+            spans: sp(spans),
+        },
+        Bloco::Citacao {
+            paragrafos,
+            autoria,
+        } => Bloco::Citacao {
             paragrafos: paragrafos.iter().map(|p| sp(p)).collect(),
             autoria: sp(autoria),
         },
@@ -2520,6 +2548,29 @@ fn nomes_de_slot(n: &UiNode, out: &mut Vec<String>, dinamico: &mut bool) {
     }
 }
 
+/// O aviso de conteúdo etiquetado para um slot que o componente não declara —
+/// uma vez por componente/slot.
+fn avisa_slot_desconhecido(componente: &str, slot: &str, declarados: &[String]) {
+    use std::sync::{Mutex, OnceLock};
+    static VISTOS: OnceLock<Mutex<std::collections::HashSet<String>>> = OnceLock::new();
+    let novo = VISTOS
+        .get_or_init(Default::default)
+        .lock()
+        .map(|mut v| v.insert(format!("{componente}#{slot}")))
+        .unwrap_or(false);
+    if novo {
+        let lista = if declarados.is_empty() {
+            "nenhum slot nomeado".to_string()
+        } else {
+            declarados.join(", ")
+        };
+        eprintln!(
+            "glacier-ui: '{componente}' não tem o slot '{slot}' — o conteúdo etiquetado \
+             `slot = {slot}` não é desenhado. O template declara: {lista}"
+        );
+    }
+}
+
 /// O aviso de um campo do `spread` que não é prop do componente — uma vez por
 /// par componente/campo, para uma lista de mil itens não repetir mil vezes.
 fn avisa_campo_de_spread(componente: &str, campo: &str) {
@@ -2581,7 +2632,11 @@ fn eval_owned(
     // (ver [`StyleContext::pending_root`]). Retirada AQUI, antes de qualquer
     // ramo, para não vazar para o próximo nó avaliado se este não a usar.
     let pendente = styles.pending_root.borrow_mut().take();
-    let posicao = if styles.has_structural { styles.posicao.take() } else { None };
+    let posicao = if styles.has_structural {
+        styles.posicao.take()
+    } else {
+        None
+    };
     if let NodeType::Slot { name } = &node.kind {
         // **Nome dinâmico** (habilitador A da Onda 5): o nome interpola antes da
         // busca, no contexto do componente — que é onde as props dele vivem.
@@ -2753,8 +2808,12 @@ fn eval_owned(
         let uso_el = styles.has_complex_rules.then(|| {
             let mut el = pendente.unwrap_or_default();
             el.absorb(
-                Element::new(Some(crate::nome_visivel(name)), &uso_class, uso_id.as_deref())
-                    .com_posicao(posicao),
+                Element::new(
+                    Some(crate::nome_visivel(name)),
+                    &uso_class,
+                    uso_id.as_deref(),
+                )
+                .com_posicao(posicao),
             );
             el
         });
@@ -2779,10 +2838,13 @@ fn eval_owned(
                     None => baldes.push((destino, vec![filho])),
                 }
             }
-            // Um balde nomeado que o template não declara: o conteúdo não iria a
-            // lugar nenhum (Frente 3 do `TODO.md`). Só com os nomes do template
+            // Um balde nomeado que o template não declara: o conteúdo não vai a
+            // lugar nenhum (Frente 3 do `TODO.md`) — avisado uma vez. Só com os nomes do template
             // todos fixos — um `slot(name = @aba)` pode casar com qualquer um.
-            if baldes.iter().any(|(d, _)| d.as_deref().is_some_and(|n| !n.is_empty())) {
+            if baldes
+                .iter()
+                .any(|(d, _)| d.as_deref().is_some_and(|n| !n.is_empty()))
+            {
                 let mut declarados = Vec::new();
                 let mut dinamico = false;
                 nomes_de_slot(template_ast, &mut declarados, &mut dinamico);
@@ -2791,11 +2853,9 @@ fn eval_owned(
                         if let Some(n) = destino.as_deref().filter(|n| !n.is_empty())
                             && !declarados.iter().any(|d| d == n)
                         {
-                            return Err(crate::error::GlacierError::UnknownSlot {
-                                component: name.clone(),
-                                slot: n.to_string(),
-                                declarados,
-                            });
+                            // Aviso, não erro: um app que hoje perde esse conteúdo
+                            // calado continua desenhando — agora sabendo por quê.
+                            avisa_slot_desconhecido(name, n, &declarados);
                         }
                     }
                 }
@@ -2949,7 +3009,11 @@ fn eval_owned(
                     let chave = format!("{}{inst}.{}", crate::gv::PREFIXO_ESTADO, decl.name);
                     let valor = match context.get(&chave) {
                         Some(v) => v.into_owned(),
-                        None => decl.default.as_deref().map(|d| process_tpl(d, context)).unwrap_or_default(),
+                        None => decl
+                            .default
+                            .as_deref()
+                            .map(|d| process_tpl(d, context))
+                            .unwrap_or_default(),
                     };
                     for b in chave.bytes().chain(valor.bytes()) {
                         assinatura_estado ^= b as u64;
@@ -3306,7 +3370,10 @@ fn eval_owned(
     let css_proprio = cor_css()
         && matches!(
             node.kind,
-            NodeType::Button { .. } | NodeType::Select { .. } | NodeType::ComboEdit { .. } | NodeType::Menu { .. }
+            NodeType::Button { .. }
+                | NodeType::Select { .. }
+                | NodeType::ComboEdit { .. }
+                | NodeType::Menu { .. }
         );
     let (style, state_styles) = if css_proprio {
         let mut base = style;
@@ -3315,7 +3382,13 @@ fn eval_owned(
         base.color = fundo;
         base.text_color = rotulo;
         let mut st = state_styles;
-        for r in [&mut st.hover, &mut st.focus, &mut st.active, &mut st.disabled, &mut st.invalid] {
+        for r in [
+            &mut st.hover,
+            &mut st.focus,
+            &mut st.active,
+            &mut st.disabled,
+            &mut st.invalid,
+        ] {
             if let Some(c) = r.color.take() {
                 r.text_color.get_or_insert(c);
             }
@@ -4244,7 +4317,10 @@ fn eval_owned(
             if !src.trim().is_empty() {
                 crate::audio::registra_acoes(
                     &name,
-                    crate::audio::Acoes { ao_terminar: on_ended.clone(), ao_errar: on_error.clone() },
+                    crate::audio::Acoes {
+                        ao_terminar: on_ended.clone(),
+                        ao_errar: on_error.clone(),
+                    },
                 );
                 crate::audio::registra(
                     &name,
@@ -4704,8 +4780,8 @@ fn eval_owned(
             // ```xml
             // popover(:value = menu)
             //     <button slot="anchor" text="Antônio ▾" … />
-            //     column(class = painel) … 
-            // 
+            //     column(class = painel) …
+            //
             // ```
             slot_name: node.slot_name().map(|d| {
                 if d.contains('{') {
@@ -4913,7 +4989,11 @@ fn marca_chave_de_item(nodes: &mut [UiNode], chave: Option<&str>) {
     let Some(chave) = chave else { return };
     let varios = nodes.len() > 1;
     for (i, n) in nodes.iter_mut().enumerate() {
-        n.set_item_key(Some(if varios { format!("{chave}#{i}") } else { chave.to_string() }));
+        n.set_item_key(Some(if varios {
+            format!("{chave}#{i}")
+        } else {
+            chave.to_string()
+        }));
     }
 }
 
@@ -5127,7 +5207,10 @@ mod tests {
 
         let fora = evaluate_node(&xml, &HashMap::default(), &templates, &styles(), None).unwrap();
         let chave = fora.hover_key().expect("o cartão é rastreado").to_string();
-        assert!(fora.children[0].hover_key().is_none(), "o título não precisa");
+        assert!(
+            fora.children[0].hover_key().is_none(),
+            "o título não precisa"
+        );
         assert_eq!(cor(&fora), None);
 
         let mut ctx: ContextMap = HashMap::default();

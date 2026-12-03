@@ -8,60 +8,83 @@ incompatíveis. Toda quebra vem listada em **Quebras** com o que fazer para migr
 
 ---
 
-## glacier-ui 0.170.0 (em desenvolvimento) — as frentes do `TODO.md`
+## glacier-ui 0.170.0 · glacier-cli 0.30.0 — 2026-12-03 — as frentes do `TODO.md`
 
-Linguagem, não reforço de motor: as frentes 1, 2, 3, 4, 6, 7, 8, 10 e 11 do
-`TODO.md`, com `glacier check` e `glacier fmt --migrate` acompanhando. **Nada
-muda de comportamento por padrão** — cada troca é opt-in pelo markup, ligada pela
-migração da tela, e as formas antigas continuam valendo até a `feat!`.
+Linguagem, não reforço de motor: as frentes 1 a 11 do `TODO.md`, com `glacier check`
+e `glacier fmt --migrate` acompanhando, e o `rustploy-gui` migrado como prova.
+**Nada muda de comportamento por padrão**: cada troca é opt-in pelo markup (ou pelo
+`app(...)`), e as formas antigas continuam valendo, avisadas pelo `check`.
 
-- **Frente 1 — contexto tipado.** A expressão lê o **tipo** que o script gravou
-  (`ctx.x = true` é bool, `ctx.n = 3` é número, `ctx.l = {}` é lista): `if @ativo`,
-  `@n > 3`, `@lista is empty` e `json(@lista)` funcionam sem `== "true"` nem
-  `json.encode`. Regra de verdade nova atrás de `app(truthy = typed)`: falso é só
-  `false`, `0`, `null`, `""`, `[]`, `{}` — `"não"`, `"no"`, `"off"` viram o que
-  são (texto). `glacier check` lista todo teste cuja chave pode receber texto; o
-  `fmt --migrate` só troca `@x == "true"` → `@x` quando a chave é bool conhecida,
-  e liga a marca no `app` no mesmo passo.
-- **Frente 2 — `state { … }`** no `component`: chaves locais tipadas, com default
-  semeado no contexto no registro (escritas pelo widget e pelo script do
-  componente) e `@app.x` para dizer o global. *A separação por **instância** ainda
-  não existe: o próximo passo é o id de instância no despacho Luau.*
-- **Frente 3 — `slot` e props**: `spread` confere contra `props`, e o padrão
-  "componente emite, quem usa decide" (`prop(type = action)` + `on_click =
-  @on_abrir`) está documentado e conferido pelo `check`.
-- **Frente 4 — botão ocupado no motor**: `button(type = submit)` é ocupado pelo
-  `on_submit` do `form`; com `busy_buttons = true` um segundo disparo da mesma
-  ação é **descartado** no despacho (`busy = false` no nó libera); `busy.release()`
-  no Luau e `app(busy_release = toast)` liberam antes de a corrotina terminar;
-  `__busy.<handler>` é bool tipado — `spinner(if = @__busy.salvar)`.
-- **Frente 6 — ação é sempre chamada.** `on_click = salvar()` é a forma canônica
-  (`salvar`, `window:minimize`, `field:nome` são depreciadas e o `fmt --migrate`
-  reescreve); o `check` extrai as assinaturas `--!strict` dos `.luau` e acusa
-  handler inexistente (com o nome mais próximo), aridade errada e argumento de
-  tipo errado, com `arquivo:linha`.
-- **Frente 7 — `glacier fmt` reindenta.** Recuo de dois, comments e strings
-  `"""`/`l"""` atravessados byte a byte, idempotente, sem mudar o número de
-  linhas (a regra de ouro do `.gv`); `fmt --check` falha no CI quando algo está
-  fora do formato.
-- **Frente 10 — sinais.** `:attr = expr` é uma via, `::attr = @x` é o vínculo nos
+### Linguagem (`.gv`)
+
+- **Os sinais (Frente 10).** `:attr = expr` é uma via, `::attr = @x` é o vínculo nos
   dois sentidos (mata o trio `form_control` + `:value` + `on_change = field:x`),
-  `:class.ativa = expr` é a classe condicional, `class = [a, b]` e `size =
-  [1280, 820]` são listas, `@x ?? "padrão"` substitui `{x|padrão}`.
-- **Frente 11 — escopo.** O `check` acusa componente usado sem `link(rel =
-  import)` no arquivo, `state`/prop sombreando chave global escrita em outro lugar
-  (silenciável com `shadow = true`) e `text_color` num app `gss_color = css`.
+  `:class.ativa = expr` é a classe condicional, `class = [a, b]` e `size = [1280, 820]`
+  são listas, `@x ?? "padrão"` substitui `{x|padrão}`. A forma antiga com string
+  (`template(:for_each = "{items}")`), com nome montado (`:value = campo_@v.idx`) e o
+  vínculo com nome dinâmico (`popover(:value = @k)`) continuam o que eram.
+- **Ação é sempre chamada (Frente 6).** `on_click = salvar()`, `window.minimize()`,
+  `field("nome")`, `tray.open()`. `salvar()` sem argumento chega ao handler (Luau ou
+  `update` Rust) como `salvar`, sem argumento nenhum.
+- **`state { … }` por instância (Frente 2).** Dois componentes iguais na mesma tela, ou
+  um por item de `each`, têm cada um o seu estado: `@aberto` lê o da instância, o
+  vínculo `::checked = @aberto` grava nele, e o `ctx.aberto` do script do componente é
+  o dela — inclusive depois de um `fetch`/`confirm` no meio do handler, num
+  `after`/`every` e num stream pedidos por ele. Num `each … (key = id)` a identidade é o
+  item: reordenar a lista leva o estado junto. `@app.x` diz o global.
+- **Contexto tipado (Frente 1).** A expressão lê o tipo que o script gravou (`if @ativo`,
+  `@n > 3`, `@lista is empty` sem `== "true"` nem `json.encode`). Regra de verdade nova
+  atrás de `app(truthy = typed)`.
+- **Slot repassável (Frente 3).** `Interno { slot() }` dentro de um componente repassa o
+  conteúdo de quem usou o de fora; `slot(name = x, slot = y)` repassa o `x` para o `y`
+  (antes: página em branco, sem erro). Conteúdo etiquetado para um slot que o componente
+  não declara é **avisado** (antes sumia calado). Campo de `spread` fora do `props` é
+  avisado uma vez.
+- **Import local (Frente 11).** `app(imports = local)`: o `as = X` vale só no arquivo que
+  importou (duas telas podem ter um `Card` cada); nome do app inteiro só com
+  `link(…, global = true)` no `app.gv`. Sem a marca, o registro de sempre.
+- **Botão ocupado no motor (Frente 4).** `button(type = submit)` é ocupado pelo
+  `on_submit`; com `busy_buttons = true` o segundo disparo é descartado no despacho;
+  `busy.release()` e `app(busy_release = toast)` liberam antes do fim da corrotina;
+  `__busy.<handler>` é bool. O registro da corrotina vem antes do primeiro passo (um
+  toast antes da primeira suspensão libera) e um erro no handler solta o botão.
+- **`each` com `key`** desenha um `keyed_column` do iced: inserir ou remover um item no
+  meio não passa foco, texto digitado ou rolagem para o vizinho (Frente 5).
 
-- **`glacier check --tipos`** escreve `views/scripts/ctx.d.luau`: o `ctx` declarado
-  com o tipo de cada chave que a árvore conhece — `boolean` do que um `.luau` gravou
-  como bool, `string` de um `prop(type = string)`, `table` de lista, `any` do que só
-  o markup lê — mais a reserva `[string]: any`. É o que torna visível no editor o
-  global que o motor injeta; a reserva tirada fecha o contrato (e reclama um app
-  grande: ver `TODO.md`, "adaptar o rustploy").
+### Linguagem (`.gss`)
 
-**Quebras:** nenhuma nesta versão. `app(gss_color = css)`, `app(truthy = typed)`,
-o import local e a forma nua de ação viram padrão (e erro de parse) na `feat!`
-depois de migrado o `rustploy-gui` (Frente 9).
+- **`:hover` num ancestral** (`.cartao:hover .titulo`): só o nó que casa o composto tem
+  o ponteiro rastreado; sem regra assim, custo nenhum (Frente 5). `:focus`/`:active` num
+  ancestral continuam erro, com o motivo.
+
+### Ferramentas
+
+- **`glacier check`**: handler inexistente (com o nome mais próximo), aridade e tipo
+  contra o `--!strict` do `.luau`, inclusive a ação passada por `prop(type = action)`;
+  os embutidos conferidos pela assinatura (`window.minimzie()`, `window.resize("x")`);
+  dono `Dono::acao` desconhecido; sombra de `state`/prop/variável de `each` sobre chave
+  global ou sobre o `each` de fora; a mesma chave gravada com dois tipos; componente
+  usado sem import no arquivo.
+- **`glacier check --tipos`** escreve `views/scripts/ctx.d.luau` com o tipo de cada chave
+  (o arquivo que um app fechou, sem a reserva `[string]: any`, continua fechado ao
+  regerar); **`--tipos-check`** só confere, e falha se estiver desatualizado (CI).
+- **`glacier fmt`** reindenta (2 espaços, comentários e `"""` intactos, idempotente) e
+  quebra em um atributo por linha a linha acima de 100 colunas.
+- **`glacier fmt --migrate`** faz as trocas mecânicas de todas as frentes: ação chamada,
+  embutidos, sinais pela tag do widget, trio de campo, `disabled = @busy_*` do botão do
+  próprio handler (num app com `busy_buttons`), os `link(rel = import)` que cada arquivo
+  usava de carona, `style(global = true)` no `style` que vaza.
+
+### Corrigido
+
+- O vínculo `:for_each = "{items}"` dos builtins tinha virado texto literal na regra nova
+  do `:` — `tabbar`, `radiogroup`, `descriptionlist`, `command`, `tabs` desenhavam zero
+  itens.
+
+**Quebras:** só de API Rust — `parser::NodeType::Link` ganhou o campo `global` (um
+`match` com o padrão completo precisa de `global` ou de `..`). Nenhuma de markup: a
+`feat!` que liga `gss_color = css`, `truthy = typed`, o import local e tira as formas
+antigas vem depois.
 
 ## glacier-ui 0.169.2 — 2026-11-25
 

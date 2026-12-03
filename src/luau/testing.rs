@@ -11,7 +11,7 @@
 //!   sempre `(obtido, esperado)`, e `each(casos, fn)` para tabela de casos;
 //! - `fail(msg)`;
 //! - o comentário `---` logo acima de um `test_*` é a documentação dele (ver
-//!   [`doc_above`]): aparece com `-vv` e **sempre** quando o teste falha;
+//!   `doc_above`): aparece com `-vv` e **sempre** quando o teste falha;
 //! - `component(caminho, ctx_inicial?)`: carrega um `.gv`/`.gv` com `script`
 //!   como o motor carregaria e devolve um objeto com `:call(acao, valor?)`,
 //!   `:get(chave)`, `:set(chave, valor)`, `:data()`, `:toasts()` e
@@ -22,9 +22,9 @@
 //!   `:set` aceitam tabelas (viram JSON, como `ctx.x = {...}` num script). Um handler
 //!   que falha **lança** o erro (em produção ele viraria um toast); `:missing()`
 //!   avalia o template contra o `ctx` de agora e devolve as chaves que o markup
-//!   **lê e ninguém publicou** (ver [`missing_keys`]);
+//!   **lê e ninguém publicou** (ver `missing_keys`);
 //! - a **árvore avaliada**: `:render()`, `:texts()`, `:buttons()`, `:find(q)`,
-//!   `:find_all(q)`, `:set_viewport(w, h)` e `:style(no)` (ver [`no_para_lua`]),
+//!   `:find_all(q)`, `:set_viewport(w, h)` e `:style(no)` (ver `no_para_lua`),
 //!   mais `assert_renders(caminho)` e `assert_has_text`/`assert_has_button`
 //!   (e os `assert_no_*`). Cada chamada reavalia a tela do zero contra o `ctx`
 //!   de agora.
@@ -37,8 +37,8 @@
 //! respondê-lo com `:answer(valor)`.
 
 use std::cell::{Cell, RefCell};
-use std::rc::Rc;
 use std::path::{Path, PathBuf};
+use std::rc::Rc;
 use std::sync::Arc;
 
 use mlua::{Lua, UserData, UserDataMethods, Value};
@@ -162,7 +162,10 @@ pub fn run_cli(target: Option<&str>, filter: Option<&str>, opts: Options) -> i32
     println!(
         "\n{} passaram, {} falharam{}",
         paint(Green, &total.passed.to_string()),
-        paint(if total.failed > 0 { Red } else { Green }, &total.failed.to_string()),
+        paint(
+            if total.failed > 0 { Red } else { Green },
+            &total.failed.to_string()
+        ),
         if total.broken_files > 0 {
             format!(", {} arquivo(s) não carregaram", total.broken_files)
         } else {
@@ -176,7 +179,11 @@ pub fn run_cli(target: Option<&str>, filter: Option<&str>, opts: Options) -> i32
 pub fn run_from_env() -> Option<i32> {
     let target = std::env::var(ENV_VAR).ok()?;
     let filter = std::env::var(ENV_FILTER).ok().filter(|f| !f.is_empty());
-    Some(run_cli(Some(&target), filter.as_deref(), Options::from_env()))
+    Some(run_cli(
+        Some(&target),
+        filter.as_deref(),
+        Options::from_env(),
+    ))
 }
 
 /// O que o runner Luau devolve por teste.
@@ -230,7 +237,12 @@ pub fn doc_above(source: &str, line: usize) -> Vec<String> {
         // `----` é régua de comentário, não documentação.
         match t.strip_prefix("---") {
             Some(rest) if !rest.starts_with('-') => {
-                doc.push(rest.strip_prefix(' ').unwrap_or(rest).trim_end().to_string());
+                doc.push(
+                    rest.strip_prefix(' ')
+                        .unwrap_or(rest)
+                        .trim_end()
+                        .to_string(),
+                );
             }
             _ => break,
         }
@@ -457,7 +469,11 @@ fn print_outcome(path: &Path, script: &str, o: &Outcome, opts: Options) {
             .line
             .map(|l| format!("   {}:{l}", path.display()))
             .unwrap_or_default();
-        println!("  {} {}{onde}{timing}", paint(Red, "✗"), paint(Yellow, &o.name));
+        println!(
+            "  {} {}{onde}{timing}",
+            paint(Red, "✗"),
+            paint(Yellow, &o.name)
+        );
         for l in &doc {
             println!("      {}", paint(Gray, l.trim_end()));
         }
@@ -542,22 +558,25 @@ impl TestComponent {
 
 impl UserData for TestComponent {
     fn add_methods<M: UserDataMethods<Self>>(methods: &mut M) {
-        methods.add_method("call", |_, this, (action, value): (String, Option<String>)| {
-            let mut data = this.data.borrow_mut();
-            let mut types = this.types.borrow_mut();
-            let mut ctx = Context::with_types(&mut data, &mut types);
-            let ran = this
-                .comp
-                .run_inner(&action, value.as_deref(), &mut ctx)
-                .map_err(|e| mlua::Error::runtime(format!("{action}: {e}")))?;
-            this.colhe(&mut ctx);
-            if !ran {
-                return Err(mlua::Error::runtime(format!(
-                    "o componente não tem a função '{action}'"
-                )));
-            }
-            Ok(())
-        });
+        methods.add_method(
+            "call",
+            |_, this, (action, value): (String, Option<String>)| {
+                let mut data = this.data.borrow_mut();
+                let mut types = this.types.borrow_mut();
+                let mut ctx = Context::with_types(&mut data, &mut types);
+                let ran = this
+                    .comp
+                    .run_inner(&action, value.as_deref(), &mut ctx)
+                    .map_err(|e| mlua::Error::runtime(format!("{action}: {e}")))?;
+                this.colhe(&mut ctx);
+                if !ran {
+                    return Err(mlua::Error::runtime(format!(
+                        "o componente não tem a função '{action}'"
+                    )));
+                }
+                Ok(())
+            },
+        );
         // `:eval(código)`: roda um trecho Luau NA VM do componente — mesmo `ctx`,
         // mesmos globais, mesmo cache de `require` dos handlers. É como um teste
         // injeta o que o handler usa e não alcança de fora (um `State.api` falso):
@@ -616,12 +635,18 @@ impl UserData for TestComponent {
         });
         methods.add_method("texts", |lua, this, ()| {
             let mut out = Vec::new();
-            this.arvore(|raiz| Ok(coletar_textos(raiz, false, &mut out)))?;
+            this.arvore(|raiz| {
+                coletar_textos(raiz, false, &mut out);
+                Ok(())
+            })?;
             lua.create_sequence_from(out)
         });
         methods.add_method("buttons", |lua, this, ()| {
             let mut out = Vec::new();
-            this.arvore(|raiz| Ok(coletar_textos(raiz, true, &mut out)))?;
+            this.arvore(|raiz| {
+                coletar_textos(raiz, true, &mut out);
+                Ok(())
+            })?;
             lua.create_sequence_from(out)
         });
         methods.add_method("find", |lua, this, criterio: mlua::Table| {
@@ -629,10 +654,7 @@ impl UserData for TestComponent {
             this.arvore(|raiz| {
                 let mut achados = Vec::new();
                 achar(raiz, &c, true, &mut achados);
-                achados
-                    .first()
-                    .map(|n| no_para_lua(lua, n))
-                    .transpose()
+                achados.first().map(|n| no_para_lua(lua, n)).transpose()
             })
         });
         methods.add_method("find_all", |lua, this, criterio: mlua::Table| {
@@ -690,7 +712,13 @@ impl UserData for TestComponent {
                 return Ok(());
             }
             let (texto, tag) = ctx_value(lua, &key, &value)?;
-            guardar(&mut this.data.borrow_mut(), &mut this.types.borrow_mut(), key, texto, tag);
+            guardar(
+                &mut this.data.borrow_mut(),
+                &mut this.types.borrow_mut(),
+                key,
+                texto,
+                tag,
+            );
             Ok(())
         });
         // `:input(ação, valor, tipo?)` — o que um widget faz quando o usuário o usa:
@@ -720,8 +748,8 @@ impl UserData for TestComponent {
                     }
                 };
                 let rt = |e: crate::GlacierError| mlua::Error::runtime(e.to_string());
-                let mut c = carregar(&this.path, &this.data.borrow(), this.viewport.get())
-                    .map_err(rt)?;
+                let mut c =
+                    carregar(&this.path, &this.data.borrow(), this.viewport.get()).map_err(rt)?;
                 c.ui.context_types = this.types.borrow().clone();
                 c.ui.set_initial_screen(&c.name);
                 let _ = c.ui.dispatch(&msg);
@@ -835,15 +863,18 @@ pub const ENV_LAYOUT_STRICT: &str = "GLACIER_TEST_LAYOUT_STRICT";
 /// tela sem janela a cada `:render()` e avisa de todo nó que ficou com largura
 /// ou altura zero tendo conteúdo — o defeito que avaliar a árvore não mostra.
 /// Com `GLACIER_TEST_LAYOUT_STRICT=1`, o aviso reprova o teste.
-fn verificar_layout(c: &mut Carregada, path: &str, viewport: Option<(f32, f32)>) -> mlua::Result<()> {
+fn verificar_layout(
+    c: &mut Carregada,
+    path: &str,
+    viewport: Option<(f32, f32)>,
+) -> mlua::Result<()> {
     let Ok(spec) = std::env::var(ENV_LAYOUT) else {
         return Ok(());
     };
     let (l, a) = viewport.unwrap_or_else(|| tamanho_de(&spec).unwrap_or((1280.0, 820.0)));
-    let colapsos = c
-        .ui
-        .layout_collapses(&c.name, iced::Size::new(l, a))
-        .map_err(|e| mlua::Error::runtime(e.to_string()))?;
+    let colapsos =
+        c.ui.layout_collapses(&c.name, iced::Size::new(l, a))
+            .map_err(|e| mlua::Error::runtime(e.to_string()))?;
     if colapsos.is_empty() {
         return Ok(());
     }
@@ -877,11 +908,10 @@ fn com_arvore<R>(
     let mut c = carregar(path, data, viewport).map_err(rt)?;
     verificar_layout(&mut c, path, viewport)?;
     crate::eval::manter_identidade(|| c.ui.evaluate_into_cache(&c.name)).map_err(rt)?;
-    let raiz = c
-        .ui
-        .evaluated_templates
-        .get(&c.name)
-        .ok_or_else(|| mlua::Error::runtime("a tela não produziu árvore"))?;
+    let raiz =
+        c.ui.evaluated_templates
+            .get(&c.name)
+            .ok_or_else(|| mlua::Error::runtime("a tela não produziu árvore"))?;
     f(raiz)
 }
 
@@ -1026,11 +1056,7 @@ fn no_para_lua(lua: &Lua, n: &crate::parser::UiNode) -> mlua::Result<mlua::Table
 
 /// Os textos (ou rótulos de botão) **visíveis**, em ordem. Um nó `hidden` leva a
 /// subárvore inteira junto, como no desenho.
-fn coletar_textos(
-    n: &crate::parser::UiNode,
-    so_botoes: bool,
-    out: &mut Vec<String>,
-) {
+fn coletar_textos(n: &crate::parser::UiNode, so_botoes: bool, out: &mut Vec<String>) {
     use crate::parser::NodeType as T;
     if escondido(n) {
         return;
@@ -1068,9 +1094,17 @@ impl Criterio {
     }
 
     fn casa(&self, n: &crate::parser::UiNode) -> bool {
-        self.kind.as_deref().is_none_or(|k| k.eq_ignore_ascii_case(nome_do_no(n)))
-            && self.text.as_deref().is_none_or(|x| texto_do_no(n) == Some(x))
-            && self.id.as_deref().is_none_or(|x| n.id.as_deref() == Some(x))
+        self.kind
+            .as_deref()
+            .is_none_or(|k| k.eq_ignore_ascii_case(nome_do_no(n)))
+            && self
+                .text
+                .as_deref()
+                .is_none_or(|x| texto_do_no(n) == Some(x))
+            && self
+                .id
+                .as_deref()
+                .is_none_or(|x| n.id.as_deref() == Some(x))
             && self.class.as_deref().is_none_or(|c| {
                 n.class
                     .as_deref()
@@ -1202,31 +1236,32 @@ fn guardar(
 }
 
 fn install_component(lua: &Lua) -> mlua::Result<()> {
-    let component = lua.create_function(|lua, (path, initial): (String, Option<mlua::Table>)| {
-        let comp = LuauComponent::from_file(path.clone(), path.clone())
-            .map_err(|e| mlua::Error::runtime(e.to_string()))?;
-        let mut data = ContextMap::default();
-        let mut types = TagMap::default();
-        if let Some(initial) = initial {
-            for pair in initial.pairs::<String, Value>() {
-                let (k, v) = pair?;
-                if matches!(v, Value::Nil) {
-                    continue;
+    let component =
+        lua.create_function(|lua, (path, initial): (String, Option<mlua::Table>)| {
+            let comp = LuauComponent::from_file(path.clone(), path.clone())
+                .map_err(|e| mlua::Error::runtime(e.to_string()))?;
+            let mut data = ContextMap::default();
+            let mut types = TagMap::default();
+            if let Some(initial) = initial {
+                for pair in initial.pairs::<String, Value>() {
+                    let (k, v) = pair?;
+                    if matches!(v, Value::Nil) {
+                        continue;
+                    }
+                    let (s, tag) = ctx_value(lua, &k, &v)?;
+                    guardar(&mut data, &mut types, k, s, tag);
                 }
-                let (s, tag) = ctx_value(lua, &k, &v)?;
-                guardar(&mut data, &mut types, k, s, tag);
             }
-        }
-        Ok(TestComponent {
-            comp,
-            path,
-            data: RefCell::new(data),
-            types: RefCell::new(types),
-            toasts: RefCell::new(Vec::new()),
-            viewport: Cell::new(None),
-            pending_dialog: Cell::new(None),
-        })
-    })?;
+            Ok(TestComponent {
+                comp,
+                path,
+                data: RefCell::new(data),
+                types: RefCell::new(types),
+                toasts: RefCell::new(Vec::new()),
+                viewport: Cell::new(None),
+                pending_dialog: Cell::new(None),
+            })
+        })?;
     lua.globals().set("component", component)?;
 
     // `assert_renders(path)` (em `testing.luau`) chama isto: carrega o app/tela

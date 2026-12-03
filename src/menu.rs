@@ -181,8 +181,7 @@ impl MenuNode {
             .or_else(|| get_str("text"))
             .unwrap_or_default();
         let icon = get_str("icon");
-        let on_click = get_str("action")
-            .or_else(|| get_str("on_click"));
+        let on_click = get_str("action").or_else(|| get_str("on_click"));
         let checked = o.get("checked").and_then(|x| x.as_bool());
         let disabled = get_bool("disabled");
         let children = o

@@ -226,7 +226,7 @@ pub enum TrayItemKind {
 /// mesmo `render_node` de uma tela. Esta struct guarda só o que emoldura esse
 /// corpo — o que no Qt seriam os argumentos do `QDialog`/`QMessageBox`, e o que
 /// aqui vira um [`crate::dialogs::DialogSpec`] em
-/// [`crate::GlacierUI::dialog_spec`].
+/// `GlacierUI::dialog_spec`.
 ///
 /// Os botões são escritos num bloco `actions` dentro do `dialog`:
 ///
@@ -383,8 +383,14 @@ impl TipoProp {
             Self::Texto | Self::Acao | Self::Componente => true,
             Self::Numero => t.parse::<f64>().is_ok_and(f64::is_finite),
             Self::Bool => matches!(t, "true" | "false" | "1" | "0"),
-            Self::Lista => matches!(serde_json::from_str::<serde_json::Value>(t), Ok(serde_json::Value::Array(_))),
-            Self::Objeto => matches!(serde_json::from_str::<serde_json::Value>(t), Ok(serde_json::Value::Object(_))),
+            Self::Lista => matches!(
+                serde_json::from_str::<serde_json::Value>(t),
+                Ok(serde_json::Value::Array(_))
+            ),
+            Self::Objeto => matches!(
+                serde_json::from_str::<serde_json::Value>(t),
+                Ok(serde_json::Value::Object(_))
+            ),
         }
     }
 }
@@ -394,16 +400,10 @@ impl TipoProp {
 /// listas, para não existir um atributo que uma delas conheça e a outra não.
 const SCREEN_TITLE_ATTRS: &[&str] = &["title"];
 const SCREEN_SIZE_ATTRS: &[&str] = &["size"];
-const SCREEN_MIN_SIZE_ATTRS: &[&str] = &[
-    "min_size",
-    ];
+const SCREEN_MIN_SIZE_ATTRS: &[&str] = &["min_size"];
 const SCREEN_RESIZABLE_ATTRS: &[&str] = &["resizable"];
-const SCREEN_MAX_SIZE_ATTRS: &[&str] = &[
-    "max_size",
-    ];
-const SCREEN_FIXED_SIZE_ATTRS: &[&str] = &[
-    "fixed_size",
-    ];
+const SCREEN_MAX_SIZE_ATTRS: &[&str] = &["max_size"];
+const SCREEN_FIXED_SIZE_ATTRS: &[&str] = &["fixed_size"];
 const SCREEN_DECORATIONS_ATTRS: &[&str] = &["decorations", "decoracoes"];
 const SCREEN_ICON_ATTRS: &[&str] = &["icon"];
 const SCREEN_ATTR_GROUPS: &[&[&str]] = &[
@@ -419,11 +419,8 @@ const SCREEN_ATTR_GROUPS: &[&[&str]] = &[
 
 /// Os atributos do `app`, um grupo por campo do [`AppMeta`].
 const APP_ID_ATTRS: &[&str] = &["id"];
-const APP_SINGLE_INSTANCE_ATTRS: &[&str] =
-    &["single_instance"];
-const APP_REMEMBER_GEOMETRY_ATTRS: &[&str] = &[
-    "remember_geometry",
-    ];
+const APP_SINGLE_INSTANCE_ATTRS: &[&str] = &["single_instance"];
+const APP_REMEMBER_GEOMETRY_ATTRS: &[&str] = &["remember_geometry"];
 const APP_ANTIALIASING_ATTRS: &[&str] = &["antialiasing"];
 const APP_TOAST_PERIOD_ATTRS: &[&str] = &["toast_period"];
 const APP_RELOAD_PERIOD_ATTRS: &[&str] = &["reload_period"];
@@ -546,14 +543,11 @@ const FALLBACK_ATTRS: &[&str] = &["fallback"];
 /// O `template` também é `if`/`else-if`/`else`/`slot`, e um `fallback` solto
 /// num `template(if)` leria como "senão". O nome carrega o papel, e
 /// [`validate_template_fallback`] recusa a forma curta ali.
-const TEMPLATE_FALLBACK_ATTRS: &[&str] = &[
-    "foreach_fallback",
-    "for_each_fallback",
-    ];
+const TEMPLATE_FALLBACK_ATTRS: &[&str] = &["foreach_fallback", "for_each_fallback"];
 
 /// O que faz de um `template` uma repetição (em vez de `if`/`else`/grupo).
-const TEMPLATE_FOREACH_ATTRS: &[&str] = &[
-    "for_each", "foreach", "each", "repeat", "items", "source", ];
+const TEMPLATE_FOREACH_ATTRS: &[&str] =
+    &["for_each", "foreach", "each", "repeat", "items", "source"];
 
 /// O atributo de um `render` que diz **qual** componente desenhar. Tudo o mais
 /// no nó é prop. Ver [`NodeType::Render`].
@@ -789,13 +783,11 @@ fn validate_header(fragment: Node, file: Option<&str>) -> Option<Diagnostic> {
             .filter(Node::is_element)
             .find(|n| is_props_tag(n.tag_name().name()))
         {
-            return Some(
-                diagnostic_at(p, "props num screen".to_string()).with_hint(
-                    "props são o contrato de um componente com quem o USA, e ninguém usa \
+            return Some(diagnostic_at(p, "props num screen".to_string()).with_hint(
+                "props são o contrato de um componente com quem o USA, e ninguém usa \
                      uma janela — ela é aberta. Um arquivo que é as duas coisas vira \
                      component, e a janela que o abre importa ele",
-                ),
-            );
+            ));
         }
 
         if let Some(d) = validate_resources(child, false) {
@@ -927,10 +919,7 @@ fn validate_no_nested_header(header: Node) -> Option<Diagnostic> {
 /// - `foreach_fallback` sem `foreach`: não há lista para estar vazia.
 fn validate_template_fallback(root: Node) -> Option<Diagnostic> {
     for node in root.descendants().filter(Node::is_element) {
-        if !matches!(
-            node.tag_name().name(),
-            "template"
-        ) {
+        if !matches!(node.tag_name().name(), "template") {
             continue;
         }
         if let Some(attr) = FALLBACK_ATTRS.iter().find(|a| node.has_attribute(**a)) {
@@ -987,7 +976,9 @@ fn validate_prose(root: Node) -> Option<Diagnostic> {
                 .with_hint("as sintaxes são gv, html e markdown"),
             );
         }
-        let tem_content = prose.attributes().any(|a| PROSE_CONTENT_ATTRS.contains(&a.name()));
+        let tem_content = prose
+            .attributes()
+            .any(|a| PROSE_CONTENT_ATTRS.contains(&a.name()));
         let filhos = crate::prose::de_xml(prose);
         let tem_filhos = filhos.iter().any(|n| match n {
             crate::prose::No::Texto(t, _) => !t.trim().is_empty(),
@@ -996,13 +987,20 @@ fn validate_prose(root: Node) -> Option<Diagnostic> {
         if tem_content {
             if tem_filhos {
                 return Some(
-                    diagnostic_at(prose, "prose com `content` e com filhos".to_string())
-                        .with_hint("ou o conteúdo vem do atributo `content`, ou dos filhos — não dos dois"),
+                    diagnostic_at(prose, "prose com `content` e com filhos".to_string()).with_hint(
+                        "ou o conteúdo vem do atributo `content`, ou dos filhos — não dos dois",
+                    ),
                 );
             }
             continue;
         }
-        if let Err(e) = crate::prose::blocos(&filhos, Opcoes { confiavel: true, leniente: false }) {
+        if let Err(e) = crate::prose::blocos(
+            &filhos,
+            Opcoes {
+                confiavel: true,
+                leniente: false,
+            },
+        ) {
             let mut d = match e.pos {
                 Some(p) => position_of(prose, p, e.msg),
                 None => diagnostic_at(prose, e.msg),
@@ -1038,12 +1036,8 @@ fn validate_props(header: Node) -> Option<Diagnostic> {
         }
         if let Some(attr) = bloco.attributes().next() {
             return Some(
-                diagnostic_at_attr(
-                    bloco,
-                    attr,
-                    format!("atributo '{}' no props", attr.name()),
-                )
-                .with_hint("o props só agrupa prop; quem leva atributo é cada prop"),
+                diagnostic_at_attr(bloco, attr, format!("atributo '{}' no props", attr.name()))
+                    .with_hint("o props só agrupa prop; quem leva atributo é cada prop"),
             );
         }
         let mut vistos: Vec<String> = Vec::new();
@@ -1074,8 +1068,14 @@ fn validate_props(header: Node) -> Option<Diagnostic> {
                 }
                 if PROP_TYPE_ATTRS.contains(&name) && TipoProp::parse(attr.value()).is_none() {
                     return Some(
-                        diagnostic_at_attr(decl, attr, format!("tipo '{}' desconhecido no prop", attr.value()))
-                            .with_hint("os tipos são string, number, bool, list, object, action e component"),
+                        diagnostic_at_attr(
+                            decl,
+                            attr,
+                            format!("tipo '{}' desconhecido no prop", attr.value()),
+                        )
+                        .with_hint(
+                            "os tipos são string, number, bool, list, object, action e component",
+                        ),
                     );
                 }
                 // `component` é marcador: escrito com valor, quase sempre é
@@ -1096,12 +1096,10 @@ fn validate_props(header: Node) -> Option<Diagnostic> {
                 }
             }
             let Some(nome) = UiNode::get_attr(&decl, PROP_NAME_ATTRS) else {
-                return Some(
-                    diagnostic_at(decl, "prop sem name".to_string()).with_hint(
-                        "toda prop precisa do nome com que quem usa o componente a escreve: \
+                return Some(diagnostic_at(decl, "prop sem name".to_string()).with_hint(
+                    "toda prop precisa do nome com que quem usa o componente a escreve: \
                          prop(name = label)",
-                    ),
-                );
+                ));
             };
             if vistos.contains(&nome) {
                 return Some(
@@ -1157,11 +1155,10 @@ fn validate_resources(header: Node, tray_ok: bool) -> Option<Diagnostic> {
             if is_font_tag(name) {
                 if !tray_ok {
                     return Some(
-                        diagnostic_at(decl, format!("{name} fora do resources do app"))
-                            .with_hint(
-                                "as fontes são do APLICATIVO (valem em todas as janelas): declare \
+                        diagnostic_at(decl, format!("{name} fora do resources do app")).with_hint(
+                            "as fontes são do APLICATIVO (valem em todas as janelas): declare \
                              font(src = …, family = …) no resources do app(...) raiz",
-                            ),
+                        ),
                     );
                 }
                 if let Some(d) = validate_font(decl) {
@@ -1179,11 +1176,10 @@ fn validate_resources(header: Node, tray_ok: bool) -> Option<Diagnostic> {
             if is_tray_tag(name) {
                 if !tray_ok {
                     return Some(
-                        diagnostic_at(decl, format!("{name} fora do resources do app"))
-                            .with_hint(
-                                "a tray descreve o APLICATIVO e só existe no resources do \
+                        diagnostic_at(decl, format!("{name} fora do resources do app")).with_hint(
+                            "a tray descreve o APLICATIVO e só existe no resources do \
                              app(...) raiz; uma tela não tem como declará-la",
-                            ),
+                        ),
                     );
                 }
                 if res
@@ -1228,12 +1224,8 @@ fn validate_app(decl: Node) -> Option<Diagnostic> {
                  decorations, icon)"
             };
             return Some(
-                diagnostic_at_attr(
-                    decl,
-                    attr,
-                    format!("atributo '{name}' desconhecido no app"),
-                )
-                .with_hint(hint),
+                diagnostic_at_attr(decl, attr, format!("atributo '{name}' desconhecido no app"))
+                    .with_hint(hint),
             );
         };
         let bool_attr = std::ptr::eq(*group, APP_SINGLE_INSTANCE_ATTRS)
@@ -1250,7 +1242,9 @@ fn validate_app(decl: Node) -> Option<Diagnostic> {
         } else if std::ptr::eq(*group, APP_GSS_COLOR_ATTRS)
             && !matches!(attr.value().trim(), "css" | "legacy")
         {
-            Some("`gss_color` é `css` (background = fundo, color = conteúdo) ou `legacy` (o `color` de um button é o fundo)")
+            Some(
+                "`gss_color` é `css` (background = fundo, color = conteúdo) ou `legacy` (o `color` de um button é o fundo)",
+            )
         } else if (std::ptr::eq(*group, APP_FONT_ATTRS)
             || std::ptr::eq(*group, APP_MONO_FONT_ATTRS)
             || std::ptr::eq(*group, APP_APPLICATION_ID_ATTRS))
@@ -1340,11 +1334,9 @@ fn validate_tray(decl: Node) -> Option<Diagnostic> {
         }
     }
     if UiNode::get_attr(&decl, TRAY_ICON_ATTRS).is_none_or(|i| i.trim().is_empty()) {
-        return Some(
-            diagnostic_at(decl, "tray sem icon".to_string()).with_hint(
-                "sem ícone não há o que mostrar na bandeja: tray(icon = \"views/assets/icone.png\")",
-            ),
-        );
+        return Some(diagnostic_at(decl, "tray sem icon".to_string()).with_hint(
+            "sem ícone não há o que mostrar na bandeja: tray(icon = \"views/assets/icone.png\")",
+        ));
     }
     let mut ids: Vec<String> = Vec::new();
     for item in decl.children().filter(Node::is_element) {
@@ -1432,11 +1424,10 @@ fn validate_define(decl: Node) -> Option<Diagnostic> {
             tem_nome = true;
             if attr.value().trim().is_empty() {
                 return Some(
-                    diagnostic_at_attr(decl, attr, format!("'{a}' vazio no component"))
-                        .with_hint(
-                            "o nome é a TAG pela qual o componente passa a ser usado \
+                    diagnostic_at_attr(decl, attr, format!("'{a}' vazio no component")).with_hint(
+                        "o nome é a TAG pela qual o componente passa a ser usado \
                              (name=\"CartaoServico\" → CartaoServico)",
-                        ),
+                    ),
                 );
             }
             continue;
@@ -1448,17 +1439,12 @@ fn validate_define(decl: Node) -> Option<Diagnostic> {
              ACEITA se declaram no props de dentro dele, e os valores vêm de quem o usa"
         };
         return Some(
-            diagnostic_at_attr(decl, attr, format!("atributo '{a}' no component"))
-                .with_hint(hint),
+            diagnostic_at_attr(decl, attr, format!("atributo '{a}' no component")).with_hint(hint),
         );
     }
     if !tem_nome {
         return Some(
-            diagnostic_at(
-                decl,
-                "component sem `name` dentro do resources".to_string(),
-            )
-            .with_hint(
+            diagnostic_at(decl, "component sem `name` dentro do resources".to_string()).with_hint(
                 "no resources, o component DECLARA um componente e precisa do nome \
                      pelo qual ele será usado (component(name = CartaoServico)…); sem nome, \
                      use import/link(rel = component) para trazer um de um arquivo",
@@ -1576,11 +1562,7 @@ fn validate_dialog(decl: Node) -> Option<Diagnostic> {
     }
     if !tem_nome {
         return Some(
-            diagnostic_at(
-                decl,
-                "dialog sem `name` dentro do resources".to_string(),
-            )
-            .with_hint(
+            diagnostic_at(decl, "dialog sem `name` dentro do resources".to_string()).with_hint(
                 "o diálogo é aberto pelo nome (dialog(name = editar_perfil) → \
                  on_click=\"dialog:editar_perfil\"); sem nome não há como abri-lo",
             ),
@@ -1597,7 +1579,12 @@ fn validate_dialog_actions(decl: Node) -> Option<Diagnostic> {
         let tag = filho.tag_name().name();
         let tem = |nome: &str| filho.attribute(nome).is_some();
         if tag.eq_ignore_ascii_case("choice") {
-            if filho.attribute("value").map(str::trim).unwrap_or_default().is_empty() {
+            if filho
+                .attribute("value")
+                .map(str::trim)
+                .unwrap_or_default()
+                .is_empty()
+            {
                 return Some(
                     diagnostic_at(filho, "choice sem `value`".to_string()).with_hint(
                         "o choice existe para devolver um valor a quem chamou open_dialog: \
@@ -2493,7 +2480,7 @@ pub enum NodeType {
     /// existe: nenhuma opção casa e o grupo inteiro aparece desmarcado.
     ///
     /// Como o `Checkbox`, ele **não escreve** a chave sozinho: dispara
-    /// `on_change` e quem grava é o app — ou o [`crate::builtins::radio_group`],
+    /// `on_change` e quem grava é o app — ou o `builtins::radio_group`,
     /// que existe para poupar esse handler.
     Radio {
         label: String,
@@ -4116,7 +4103,7 @@ pub struct Interact {
     pub whats_this: Option<String>,
     /// `role="button"` (acessibilidade): o papel do nó para um leitor de tela, quando o
     /// padrão da tag não serve (um `container(on_click)` que é, na prática, um botão).
-    /// Valores: ver [`crate::a11y::papel`]. Atributo universal, como `tooltip=`.
+    /// Valores: ver `a11y::papel`. Atributo universal, como `tooltip=`.
     pub role: Option<String>,
     /// `aria_label="Fechar"` (acessibilidade): o nome que o leitor de tela lê, no lugar do
     /// texto do nó — um botão só com ícone (`✕`) precisa dele. `aria_hidden="true"` (abaixo)
@@ -5184,10 +5171,7 @@ impl UiNode {
     /// `autocomplete` quer, e o que faz a lista parecer parte do campo.
     fn largura_painel(node: &Node) -> crate::anchored::Largura {
         use crate::anchored::Largura;
-        match Self::get_attr(
-            node,
-            &["panel_width"],
-        ) {
+        match Self::get_attr(node, &["panel_width"]) {
             None => Largura::Natural,
             Some(v) => {
                 let v = v.trim().to_ascii_lowercase();
@@ -5226,10 +5210,7 @@ impl UiNode {
         );
         let virtualize = Self::get_attr_num(
             &node,
-            &[
-                "virtualize",
-                "item_height",
-                ],
+            &["virtualize", "item_height"],
             NumAttr::Virtualize,
             &mut numeric_templates,
         );
@@ -5239,9 +5220,7 @@ impl UiNode {
         let background = Self::get_attr(&node, &["background", "bg", "fill"]);
         let mut border_radius = Self::get_attr_num(
             &node,
-            &[
-                "border_radius",
-                ],
+            &["border_radius"],
             NumAttr::BorderRadius,
             &mut numeric_templates,
         );
@@ -5262,37 +5241,18 @@ impl UiNode {
                 "border_width",
                 // Apelidos de forma do `canvas` (Onda 13): o traço é a borda.
                 "stroke_width",
-                ],
+            ],
             NumAttr::BorderWidth,
             &mut numeric_templates,
         );
-        let border_color = Self::get_attr(
-            &node,
-            &[
-                "border_color",
-                "stroke",
-            ],
-        );
+        let border_color = Self::get_attr(&node, &["border_color", "stroke"]);
         let class = Self::get_attr(&node, &["class"]);
         let id = Self::get_attr(&node, &["id"]);
         let font = Self::get_attr(&node, &["font"]);
         let gradient = Self::get_attr(&node, &["gradient"]);
-        let text_align = Self::get_attr(
-            &node,
-            &["text_align"],
-        );
-        let on_press = Self::get_attr(
-            &node,
-            &[
-                "on_press",
-                ],
-        );
-        let on_double_click = Self::get_attr(
-            &node,
-            &[
-                "on_double_click",
-                ],
-        );
+        let text_align = Self::get_attr(&node, &["text_align"]);
+        let on_press = Self::get_attr(&node, &["on_press"]);
+        let on_double_click = Self::get_attr(&node, &["on_double_click"]);
         let cursor = Self::get_attr(&node, &["cursor"]);
         // `x`/`y`/`anchor`: só têm efeito num filho direto de `stack`, mas
         // são lidos de qualquer nó, como `tooltip`/`cursor` — universais no
@@ -5300,22 +5260,11 @@ impl UiNode {
         let pin_x = Self::get_attr(&node, &["x"]);
         let pin_y = Self::get_attr(&node, &["y"]);
         let anchor = Self::get_attr(&node, &["anchor"]);
-        let text_color = Self::get_attr(
-            &node,
-            &["text_color"],
-        );
+        let text_color = Self::get_attr(&node, &["text_color"]);
         let tooltip = Self::get_attr(&node, &["tooltip", "title"]);
-        let tooltip_position = Self::get_attr(
-            &node,
-            &["tooltip_position"],
-        );
+        let tooltip_position = Self::get_attr(&node, &["tooltip_position"]);
         let tooltip_delay = Self::get_attr(&node, &["tooltip_delay"]);
-        let whats_this = Self::get_attr(
-            &node,
-            &[
-                "whats_this",
-                ],
-        );
+        let whats_this = Self::get_attr(&node, &["whats_this"]);
         let role = Self::get_attr(&node, &["role"]);
         let aria_label = Self::get_attr(&node, &["aria_label"]);
         let aria_hidden = Self::get_attr_bool(&node, &["aria_hidden"]);
@@ -5333,24 +5282,15 @@ impl UiNode {
             &mut numeric_templates,
         );
         let mut bool_templates: Vec<(BoolAttr, String)> = Vec::new();
-        let hidden = Self::get_attr_bool_opt(
-            &node,
-            &["hidden"],
-            BoolAttr::Hidden,
-            &mut bool_templates,
-        );
+        let hidden =
+            Self::get_attr_bool_opt(&node, &["hidden"], BoolAttr::Hidden, &mut bool_templates);
         let disabled = Self::get_attr_bool_opt(
             &node,
             &["disabled"],
             BoolAttr::Disabled,
             &mut bool_templates,
         );
-        let form_control = Self::get_attr(
-            &node,
-            &[
-                "form_control",
-                ],
-        );
+        let form_control = Self::get_attr(&node, &["form_control"]);
         // Declarative validation, only meaningful on a `form_control` inside a
         // `Form` (see `FormBits::rules`/`msg`/`pattern`).
         let form_rules = Self::get_attr(&node, &["rules"]);
@@ -5375,29 +5315,18 @@ impl UiNode {
             Self::get_attr(&node, &["if"])
         };
         let if_equals = Self::get_attr(&node, &["equals", "eq"]);
-        let if_not_equals =
-            Self::get_attr(&node, &["not_equals", "ne"]);
-        let if_one_of = Self::get_attr(
-            &node,
-            &[
-                "one_of",
-                "equals_any",
-                ],
-        );
+        let if_not_equals = Self::get_attr(&node, &["not_equals", "ne"]);
+        let if_one_of = Self::get_attr(&node, &["one_of", "equals_any"]);
         let if_contains = Self::get_attr(&node, &["contains", "has"]);
         let if_matches = Self::get_attr(&node, &["matches"]);
         let if_empty = node.has_attribute("empty");
         let if_not_empty = node.has_attribute("not_empty");
         let if_platform = Self::get_attr(&node, &["platform"]);
-        let is_else =
-            !is_template_tag && (node.has_attribute("else"));
+        let is_else = !is_template_tag && (node.has_attribute("else"));
         let else_if_cond = if is_template_tag {
             None
         } else {
-            Self::get_attr(
-                &node,
-                &["else_if"],
-            )
+            Self::get_attr(&node, &["else_if"])
         };
         let for_each = if is_template_tag {
             None
@@ -5409,26 +5338,14 @@ impl UiNode {
         // lado do componente) quem carrega o nome é o `NodeType`, não isto — a
         // tag `slot` usa o atributo `name`, e o atributo `slot` é de qualquer
         // outra tag.
-        let slot_name = if matches!(
-            tag,
-            "slot"
-        ) {
+        let slot_name = if matches!(tag, "slot") {
             None
         } else {
             Self::get_attr(&node, &["slot"]).filter(|n| !n.trim().is_empty())
         };
-        let on_reorder = Self::get_attr(
-            &node,
-            &["on_reorder"],
-        );
-        let reorder_key = Self::get_attr(
-            &node,
-            &["reorder_key"],
-        );
-        let drag_handle = Self::get_attr_bool(
-            &node,
-            &["drag_handle"],
-        );
+        let on_reorder = Self::get_attr(&node, &["on_reorder"]);
+        let reorder_key = Self::get_attr(&node, &["reorder_key"]);
+        let drag_handle = Self::get_attr_bool(&node, &["drag_handle"]);
 
         let kind = match tag {
             "container" => NodeType::Container,
@@ -5438,21 +5355,13 @@ impl UiNode {
             "markdown" | "md" => {
                 let content = Self::get_attr(&node, &["content", "source"])
                     .unwrap_or_else(|| Self::dedentar(&Self::texto_cru(&node)));
-                let size = Self::get_attr_num(
-                    &node,
-                    &["size"],
-                    NumAttr::Size,
-                    &mut numeric_templates,
-                );
+                let size =
+                    Self::get_attr_num(&node, &["size"], NumAttr::Size, &mut numeric_templates);
                 NodeType::Markdown { content, size }
             }
             "prose" => {
-                let size = Self::get_attr_num(
-                    &node,
-                    &["size"],
-                    NumAttr::Size,
-                    &mut numeric_templates,
-                );
+                let size =
+                    Self::get_attr_num(&node, &["size"], NumAttr::Size, &mut numeric_templates);
                 let color = Self::get_attr(&node, &["color"]);
                 let content = Self::get_attr(&node, crate::parser::PROSE_CONTENT_ATTRS);
                 match content {
@@ -5472,7 +5381,10 @@ impl UiNode {
                         let nos = crate::prose::de_xml(node);
                         let blocos = crate::prose::blocos(
                             &nos,
-                            crate::prose::Opcoes { confiavel: true, leniente: false },
+                            crate::prose::Opcoes {
+                                confiavel: true,
+                                leniente: false,
+                            },
                         )
                         // `validate_prose` já recusou o erro com posição; aqui só
                         // sobra o caso de uma árvore montada sem passar por ele.
@@ -5491,7 +5403,12 @@ impl UiNode {
                                 bold: Self::get_attr_bool(&node, &["bold"]),
                             })
                         } else {
-                            NodeType::Prose { blocos, fonte: None, size, color }
+                            NodeType::Prose {
+                                blocos,
+                                fonte: None,
+                                size,
+                                color,
+                            }
                         }
                     }
                 }
@@ -5506,15 +5423,10 @@ impl UiNode {
                 let content = if !child_content.is_empty() {
                     child_content
                 } else {
-                    Self::get_attr(&node, &["content", "text"])
-                        .unwrap_or_default()
+                    Self::get_attr(&node, &["content", "text"]).unwrap_or_default()
                 };
-                let size = Self::get_attr_num(
-                    &node,
-                    &["size"],
-                    NumAttr::Size,
-                    &mut numeric_templates,
-                );
+                let size =
+                    Self::get_attr_num(&node, &["size"], NumAttr::Size, &mut numeric_templates);
                 let bold = Self::get_attr_bool(&node, &["bold"]);
                 let color = Self::get_attr(&node, &["color"]);
                 if Self::get_attr_bool(&node, &["selectable"]) {
@@ -5534,22 +5446,10 @@ impl UiNode {
                 }
             }
             "button" => {
-                let text = Self::get_attr(&node, &["text", "content"])
-                    .unwrap_or_default();
-                let on_click = Self::get_attr(
-                    &node,
-                    &["on_click"],
-                );
-                let navigate_to = Self::get_attr(
-                    &node,
-                    &[
-                        "navigate_to",
-                        ],
-                );
-                let navigate_back = Self::get_attr_bool(
-                    &node,
-                    &["navigate_back"],
-                );
+                let text = Self::get_attr(&node, &["text", "content"]).unwrap_or_default();
+                let on_click = Self::get_attr(&node, &["on_click"]);
+                let navigate_to = Self::get_attr(&node, &["navigate_to"]);
+                let navigate_back = Self::get_attr_bool(&node, &["navigate_back"]);
                 let color = Self::get_attr(&node, &["color"]);
                 let button_type = Self::get_attr(&node, &["type"]).and_then(|t| {
                     match t.trim().to_ascii_lowercase().as_str() {
@@ -5568,14 +5468,9 @@ impl UiNode {
                 }
             }
             "textinput" | "input" => {
-                let placeholder =
-                    Self::get_attr(&node, &["placeholder"]).unwrap_or_default();
+                let placeholder = Self::get_attr(&node, &["placeholder"]).unwrap_or_default();
                 let mut value_var = Self::get_attr(&node, &["value"]).unwrap_or_default();
-                let mut on_change = Self::get_attr(
-                    &node,
-                    &["on_change"],
-                )
-                .unwrap_or_default();
+                let mut on_change = Self::get_attr(&node, &["on_change"]).unwrap_or_default();
                 // `formControl="username"` without an explicit `value`/`onChange`
                 // binds both to the control name, so `Form::sync_to_context`'s
                 // `ctx.set(name, ...)` round-trips straight back into this input.
@@ -5589,10 +5484,7 @@ impl UiNode {
                 }
                 let secure = Self::get_attr_bool(&node, &["secure", "password"]);
                 let autofocus = Self::get_attr_bool(&node, &["autofocus"]);
-                let menu_class = Self::get_attr(
-                    &node,
-                    &["menu_class"],
-                );
+                let menu_class = Self::get_attr(&node, &["menu_class"]);
                 NodeType::TextInput {
                     placeholder,
                     value_var,
@@ -5604,24 +5496,11 @@ impl UiNode {
                 }
             }
             "textarea" | "texteditor" | "editor" => {
-                let placeholder =
-                    Self::get_attr(&node, &["placeholder"]).unwrap_or_default();
+                let placeholder = Self::get_attr(&node, &["placeholder"]).unwrap_or_default();
                 let value_var = Self::get_attr(&node, &["value"]).unwrap_or_default();
-                let on_change = Self::get_attr(
-                    &node,
-                    &["on_change"],
-                )
-                .unwrap_or_default();
-                let readonly = Self::get_attr_bool(
-                    &node,
-                    &[
-                        "read_only",
-                        ],
-                );
-                let menu_class = Self::get_attr(
-                    &node,
-                    &["menu_class"],
-                );
+                let on_change = Self::get_attr(&node, &["on_change"]).unwrap_or_default();
+                let readonly = Self::get_attr_bool(&node, &["read_only"]);
+                let menu_class = Self::get_attr(&node, &["menu_class"]);
                 NodeType::TextArea {
                     placeholder,
                     value_var,
@@ -5632,8 +5511,7 @@ impl UiNode {
                 }
             }
             "image" => {
-                let source = Self::get_attr(&node, &["source", "src"])
-                    .unwrap_or_default();
+                let source = Self::get_attr(&node, &["source", "src"]).unwrap_or_default();
                 let clip = Self::get_attr(&node, &["clip"]);
                 let clip_circle = clip
                     .map(|s| s.eq_ignore_ascii_case("circle"))
@@ -5644,24 +5522,20 @@ impl UiNode {
                 }
             }
             "svg" | "icon" => {
-                let source = Self::get_attr(&node, &["source", "src"])
-                    .unwrap_or_default();
+                let source = Self::get_attr(&node, &["source", "src"]).unwrap_or_default();
                 let color = Self::get_attr(&node, &["color"]);
                 NodeType::Svg { source, color }
             }
             "mdiarea" => NodeType::MdiArea,
-            "mdisubwindow" => {
-                NodeType::MdiSubWindow {
-                    title: Self::get_attr(&node, &["title"])
-                        .unwrap_or_default(),
-                    x_var: Self::get_attr(&node, &["x", "x_var"]).unwrap_or_default(),
-                    y_var: Self::get_attr(&node, &["y", "y_var"]).unwrap_or_default(),
-                    w_var: Self::get_attr(&node, &["w", "w_var", "width_var"]).unwrap_or_default(),
-                    h_var: Self::get_attr(&node, &["h", "h_var", "height_var"]).unwrap_or_default(),
-                    default_w: Self::get_attr_f32(&node, &["default_w", "w_default"], 320.0),
-                    default_h: Self::get_attr_f32(&node, &["default_h", "h_default"], 220.0),
-                }
-            }
+            "mdisubwindow" => NodeType::MdiSubWindow {
+                title: Self::get_attr(&node, &["title"]).unwrap_or_default(),
+                x_var: Self::get_attr(&node, &["x", "x_var"]).unwrap_or_default(),
+                y_var: Self::get_attr(&node, &["y", "y_var"]).unwrap_or_default(),
+                w_var: Self::get_attr(&node, &["w", "w_var", "width_var"]).unwrap_or_default(),
+                h_var: Self::get_attr(&node, &["h", "h_var", "height_var"]).unwrap_or_default(),
+                default_w: Self::get_attr_f32(&node, &["default_w", "w_default"], 320.0),
+                default_h: Self::get_attr_f32(&node, &["default_h", "h_default"], 220.0),
+            },
             "qrcode" | "qr" => {
                 // Sem "value"/"valor" na lista, de propósito: em todo widget
                 // bindado deste motor esse nome carrega o NOME de uma chave
@@ -5680,16 +5554,10 @@ impl UiNode {
                 NodeType::Scrollable { direction }
             }
             "checkbox" | "check" => {
-                let label = Self::get_attr(&node, &["label", "text"])
-                    .unwrap_or_default();
+                let label = Self::get_attr(&node, &["label", "text"]).unwrap_or_default();
                 let mut checked_var =
-                    Self::get_attr(&node, &["checked", "value"])
-                        .unwrap_or_default();
-                let mut on_toggle = Self::get_attr(
-                    &node,
-                    &["on_toggle"],
-                )
-                .unwrap_or_default();
+                    Self::get_attr(&node, &["checked", "value"]).unwrap_or_default();
+                let mut on_toggle = Self::get_attr(&node, &["on_toggle"]).unwrap_or_default();
                 // `formControl="aceite"` with no explicit `checked`/`onToggle`
                 // binds both to the control name, so the box reads/writes
                 // `ctx.aceite` and the `Form` can validate it (`rules`).
@@ -5701,12 +5569,7 @@ impl UiNode {
                         on_toggle = control.clone();
                     }
                 }
-                let tristate = Self::get_attr_bool(
-                    &node,
-                    &[
-                        "tri_state",
-                        ],
-                );
+                let tristate = Self::get_attr_bool(&node, &["tri_state"]);
                 NodeType::Checkbox {
                     label,
                     checked_var,
@@ -5715,23 +5578,16 @@ impl UiNode {
                 }
             }
             "toggle" | "toggler" | "switch" => {
-                let label = Self::get_attr(&node, &["label", "text"])
-                    .unwrap_or_default();
-                let checked_var = Self::get_attr(&node, &["checked", "value"])
-                    .unwrap_or_default();
-                let on_toggle = Self::get_attr(
-                    &node,
-                    &["on_toggle"],
-                )
-                .unwrap_or_default();
+                let label = Self::get_attr(&node, &["label", "text"]).unwrap_or_default();
+                let checked_var = Self::get_attr(&node, &["checked", "value"]).unwrap_or_default();
+                let on_toggle = Self::get_attr(&node, &["on_toggle"]).unwrap_or_default();
                 NodeType::Toggle {
                     label,
                     checked_var,
                     on_toggle,
                 }
             }
-            "rule" | "divider" | "hr"
-            | "HR" => {
+            "rule" | "divider" | "hr" | "HR" => {
                 let horizontal = Self::get_attr(&node, &["direction", "axis"])
                     .map(|s| !s.eq_ignore_ascii_case("vertical") && !s.eq_ignore_ascii_case("v"))
                     .unwrap_or(true);
@@ -5746,12 +5602,8 @@ impl UiNode {
                 };
                 let min = parse_f32(&["min", "minimum"], 0.0);
                 let max = parse_f32(&["max", "maximum"], 100.0);
-                let vertical =
-                    Self::get_attr_bool(&node, &["vertical"]);
-                let show_value = Self::get_attr_bool(
-                    &node,
-                    &["show_value"],
-                );
+                let vertical = Self::get_attr_bool(&node, &["vertical"]);
+                let show_value = Self::get_attr_bool(&node, &["show_value"]);
                 let color = Self::get_attr(&node, &["color"]);
                 NodeType::ProgressBar {
                     value_var,
@@ -5763,12 +5615,11 @@ impl UiNode {
                 }
             }
             // As três tags do Qt, uma primitiva só — muda quais seções entram.
-            "timeedit" | "timepicker" | "dateedit" | "datepicker"
-            | "datetimeedit" | "datetimepicker" => {
+            "timeedit" | "timepicker" | "dateedit" | "datepicker" | "datetimeedit"
+            | "datetimepicker" => {
                 let baixo = tag.to_ascii_lowercase();
                 let tem_data = baixo.starts_with("date");
-                let tem_hora = !baixo.starts_with("date")
-                    || baixo.starts_with("datetime");
+                let tem_hora = !baixo.starts_with("date") || baixo.starts_with("datetime");
                 NodeType::DateTimeEdit {
                     value_var: Self::get_attr(&node, &["value"]).unwrap_or_default(),
                     date: tem_data,
@@ -5779,18 +5630,10 @@ impl UiNode {
                         let f = f.trim().to_ascii_lowercase();
                         f == "br" || f == "dmy" || f == "dd/mm/yyyy"
                     }),
-                    on_change: Self::get_attr(
-                        &node,
-                        &["on_change"],
-                    )
-                    .unwrap_or_default(),
+                    on_change: Self::get_attr(&node, &["on_change"]).unwrap_or_default(),
                     // Só faz sentido com seções de data: um popup de calendário
                     // num `timeedit` abriria uma grade que não escreve nada.
-                    popup: tem_data
-                        && Self::get_attr_bool(
-                            &node,
-                            &["calendar_popup", "popup"],
-                        ),
+                    popup: tem_data && Self::get_attr_bool(&node, &["calendar_popup", "popup"]),
                     today: Self::get_attr(&node, &["today"]).unwrap_or_default(),
                     min: Self::get_attr(&node, &["min"]).unwrap_or_default(),
                     max: Self::get_attr(&node, &["max"]).unwrap_or_default(),
@@ -5812,67 +5655,44 @@ impl UiNode {
                     })
                     .unwrap_or(if mes_ano { 'M' } else { 'd' });
                 NodeType::Calendar {
-                    value_var: Self::get_attr(
-                        &node,
-                        &["value", "start"],
-                    )
-                    .unwrap_or_default(),
+                    value_var: Self::get_attr(&node, &["value", "start"]).unwrap_or_default(),
                     end_var: Self::get_attr(&node, &["end"]).unwrap_or_default(),
-                    month_var: Self::get_attr(&node, &["month"])
-                        .unwrap_or_default(),
+                    month_var: Self::get_attr(&node, &["month"]).unwrap_or_default(),
                     today: Self::get_attr(&node, &["today"]).unwrap_or_default(),
                     min: Self::get_attr(&node, &["min"]).unwrap_or_default(),
                     max: Self::get_attr(&node, &["max"]).unwrap_or_default(),
                     mode,
-                    monday_first: Self::get_attr(&node, &["first_day"])
-                        .is_some_and(|d| {
-                            let d = d.trim().to_ascii_lowercase();
-                            d == "monday" || d == "segunda" || d == "1"
-                        }),
+                    monday_first: Self::get_attr(&node, &["first_day"]).is_some_and(|d| {
+                        let d = d.trim().to_ascii_lowercase();
+                        d == "monday" || d == "segunda" || d == "1"
+                    }),
                     months: Self::get_attr(&node, &["months"])
                         .and_then(|m| m.trim().parse::<u8>().ok())
                         .unwrap_or(1)
                         .clamp(1, 4),
                     range,
-                    month_names: Self::get_attr(
-                        &node,
-                        &["month_names"],
-                    )
-                    .unwrap_or_default(),
-                    day_names: Self::get_attr(&node, &["day_names"])
-                        .unwrap_or_default(),
-                    on_change: Self::get_attr(
-                        &node,
-                        &["on_change"],
-                    )
-                    .unwrap_or_default(),
+                    month_names: Self::get_attr(&node, &["month_names"]).unwrap_or_default(),
+                    day_names: Self::get_attr(&node, &["day_names"]).unwrap_or_default(),
+                    on_change: Self::get_attr(&node, &["on_change"]).unwrap_or_default(),
                 }
             }
             "pagination" | "pageindicator" => {
                 let dots = tag.eq_ignore_ascii_case("pageindicator");
                 NodeType::Pagination {
                     dots,
-                    value_var: Self::get_attr(&node, &["value", "page"])
-                        .unwrap_or_default(),
-                    total: Self::get_attr(&node, &["total", "pages"])
-                        .unwrap_or_default(),
+                    value_var: Self::get_attr(&node, &["value", "page"]).unwrap_or_default(),
+                    total: Self::get_attr(&node, &["total", "pages"]).unwrap_or_default(),
                     // Ímpar de propósito: uma janela par não tem centro, e o
                     // número atual ficaria fora do meio.
                     window: Self::get_attr(&node, &["window", "around"])
                         .and_then(|w| w.trim().parse::<usize>().ok())
                         .unwrap_or(5)
                         .clamp(1, 21),
-                    ends: !Self::get_attr(&node, &["ends"]).is_some_and(
-                        |e| {
-                            let e = e.trim().to_ascii_lowercase();
-                            e == "false" || e == "0"
-                        },
-                    ),
-                    on_change: Self::get_attr(
-                        &node,
-                        &["on_change"],
-                    )
-                    .unwrap_or_default(),
+                    ends: !Self::get_attr(&node, &["ends"]).is_some_and(|e| {
+                        let e = e.trim().to_ascii_lowercase();
+                        e == "false" || e == "0"
+                    }),
+                    on_change: Self::get_attr(&node, &["on_change"]).unwrap_or_default(),
                 }
             }
             "wizardnav" | "wizard_nav" => {
@@ -5888,57 +5708,38 @@ impl UiNode {
                     next_label: attr(&["next_label"]),
                     finish_label: attr(&["finish_label"]),
                     cancel_label: attr(&["cancel_label"]),
-                    show_header: !Self::get_attr(&node, &["header"])
-                        .is_some_and(|h| {
-                            let h = h.trim().to_ascii_lowercase();
-                            h == "false" || h == "0"
-                        }),
+                    show_header: !Self::get_attr(&node, &["header"]).is_some_and(|h| {
+                        let h = h.trim().to_ascii_lowercase();
+                        h == "false" || h == "0"
+                    }),
                 }
             }
-            "colorwheel" => {
-                NodeType::ColorWheel {
-                    value_var: Self::get_attr(&node, &["value", "color"])
-                        .unwrap_or_default(),
-                    size: Self::get_attr(&node, &["size"])
-                        .and_then(|s| s.trim().parse::<f32>().ok())
-                        .unwrap_or(220.0)
-                        .clamp(80.0, 640.0),
-                    on_change: Self::get_attr(
-                        &node,
-                        &["on_change"],
-                    )
-                    .unwrap_or_default(),
-                    readonly: Self::get_attr_bool(&node, &["read_only"]),
-                }
-            }
+            "colorwheel" => NodeType::ColorWheel {
+                value_var: Self::get_attr(&node, &["value", "color"]).unwrap_or_default(),
+                size: Self::get_attr(&node, &["size"])
+                    .and_then(|s| s.trim().parse::<f32>().ok())
+                    .unwrap_or(220.0)
+                    .clamp(80.0, 640.0),
+                on_change: Self::get_attr(&node, &["on_change"]).unwrap_or_default(),
+                readonly: Self::get_attr_bool(&node, &["read_only"]),
+            },
             "rating" => NodeType::Rating {
                 value_var: Self::get_attr(&node, &["value"]).unwrap_or_default(),
-                max: Self::get_attr(&node, &["max", "count"])
-                    .unwrap_or_default(),
+                max: Self::get_attr(&node, &["max", "count"]).unwrap_or_default(),
                 filled: Self::get_attr(&node, &["filled", "icon"])
                     .unwrap_or_else(|| "★".to_string()),
-                empty: Self::get_attr(&node, &["empty_icon"])
-                    .unwrap_or_else(|| "☆".to_string()),
+                empty: Self::get_attr(&node, &["empty_icon"]).unwrap_or_else(|| "☆".to_string()),
                 size: Self::get_attr(&node, &["size"])
                     .and_then(|s| s.trim().parse::<f32>().ok())
                     .unwrap_or(20.0),
                 color: Self::get_attr(&node, &["color"]).unwrap_or_default(),
                 readonly: Self::get_attr_bool(&node, &["read_only"]),
-                on_change: Self::get_attr(
-                    &node,
-                    &["on_change"],
-                )
-                .unwrap_or_default(),
+                on_change: Self::get_attr(&node, &["on_change"]).unwrap_or_default(),
             },
             "maskedinput" => {
-                let bruta = Self::get_attr(&node, &["mask", "format"])
-                    .unwrap_or_default();
+                let bruta = Self::get_attr(&node, &["mask", "format"]).unwrap_or_default();
                 let mut value_var = Self::get_attr(&node, &["value"]).unwrap_or_default();
-                let mut on_change = Self::get_attr(
-                    &node,
-                    &["on_change"],
-                )
-                .unwrap_or_default();
+                let mut on_change = Self::get_attr(&node, &["on_change"]).unwrap_or_default();
                 // Like `TextInput`: `formControl="cpf"` with no explicit
                 // `value`/`onChange` binds both to the control name, so the
                 // masked field reads/writes `ctx.cpf` straight.
@@ -5953,8 +5754,7 @@ impl UiNode {
                 NodeType::MaskedInput {
                     value_var,
                     mask: mascara_preset(&bruta),
-                    placeholder: Self::get_attr(&node, &["placeholder"])
-                        .unwrap_or_default(),
+                    placeholder: Self::get_attr(&node, &["placeholder"]).unwrap_or_default(),
                     on_change,
                 }
             }
@@ -5963,19 +5763,16 @@ impl UiNode {
             "popover" | "popup" => {
                 let centrado = tag.eq_ignore_ascii_case("popup");
                 NodeType::Popover {
-                    value_var: Self::get_attr(&node, &["value", "open"])
-                        .unwrap_or_default(),
+                    value_var: Self::get_attr(&node, &["value", "open"]).unwrap_or_default(),
                     placement: if centrado {
                         crate::anchored::Placement::Center
                     } else {
                         crate::anchored::Placement::parse(
-                            &Self::get_attr(&node, &["placement"])
-                                .unwrap_or_default(),
+                            &Self::get_attr(&node, &["placement"]).unwrap_or_default(),
                         )
                     },
                     align: crate::anchored::Align::parse(
-                        &Self::get_attr(&node, &["align"])
-                            .unwrap_or_default(),
+                        &Self::get_attr(&node, &["align"]).unwrap_or_default(),
                     ),
                     offset: Self::get_attr(&node, &["offset"])
                         .and_then(|o| o.trim().parse::<f32>().ok())
@@ -5984,31 +5781,20 @@ impl UiNode {
                     // `dismiss="false"` é a única forma escrita: o default é
                     // fechar, porque um painel que não fecha sozinho é uma
                     // armadilha, não um recurso.
-                    dismiss: !Self::get_attr(&node, &["dismiss"])
-                        .is_some_and(|d| {
-                            let d = d.trim().to_ascii_lowercase();
-                            d == "false" || d == "0"
-                        }),
-                    trigger: !Self::get_attr(&node, &["trigger"]).is_some_and(
-                        |t| {
-                            let t = t.trim().to_ascii_lowercase();
-                            t == "none" || t == "nenhum" || t == "false" || t == "0"
-                        },
-                    ),
-                    on_close: Self::get_attr(
-                        &node,
-                        &["on_close"],
-                    )
-                    .unwrap_or_default(),
+                    dismiss: !Self::get_attr(&node, &["dismiss"]).is_some_and(|d| {
+                        let d = d.trim().to_ascii_lowercase();
+                        d == "false" || d == "0"
+                    }),
+                    trigger: !Self::get_attr(&node, &["trigger"]).is_some_and(|t| {
+                        let t = t.trim().to_ascii_lowercase();
+                        t == "none" || t == "nenhum" || t == "false" || t == "0"
+                    }),
+                    on_close: Self::get_attr(&node, &["on_close"]).unwrap_or_default(),
                 }
             }
             "autocomplete" | "completer" => NodeType::Autocomplete {
                 value_var: Self::get_attr(&node, &["value"]).unwrap_or_default(),
-                items_var: Self::get_attr(
-                    &node,
-                    &["items", "options"],
-                )
-                .unwrap_or_default(),
+                items_var: Self::get_attr(&node, &["items", "options"]).unwrap_or_default(),
                 placeholder: Self::get_attr(&node, &["placeholder"]).unwrap_or_default(),
                 min_chars: Self::get_attr(&node, &["min_chars"])
                     .and_then(|m| m.trim().parse::<usize>().ok())
@@ -6021,146 +5807,74 @@ impl UiNode {
                     let f = f.trim().to_ascii_lowercase();
                     f == "false" || f == "0"
                 }),
-                on_change: Self::get_attr(
-                    &node,
-                    &["on_change"],
-                )
-                .unwrap_or_default(),
-                on_select: Self::get_attr(
-                    &node,
-                    &[
-                        "on_select",
-                        ],
-                )
-                .unwrap_or_default(),
+                on_change: Self::get_attr(&node, &["on_change"]).unwrap_or_default(),
+                on_select: Self::get_attr(&node, &["on_select"]).unwrap_or_default(),
             },
             // ── Onda 6: a grade e a família que sai dela ──────────────
             "grid" => NodeType::Grid {
                 columns: Self::get_attr(&node, &["columns", "cols"])
                     .unwrap_or_else(|| "1".to_string()),
-                row_spacing: Self::get_attr(
-                    &node,
-                    &["row_spacing", "vspacing"],
-                )
-                .and_then(|v| v.trim().parse::<f32>().ok()),
+                row_spacing: Self::get_attr(&node, &["row_spacing", "vspacing"])
+                    .and_then(|v| v.trim().parse::<f32>().ok()),
             },
             "flow" | "wrap" => NodeType::Flow {
-                row_spacing: Self::get_attr(
-                    &node,
-                    &["row_spacing", "vspacing"],
-                )
-                .and_then(|v| v.trim().parse::<f32>().ok()),
+                row_spacing: Self::get_attr(&node, &["row_spacing", "vspacing"])
+                    .and_then(|v| v.trim().parse::<f32>().ok()),
             },
             // As duas tags da tabela, uma primitiva só — o cabeçalho é a
             // tabela sem o corpo, pelo padrão `dateedit`/`timeedit`.
             "tableview" | "tableheader" => {
                 let baixo = tag.to_ascii_lowercase();
                 NodeType::TableView {
-                    items_var: Self::get_attr(&node, &["items", "rows"])
-                        .unwrap_or_default(),
-                    columns_var: Self::get_attr(&node, &["columns", "cols"])
-                        .unwrap_or_default(),
-                    value_var: Self::get_attr(
-                        &node,
-                        &["value", "selected"],
-                    )
-                    .unwrap_or_default(),
+                    items_var: Self::get_attr(&node, &["items", "rows"]).unwrap_or_default(),
+                    columns_var: Self::get_attr(&node, &["columns", "cols"]).unwrap_or_default(),
+                    value_var: Self::get_attr(&node, &["value", "selected"]).unwrap_or_default(),
                     multi: Self::get_attr(&node, &["mode", "selection"]).is_some_and(|m| {
                         let m = m.trim().to_ascii_lowercase();
                         m == "multi" || m == "multiple"
                     }),
-                    sort_var: Self::get_attr(&node, &["sort"])
-                        .unwrap_or_default(),
-                    widths_var: Self::get_attr(&node, &["widths", "resize"])
-                        .unwrap_or_default(),
+                    sort_var: Self::get_attr(&node, &["sort"]).unwrap_or_default(),
+                    widths_var: Self::get_attr(&node, &["widths", "resize"]).unwrap_or_default(),
                     header_only: baixo.starts_with("tableheader"),
-                    row_height: Self::get_attr(
-                        &node,
-                        &["row_height", "virtualize"],
-                    )
-                    .and_then(|h| h.trim().parse::<f32>().ok())
-                    .unwrap_or(0.0),
-                    on_select: Self::get_attr(
-                        &node,
-                        &["on_select"],
-                    )
-                    .unwrap_or_default(),
-                    on_sort: Self::get_attr(&node, &["on_sort"])
-                        .unwrap_or_default(),
+                    row_height: Self::get_attr(&node, &["row_height", "virtualize"])
+                        .and_then(|h| h.trim().parse::<f32>().ok())
+                        .unwrap_or(0.0),
+                    on_select: Self::get_attr(&node, &["on_select"]).unwrap_or_default(),
+                    on_sort: Self::get_attr(&node, &["on_sort"]).unwrap_or_default(),
                     row_var: Self::get_attr(&node, &["var", "as"])
                         .filter(|v| !v.trim().is_empty())
                         .unwrap_or_else(|| "row".to_string()),
-                    row_key: Self::get_attr(
-                        &node,
-                        &["row_key"],
-                    )
-                    .unwrap_or_default(),
-                    header_class: Self::get_attr(
-                        &node,
-                        &[
-                            "header_class",
-                            ],
-                    )
-                    .unwrap_or_default(),
-                    row_class: Self::get_attr(
-                        &node,
-                        &["row_class"],
-                    )
-                    .unwrap_or_default(),
+                    row_key: Self::get_attr(&node, &["row_key"]).unwrap_or_default(),
+                    header_class: Self::get_attr(&node, &["header_class"]).unwrap_or_default(),
+                    row_class: Self::get_attr(&node, &["row_class"]).unwrap_or_default(),
                     look: None,
                 }
             }
-            "tablecolumn" => {
-                NodeType::TableColumn {
-                    key: Self::get_attr(&node, &["key", "field"])
-                        .unwrap_or_default(),
-                    label: Self::get_attr(&node, &["label", "title"])
-                        .unwrap_or_default(),
-                    align: Self::get_attr(&node, &["align"]).unwrap_or_default(),
-                    sort_key: Self::get_attr(
-                        &node,
-                        &["sort_key"],
-                    )
-                    .unwrap_or_default(),
-                }
-            }
+            "tablecolumn" => NodeType::TableColumn {
+                key: Self::get_attr(&node, &["key", "field"]).unwrap_or_default(),
+                label: Self::get_attr(&node, &["label", "title"]).unwrap_or_default(),
+                align: Self::get_attr(&node, &["align"]).unwrap_or_default(),
+                sort_key: Self::get_attr(&node, &["sort_key"]).unwrap_or_default(),
+            },
             "treeview" => NodeType::TreeView {
-                items_var: Self::get_attr(&node, &["items", "nodes"])
-                    .unwrap_or_default(),
-                value_var: Self::get_attr(&node, &["value", "selected"])
-                    .unwrap_or_default(),
-                open_var: Self::get_attr(&node, &["open", "expanded"])
-                    .unwrap_or_default(),
+                items_var: Self::get_attr(&node, &["items", "nodes"]).unwrap_or_default(),
+                value_var: Self::get_attr(&node, &["value", "selected"]).unwrap_or_default(),
+                open_var: Self::get_attr(&node, &["open", "expanded"]).unwrap_or_default(),
                 indent: Self::get_attr(&node, &["indent"])
                     .and_then(|i| i.trim().parse::<f32>().ok())
                     .unwrap_or(16.0)
                     .clamp(0.0, 64.0),
-                on_select: Self::get_attr(
-                    &node,
-                    &["on_select"],
-                )
-                .unwrap_or_default(),
+                on_select: Self::get_attr(&node, &["on_select"]).unwrap_or_default(),
             },
-            "columnview" | "miller" => {
-                NodeType::ColumnView {
-                    items_var: Self::get_attr(&node, &["items", "nodes"])
-                        .unwrap_or_default(),
-                    value_var: Self::get_attr(&node, &["value", "path"])
-                        .unwrap_or_default(),
-                    column_width: Self::get_attr(
-                        &node,
-                        &["column_width"],
-                    )
+            "columnview" | "miller" => NodeType::ColumnView {
+                items_var: Self::get_attr(&node, &["items", "nodes"]).unwrap_or_default(),
+                value_var: Self::get_attr(&node, &["value", "path"]).unwrap_or_default(),
+                column_width: Self::get_attr(&node, &["column_width"])
                     .and_then(|w| w.trim().parse::<f32>().ok())
                     .unwrap_or(180.0)
                     .clamp(60.0, 800.0),
-                    on_select: Self::get_attr(
-                        &node,
-                        &["on_select"],
-                    )
-                    .unwrap_or_default(),
-                }
-            }
+                on_select: Self::get_attr(&node, &["on_select"]).unwrap_or_default(),
+            },
             // ── Onda 7 ──────────────────────────────────────────────────────
             //
             // Uma nota sobre os apelidos em pt-BR, que esta onda aprendeu por
@@ -6173,38 +5887,20 @@ impl UiNode {
             // e `pizza`. Os apelidos daqui ficam nos nomes que ninguém
             // usaria para um componente próprio (`grafico_linha`, `medidor`,
             // `minigrafico`), e a regra vale para a próxima onda.
-            "dial" | "knob" => {
-                NodeType::Dial {
-                    value_var: Self::get_attr(&node, &["value"]).unwrap_or_default(),
-                    min: Self::get_attr_f32(&node, &["min"], 0.0),
-                    max: Self::get_attr_f32(&node, &["max"], 100.0),
-                    step: Self::get_attr_f32(&node, &["step"], 1.0).max(0.0),
-                    size: Self::get_attr_f32(&node, &["size", "diameter"], 96.0),
-                    notches: Self::get_attr_f32(&node, &["notches", "ticks"], 0.0)
-                        .max(0.0) as usize,
-                    color: Self::get_attr(&node, &["color"]).unwrap_or_default(),
-                    show_value: Self::get_attr_bool(
-                        &node,
-                        &["show_value"],
-                    ),
-                    decimals: Self::get_attr_f32(&node, &["decimals"], 0.0).max(0.0)
-                        as usize,
-                    readonly: Self::get_attr_bool(
-                        &node,
-                        &["read_only"],
-                    ),
-                    on_change: Self::get_attr(
-                        &node,
-                        &["on_change"],
-                    )
-                    .unwrap_or_default(),
-                    on_release: Self::get_attr(
-                        &node,
-                        &["on_release"],
-                    )
-                    .unwrap_or_default(),
-                }
-            }
+            "dial" | "knob" => NodeType::Dial {
+                value_var: Self::get_attr(&node, &["value"]).unwrap_or_default(),
+                min: Self::get_attr_f32(&node, &["min"], 0.0),
+                max: Self::get_attr_f32(&node, &["max"], 100.0),
+                step: Self::get_attr_f32(&node, &["step"], 1.0).max(0.0),
+                size: Self::get_attr_f32(&node, &["size", "diameter"], 96.0),
+                notches: Self::get_attr_f32(&node, &["notches", "ticks"], 0.0).max(0.0) as usize,
+                color: Self::get_attr(&node, &["color"]).unwrap_or_default(),
+                show_value: Self::get_attr_bool(&node, &["show_value"]),
+                decimals: Self::get_attr_f32(&node, &["decimals"], 0.0).max(0.0) as usize,
+                readonly: Self::get_attr_bool(&node, &["read_only"]),
+                on_change: Self::get_attr(&node, &["on_change"]).unwrap_or_default(),
+                on_release: Self::get_attr(&node, &["on_release"]).unwrap_or_default(),
+            },
             "gauge" => NodeType::Gauge {
                 value_var: Self::get_attr(&node, &["value"]).unwrap_or_default(),
                 min: Self::get_attr_f32(&node, &["min"], 0.0),
@@ -6223,13 +5919,11 @@ impl UiNode {
                     .unwrap_or(true),
                 decimals: Self::get_attr_f32(&node, &["decimals"], 0.0).max(0.0) as usize,
                 unit: Self::get_attr(&node, &["unit", "suffix"]).unwrap_or_default(),
-                label: Self::get_attr(&node, &["label"])
-                    .unwrap_or_default(),
+                label: Self::get_attr(&node, &["label"]).unwrap_or_default(),
             },
             "lcdnumber" | "lcd" => NodeType::LcdNumber {
                 value_var: Self::get_attr(&node, &["value"]).unwrap_or_default(),
-                digits: Self::get_attr_f32(&node, &["digits"], 0.0).max(0.0)
-                    as usize,
+                digits: Self::get_attr_f32(&node, &["digits"], 0.0).max(0.0) as usize,
                 size: Self::get_attr_f32(&node, &["size", "height"], 44.0),
                 color: Self::get_attr(&node, &["color"]).unwrap_or_default(),
                 decimals: Self::get_attr_f32(&node, &["decimals"], 0.0).max(0.0) as usize,
@@ -6243,8 +5937,7 @@ impl UiNode {
             "linechart" | "sparkline" => {
                 let mini = tag.eq_ignore_ascii_case("sparkline");
                 NodeType::LineChart {
-                    items_var: Self::get_attr(&node, &["items", "data"])
-                        .unwrap_or_default(),
+                    items_var: Self::get_attr(&node, &["items", "data"]).unwrap_or_default(),
                     series_var: Self::get_attr(&node, &["series", "series_var"])
                         .unwrap_or_default(),
                     min: Self::get_attr(&node, &["min"]).unwrap_or_default(),
@@ -6268,8 +5961,7 @@ impl UiNode {
                 }
             }
             "barchart" => NodeType::BarChart {
-                items_var: Self::get_attr(&node, &["items", "data"])
-                    .unwrap_or_default(),
+                items_var: Self::get_attr(&node, &["items", "data"]).unwrap_or_default(),
                 min: Self::get_attr(&node, &["min"]).unwrap_or_default(),
                 max: Self::get_attr(&node, &["max"]).unwrap_or_default(),
                 color: Self::get_attr(&node, &["color"]).unwrap_or_default(),
@@ -6284,8 +5976,7 @@ impl UiNode {
             "piechart" | "donut" => {
                 let rosquinha = tag.eq_ignore_ascii_case("donut");
                 NodeType::PieChart {
-                    items_var: Self::get_attr(&node, &["items", "data"])
-                        .unwrap_or_default(),
+                    items_var: Self::get_attr(&node, &["items", "data"]).unwrap_or_default(),
                     size: Self::get_attr_f32(&node, &["size"], 180.0),
                     // `donut` é a mesma tag com o buraco já aberto — o mesmo
                     // atalho de `popup` para `popover(placement = center)`.
@@ -6295,12 +5986,8 @@ impl UiNode {
                         if rosquinha { 0.6 } else { 0.0 },
                     )
                     .clamp(0.0, 0.95),
-                    percentages: Self::get_attr_bool(
-                        &node,
-                        &["percentages"],
-                    ),
-                    colors: Self::get_attr(&node, &["colors", "palette"])
-                        .unwrap_or_default(),
+                    percentages: Self::get_attr_bool(&node, &["percentages"]),
+                    colors: Self::get_attr(&node, &["colors", "palette"]).unwrap_or_default(),
                 }
             }
             // ── Onda 13 — o vocabulário de formas do `canvas` ─────────────
@@ -6310,8 +5997,7 @@ impl UiNode {
             // usaria para um componente). Os nomes são os do SVG, que ninguém
             // registra como componente.
             "canvas" => NodeType::Canvas,
-            "path" | "arc" | "circle" | "rect" | "line"
-            | "polyline" | "polygon" => {
+            "path" | "arc" | "circle" | "rect" | "line" | "polyline" | "polygon" => {
                 let kind = match tag.to_ascii_lowercase().as_str() {
                     "arc" => crate::shapes::FormaKind::Arc,
                     "circle" => crate::shapes::FormaKind::Circle,
@@ -6344,22 +6030,14 @@ impl UiNode {
             // fosse com um componente do app.
             "splitter" | "panegrid" => {
                 NodeType::Splitter {
-                    sizes_var: Self::get_attr(&node, &["sizes", "value"])
-                        .unwrap_or_default(),
+                    sizes_var: Self::get_attr(&node, &["sizes", "value"]).unwrap_or_default(),
                     // `direction="v"`, `vertical="true"` e `orientation="vertical"`
                     // dizem a mesma coisa; a primeira letra decide.
                     vertical: Self::get_attr_bool(&node, &["vertical"])
-                        || Self::get_attr(
-                            &node,
-                            &["direction", "orientation"],
-                        )
-                        .is_some_and(|d| d.trim().to_ascii_lowercase().starts_with('v')),
-                    handle: Self::get_attr_f32(
-                        &node,
-                        &["handle", "thickness"],
-                        6.0,
-                    )
-                    .clamp(2.0, 24.0),
+                        || Self::get_attr(&node, &["direction", "orientation"])
+                            .is_some_and(|d| d.trim().to_ascii_lowercase().starts_with('v')),
+                    handle: Self::get_attr_f32(&node, &["handle", "thickness"], 6.0)
+                        .clamp(2.0, 24.0),
                     min: Self::get_attr_f32(&node, &["min"], 60.0).max(0.0),
                 }
             }
@@ -6369,133 +6047,68 @@ impl UiNode {
                     .filter(|s| matches!(s.as_str(), "left" | "right" | "top" | "bottom"))
                     .unwrap_or_else(|| "left".to_string());
                 NodeType::Dock {
-                    mode_var: Self::get_attr(&node, &["mode", "value"])
-                        .unwrap_or_default(),
+                    mode_var: Self::get_attr(&node, &["mode", "value"]).unwrap_or_default(),
                     edge,
-                    on_change: Self::get_attr(
-                        &node,
-                        &["on_change"],
-                    )
-                    .unwrap_or_default(),
-                    size_var: Self::get_attr(&node, &["size", "sizes"])
-                        .unwrap_or_default(),
-                    float_x_var: Self::get_attr(&node, &["float_x", "x"])
-                        .unwrap_or_default(),
-                    float_y_var: Self::get_attr(&node, &["float_y", "y"])
-                        .unwrap_or_default(),
-                    title: Self::get_attr(&node, &["title"])
-                        .unwrap_or_default(),
+                    on_change: Self::get_attr(&node, &["on_change"]).unwrap_or_default(),
+                    size_var: Self::get_attr(&node, &["size", "sizes"]).unwrap_or_default(),
+                    float_x_var: Self::get_attr(&node, &["float_x", "x"]).unwrap_or_default(),
+                    float_y_var: Self::get_attr(&node, &["float_y", "y"]).unwrap_or_default(),
+                    title: Self::get_attr(&node, &["title"]).unwrap_or_default(),
                     min: Self::get_attr_f32(&node, &["min"], 120.0).max(0.0),
-                    handle: Self::get_attr_f32(&node, &["handle"], 6.0)
-                        .clamp(2.0, 24.0),
+                    handle: Self::get_attr_f32(&node, &["handle"], 6.0).clamp(2.0, 24.0),
                     float_w: Self::get_attr_f32(&node, &["float_w"], 280.0).max(80.0),
                     float_h: Self::get_attr_f32(&node, &["float_h"], 220.0).max(60.0),
                 }
             }
             "swipeview" => NodeType::SwipeView {
-                value_var: Self::get_attr(&node, &["value", "index"])
-                    .unwrap_or_default(),
-                threshold: Self::get_attr_f32(&node, &["threshold", "distance"], 120.0)
-                    .max(16.0),
-                on_change: Self::get_attr(
-                    &node,
-                    &["on_change"],
-                )
-                .unwrap_or_default(),
+                value_var: Self::get_attr(&node, &["value", "index"]).unwrap_or_default(),
+                threshold: Self::get_attr_f32(&node, &["threshold", "distance"], 120.0).max(16.0),
+                on_change: Self::get_attr(&node, &["on_change"]).unwrap_or_default(),
             },
             "rangeslider" => {
                 NodeType::RangeSlider {
                     // `start`/`end` são os mesmos nomes do `daterangepicker`,
                     // e de propósito: é o mesmo par de chaves, e quem já
                     // escreveu um não precisa aprender outro.
-                    start_var: Self::get_attr(&node, &["start", "from"])
-                        .unwrap_or_default(),
+                    start_var: Self::get_attr(&node, &["start", "from"]).unwrap_or_default(),
                     end_var: Self::get_attr(&node, &["end", "to"]).unwrap_or_default(),
                     min: Self::get_attr_f32(&node, &["min"], 0.0),
                     max: Self::get_attr_f32(&node, &["max"], 100.0),
                     step: Self::get_attr_f32(&node, &["step"], 1.0).max(0.0),
-                    size: Self::get_attr_f32(
-                        &node,
-                        &["size", "width"],
-                        240.0,
-                    )
-                    .clamp(60.0, 1600.0),
+                    size: Self::get_attr_f32(&node, &["size", "width"], 240.0).clamp(60.0, 1600.0),
                     color: Self::get_attr(&node, &["color"]).unwrap_or_default(),
-                    on_change: Self::get_attr(
-                        &node,
-                        &["on_change"],
-                    )
-                    .unwrap_or_default(),
-                    on_release: Self::get_attr(
-                        &node,
-                        &["on_release"],
-                    )
-                    .unwrap_or_default(),
-                    readonly: Self::get_attr_bool(
-                        &node,
-                        &["read_only"],
-                    ),
+                    on_change: Self::get_attr(&node, &["on_change"]).unwrap_or_default(),
+                    on_release: Self::get_attr(&node, &["on_release"]).unwrap_or_default(),
+                    readonly: Self::get_attr_bool(&node, &["read_only"]),
                 }
             }
             "tumbler" => NodeType::Tumbler {
                 value_var: Self::get_attr(&node, &["value"]).unwrap_or_default(),
-                items: Self::get_attr(&node, &["items", "options"])
-                    .unwrap_or_default(),
+                items: Self::get_attr(&node, &["items", "options"]).unwrap_or_default(),
                 // Ímpar de propósito: uma janela par não tem centro, e o item
                 // escolhido ficaria fora do meio. A mesma conta do `window` do
                 // `pagination`.
                 visible: {
-                    let v = Self::get_attr_f32(&node, &["visible"], 3.0)
-                        .clamp(1.0, 15.0) as usize;
+                    let v = Self::get_attr_f32(&node, &["visible"], 3.0).clamp(1.0, 15.0) as usize;
                     if v.is_multiple_of(2) { v + 1 } else { v }
                 },
-                row: Self::get_attr_f32(&node, &["row", "item_height"], 34.0)
-                    .clamp(14.0, 120.0),
-                size: Self::get_attr_f32(&node, &["size", "width"], 120.0)
-                    .clamp(40.0, 800.0),
-                on_change: Self::get_attr(
-                    &node,
-                    &["on_change"],
-                )
-                .unwrap_or_default(),
+                row: Self::get_attr_f32(&node, &["row", "item_height"], 34.0).clamp(14.0, 120.0),
+                size: Self::get_attr_f32(&node, &["size", "width"], 120.0).clamp(40.0, 800.0),
+                on_change: Self::get_attr(&node, &["on_change"]).unwrap_or_default(),
             },
-            "delaybutton" => {
-                NodeType::DelayButton {
-                    text: Self::get_attr(&node, &["text", "label"])
-                        .unwrap_or_default(),
-                    action: Self::get_attr(
-                        &node,
-                        &[
-                            "on_press", "on_click", ],
-                    )
-                    .unwrap_or_default(),
-                    delay: Self::get_attr_f32(
-                        &node,
-                        &["delay", "duration"],
-                        1200.0,
-                    )
+            "delaybutton" => NodeType::DelayButton {
+                text: Self::get_attr(&node, &["text", "label"]).unwrap_or_default(),
+                action: Self::get_attr(&node, &["on_press", "on_click"]).unwrap_or_default(),
+                delay: Self::get_attr_f32(&node, &["delay", "duration"], 1200.0)
                     .clamp(120.0, 20_000.0),
-                    size: Self::get_attr_f32(&node, &["size"], 84.0).clamp(32.0, 400.0),
-                    color: Self::get_attr(&node, &["color"]).unwrap_or_default(),
-                }
-            }
+                size: Self::get_attr_f32(&node, &["size"], 84.0).clamp(32.0, 400.0),
+                color: Self::get_attr(&node, &["color"]).unwrap_or_default(),
+            },
             "rubberband" => NodeType::RubberBand {
-                items: Self::get_attr(&node, &["items", "data"])
+                items: Self::get_attr(&node, &["items", "data"]).unwrap_or_default(),
+                selection_var: Self::get_attr(&node, &["selection", "value", "selected"])
                     .unwrap_or_default(),
-                selection_var: Self::get_attr(
-                    &node,
-                    &[
-                        "selection",
-                        "value",
-                        "selected",
-                    ],
-                )
-                .unwrap_or_default(),
-                on_select: Self::get_attr(
-                    &node,
-                    &["on_select"],
-                )
-                .unwrap_or_default(),
+                on_select: Self::get_attr(&node, &["on_select"]).unwrap_or_default(),
                 color: Self::get_attr(&node, &["color"]).unwrap_or_default(),
             },
             "otpinput" => NodeType::OtpInput {
@@ -6507,55 +6120,23 @@ impl UiNode {
                 on_change: Self::get_attr(&node, &["on_change"]).unwrap_or_default(),
                 on_complete: Self::get_attr(&node, &["on_complete"]).unwrap_or_default(),
             },
-            "shortcutinput" | "keysequenceedit" => {
-                NodeType::ShortcutInput {
-                    value_var: Self::get_attr(&node, &["value"]).unwrap_or_default(),
-                    placeholder: Self::get_attr(
-                        &node,
-                        &["placeholder", "hint"],
-                    )
-                    .unwrap_or_default(),
-                    on_change: Self::get_attr(
-                        &node,
-                        &["on_change"],
-                    )
-                    .unwrap_or_default(),
-                }
-            }
+            "shortcutinput" | "keysequenceedit" => NodeType::ShortcutInput {
+                value_var: Self::get_attr(&node, &["value"]).unwrap_or_default(),
+                placeholder: Self::get_attr(&node, &["placeholder", "hint"]).unwrap_or_default(),
+                on_change: Self::get_attr(&node, &["on_change"]).unwrap_or_default(),
+            },
             "shortcut" => NodeType::Shortcut {
-                key: Self::get_attr(&node, &["key", "keys", "sequence"])
+                key: Self::get_attr(&node, &["key", "keys", "sequence"]).unwrap_or_default(),
+                action: Self::get_attr(&node, &["on_press", "on_activate", "action"])
                     .unwrap_or_default(),
-                action: Self::get_attr(
-                    &node,
-                    &[
-                        "on_press",
-                        "on_activate",
-                        "action",
-                        ],
-                )
-                .unwrap_or_default(),
             },
             "radio" | "radiobutton" => {
-                let label = Self::get_attr(&node, &["label", "text"])
-                    .unwrap_or_default();
+                let label = Self::get_attr(&node, &["label", "text"]).unwrap_or_default();
                 let value = Self::get_attr(&node, &["value"]).unwrap_or_default();
-                let group_var = Self::get_attr(
-                    &node,
-                    &[
-                        "group",
-                        "checked",
-                        "selected",
-                        ],
-                )
-                .unwrap_or_default();
-                let on_change = Self::get_attr(
-                    &node,
-                    &[
-                        "on_change",
-                        "on_click",
-                    ],
-                )
-                .unwrap_or_default();
+                let group_var =
+                    Self::get_attr(&node, &["group", "checked", "selected"]).unwrap_or_default();
+                let on_change =
+                    Self::get_attr(&node, &["on_change", "on_click"]).unwrap_or_default();
                 NodeType::Radio {
                     label,
                     value,
@@ -6565,17 +6146,8 @@ impl UiNode {
             }
             "slider" => {
                 let value_var = Self::get_attr(&node, &["value"]).unwrap_or_default();
-                let on_change = Self::get_attr(
-                    &node,
-                    &["on_change"],
-                )
-                .unwrap_or_default();
-                let on_release = Self::get_attr(
-                    &node,
-                    &[
-                        "on_release",
-                        ],
-                );
+                let on_change = Self::get_attr(&node, &["on_change"]).unwrap_or_default();
+                let on_release = Self::get_attr(&node, &["on_release"]);
                 let parse_f32 = |keys: &[&str], default: f32| {
                     Self::get_attr(&node, keys)
                         .and_then(|s| s.trim().parse::<f32>().ok())
@@ -6585,13 +6157,12 @@ impl UiNode {
                 let max = parse_f32(&["max", "maximum"], 100.0);
                 // O texto cru do `step` sobrevive ao parse: é dele que saem as
                 // casas decimais da saída (ver `NodeType::Slider`).
-                let step_raw =
-                    Self::get_attr(&node, &["step"]).unwrap_or_else(|| "1".to_string());
+                let step_raw = Self::get_attr(&node, &["step"]).unwrap_or_else(|| "1".to_string());
                 let step = step_raw.trim().parse::<f32>().unwrap_or(1.0);
                 let shift_step = Self::get_attr(&node, &["shift_step"])
                     .and_then(|s| s.trim().parse::<f32>().ok());
-                let default = Self::get_attr(&node, &["default"])
-                    .and_then(|s| s.trim().parse::<f32>().ok());
+                let default =
+                    Self::get_attr(&node, &["default"]).and_then(|s| s.trim().parse::<f32>().ok());
                 let vertical = Self::get_attr_bool(&node, &["vertical"]);
                 let color = Self::get_attr(&node, &["color"]);
                 NodeType::Slider {
@@ -6608,17 +6179,13 @@ impl UiNode {
                     color,
                 }
             }
-            "space" | "spacer" => {
-                NodeType::Space
-            }
-            "spinner" | "busyindicator" | "busy_indicator"
-            | "indicador_ocupado" | "carregando" => {
+            "space" | "spacer" => NodeType::Space,
+            "spinner" | "busyindicator" | "busy_indicator" | "indicador_ocupado" | "carregando" => {
                 let color = Self::get_attr(&node, &["color"]);
                 NodeType::Spinner { color }
             }
             "audio" => {
-                let src = Self::get_attr(&node, &["src", "source", "file"])
-                    .unwrap_or_default();
+                let src = Self::get_attr(&node, &["src", "source", "file"]).unwrap_or_default();
                 // Sem `name`, o próprio caminho identifica a fonte.
                 let name = Self::get_attr(&node, &["name", "id"]).unwrap_or_else(|| src.clone());
                 NodeType::Audio {
@@ -6639,37 +6206,23 @@ impl UiNode {
                 // chegam com `{…}` quando quem escreve é um builtin (o
                 // `accordionitem` passa `duration="{duration|180}"`), e quem
                 // resolve interpolação é o `eval`, não o parser.
-                let open = Self::get_attr(&node, &["open", "show", "visible"])
-                    .unwrap_or_default();
-                let duration =
-                    Self::get_attr(&node, &["duration", "ms"]);
+                let open = Self::get_attr(&node, &["open", "show", "visible"]).unwrap_or_default();
+                let duration = Self::get_attr(&node, &["duration", "ms"]);
                 NodeType::Reveal {
                     open,
                     duration,
-                    horizontal: Self::get_attr(&node, &["axis", "direction"])
-                        .is_some_and(|a| {
-                            let a = a.trim().to_ascii_lowercase();
-                            a == "x" || a == "horizontal" || a == "width"
-                        }),
+                    horizontal: Self::get_attr(&node, &["axis", "direction"]).is_some_and(|a| {
+                        let a = a.trim().to_ascii_lowercase();
+                        a == "x" || a == "horizontal" || a == "width"
+                    }),
                 }
             }
-            "select" | "dropdown" | "picklist"
-            | "combobox" | "combo" | "seletor" => {
-                let options = Self::get_attr(
-                    &node,
-                    &["options", "items", "source"],
-                )
-                .unwrap_or_default();
+            "select" | "dropdown" | "picklist" | "combobox" | "combo" | "seletor" => {
+                let options =
+                    Self::get_attr(&node, &["options", "items", "source"]).unwrap_or_default();
                 let mut value_var =
-                    Self::get_attr(&node, &["value", "selected"])
-                        .unwrap_or_default();
-                let mut on_change = Self::get_attr(
-                    &node,
-                    &[
-                        "on_change",
-                        ],
-                )
-                .unwrap_or_default();
+                    Self::get_attr(&node, &["value", "selected"]).unwrap_or_default();
+                let mut on_change = Self::get_attr(&node, &["on_change"]).unwrap_or_default();
                 // `formControl="uf"` with no explicit `value`/`onChange` binds
                 // both to the control name, so the `Form` can validate it.
                 if let Some(control) = &form_control {
@@ -6680,22 +6233,11 @@ impl UiNode {
                         on_change = control.clone();
                     }
                 }
-                let placeholder =
-                    Self::get_attr(&node, &["placeholder"]).unwrap_or_default();
-                let label_field = Self::get_attr(
-                    &node,
-                    &[
-                        "label_field",
-                        ],
-                )
-                .unwrap_or_else(|| "label".to_string());
-                let value_field = Self::get_attr(
-                    &node,
-                    &[
-                        "value_field",
-                        ],
-                )
-                .unwrap_or_else(|| "value".to_string());
+                let placeholder = Self::get_attr(&node, &["placeholder"]).unwrap_or_default();
+                let label_field =
+                    Self::get_attr(&node, &["label_field"]).unwrap_or_else(|| "label".to_string());
+                let value_field =
+                    Self::get_attr(&node, &["value_field"]).unwrap_or_else(|| "value".to_string());
                 let color = Self::get_attr(&node, &["color"]);
                 NodeType::Select {
                     options,
@@ -6708,42 +6250,16 @@ impl UiNode {
                 }
             }
             "comboedit" | "editablecombo" | "editableselect" => {
-                let options = Self::get_attr(
-                    &node,
-                    &["options", "items", "source"],
-                )
-                .unwrap_or_default();
-                let value_var =
-                    Self::get_attr(&node, &["value", "selected"])
-                        .unwrap_or_default();
-                let on_change = Self::get_attr(
-                    &node,
-                    &["on_change"],
-                )
-                .unwrap_or_default();
-                let on_select = Self::get_attr(
-                    &node,
-                    &[
-                        "on_select",
-                        ],
-                )
-                .unwrap_or_default();
-                let placeholder =
-                    Self::get_attr(&node, &["placeholder"]).unwrap_or_default();
-                let label_field = Self::get_attr(
-                    &node,
-                    &[
-                        "label_field",
-                        ],
-                )
-                .unwrap_or_else(|| "label".to_string());
-                let value_field = Self::get_attr(
-                    &node,
-                    &[
-                        "value_field",
-                        ],
-                )
-                .unwrap_or_else(|| "value".to_string());
+                let options =
+                    Self::get_attr(&node, &["options", "items", "source"]).unwrap_or_default();
+                let value_var = Self::get_attr(&node, &["value", "selected"]).unwrap_or_default();
+                let on_change = Self::get_attr(&node, &["on_change"]).unwrap_or_default();
+                let on_select = Self::get_attr(&node, &["on_select"]).unwrap_or_default();
+                let placeholder = Self::get_attr(&node, &["placeholder"]).unwrap_or_default();
+                let label_field =
+                    Self::get_attr(&node, &["label_field"]).unwrap_or_else(|| "label".to_string());
+                let value_field =
+                    Self::get_attr(&node, &["value_field"]).unwrap_or_else(|| "value".to_string());
                 let color = Self::get_attr(&node, &["color"]);
                 NodeType::ComboEdit {
                     options,
@@ -6758,14 +6274,10 @@ impl UiNode {
             }
             "menubar" => NodeType::MenuBar,
             "menu" => {
-                let label = Self::get_attr(&node, &["label", "text"])
-                    .unwrap_or_default();
+                let label = Self::get_attr(&node, &["label", "text"]).unwrap_or_default();
                 let icon = Self::get_attr(&node, &["icon"]);
                 let disabled = Self::get_attr_bool(&node, &["disabled"]);
-                let items = Self::get_attr(
-                    &node,
-                    &["items", "options", "source"],
-                );
+                let items = Self::get_attr(&node, &["items", "options", "source"]);
                 NodeType::Menu {
                     label,
                     icon,
@@ -6777,13 +6289,9 @@ impl UiNode {
                 }
             }
             "menuitem" => {
-                let label = Self::get_attr(&node, &["label", "text"])
-                    .unwrap_or_default();
+                let label = Self::get_attr(&node, &["label", "text"]).unwrap_or_default();
                 let icon = Self::get_attr(&node, &["icon"]);
-                let on_click = Self::get_attr(
-                    &node,
-                    &["on_click"],
-                );
+                let on_click = Self::get_attr(&node, &["on_click"]);
                 let checked_var = Self::get_attr(&node, &["checked"]);
                 let disabled = Self::get_attr_bool(&node, &["disabled"]);
                 NodeType::MenuItem {
@@ -6794,41 +6302,16 @@ impl UiNode {
                     disabled,
                 }
             }
-            "menuseparator" => {
-                NodeType::MenuSeparator
-            }
+            "menuseparator" => NodeType::MenuSeparator,
             "contextmenu" => {
-                let items = Self::get_attr(
-                    &node,
-                    &["items", "options", "source"],
-                );
+                let items = Self::get_attr(&node, &["items", "options", "source"]);
                 NodeType::ContextMenu { items }
             }
             "form" => {
-                let on_submit = Self::get_attr(
-                    &node,
-                    &[
-                        "on_submit",
-                        ],
-                );
-                let on_validation_error = Self::get_attr(
-                    &node,
-                    &[
-                        "on_validation_error",
-                        ],
-                );
-                let validate_on = Self::get_attr(
-                    &node,
-                    &[
-                        "validate_on",
-                        ],
-                );
-                let error_prefix = Self::get_attr(
-                    &node,
-                    &[
-                        "error_prefix",
-                        ],
-                );
+                let on_submit = Self::get_attr(&node, &["on_submit"]);
+                let on_validation_error = Self::get_attr(&node, &["on_validation_error"]);
+                let validate_on = Self::get_attr(&node, &["validate_on"]);
+                let error_prefix = Self::get_attr(&node, &["error_prefix"]);
                 let name = Self::get_attr(&node, &["name"]);
                 NodeType::Form {
                     on_submit,
@@ -6852,13 +6335,11 @@ impl UiNode {
             }
             "import" => {
                 let name = Self::get_attr(&node, &["name", "as"]).unwrap_or_default();
-                let from = Self::get_attr(&node, &["from", "src", "path"])
-                    .unwrap_or_default();
+                let from = Self::get_attr(&node, &["from", "src", "path"]).unwrap_or_default();
                 NodeType::Import { name, from }
             }
             "foreach" | "for" => {
-                let items = Self::get_attr(&node, &["items", "source"])
-                    .unwrap_or_default();
+                let items = Self::get_attr(&node, &["items", "source"]).unwrap_or_default();
                 let var = Self::get_attr(&node, &["var"]).unwrap_or_default();
                 let fallback = Self::get_attr(&node, FALLBACK_ATTRS);
                 NodeType::ForEach {
@@ -6895,29 +6376,15 @@ impl UiNode {
                 let items = Self::get_attr(&node, TEMPLATE_FOREACH_ATTRS);
                 let var = Self::get_attr(&node, &["var"]).unwrap_or_default();
                 let equals = Self::get_attr(&node, &["equals", "eq"]);
-                let not_equals =
-                    Self::get_attr(&node, &["not_equals", "ne"]);
-                let one_of = Self::get_attr(
-                    &node,
-                    &[
-                        "one_of",
-                        "equals_any",
-                        ],
-                );
-                let contains =
-                    Self::get_attr(&node, &["contains", "has"]);
+                let not_equals = Self::get_attr(&node, &["not_equals", "ne"]);
+                let one_of = Self::get_attr(&node, &["one_of", "equals_any"]);
+                let contains = Self::get_attr(&node, &["contains", "has"]);
                 let matches = Self::get_attr(&node, &["matches"]);
                 let empty = node.has_attribute("empty");
                 let not_empty = node.has_attribute("not_empty");
                 let is_else = node.has_attribute("else");
-                let else_if_cond = Self::get_attr(
-                    &node,
-                    &["else_if"],
-                );
-                let if_cond = Self::get_attr(
-                    &node,
-                    &["if"],
-                );
+                let else_if_cond = Self::get_attr(&node, &["else_if"]);
+                let if_cond = Self::get_attr(&node, &["if"]);
 
                 if let Some(items) = items {
                     NodeType::ForEach {
@@ -6962,9 +6429,7 @@ impl UiNode {
                     }
                 }
             }
-            "app" => {
-                NodeType::App(Self::app_meta_from(&node))
-            }
+            "app" => NodeType::App(Self::app_meta_from(&node)),
             // `tray`: os itens são lidos do XML aqui mesmo, como os `prop` de
             // um `props` — não são nós de layout, e o `check` de dentro nem
             // pode passar pelo `match` de tags (é apelido do `checkbox`).
@@ -7018,21 +6483,19 @@ impl UiNode {
             // acidente do `linha` da Onda 7 (que roubava o nome de qualquer
             // componente `Linha`): `dialog` nunca é resolvida como
             // componente, ela é lida só aqui e só dentro do `resources`.
-            "dialog" => {
-                NodeType::DialogDef(DialogMeta {
-                    name: Self::get_attr(&node, DEFINE_NAME_ATTRS)
-                        .map(|n| n.trim().to_string())
-                        .unwrap_or_default(),
-                    title: Self::get_attr(&node, SCREEN_TITLE_ATTRS),
-                    message: Self::get_attr(&node, DIALOG_MESSAGE_ATTRS),
-                    icon: Self::get_attr(&node, DIALOG_ICON_ATTRS),
-                    buttons: Self::get_attr(&node, DIALOG_BUTTONS_ATTRS),
-                    actions: dialog_actions(node),
-                    dismissible: Self::get_attr(&node, DIALOG_DISMISSIBLE_ATTRS)
-                        .as_deref()
-                        .and_then(parse_bool_value),
-                })
-            }
+            "dialog" => NodeType::DialogDef(DialogMeta {
+                name: Self::get_attr(&node, DEFINE_NAME_ATTRS)
+                    .map(|n| n.trim().to_string())
+                    .unwrap_or_default(),
+                title: Self::get_attr(&node, SCREEN_TITLE_ATTRS),
+                message: Self::get_attr(&node, DIALOG_MESSAGE_ATTRS),
+                icon: Self::get_attr(&node, DIALOG_ICON_ATTRS),
+                buttons: Self::get_attr(&node, DIALOG_BUTTONS_ATTRS),
+                actions: dialog_actions(node),
+                dismissible: Self::get_attr(&node, DIALOG_DISMISSIBLE_ATTRS)
+                    .as_deref()
+                    .and_then(parse_bool_value),
+            }),
             // A MESMA tag em dois papéis, e o `name` é o que os separa.
             //
             // Sem atributo, ela é o **cabeçalho** de um arquivo que não é
@@ -7042,14 +6505,12 @@ impl UiNode {
             // `validate_header` já garantiram que cada forma está no lugar
             // certo (raiz sem nome, `resources` com nome), então aqui a
             // distinção é só a presença do atributo.
-            "component" => {
-                match Self::get_attr(&node, DEFINE_NAME_ATTRS) {
-                    Some(nome) => NodeType::Define {
-                        name: nome.trim().to_string(),
-                    },
-                    None => NodeType::ComponentRoot,
-                }
-            }
+            "component" => match Self::get_attr(&node, DEFINE_NAME_ATTRS) {
+                Some(nome) => NodeType::Define {
+                    name: nome.trim().to_string(),
+                },
+                None => NodeType::ComponentRoot,
+            },
             "resources" => NodeType::Resources,
             "props" => {
                 // As props são lidas do XML aqui mesmo (como os atributos do
@@ -7061,7 +6522,8 @@ impl UiNode {
                     node.children()
                         .filter(Node::is_element)
                         .filter_map(|p| {
-                            let tipo = Self::get_attr(&p, PROP_TYPE_ATTRS).and_then(|t| TipoProp::parse(&t));
+                            let tipo = Self::get_attr(&p, PROP_TYPE_ATTRS)
+                                .and_then(|t| TipoProp::parse(&t));
                             Some(PropDecl {
                                 name: Self::get_attr(&p, PROP_NAME_ATTRS)?,
                                 default: Self::get_attr(&p, PROP_DEFAULT_ATTRS),
@@ -7076,23 +6538,25 @@ impl UiNode {
             }
             "prop" => NodeType::Prop,
             "link" => {
-                let rel = Self::get_attr(&node, &["rel"])
-                    .unwrap_or_else(|| "stylesheet".to_string());
-                let href =
-                    Self::get_attr(&node, &["href", "src", "from"]).unwrap_or_default();
+                let rel =
+                    Self::get_attr(&node, &["rel"]).unwrap_or_else(|| "stylesheet".to_string());
+                let href = Self::get_attr(&node, &["href", "src", "from"]).unwrap_or_default();
                 let name = Self::get_attr(&node, &["as", "name"]);
                 let global = Self::get_attr(&node, &["global"])
                     .is_some_and(|v| matches!(v.trim(), "true" | "1" | "yes" | ""));
-                NodeType::Link { rel, href, name, global }
+                NodeType::Link {
+                    rel,
+                    href,
+                    name,
+                    global,
+                }
             }
             // `slot` — ver [`NodeType::Slot`]. Os filhos escritos dentro dele
             // ficam no nó (são o conteúdo de reserva); é o `eval` que decide
             // entre eles e o que veio do uso do componente.
-            "slot" => {
-                NodeType::Slot {
-                    name: Self::get_attr(&node, &["name"]).filter(|n| !n.trim().is_empty()),
-                }
-            }
+            "slot" => NodeType::Slot {
+                name: Self::get_attr(&node, &["name"]).filter(|n| !n.trim().is_empty()),
+            },
             "style" | "stylesheet" => {
                 // `style(href = "...")` (or `src`) is an external sheet, equivalent
                 // to `link(rel = stylesheet)` (always global). A bodied
@@ -7340,7 +6804,8 @@ impl UiNode {
             font: Self::get_attr(node, APP_FONT_ATTRS)
                 .map(|v| v.trim().to_string())
                 .filter(|v| !v.is_empty()),
-            gss_color_css: Self::get_attr(node, APP_GSS_COLOR_ATTRS).is_some_and(|v| v.trim() == "css"),
+            gss_color_css: Self::get_attr(node, APP_GSS_COLOR_ATTRS)
+                .is_some_and(|v| v.trim() == "css"),
             busy_buttons: Self::get_attr(node, APP_BUSY_BUTTONS_ATTRS)
                 .as_deref()
                 .and_then(parse_bool_value)
@@ -7430,10 +6895,9 @@ impl UiNode {
         // O cabeçalho não desenha nada, então um engano nele é invisível em
         // tempo de execução: erra alto, antes de montar a árvore. É também aqui
         // que a obrigatoriedade mora — ver `validate_header`.
-        if let Some(mut d) =
-            validate_header(fragment, file)
-                .or_else(|| validate_template_fallback(fragment))
-                .or_else(|| validate_prose(fragment))
+        if let Some(mut d) = validate_header(fragment, file)
+            .or_else(|| validate_template_fallback(fragment))
+            .or_else(|| validate_prose(fragment))
         {
             d = match file {
                 Some(f) => d.in_file(f, source),

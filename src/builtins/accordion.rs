@@ -112,7 +112,7 @@ fn moldura(largura_padrao: &str) -> Template {
 column(spacing = "{spacing|4}", width = "{width|%LARGURA%}") {
   slot
 }"##
-            .replace("%LARGURA%", largura_padrao),
+        .replace("%LARGURA%", largura_padrao),
     )
 }
 

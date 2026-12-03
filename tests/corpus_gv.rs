@@ -33,9 +33,9 @@ fn todo_gv_do_corpus_parseia() {
         // As regras da linguagem (expressões, `else`, `class:`) moram no
         // `desugar`; o parse do XML resultante depende do carregador (scripts
         // embutidos, imports), que o `register_component` cobre nos outros testes.
-        let r = glacier_ui::gv::desugar(&src).map(|_| ()).map_err(|d| {
-            format!("{}:{}: {}", a.display(), d.line, d.message)
-        });
+        let r = glacier_ui::gv::desugar(&src)
+            .map(|_| ())
+            .map_err(|d| format!("{}:{}: {}", a.display(), d.line, d.message));
         if let Err(e) = r {
             falhas.push(format!("{}: {e}", a.display()));
         }
@@ -52,7 +52,8 @@ fn migrar_o_corpus() {
     let Ok(raiz) = std::env::var("GLACIER_CORPUS_MIGRAR") else {
         return;
     };
-    let mudados = glacier_ui::ferramentas::fmt(std::path::Path::new(&raiz), true, false, false).unwrap();
+    let mudados =
+        glacier_ui::ferramentas::fmt(std::path::Path::new(&raiz), true, false, false).unwrap();
     let trocas: usize = mudados.iter().map(|m| m.1).sum();
     let mut arquivos = Vec::new();
     gvs(std::path::Path::new(&raiz), &mut arquivos);
@@ -61,11 +62,18 @@ fn migrar_o_corpus() {
     for a in &arquivos {
         let src = std::fs::read_to_string(a).unwrap();
         match glacier_ui::gv::formas_depreciadas(&src) {
-            Ok(f) => restantes.extend(f.into_iter().map(|(l, m)| format!("{}:{l}: {m}", a.display()))),
+            Ok(f) => restantes.extend(
+                f.into_iter()
+                    .map(|(l, m)| format!("{}:{l}: {m}", a.display())),
+            ),
             Err(d) => falhas.push(format!("{}:{}: {}", a.display(), d.line, d.message)),
         }
     }
-    println!("{} arquivos mudados, {trocas} trocas; {} formas restantes", mudados.len(), restantes.len());
+    println!(
+        "{} arquivos mudados, {trocas} trocas; {} formas restantes",
+        mudados.len(),
+        restantes.len()
+    );
     for r in &restantes {
         println!("  {r}");
     }

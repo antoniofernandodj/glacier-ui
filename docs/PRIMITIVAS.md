@@ -719,8 +719,9 @@ component {
 
 Duas regras que fecham o resto do silêncio:
 
-- **slot nomeado que o componente não declara é erro** (`UnknownSlot`), com a
-  lista dos que ele declara. Antes, `text("x", slot = rodap)` sumia. Não vale
+- **slot nomeado que o componente não declara é avisado** na carga, com a lista
+  dos que ele declara. Antes, `text("x", slot = rodap)` sumia calado (o conteúdo
+  continua não aparecendo — o aviso diz por quê). Não vale
   quando o template escolhe o slot por valor (`slot(name = @active)`, o caso de
   `tabs`/`stackview`/`wizard`): aí qualquer etiqueta pode casar.
 - **o conteúdo repassado chega sem etiqueta**: o `stackview` dentro de um

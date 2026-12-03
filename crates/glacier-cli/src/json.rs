@@ -235,7 +235,9 @@ impl Parser<'_> {
             && !digitos.contains(".e")
             && !digitos.contains(".E")
             && !digitos.ends_with('.')
-            && (digitos == "0" || !digitos.starts_with('0') || digitos[1..].starts_with(['.', 'e', 'E']));
+            && (digitos == "0"
+                || !digitos.starts_with('0')
+                || digitos[1..].starts_with(['.', 'e', 'E']));
         match trecho.parse::<f64>() {
             Ok(n) if valido && n.is_finite() => Ok(Valor::Num(n)),
             _ => Err(self.erro_em(inicio, &format!("número inválido: `{trecho}`"))),
@@ -404,16 +406,14 @@ mod testes {
                 Valor::Nulo
             ]))
         );
-        assert_eq!(
-            v.caminho(&["c", "d"]).and_then(Valor::como_str),
-            Some("x")
-        );
+        assert_eq!(v.caminho(&["c", "d"]).and_then(Valor::como_str), Some("x"));
         assert_eq!(v.caminho(&["c", "zzz"]), None);
     }
 
     #[test]
     fn comentarios_de_linha_e_de_bloco_sao_ignorados() {
-        let v = ok("// topo\n{ /* a */ \"a\": 1, // depois\n  /* b\n multilinha */ \"b\": 2 }\n// fim");
+        let v =
+            ok("// topo\n{ /* a */ \"a\": 1, // depois\n  /* b\n multilinha */ \"b\": 2 }\n// fim");
         assert_eq!(v.get("a").and_then(Valor::como_num), Some(1.0));
         assert_eq!(v.get("b").and_then(Valor::como_num), Some(2.0));
     }
@@ -422,14 +422,12 @@ mod testes {
     /// dentro de uma string) valia como se fosse o campo de verdade.
     #[test]
     fn campo_dentro_de_comentario_ou_de_texto_nao_conta() {
-        let v = ok(
-            r#"{
+        let v = ok(r#"{
               // "version": "9.9.9"
               /* "version": "8.8.8" */
               "description": "tem \"version\": \"7.7.7\" dentro",
               "version": "1.0.0"
-            }"#,
-        );
+            }"#);
         assert_eq!(v.get("version").and_then(Valor::como_str), Some("1.0.0"));
         assert!(
             v.get("description")
@@ -452,7 +450,10 @@ mod testes {
     #[test]
     fn virgula_final_e_aceita() {
         let v = ok(r#"{"a": [1, 2,], "b": 3,}"#);
-        assert_eq!(v.get("a").and_then(Valor::como_lista).map(<[_]>::len), Some(2));
+        assert_eq!(
+            v.get("a").and_then(Valor::como_lista).map(<[_]>::len),
+            Some(2)
+        );
         assert!(erro("[,]").mensagem.contains("esperava um valor"));
         assert!(parse("[1,,2]").is_err());
         assert!(parse(r#"{,}"#).is_err());

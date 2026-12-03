@@ -68,16 +68,16 @@
 
 use std::cell::{Cell, RefCell};
 use std::collections::HashMap;
-use std::rc::Rc;
 use std::path::{Path, PathBuf};
+use std::rc::Rc;
 use std::sync::Arc;
 
-use crate::ctx_types::{Tag, numero_para_texto, texto_para_numero};
 use crate::asset_source::{AssetSource, DiskAssets};
 use crate::component::{
     Component, Context, DialogOutcome, FetchResult, PendingFetch, PendingTimer, StreamCommand,
     StreamCommandKind, StreamEventKind, StreamKind, StreamRequest, Template,
 };
+use crate::ctx_types::{Tag, numero_para_texto, texto_para_numero};
 use crate::error::{GlacierError, Result};
 use crate::file_dialog::{FileDialogMode, FileDialogResult, FileDialogSpec, FileFilter};
 use mlua::{
@@ -339,6 +339,7 @@ impl LuauComponent {
     /// [`Self::build`] com um gancho `pre` que roda na VM depois de TODOS os
     /// globais do motor e antes do script — é por onde o runner de testes
     /// (`glacier test`, ver [`testing`]) instala `test`/`expect`/`component`.
+    #[allow(clippy::type_complexity)]
     fn build_with(
         script: &str,
         path: String,
@@ -591,9 +592,7 @@ impl LuauComponent {
         let removed: Vec<String> = ctx
             .data
             .keys()
-            .filter(|k| {
-                !present.contains(*k) && !json.chaves.get(*k).is_some_and(|e| e.pendente)
-            })
+            .filter(|k| !present.contains(*k) && !json.chaves.get(*k).is_some_and(|e| e.pendente))
             .cloned()
             .collect();
         drop(json);
@@ -787,7 +786,10 @@ impl LuauComponent {
         };
         let livres: Vec<String> = {
             let ainda = self.ocupados.borrow();
-            liberados.into_iter().filter(|nome| !ainda.iter().any(|(_, n)| n == nome)).collect()
+            liberados
+                .into_iter()
+                .filter(|nome| !ainda.iter().any(|(_, n)| n == nome))
+                .collect()
         };
         for nome in livres {
             self.grava_ocupado(ctx, &nome, false);
@@ -813,7 +815,9 @@ impl LuauComponent {
         if nome.is_empty() {
             return self.drive(thread, args, ctx);
         }
-        self.ocupados.borrow_mut().push((thread.clone(), nome.to_string()));
+        self.ocupados
+            .borrow_mut()
+            .push((thread.clone(), nome.to_string()));
         let r = self.drive(thread.clone(), args, ctx);
         let id = thread.state();
         let ainda = self.ocupados.borrow().iter().any(|(t, _)| t.state() == id);
@@ -1005,7 +1009,9 @@ impl LuauComponent {
         if let Some(i) = &ctx.instancia
             && !self.estado.borrow().is_empty()
         {
-            self.instancias.borrow_mut().push((thread.clone(), i.clone()));
+            self.instancias
+                .borrow_mut()
+                .push((thread.clone(), i.clone()));
         }
     }
 
@@ -1015,7 +1021,11 @@ impl LuauComponent {
     /// nome é restaurada. Uma corrotina sem instância roda como sempre.
     fn instancia_de(&self, thread: &Thread) -> Option<String> {
         let id = thread.state();
-        self.instancias.borrow().iter().find(|(t, _)| t.state() == id).map(|(_, i)| i.clone())
+        self.instancias
+            .borrow()
+            .iter()
+            .find(|(t, _)| t.state() == id)
+            .map(|(_, i)| i.clone())
     }
 
     fn drive(&self, thread: Thread, args: MultiValue, ctx: &mut Context) -> mlua::Result<()> {
@@ -1028,7 +1038,11 @@ impl LuauComponent {
         let chave = |k: &str| format!("{}{inst}.{k}", crate::gv::PREFIXO_ESTADO);
         let mut salvo = Vec::with_capacity(decls.len());
         for d in &decls {
-            salvo.push(ctx.data.get(&d.nome).map(|v| (v.clone(), ctx.tag_of(&d.nome))));
+            salvo.push(
+                ctx.data
+                    .get(&d.nome)
+                    .map(|v| (v.clone(), ctx.tag_of(&d.nome))),
+            );
             let (v, tag) = match ctx.data.get(&chave(&d.nome)) {
                 Some(v) => (v.clone(), ctx.tag_of(&chave(&d.nome))),
                 None => (d.default.clone(), d.tag),
@@ -1051,12 +1065,19 @@ impl LuauComponent {
             }
         }
         if thread.status() != ThreadStatus::Resumable {
-            self.instancias.borrow_mut().retain(|(t, _)| t.state() != id);
+            self.instancias
+                .borrow_mut()
+                .retain(|(t, _)| t.state() != id);
         }
         r
     }
 
-    fn drive_inner(&self, thread: Thread, mut args: MultiValue, ctx: &mut Context) -> mlua::Result<()> {
+    fn drive_inner(
+        &self,
+        thread: Thread,
+        mut args: MultiValue,
+        ctx: &mut Context,
+    ) -> mlua::Result<()> {
         loop {
             let yielded: MultiValue = match thread.resume(args) {
                 Ok(v) => v,
@@ -1573,7 +1594,10 @@ impl LuauComponent {
                             let texto = match v {
                                 mlua::Value::String(t) => t.to_str()?.to_string(),
                                 mlua::Value::Integer(n) => n.to_string(),
-                                mlua::Value::Number(n) => match numero_para_texto(n) { Some(t) => t, None => continue },
+                                mlua::Value::Number(n) => match numero_para_texto(n) {
+                                    Some(t) => t,
+                                    None => continue,
+                                },
                                 mlua::Value::Boolean(b) => b.to_string(),
                                 _ => continue,
                             };
@@ -2173,19 +2197,52 @@ impl mlua::UserData for AbortCtl {
 fn install_audio(luau: &Lua) -> mlua::Result<()> {
     let t = luau.create_table()?;
     let f = |luau: &Lua, t: &Table, nome: &str, f: fn(&str)| -> mlua::Result<()> {
-        t.set(nome, luau.create_function(move |_, n: String| { f(&n); Ok(()) })?)
+        t.set(
+            nome,
+            luau.create_function(move |_, n: String| {
+                f(&n);
+                Ok(())
+            })?,
+        )
     };
     f(luau, &t, "play", crate::audio::play)?;
     f(luau, &t, "pause", crate::audio::pause)?;
     f(luau, &t, "toggle", crate::audio::toggle)?;
     f(luau, &t, "stop", crate::audio::stop)?;
-    t.set("seek", luau.create_function(|_, (n, s): (String, f64)| { crate::audio::seek(&n, s); Ok(()) })?)?;
-    t.set("volume", luau.create_function(|_, (n, v): (String, f32)| { crate::audio::set_volume(&n, v); Ok(()) })?)?;
-    t.set("position", luau.create_function(|_, n: String| Ok(crate::audio::status(&n).posicao))?)?;
-    t.set("duration", luau.create_function(|_, n: String| Ok(crate::audio::status(&n).duracao))?)?;
-    t.set("playing", luau.create_function(|_, n: String| Ok(crate::audio::status(&n).tocando))?)?;
-    t.set("error", luau.create_function(|_, n: String| Ok(crate::audio::status(&n).erro))?)?;
-    t.set("available", luau.create_function(|_, ()| Ok(crate::audio::compilado()))?)?;
+    t.set(
+        "seek",
+        luau.create_function(|_, (n, s): (String, f64)| {
+            crate::audio::seek(&n, s);
+            Ok(())
+        })?,
+    )?;
+    t.set(
+        "volume",
+        luau.create_function(|_, (n, v): (String, f32)| {
+            crate::audio::set_volume(&n, v);
+            Ok(())
+        })?,
+    )?;
+    t.set(
+        "position",
+        luau.create_function(|_, n: String| Ok(crate::audio::status(&n).posicao))?,
+    )?;
+    t.set(
+        "duration",
+        luau.create_function(|_, n: String| Ok(crate::audio::status(&n).duracao))?,
+    )?;
+    t.set(
+        "playing",
+        luau.create_function(|_, n: String| Ok(crate::audio::status(&n).tocando))?,
+    )?;
+    t.set(
+        "error",
+        luau.create_function(|_, n: String| Ok(crate::audio::status(&n).erro))?,
+    )?;
+    t.set(
+        "available",
+        luau.create_function(|_, ()| Ok(crate::audio::compilado()))?,
+    )?;
     luau.globals().set("audio", t)?;
     Ok(())
 }
@@ -2197,8 +2254,17 @@ fn install_i18n(luau: &Lua) -> mlua::Result<()> {
     g.set(
         "__i18n_t",
         luau.create_function(
-            |_, (locale, chave, args): (String, String, Option<std::collections::HashMap<String, String>>)| {
-                Ok(crate::i18n::translate(&locale, &chave, &args.unwrap_or_default()))
+            |_,
+             (locale, chave, args): (
+                String,
+                String,
+                Option<std::collections::HashMap<String, String>>,
+            )| {
+                Ok(crate::i18n::translate(
+                    &locale,
+                    &chave,
+                    &args.unwrap_or_default(),
+                ))
             },
         )?,
     )?;
@@ -2223,7 +2289,9 @@ fn install_i18n(luau: &Lua) -> mlua::Result<()> {
     g.set(
         "__i18n_activate",
         luau.create_function(|_, pedida: String| {
-            let Some(l) = crate::i18n::set_active(&pedida) else { return Ok(None) };
+            let Some(l) = crate::i18n::set_active(&pedida) else {
+                return Ok(None);
+            };
             #[cfg(not(target_arch = "wasm32"))]
             crate::external::sender().send(crate::widget::EngineMessage::LocaleChanged(l.clone()));
             Ok(Some(l))
@@ -2801,7 +2869,8 @@ fn install_json(luau: &Lua) -> mlua::Result<()> {
     // `tostring(t)` de uma tabela marcada devolve o JSON dela (e não uma chave nova
     // no dado: um método `t:to_string()` colidiria com um campo de mesmo nome).
     let tostring_json = luau.create_function(|luau, t: Table| {
-        table_to_json(luau, &t).ok_or_else(|| mlua::Error::runtime("tostring: tabela não serializável em JSON"))
+        table_to_json(luau, &t)
+            .ok_or_else(|| mlua::Error::runtime("tostring: tabela não serializável em JSON"))
     })?;
     object_mt.set("__tostring", tostring_json.clone())?;
     luau.array_metatable().set("__tostring", tostring_json)?;
@@ -3166,23 +3235,24 @@ fn save_unique(dir: &std::path::Path, filename: &str, contents: &[u8]) -> std::i
 /// - falha:   `false, "mensagem"` — inclusive "sem pasta Downloads" (ambiente headless), caso em que o
 ///   chamador deve cair no `save_file` (diálogo).
 fn install_save_download(luau: &Lua) -> mlua::Result<()> {
-    let save_download = luau.create_function(|_, (filename, contents): (String, mlua::String)| {
-        #[cfg(not(any(target_arch = "wasm32", target_os = "android")))]
-        {
-            let Some(dir) = dirs::download_dir() else {
-                return Ok((false, "o sistema não tem uma pasta Downloads".to_string()));
-            };
-            match save_unique(&dir, &filename, &contents.as_bytes()) {
-                Ok(path) => Ok((true, path.display().to_string())),
-                Err(e) => Ok((false, e.to_string())),
+    let save_download =
+        luau.create_function(|_, (filename, contents): (String, mlua::String)| {
+            #[cfg(not(any(target_arch = "wasm32", target_os = "android")))]
+            {
+                let Some(dir) = dirs::download_dir() else {
+                    return Ok((false, "o sistema não tem uma pasta Downloads".to_string()));
+                };
+                match save_unique(&dir, &filename, &contents.as_bytes()) {
+                    Ok(path) => Ok((true, path.display().to_string())),
+                    Err(e) => Ok((false, e.to_string())),
+                }
             }
-        }
-        #[cfg(any(target_arch = "wasm32", target_os = "android"))]
-        {
-            let _ = (filename, contents);
-            Ok((false, "indisponível nesta plataforma".to_string()))
-        }
-    })?;
+            #[cfg(any(target_arch = "wasm32", target_os = "android"))]
+            {
+                let _ = (filename, contents);
+                Ok((false, "indisponível nesta plataforma".to_string()))
+            }
+        })?;
     luau.globals().set("save_download", save_download)?;
     Ok(())
 }
@@ -3280,7 +3350,8 @@ fn zip_write_text(dest: &str, entries: &[(String, String)]) -> std::io::Result<(
     let options = zip::write::SimpleFileOptions::default()
         .compression_method(zip::CompressionMethod::Deflated);
     for (name, text) in entries {
-        zip.start_file(name, options).map_err(std::io::Error::other)?;
+        zip.start_file(name, options)
+            .map_err(std::io::Error::other)?;
         zip.write_all(text.as_bytes())?;
     }
     zip.finish().map_err(std::io::Error::other)?;
@@ -3686,7 +3757,11 @@ mod tests {
                     _ => panic!("esperava DialogAction::OpenNamedResumable"),
                 }
             };
-            assert_eq!(data.get("r"), None, "suspende: não resolve antes da escolha");
+            assert_eq!(
+                data.get("r"),
+                None,
+                "suspende: não resolve antes da escolha"
+            );
             {
                 let mut ctx = Context::new(&mut data);
                 comp.resume_dialog(id, outcome, &mut ctx);
@@ -3819,7 +3894,10 @@ mod tests {
         {
             let mut ctx = Context::new(&mut data);
             comp.run("salvar", None, &mut ctx);
-            assert!(ctx.dialog.is_none(), "a reentrada não pode despachar de novo");
+            assert!(
+                ctx.dialog.is_none(),
+                "a reentrada não pode despachar de novo"
+            );
         }
         // A primeira, sim, termina e libera.
         {
@@ -3900,8 +3978,16 @@ mod tests {
             let mut ctx = Context::new(&mut data);
             comp.resume_dialog(ida, DialogOutcome::Confirmed(true), &mut ctx);
         }
-        assert_eq!(data.get("__busy.a").map(String::as_str), Some("false"), "o toast de a liberou a");
-        assert_eq!(data.get("__busy.b").map(String::as_str), Some("true"), "b não viu o toast de a");
+        assert_eq!(
+            data.get("__busy.a").map(String::as_str),
+            Some("false"),
+            "o toast de a liberou a"
+        );
+        assert_eq!(
+            data.get("__busy.b").map(String::as_str),
+            Some("true"),
+            "b não viu o toast de a"
+        );
         {
             let mut ctx = Context::new(&mut data);
             comp.resume_dialog(idb, DialogOutcome::Confirmed(true), &mut ctx);
@@ -3917,7 +4003,11 @@ mod tests {
             "c",
         )
         .unwrap();
-        comp.set_estado(vec![EstadoDecl { nome: "n".into(), default: "0".into(), tag: Some(Tag::Number) }]);
+        comp.set_estado(vec![EstadoDecl {
+            nome: "n".into(),
+            default: "0".into(),
+            tag: Some(Tag::Number),
+        }]);
         let mut data = HashMap::default();
         data.insert("n".to_string(), "global".to_string());
         let id = {
@@ -3930,7 +4020,11 @@ mod tests {
             }
         };
         assert_eq!(data.get("__estado.i1.n").map(String::as_str), Some("1"));
-        assert_eq!(data.get("n").map(String::as_str), Some("global"), "a global fica");
+        assert_eq!(
+            data.get("n").map(String::as_str),
+            Some("global"),
+            "a global fica"
+        );
         // A retomada não sabe quem disparou — a corrotina sabe.
         {
             let mut ctx = Context::new(&mut data);
@@ -3948,7 +4042,11 @@ mod tests {
             "c",
         )
         .unwrap();
-        comp.set_estado(vec![EstadoDecl { nome: "n".into(), default: "1".into(), tag: Some(Tag::Number) }]);
+        comp.set_estado(vec![EstadoDecl {
+            nome: "n".into(),
+            default: "1".into(),
+            tag: Some(Tag::Number),
+        }]);
         let mut data = HashMap::default();
         let timer = {
             let mut ctx = Context::new(&mut data);
@@ -3961,7 +4059,7 @@ mod tests {
             comp.resume_timer(timer, &mut ctx);
         }
         assert_eq!(data.get("__estado.i9.n").map(String::as_str), Some("6"));
-        assert!(data.get("n").is_none(), "{:?}", data.get("n"));
+        assert!(!data.contains_key("n"), "{:?}", data.get("n"));
     }
 
     #[test]
@@ -3982,12 +4080,18 @@ mod tests {
                 _ => panic!("esperava suspender no confirm"),
             }
         };
-        assert_eq!(data.get("__busy.quebrado").map(String::as_str), Some("true"));
+        assert_eq!(
+            data.get("__busy.quebrado").map(String::as_str),
+            Some("true")
+        );
         {
             let mut ctx = Context::new(&mut data);
             comp.resume_dialog(id, DialogOutcome::Confirmed(true), &mut ctx);
         }
-        assert_eq!(data.get("__busy.quebrado").map(String::as_str), Some("false"));
+        assert_eq!(
+            data.get("__busy.quebrado").map(String::as_str),
+            Some("false")
+        );
     }
 
     #[test]
@@ -5989,8 +6093,8 @@ mod tests {
 
     #[test]
     fn exemplo_navegacao_luau_login_correto_navega_para_o_dashboard() {
-        let comp = LuauComponent::from_file("examples/navegacao_luau/login.gv", "login_luau")
-            .unwrap();
+        let comp =
+            LuauComponent::from_file("examples/navegacao_luau/login.gv", "login_luau").unwrap();
         let mut data = HashMap::default();
         data.insert("usuario".into(), "admin".into());
         data.insert("senha".into(), "123".into());
@@ -6004,8 +6108,8 @@ mod tests {
 
     #[test]
     fn exemplo_navegacao_luau_login_errado_nao_navega_e_seta_erro() {
-        let comp = LuauComponent::from_file("examples/navegacao_luau/login.gv", "login_luau")
-            .unwrap();
+        let comp =
+            LuauComponent::from_file("examples/navegacao_luau/login.gv", "login_luau").unwrap();
         let mut data = HashMap::default();
         data.insert("usuario".into(), "quemquer".into());
         data.insert("senha".into(), "errada".into());
@@ -6022,11 +6126,9 @@ mod tests {
 
     #[test]
     fn exemplo_navegacao_luau_dashboard_sai_volta_e_limpa_senha() {
-        let comp = LuauComponent::from_file(
-            "examples/navegacao_luau/dashboard.gv",
-            "dashboard_luau",
-        )
-        .unwrap();
+        let comp =
+            LuauComponent::from_file("examples/navegacao_luau/dashboard.gv", "dashboard_luau")
+                .unwrap();
         let mut data = HashMap::default();
         data.insert("senha".into(), "123".into());
         {
@@ -6039,12 +6141,11 @@ mod tests {
 
     #[test]
     fn exemplo_robustez_luau_exercita_timers_storage_viewport_ctx_tabela_e_erro() {
-        let storage_file =
-            PathBuf::from("examples/robustez_luau/.glacier-storage/robustez.json");
+        let storage_file = PathBuf::from("examples/robustez_luau/.glacier-storage/robustez.json");
         let _ = std::fs::remove_file(&storage_file);
 
-        let comp = LuauComponent::from_file("examples/robustez_luau/robustez.gv", "robustez")
-            .unwrap();
+        let comp =
+            LuauComponent::from_file("examples/robustez_luau/robustez.gv", "robustez").unwrap();
         let mut data = HashMap::default();
 
         // init() lê o storage (vazio na primeira vez) e semeia os defaults.
@@ -6108,8 +6209,8 @@ mod tests {
             let mut ctx = Context::new(&mut data);
             comp.run("salvar_rascunho", None, &mut ctx);
         }
-        let comp2 = LuauComponent::from_file("examples/robustez_luau/robustez.gv", "robustez")
-            .unwrap();
+        let comp2 =
+            LuauComponent::from_file("examples/robustez_luau/robustez.gv", "robustez").unwrap();
         let mut data2 = HashMap::default();
         {
             let mut ctx2 = Context::new(&mut data2);
@@ -6290,7 +6391,12 @@ mod tests {
         )
         .unwrap();
         let data = drive(&comp, "ida_e_volta", None, HashMap::default());
-        assert_eq!(data.get("ok").map(String::as_str), Some("true"), "{:?}", data.get("erro"));
+        assert_eq!(
+            data.get("ok").map(String::as_str),
+            Some("true"),
+            "{:?}",
+            data.get("erro")
+        );
         assert_eq!(data.get("n").map(String::as_str), Some("2"));
         assert_eq!(data.get("nome").map(String::as_str), Some("b.toml"));
         assert_eq!(data.get("texto").map(String::as_str), Some("dois = 2"));

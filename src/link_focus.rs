@@ -216,7 +216,9 @@ where
                     }
                 }
                 // Clicar fora tira o foco: sem isso o destaque ficaria preso.
-                Event::Mouse(mouse::Event::ButtonPressed(_)) if !cursor.is_over(layout.bounds()) => {
+                Event::Mouse(mouse::Event::ButtonPressed(_))
+                    if !cursor.is_over(layout.bounds()) =>
+                {
                     estado.focado = false;
                     shell.request_redraw();
                 }

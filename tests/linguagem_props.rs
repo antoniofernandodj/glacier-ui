@@ -51,15 +51,23 @@ fn tela(nome: &str, uso: &str) -> Result<GlacierUI, String> {
 
 #[test]
 fn prop_bool_funciona_sem_comparar_com_texto() {
-    let mut m = tela("props_ok", r#"Selo(rotulo = "Novo", ativo = true, total = 12)"#).unwrap();
-    assert_eq!(textos(&m.evaluated("props_ok").unwrap()), ["Novo", "9+"]);
+    let mut m = tela(
+        "props_ok",
+        r#"Selo(rotulo = "Novo", ativo = true, total = 12)"#,
+    )
+    .unwrap();
+    assert_eq!(textos(m.evaluated("props_ok").unwrap()), ["Novo", "9+"]);
 }
 
 #[test]
 fn literal_do_tipo_errado_e_erro() {
-    let e = tela("props_ruim", r#"Selo(rotulo = "x", ativo = talvez)"#).err().unwrap();
+    let e = tela("props_ruim", r#"Selo(rotulo = "x", ativo = talvez)"#)
+        .err()
+        .unwrap();
     assert!(e.contains("tipo bool") && e.contains("talvez"), "{e}");
-    let e = tela("props_ruim2", r#"Selo(rotulo = "x", total = muitos)"#).err().unwrap();
+    let e = tela("props_ruim2", r#"Selo(rotulo = "x", total = muitos)"#)
+        .err()
+        .unwrap();
     assert!(e.contains("tipo number"), "{e}");
 }
 
@@ -73,6 +81,8 @@ fn valor_do_contexto_do_tipo_errado_so_avisa() {
 #[test]
 fn tipo_desconhecido_e_erro_de_parse() {
     let src = "component {\n  props {\n    prop(name = x, type = inteiro)\n  }\n  column\n}\n";
-    let e = UiNode::parse_gv_in(src, Some("t.gv")).unwrap_err().to_string();
+    let e = UiNode::parse_gv_in(src, Some("t.gv"))
+        .unwrap_err()
+        .to_string();
     assert!(e.contains("tipo 'inteiro' desconhecido"), "{e}");
 }

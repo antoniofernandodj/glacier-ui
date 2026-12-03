@@ -240,8 +240,16 @@ impl StyleRule {
     fn resolve_var_refs(&mut self, vars: &HashMap<String, String>) {
         for (chave, valor) in std::mem::take(&mut self.pendentes) {
             let v = substitute_vars(&valor, vars);
-            let v = if v.contains("calc(") { eval_calc_in(&v).unwrap_or(v) } else { v };
-            let n = if let Some(p) = v.trim().strip_suffix('%') { p.trim().parse::<f32>().ok().map(|x| x / 100.0) } else { v.trim().parse::<f32>().ok() };
+            let v = if v.contains("calc(") {
+                eval_calc_in(&v).unwrap_or(v)
+            } else {
+                v
+            };
+            let n = if let Some(p) = v.trim().strip_suffix('%') {
+                p.trim().parse::<f32>().ok().map(|x| x / 100.0)
+            } else {
+                v.trim().parse::<f32>().ok()
+            };
             match n {
                 Some(n) => self.define_numerico(chave, n),
                 None => eprintln!(
@@ -255,10 +263,10 @@ impl StyleRule {
                 if v.contains("var(") {
                     *v = substitute_vars(v, vars);
                 }
-                if v.contains("calc(") {
-                    if let Some(c) = eval_calc_in(v) {
-                        *v = c;
-                    }
+                if v.contains("calc(")
+                    && let Some(c) = eval_calc_in(v)
+                {
+                    *v = c;
                 }
             }
         };
@@ -635,7 +643,10 @@ pub enum Estrutural {
     Ultimo,
     Unico,
     /// `an+b`: casa a posição `p` (de 1) se existe `n >= 0` com `a*n + b == p`.
-    Nth { a: i32, b: i32 },
+    Nth {
+        a: i32,
+        b: i32,
+    },
 }
 
 impl Estrutural {
@@ -658,7 +669,11 @@ impl Estrutural {
 
     /// `odd`, `even`, `3`, `2n`, `2n+1`, `-n+3`, `n`.
     fn parse_nth(s: &str) -> Option<Self> {
-        let t: String = s.chars().filter(|c| !c.is_whitespace()).collect::<String>().to_lowercase();
+        let t: String = s
+            .chars()
+            .filter(|c| !c.is_whitespace())
+            .collect::<String>()
+            .to_lowercase();
         match t.as_str() {
             "odd" => return Some(Self::Nth { a: 2, b: 1 }),
             "even" => return Some(Self::Nth { a: 2, b: 0 }),
@@ -676,7 +691,10 @@ impl Estrutural {
             };
             Some(Self::Nth { a, b })
         } else {
-            Some(Self::Nth { a: 0, b: t.parse().ok()? })
+            Some(Self::Nth {
+                a: 0,
+                b: t.parse().ok()?,
+            })
         }
     }
 }
@@ -914,7 +932,11 @@ impl StyleSheet {
     /// .titulo`), sem a marca: o nó que casa um deles tem o ponteiro rastreado.
     pub fn compostos_de_hover(&self) -> Vec<Compound> {
         let mut out: Vec<Compound> = Vec::new();
-        for c in self.complex.iter().chain(self.media.iter().flat_map(|m| m.complex.iter())) {
+        for c in self
+            .complex
+            .iter()
+            .chain(self.media.iter().flat_map(|m| m.complex.iter()))
+        {
             for (_, comp) in &c.selector.ancestors {
                 if comp.hover {
                     let mut sem = comp.clone();
@@ -934,7 +956,10 @@ impl StyleSheet {
     pub fn has_structural(&self) -> bool {
         let tem = |c: &ComplexRule| {
             !c.selector.subject.estrutural.is_empty()
-                || c.selector.ancestors.iter().any(|(_, comp)| !comp.estrutural.is_empty())
+                || c.selector
+                    .ancestors
+                    .iter()
+                    .any(|(_, comp)| !comp.estrutural.is_empty())
         };
         self.complex.iter().any(tem) || self.media.iter().any(|m| m.complex.iter().any(tem))
     }
@@ -1536,10 +1561,17 @@ pub fn parse_gss_in(input: &str, file: Option<&str>, line_offset: u32) -> Result
             let mut pares = HashMap::new();
             for decl in body.split(';').map(str::trim).filter(|d| !d.is_empty()) {
                 let Some((k, v)) = decl.split_once(':') else {
-                    return Err(err(Diagnostic::new(sel_line, sel_col, format!("declaração inválida '{decl}' no @theme"))));
+                    return Err(err(Diagnostic::new(
+                        sel_line,
+                        sel_col,
+                        format!("declaração inválida '{decl}' no @theme"),
+                    )));
                 };
                 let k = k.trim();
-                if !matches!(k, "background" | "text" | "primary" | "success" | "danger" | "warning") {
+                if !matches!(
+                    k,
+                    "background" | "text" | "primary" | "success" | "danger" | "warning"
+                ) {
                     return Err(err(Diagnostic::new(sel_line, sel_col, format!("'{k}' não é um campo do @theme"))
                         .with_hint("o @theme tem background, text, primary, success, danger e, opcional, warning")));
                 }
@@ -1618,7 +1650,9 @@ pub fn parse_gss_in(input: &str, file: Option<&str>, line_offset: u32) -> Result
     // ainda é `var(...)`), então aqui, com as variáveis do próprio sheet já lidas, resolve-se
     // uma cópia e mede-se. Variável que vem de OUTRO sheet fica sem aviso (não dá para saber).
     let com_var = |r: &StyleRule| {
-        [&r.color, &r.background, &r.text_color].iter().any(|c| c.as_deref().is_some_and(|v| v.contains("var(")))
+        [&r.color, &r.background, &r.text_color]
+            .iter()
+            .any(|c| c.as_deref().is_some_and(|v| v.contains("var(")))
     };
     let onde = file.unwrap_or("<inline>");
     let mut medir: Vec<(String, StyleRule)> = Vec::new();
@@ -1640,12 +1674,13 @@ pub fn parse_gss_in(input: &str, file: Option<&str>, line_offset: u32) -> Result
     medir.sort_by(|a, b| a.0.cmp(&b.0));
     for (sel, mut r) in medir {
         r.resolve_var_refs(&sheet.variables);
-        if let (Some(bg), Some(fg)) = (r.background.as_deref(), r.text_color.as_deref().or(r.color.as_deref())) {
-            if let Some(aviso) =
-                crate::a11y::aviso_de_contraste(&sel, fg, bg, r.size, r.bold.unwrap_or(false))
-            {
-                eprintln!("glacier-ui: {onde}: {aviso}");
-            }
+        if let (Some(bg), Some(fg)) = (
+            r.background.as_deref(),
+            r.text_color.as_deref().or(r.color.as_deref()),
+        ) && let Some(aviso) =
+            crate::a11y::aviso_de_contraste(&sel, fg, bg, r.size, r.bold.unwrap_or(false))
+        {
+            eprintln!("glacier-ui: {onde}: {aviso}");
         }
     }
 
@@ -1689,13 +1724,20 @@ fn aplicar_aninhado(
             b'{' => {
                 let (inner, _) = split_balanced_block(&body[i + 1..]).map_err(|_| {
                     let (l, c) = ctx.at(body_at + i);
-                    err(Diagnostic::new(l, c, "bloco aninhado nunca fechado".to_string())
-                        .with_hint("falta a `}` que fecha este bloco"))
+                    err(
+                        Diagnostic::new(l, c, "bloco aninhado nunca fechado".to_string())
+                            .with_hint("falta a `}` que fecha este bloco"),
+                    )
                 })?;
                 let fim = i + 1 + inner.len(); // a `}` de fechamento
                 let bruto = &body[seg..i];
                 let lead = bruto.len() - bruto.trim_start().len();
-                filhos.push((bruto.trim().to_string(), body_at + seg + lead, inner, body_at + i + 1));
+                filhos.push((
+                    bruto.trim().to_string(),
+                    body_at + seg + lead,
+                    inner,
+                    body_at + i + 1,
+                ));
                 for b in &mut decl[seg..=fim] {
                     if *b != b'\n' {
                         *b = b' ';
@@ -1722,14 +1764,24 @@ fn aplicar_aninhado(
     for (sel, sel_at, inner, inner_at) in filhos {
         let (l, c) = ctx.at(sel_at);
         if sel.starts_with('@') {
-            return Err(err(Diagnostic::new(l, c, format!("`{sel}` dentro de uma regra não é suportado"))
-                .with_hint("ponha a regra dentro do `@media`, e não o contrário: `@media (…) { .a { … } }`")));
+            return Err(err(Diagnostic::new(
+                l,
+                c,
+                format!("`{sel}` dentro de uma regra não é suportado"),
+            )
+            .with_hint(
+                "ponha a regra dentro do `@media`, e não o contrário: `@media (…) { .a { … } }`",
+            )));
         }
         let mut completos = Vec::new();
         for parte in partes_do_seletor(&sel) {
             let parte = parte.as_str();
             if parte.is_empty() {
-                return Err(err(Diagnostic::new(l, c, format!("seletor vazio em '{sel}'"))));
+                return Err(err(Diagnostic::new(
+                    l,
+                    c,
+                    format!("seletor vazio em '{sel}'"),
+                )));
             }
             for pai in pais {
                 let completo = if parte.contains('&') {
@@ -1872,13 +1924,17 @@ fn parse_selector(selector: &str) -> std::result::Result<ComplexSelector, Select
         if c == '+' || c == '~' {
             return Err((
                 format!("combinador de irmão '{c}' não suportado em '{selector}'"),
-                Some("os combinadores suportados são `>` (filho) e o espaço (descendente); para estilizar pelo vizinho, marque o nó com uma classe condicional no `.gv` (`class:depois-de-x = …`)"),
+                Some(
+                    "os combinadores suportados são `>` (filho) e o espaço (descendente); para estilizar pelo vizinho, marque o nó com uma classe condicional no `.gv` (`class:depois-de-x = …`)",
+                ),
             ));
         }
         if c == '[' {
             return Err((
                 format!("seletor de atributo não suportado em '{selector}'"),
-                Some("o estilo não enxerga atributos do nó: use uma classe condicional no `.gv` (`class:ativo = @ativo`) e `.ativo` no `.gss`"),
+                Some(
+                    "o estilo não enxerga atributos do nó: use uma classe condicional no `.gv` (`class:ativo = @ativo`) e `.ativo` no `.gss`",
+                ),
             ));
         }
 
@@ -1976,14 +2032,20 @@ fn parse_selector(selector: &str) -> std::result::Result<ComplexSelector, Select
                                     _ => {}
                                 }
                             }
-                            let fim = fim.ok_or_else(|| (format!("':not(' sem ')' em '{selector}'"), None))?;
+                            let fim = fim.ok_or_else(|| {
+                                (format!("':not(' sem ')' em '{selector}'"), None)
+                            })?;
                             let args: String = chars[i + 1..i + fim].iter().collect();
                             for arg in partes_do_seletor(&args) {
                                 let interno = parse_selector(&arg)?;
                                 if !interno.ancestors.is_empty() || interno.state.is_some() {
                                     return Err((
-                                        format!("':not({arg})' em '{selector}': só compostos simples dentro do :not"),
-                                        Some("`:not(.classe)`, `:not(text)`, `:not(#id)` ou `:not(:first-child)`; sem combinador nem estado"),
+                                        format!(
+                                            "':not({arg})' em '{selector}': só compostos simples dentro do :not"
+                                        ),
+                                        Some(
+                                            "`:not(.classe)`, `:not(text)`, `:not(#id)` ou `:not(:first-child)`; sem combinador nem estado",
+                                        ),
                                     ));
                                 }
                                 comp.nao.push(interno.subject);
@@ -1992,9 +2054,10 @@ fn parse_selector(selector: &str) -> std::result::Result<ComplexSelector, Select
                             continue;
                         }
                         "nth-child" if chars.get(i) == Some(&'(') => {
-                            let fim = chars[i..].iter().position(|c| *c == ')').ok_or_else(|| {
-                                (format!("':nth-child(' sem ')' em '{selector}'"), None)
-                            })?;
+                            let fim =
+                                chars[i..].iter().position(|c| *c == ')').ok_or_else(|| {
+                                    (format!("':nth-child(' sem ')' em '{selector}'"), None)
+                                })?;
                             let formula: String = chars[i + 1..i + fim].iter().collect();
                             let e = Estrutural::parse_nth(&formula).ok_or_else(|| {
                                 (
@@ -2011,7 +2074,9 @@ fn parse_selector(selector: &str) -> std::result::Result<ComplexSelector, Select
                     if chars.get(i) == Some(&'(') {
                         return Err((
                             format!("pseudo-classe ':{nome}(…)' não suportada em '{selector}'"),
-                            Some("os suportados são :hover, :focus, :active, :disabled, :invalid, :first-child, :last-child, :only-child, :nth-child(an+b), :not(…) e :is(…)"),
+                            Some(
+                                "os suportados são :hover, :focus, :active, :disabled, :invalid, :first-child, :last-child, :only-child, :nth-child(an+b), :not(…) e :is(…)",
+                            ),
                         ));
                     }
                     if state.is_some() {
@@ -2268,9 +2333,7 @@ fn parse_rule_body(
                 }
                 None => rule.border_radius = Some(parse_f32(&value)?),
             },
-            "border_width" | "stroke_width" => {
-                rule.border_width = Some(parse_f32(&value)?)
-            }
+            "border_width" | "stroke_width" => rule.border_width = Some(parse_f32(&value)?),
             "border_color" | "stroke" => rule.border_color = Some(value),
             "color" => rule.color = Some(value),
             "size" => rule.size = Some(parse_f32(&value)?),
@@ -2295,8 +2358,12 @@ fn parse_rule_body(
             "font_weight" => {
                 rule.font_weight = Some(parse_peso(&value).ok_or_else(|| {
                     ctx.err(
-                        Diagnostic::new(line, col, format!("'font_weight' em '{selector}': '{value}' não é um peso"))
-                            .with_hint("um peso é 100, 200, … 900, `normal` (400) ou `bold` (700)"),
+                        Diagnostic::new(
+                            line,
+                            col,
+                            format!("'font_weight' em '{selector}': '{value}' não é um peso"),
+                        )
+                        .with_hint("um peso é 100, 200, … 900, `normal` (400) ou `bold` (700)"),
                     )
                 })?)
             }
@@ -2304,8 +2371,12 @@ fn parse_rule_body(
                 let v = value.trim().to_ascii_lowercase();
                 if !matches!(v.as_str(), "italic" | "normal" | "oblique") {
                     return Err(ctx.err(
-                        Diagnostic::new(line, col, format!("'font_style' em '{selector}': '{value}' não é um estilo"))
-                            .with_hint("`font_style: italic` ou `font_style: normal`"),
+                        Diagnostic::new(
+                            line,
+                            col,
+                            format!("'font_style' em '{selector}': '{value}' não é um estilo"),
+                        )
+                        .with_hint("`font_style: italic` ou `font_style: normal`"),
                     ));
                 }
                 rule.font_style = Some(v);
@@ -2322,8 +2393,14 @@ fn parse_rule_body(
             "box_shadow" => {
                 if !value.contains("var(") && parse_sombra(&value).is_none() {
                     return Err(ctx.err(
-                        Diagnostic::new(line, col, format!("'box_shadow' em '{selector}': '{value}' não é uma sombra"))
-                            .with_hint("`box_shadow: x y desfoque cor`, como `box_shadow: 0 2 8 #00000066`"),
+                        Diagnostic::new(
+                            line,
+                            col,
+                            format!("'box_shadow' em '{selector}': '{value}' não é uma sombra"),
+                        )
+                        .with_hint(
+                            "`box_shadow: x y desfoque cor`, como `box_shadow: 0 2 8 #00000066`",
+                        ),
                     ));
                 }
                 rule.box_shadow = Some(value)
@@ -2361,15 +2438,14 @@ fn parse_rule_body(
                 // grafia dos atributos do `.gv`). O hífen é o engano mais comum de
                 // quem vem do CSS, então ganha a mensagem exata em vez do palpite.
                 let com_sublinhado = other.replace('-', "_");
-                let suggestion = if other.contains('-')
-                    && KNOWN_PROPERTIES.contains(&com_sublinhado.as_str())
-                {
-                    format!(" — o GSS escreve com sublinhado: '{com_sublinhado}'")
-                } else {
-                    closest_property(other)
-                        .map(|p| format!(" — você quis dizer '{p}'?"))
-                        .unwrap_or_default()
-                };
+                let suggestion =
+                    if other.contains('-') && KNOWN_PROPERTIES.contains(&com_sublinhado.as_str()) {
+                        format!(" — o GSS escreve com sublinhado: '{com_sublinhado}'")
+                    } else {
+                        closest_property(other)
+                            .map(|p| format!(" — você quis dizer '{p}'?"))
+                            .unwrap_or_default()
+                    };
                 if estrito() {
                     return Err(ctx.err(
                         Diagnostic::new(
@@ -2394,19 +2470,13 @@ fn parse_rule_body(
     // gradiente, transparência e `var()` não resolvida não dão para medir, e então calam.)
     // Num `button` o `color` pinta o FUNDO e o rótulo é o `text_color`, então ali o par
     // é `text_color`/`color`.
-    if let Some(bg) = rule.background.as_deref() {
-        if let Some(fg) = rule.text_color.as_deref().or(rule.color.as_deref()) {
-            if let Some(aviso) = crate::a11y::aviso_de_contraste(
-                selector,
-                fg,
-                bg,
-                rule.size,
-                rule.bold.unwrap_or(false),
-            ) {
-                let (linha, _) = ctx.at(body_at);
-                eprintln!("glacier-ui: {}: {aviso}", ctx.where_at(linha));
-            }
-        }
+    if let Some(bg) = rule.background.as_deref()
+        && let Some(fg) = rule.text_color.as_deref().or(rule.color.as_deref())
+        && let Some(aviso) =
+            crate::a11y::aviso_de_contraste(selector, fg, bg, rule.size, rule.bold.unwrap_or(false))
+    {
+        let (linha, _) = ctx.at(body_at);
+        eprintln!("glacier-ui: {}: {aviso}", ctx.where_at(linha));
     }
     Ok(rule)
 }
@@ -2468,7 +2538,9 @@ fn avisar_depreciado(onde: &str, forma: &str, msg: &str) {
     static VISTOS: std::sync::Mutex<Option<std::collections::HashSet<String>>> =
         std::sync::Mutex::new(None);
     let mut g = VISTOS.lock().unwrap_or_else(|e| e.into_inner());
-    if g.get_or_insert_with(Default::default).insert(format!("{onde}\0{forma}")) {
+    if g.get_or_insert_with(Default::default)
+        .insert(format!("{onde}\0{forma}"))
+    {
         eprintln!("glacier-ui: {onde}: {msg} (`glacier fmt --migrate` reescreve)");
     }
 }
@@ -2515,7 +2587,10 @@ pub fn parse_peso(v: &str) -> Option<u16> {
     match v.trim().to_ascii_lowercase().as_str() {
         "normal" => Some(400),
         "bold" => Some(700),
-        n => n.parse::<u16>().ok().filter(|p| (100..=900).contains(p) && p % 100 == 0),
+        n => n
+            .parse::<u16>()
+            .ok()
+            .filter(|p| (100..=900).contains(p) && p % 100 == 0),
     }
 }
 
@@ -2531,10 +2606,19 @@ pub enum AlturaLinha {
 pub fn parse_altura_linha(v: &str) -> Option<AlturaLinha> {
     let t = v.trim();
     if let Some(px) = t.strip_suffix("px") {
-        return px.trim().parse::<f32>().ok().filter(|n| *n > 0.0).map(AlturaLinha::Px);
+        return px
+            .trim()
+            .parse::<f32>()
+            .ok()
+            .filter(|n| *n > 0.0)
+            .map(AlturaLinha::Px);
     }
     let n = t.parse::<f32>().ok().filter(|n| *n > 0.0)?;
-    Some(if n > 4.0 { AlturaLinha::Px(n) } else { AlturaLinha::Fator(n) })
+    Some(if n > 4.0 {
+        AlturaLinha::Px(n)
+    } else {
+        AlturaLinha::Fator(n)
+    })
 }
 
 /// `box_shadow: x y desfoque cor` → `(x, y, desfoque, cor)`. A cor é o resto
@@ -2545,7 +2629,12 @@ pub fn parse_sombra(v: &str) -> Option<(f32, f32, f32, String)> {
         return None;
     }
     let num = |s: &str| s.trim_end_matches("px").parse::<f32>().ok();
-    Some((num(partes[0])?, num(partes[1])?, num(partes[2])?.max(0.0), partes[3..].join(" ")))
+    Some((
+        num(partes[0])?,
+        num(partes[1])?,
+        num(partes[2])?.max(0.0),
+        partes[3..].join(" "),
+    ))
 }
 
 /// A propriedade conhecida mais próxima de `name`, se houver uma perto o
@@ -2699,7 +2788,11 @@ mod diagnostic_tests {
             };
             let sheet = parse_gss(&format!(".x {{ {prop}: {valor}; }}")).unwrap();
             let regra = sheet.rules.get("x").cloned().unwrap_or_default();
-            assert_ne!(regra, StyleRule::default(), "'{prop}' é sugerida mas o parser a ignora");
+            assert_ne!(
+                regra,
+                StyleRule::default(),
+                "'{prop}' é sugerida mas o parser a ignora"
+            );
         }
     }
 

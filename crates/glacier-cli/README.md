@@ -86,6 +86,20 @@ end
 As letras se combinam (`-svvv`). As asserções, `each`, `setup()` e `tela:missing()` estão
 no `AGENTS.md` que o `glacier new` gera ("Testes").
 
+## `check` e `fmt`: as ferramentas da linguagem
+
+Rodam com o motor da versão do app (um `cargo run` do projeto com a variável da
+ferramenta), sobre `views/` ou a pasta dada:
+
+- `glacier check` — formas depreciadas, classes órfãs, handler inexistente ou com
+  aridade/tipo errado, sombra de nome, import faltando. `--strict` reprova.
+- `glacier check --tipos` — escreve `views/scripts/ctx.d.luau` com o tipo de cada
+  chave do `ctx` (o arquivo fechado, sem `[string]: any`, continua fechado);
+  `--tipos-check` só confere e falha se estiver desatualizado (para o CI).
+- `glacier fmt` — reindenta e quebra a linha acima de 100 colunas; `--migrate`
+  reescreve as formas depreciadas (também nos blocos ` ```gv ` de `.md`);
+  `--migrate-color` passa à cor do CSS; `--check` só lista.
+
 ## Presets
 
 | id | O que é |

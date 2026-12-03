@@ -43,7 +43,7 @@ component {
   }
 }
 "##
-                .to_string(),
+            .to_string(),
         )
     }
     fn update(&mut self, _a: &str, _v: Option<&str>, _c: &mut Context) {}

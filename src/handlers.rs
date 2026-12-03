@@ -8,14 +8,14 @@
 //!
 //! Este módulo faz a parte estática desse trabalho, lendo texto:
 //!
-//! - [`assinaturas`] extrai as funções GLOAIS de um `.luau` (nome, aridade e os
+//! - `assinaturas` extrai as funções GLOAIS de um `.luau` (nome, aridade e os
 //!   tipos anotados no `--!strict`) — globais porque é só nelas que o despacho
 //!   resolve (`globals.get(nome)`);
-//! - [`acoes`] extrai de um `.gv` cada ação chamada, com o arquivo‑linha;
-//! - [`Chaves`] monta `chave → tipo` do que os scripts gravam no `ctx` e do que
+//! - `acoes` extrai de um `.gv` cada ação chamada, com o arquivo‑linha;
+//! - `Chaves` monta `chave → tipo` do que os scripts gravam no `ctx` e do que
 //!   `props`/`state` declaram, que é o que permite conferir um `@chave` passada de
 //!   argumento contra a anotação do parâmetro;
-//! - [`conferir`] decide se uma ação bate com uma assinatura.
+//! - `conferir` decide se uma ação bate com uma assinatura.
 //!
 //! Quem consome é o `glacier check` ([`crate::ferramentas`]) — e é isso que
 //! substitui o `tools/busy_actions.py --check` de um app na parte "o handler do
@@ -110,7 +110,9 @@ fn limpo(src: &str) -> String {
     let mut out = String::with_capacity(src.len());
     let mut i = 0;
     while i < cs.len() {
-        if cs[i] == '-' && cs.get(i + 1) == Some(&'-') && cs.get(i + 2) == Some(&'[')
+        if cs[i] == '-'
+            && cs.get(i + 1) == Some(&'-')
+            && cs.get(i + 2) == Some(&'[')
             && cs.get(i + 3) == Some(&'[')
         {
             let mut j = i + 4;
@@ -164,7 +166,7 @@ fn limpo(src: &str) -> String {
 }
 
 /// O índice, em `cs`, de cada palavra-chave `kw` que é uma palavra só.
-fn palavras<'s>(cs: &'s [char], kw: &str) -> Vec<usize> {
+fn palavras(cs: &[char], kw: &str) -> Vec<usize> {
     let k: Vec<char> = kw.chars().collect();
     let mut out = Vec::new();
     let mut i = 0;
@@ -197,18 +199,23 @@ pub fn assinaturas(src: &str) -> Vec<Funcao> {
         let antes = &cs[..f];
         let ultimo = antes.iter().rev().find(|c| !c.is_whitespace());
         let depois = &cs[f + "function".len()..];
-        let ini = depois.iter().position(|c| !c.is_whitespace()).unwrap_or(depois.len());
+        let ini = depois
+            .iter()
+            .position(|c| !c.is_whitespace())
+            .unwrap_or(depois.len());
         let corpo = &depois[ini..];
-        let Some(abre) = corpo.iter().position(|&c| c == '(') else { continue };
+        let Some(abre) = corpo.iter().position(|&c| c == '(') else {
+            continue;
+        };
         let nome: String = corpo[..abre].iter().collect::<String>().trim().to_string();
         let ponto = nome.rfind(['.', ':']);
         let ultimo_token = ponto.map_or(nome.as_str(), |i| &nome[i + 1..]);
         let valido = !nome.is_empty()
-            && nome
-                .chars()
-                .all(|c| eh_ident(c) || c == '.' || c == ':')
+            && nome.chars().all(|c| eh_ident(c) || c == '.' || c == ':')
             && !nome.starts_with(|c: char| c.is_ascii_digit());
-        let Some(fechar) = fecha_parenteses(corpo, abre) else { continue };
+        let Some(fechar) = fecha_parenteses(corpo, abre) else {
+            continue;
+        };
         let params = &corpo[abre + 1..fechar];
         let (params, variadica, opcionais) = params_da_lista(&params.iter().collect::<String>());
         let pos = f + ini + abre;
@@ -277,6 +284,7 @@ fn nome_antes_do_eq(antes: &[char]) -> String {
 }
 
 /// O fim do `(` que abre em `abre` (índice em `cs`), com aspas ignoradas.
+#[allow(clippy::needless_range_loop)] // o índice é o resultado
 fn fecha_parenteses(cs: &[char], abre: usize) -> Option<usize> {
     let mut prof = 0i32;
     let mut aspas: Option<char> = None;
@@ -305,9 +313,28 @@ fn fecha_parenteses(cs: &[char], abre: usize) -> Option<usize> {
 fn keyword(nome: &str) -> bool {
     matches!(
         nome,
-        "if" | "then" | "else" | "elseif" | "end" | "function" | "local" | "return" | "for"
-            | "while" | "do" | "repeat" | "until" | "in" | "and" | "or" | "not" | "true" | "false"
-            | "nil" | "continue" | "break" | "self"
+        "if" | "then"
+            | "else"
+            | "elseif"
+            | "end"
+            | "function"
+            | "local"
+            | "return"
+            | "for"
+            | "while"
+            | "do"
+            | "repeat"
+            | "until"
+            | "in"
+            | "and"
+            | "or"
+            | "not"
+            | "true"
+            | "false"
+            | "nil"
+            | "continue"
+            | "break"
+            | "self"
     )
 }
 
@@ -385,7 +412,7 @@ pub fn acoes(src: &str) -> Vec<Acao> {
     acoes_com(src, &std::collections::HashSet::new())
 }
 
-/// [`acoes`] mais os atributos de `extras` — as props `type = action` dos
+/// `acoes` mais os atributos de `extras` — as props `type = action` dos
 /// componentes da árvore (`Cartao(abrir = abrir_detalhe(@id))`), que não começam
 /// por `on_` e mesmo assim levam uma ação ao componente (Frente 6).
 pub fn acoes_com(src: &str, extras: &std::collections::HashSet<String>) -> Vec<Acao> {
@@ -416,9 +443,7 @@ pub fn acoes_com(src: &str, extras: &std::collections::HashSet<String>) -> Vec<A
             let (handler, args, nua) = desfazer_chamada(v);
             // `window.minimize()`: o ponto só vale num embutido com método.
             let valido = match handler.split_once('.') {
-                Some((p, m)) => {
-                    EMBUTIDAS.contains(&p) && !m.is_empty() && m.chars().all(eh_ident)
-                }
+                Some((p, m)) => EMBUTIDAS.contains(&p) && !m.is_empty() && m.chars().all(eh_ident),
                 None => !handler.is_empty() && handler.chars().all(eh_ident),
             };
             // Numa prop de ação, uma palavra solta pode ser um literal (o
@@ -432,7 +457,14 @@ pub fn acoes_com(src: &str, extras: &std::collections::HashSet<String>) -> Vec<A
                 .split_once("::")
                 .map(|(d, _)| d.trim().trim_start_matches("app:").to_string())
                 .filter(|d| !d.is_empty());
-            out.push(Acao { attr, handler, args, linha: (n + 1) as u32, nua, dono });
+            out.push(Acao {
+                attr,
+                handler,
+                args,
+                linha: (n + 1) as u32,
+                nua,
+                dono,
+            });
         }
     }
     out
@@ -452,7 +484,10 @@ fn desfazer_chamada(v: &str) -> (String, Vec<String>, bool) {
             let args = if dentro.is_empty() {
                 Vec::new()
             } else {
-                split_top(dentro, ',').into_iter().map(|a| a.trim().to_string()).collect()
+                split_top(dentro, ',')
+                    .into_iter()
+                    .map(|a| a.trim().to_string())
+                    .collect()
             };
             (nome, args, false)
         }
@@ -513,7 +548,9 @@ fn indices_de_on(cs: &[char], extras: &std::collections::HashSet<String>) -> Vec
         if inicio && eh_on {
             out.push(i);
         } else if inicio && !extras.is_empty() && eh_ident(cs[i]) {
-            let fim = (i..cs.len()).find(|&k| !eh_ident(cs[k])).unwrap_or(cs.len());
+            let fim = (i..cs.len())
+                .find(|&k| !eh_ident(cs[k]))
+                .unwrap_or(cs.len());
             let nome: String = cs[i..fim].iter().collect();
             if extras.contains(&nome) {
                 out.push(i);
@@ -647,8 +684,12 @@ impl Chaves {
         let tipo = regex::Regex::new(r"type\s*=\s*(\w+)").unwrap();
         for c in re.captures_iter(src) {
             let dentro = &c[1];
-            let Some(n) = nome.captures(dentro).map(|k| k[1].to_string()) else { continue };
-            let Some(t) = tipo.captures(dentro).map(|k| k[1].to_string()) else { continue };
+            let Some(n) = nome.captures(dentro).map(|k| k[1].to_string()) else {
+                continue;
+            };
+            let Some(t) = tipo.captures(dentro).map(|k| k[1].to_string()) else {
+                continue;
+            };
             let t = match t.as_str() {
                 "string" | "text" | "texto" => Tipo::Str,
                 "number" | "numero" => Tipo::Num,
@@ -737,7 +778,11 @@ pub enum Problema {
     /// O número de argumentos não bate com a assinatura.
     Aride { dada: usize, esperada: String },
     /// Um literal, ou uma `@chave` tipada, contra o tipo anotado do parâmetro.
-    Tipo { pos: usize, esperado: &'static str, dado: String },
+    Tipo {
+        pos: usize,
+        esperado: &'static str,
+        dado: String,
+    },
 }
 
 /// Confere uma ação contra as funções de um conjunto de scripts. Uma ação que casa
@@ -753,10 +798,14 @@ pub fn conferir(acao: &Acao, funcoes: &[Funcao], chaves: &Chaves) -> Option<Prob
     // clique não há valor nenhum — faltar argumento é faltar.
     let folga = usize::from(leva_valor(&acao.attr));
     let cabe = |f: &&Funcao| {
-        let max = if f.variadica { usize::MAX } else { f.params.len() + 1 };
+        let max = if f.variadica {
+            usize::MAX
+        } else {
+            f.params.len() + 1
+        };
         dada + folga >= f.obrigatorios() && dada <= max
     };
-    let boa = candidatas.iter().any(|f| cabe(&f));
+    let boa = candidatas.iter().any(&cabe);
     if !boa {
         let f = &candidatas[0];
         let esperada = if f.variadica {
@@ -774,7 +823,9 @@ pub fn conferir(acao: &Acao, funcoes: &[Funcao], chaves: &Chaves) -> Option<Prob
         let Some(f) = candidatas.iter().find(|f| cabe(f)) else {
             continue;
         };
-        let Some((_, Some(esperado))) = f.params.get(i).cloned() else { continue };
+        let Some((_, Some(esperado))) = f.params.get(i).cloned() else {
+            continue;
+        };
         if esperado == Tipo::Outro {
             continue;
         }
@@ -831,7 +882,11 @@ fn distancia(a: &str, b: &str) -> usize {
         for j in 1..=tb.len() {
             // `anterior` é a diagonal; `linhas[j]` ainda é a de cima; `linhas[j - 1]`
             // já é a da esquerda desta linha.
-            let diagonal = if ta[i - 1] == tb[j - 1] { anterior } else { anterior + 1 };
+            let diagonal = if ta[i - 1] == tb[j - 1] {
+                anterior
+            } else {
+                anterior + 1
+            };
             anterior = linhas[j];
             linhas[j] = diagonal.min(linhas[j] + 1).min(linhas[j - 1] + 1);
         }
@@ -871,17 +926,48 @@ pub struct Embutida {
 }
 
 const DIRECOES: &[&str] = &[
-    "n", "north", "top", "s", "south", "bottom", "e", "east", "right", "w", "west", "left", "ne",
-    "northeast", "north-east", "nw", "northwest", "north-west", "se", "southeast", "south-east",
-    "sw", "southwest", "south-west",
+    "n",
+    "north",
+    "top",
+    "s",
+    "south",
+    "bottom",
+    "e",
+    "east",
+    "right",
+    "w",
+    "west",
+    "left",
+    "ne",
+    "northeast",
+    "north-east",
+    "nw",
+    "northwest",
+    "north-west",
+    "se",
+    "southeast",
+    "south-east",
+    "sw",
+    "southwest",
+    "south-west",
 ];
 
 const fn m(prefixo: &'static str, metodo: &'static str, args: usize) -> Embutida {
-    Embutida { prefixo, metodo: Some(metodo), args, valores: &[] }
+    Embutida {
+        prefixo,
+        metodo: Some(metodo),
+        args,
+        valores: &[],
+    }
 }
 
 const fn a(prefixo: &'static str) -> Embutida {
-    Embutida { prefixo, metodo: None, args: 1, valores: &[] }
+    Embutida {
+        prefixo,
+        metodo: None,
+        args: 1,
+        valores: &[],
+    }
 }
 
 pub const ASSINATURAS_EMBUTIDAS: &[Embutida] = &[
@@ -890,7 +976,12 @@ pub const ASSINATURAS_EMBUTIDAS: &[Embutida] = &[
     m("window", "toggle_maximize", 0),
     m("window", "close", 0),
     m("window", "drag", 0),
-    Embutida { prefixo: "window", metodo: Some("resize"), args: 1, valores: DIRECOES },
+    Embutida {
+        prefixo: "window",
+        metodo: Some("resize"),
+        args: 1,
+        valores: DIRECOES,
+    },
     m("tray", "open", 0),
     m("tray", "quit", 0),
     m("notifications", "toggle", 0),
@@ -905,7 +996,12 @@ pub const ASSINATURAS_EMBUTIDAS: &[Embutida] = &[
     a("open"),
     a("textarea_end"),
     a("textarea_top"),
-    Embutida { prefixo: "whatsthis", metodo: None, args: 1, valores: &["on", "off", "toggle"] },
+    Embutida {
+        prefixo: "whatsthis",
+        metodo: None,
+        args: 1,
+        valores: &["on", "off", "toggle"],
+    },
 ];
 
 /// Confere uma ação embutida na forma de chamada (`window.resize("nw")`,
@@ -917,8 +1013,10 @@ pub fn conferir_embutida(acao: &Acao) -> Option<String> {
         Some((p, m)) => (p, Some(m)),
         None => (acao.handler.as_str(), None),
     };
-    let do_prefixo: Vec<&Embutida> =
-        ASSINATURAS_EMBUTIDAS.iter().filter(|e| e.prefixo == prefixo).collect();
+    let do_prefixo: Vec<&Embutida> = ASSINATURAS_EMBUTIDAS
+        .iter()
+        .filter(|e| e.prefixo == prefixo)
+        .collect();
     if do_prefixo.is_empty() {
         return None;
     }
@@ -946,13 +1044,20 @@ pub fn conferir_embutida(acao: &Acao) -> Option<String> {
     }
     if !e.valores.is_empty()
         && let Some(arg) = acao.args.first()
-        && let Some(lit) = arg.trim().strip_prefix('"').and_then(|x| x.strip_suffix('"'))
+        && let Some(lit) = arg
+            .trim()
+            .strip_prefix('"')
+            .and_then(|x| x.strip_suffix('"'))
         && !e.valores.contains(&lit)
     {
         return Some(format!(
             "`{}(\"{lit}\")`: o valor é um de {}",
             acao.handler,
-            e.valores.iter().map(|v| format!("\"{v}\"")).collect::<Vec<_>>().join(", ")
+            e.valores
+                .iter()
+                .map(|v| format!("\"{v}\""))
+                .collect::<Vec<_>>()
+                .join(", ")
         ));
     }
     None
@@ -1004,7 +1109,10 @@ campo = function(v: number) end
         assert_eq!(e.params[0].1, Some(Tipo::Str));
         assert_eq!(e.params[1].1, Some(Tipo::Bool));
         assert_eq!(e.obrigatorios(), 2);
-        assert_eq!(f.iter().find(|x| x.nome == "salvar").unwrap().params.len(), 0);
+        assert_eq!(
+            f.iter().find(|x| x.nome == "salvar").unwrap().params.len(),
+            0
+        );
     }
 
     #[test]
@@ -1019,7 +1127,11 @@ campo = function(v: number) end
         let salvar = f.iter().find(|x| x.nome == "salvar").unwrap();
         let linha = (salvar.linha as usize) - 1;
         assert!(
-            SCRIPT.lines().nth(linha).unwrap().contains("function salvar"),
+            SCRIPT
+                .lines()
+                .nth(linha)
+                .unwrap()
+                .contains("function salvar"),
             "linha {}: {:?}",
             salvar.linha,
             SCRIPT.lines().nth(linha)
@@ -1064,28 +1176,28 @@ campo = function(v: number) end
             dono: None,
         };
         assert_eq!(conferir(&acao("on_click", "salvar", &[]), &f, &c), None);
-        assert_eq!(conferir(&acao("on_click", "salvr", &[]), &f, &c), Some(Problema::Ausente));
+        assert_eq!(
+            conferir(&acao("on_click", "salvr", &[]), &f, &c),
+            Some(Problema::Ausente)
+        );
         // Um argumento a menos: num `on_change` o `value` do evento completa; num
         // clique não há valor, e falta mesmo.
+        assert!(conferir(&acao("on_change", "exportar", &["\"a\""]), &f, &c).is_none());
         assert!(matches!(
-            conferir(&acao("on_change", "exportar", &["\"a\"".into()]), &f, &c),
-            None
-        ));
-        assert!(matches!(
-            conferir(&acao("on_click", "exportar", &["\"a\"".into()]), &f, &c),
+            conferir(&acao("on_click", "exportar", &["\"a\""]), &f, &c),
             Some(Problema::Aride { .. })
         ));
         assert!(matches!(
-            conferir(&acao("on_click", "exportar", &["\"a\"".into(), "3".into()]), &f, &c),
+            conferir(&acao("on_click", "exportar", &["\"a\"", "3"]), &f, &c),
             Some(Problema::Tipo { pos: 2, .. })
         ));
         assert!(matches!(
-            conferir(&acao("on_click", "exportar", &["\"a\"".into(), "@n".into()]), &f, &c),
+            conferir(&acao("on_click", "exportar", &["\"a\"", "@n"]), &f, &c),
             Some(Problema::Tipo { pos: 2, .. })
         ));
         // `@flag` é bool pela árvore, e o parâmetro anota boolean: passa.
         assert_eq!(
-            conferir(&acao("on_click", "exportar", &["\"a\"".into(), "@flag".into()]), &f, &c),
+            conferir(&acao("on_click", "exportar", &["\"a\"", "@flag"]), &f, &c),
             None
         );
         assert!(matches!(
@@ -1098,7 +1210,10 @@ campo = function(v: number) end
     fn a_mesma_chave_com_dois_tipos_e_conflito() {
         let mut c = Chaves::default();
         c.do_script_em("ctx.total = 0\nctx.ok = true -- bool\n", "a.luau");
-        c.do_script_em("if ctx.total == 1 then end\nctx.total = \"0\"\nctx.ok = false\n", "b.luau");
+        c.do_script_em(
+            "if ctx.total == 1 then end\nctx.total = \"0\"\nctx.ok = false\n",
+            "b.luau",
+        );
         assert_eq!(c.conflitos.len(), 1, "{:?}", c.conflitos);
         let k = &c.conflitos[0];
         assert_eq!(k.chave, "total");
@@ -1120,7 +1235,10 @@ campo = function(v: number) end
         assert_eq!(um(r#"textinput(on_change = field("nome"))"#), None);
         assert_eq!(um(r#"button(on_click = audio.play("tema"))"#), None);
         let e = um("button(on_click = window.minimzie())").unwrap();
-        assert!(e.contains("não é um embutido") && e.contains("window.minimize()"), "{e}");
+        assert!(
+            e.contains("não é um embutido") && e.contains("window.minimize()"),
+            "{e}"
+        );
         let e = um(r#"area(on_press = window.resize("nordeste"))"#).unwrap();
         assert!(e.contains("\"ne\""), "{e}");
         let e = um("button(on_click = window.close(1))").unwrap();
@@ -1134,7 +1252,8 @@ campo = function(v: number) end
     #[test]
     fn prop_de_acao_e_conferida_como_acao() {
         let comp = "component(name = Cartao) {\n  props {\n    prop(name = abrir, type = action, default = \"\")\n  }\n}";
-        let extras: std::collections::HashSet<String> = Chaves::props_de_acao(comp).into_iter().collect();
+        let extras: std::collections::HashSet<String> =
+            Chaves::props_de_acao(comp).into_iter().collect();
         assert!(extras.contains("abrir"), "{extras:?}");
         let a = acoes_com(
             "Cartao(titulo = \"x\", abrir = abrir_detalhe(@id))\ntext(\"abrir = nao(1)\")\nCartao(abrir = \"\")\nrow(reabrir = x(1))",

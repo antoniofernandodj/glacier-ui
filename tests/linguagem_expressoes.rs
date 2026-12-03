@@ -11,7 +11,9 @@ fn motor_com(nome: &str, src: &str) -> GlacierUI {
     let path = dir.join(format!("{nome}.gv"));
     std::fs::write(&path, src).unwrap();
     let mut motor = GlacierUI::new();
-    motor.register_component(nome, path.to_str().unwrap()).unwrap();
+    motor
+        .register_component(nome, path.to_str().unwrap())
+        .unwrap();
     motor
 }
 
@@ -49,12 +51,12 @@ fn if_de_bloco_com_e_ou_nao() {
     );
     m.define_data("logado", "true");
     m.define_data("bloqueado", "false");
-    assert_eq!(textos(&m.evaluated("bloco").unwrap()), ["entra"]);
+    assert_eq!(textos(m.evaluated("bloco").unwrap()), ["entra"]);
     m.define_data("bloqueado", "true");
-    assert_eq!(textos(&m.evaluated("bloco").unwrap()), ["espera"]);
+    assert_eq!(textos(m.evaluated("bloco").unwrap()), ["espera"]);
     m.define_data("logado", "false");
     m.define_data("convidado", "");
-    assert_eq!(textos(&m.evaluated("bloco").unwrap()), ["fora"]);
+    assert_eq!(textos(m.evaluated("bloco").unwrap()), ["fora"]);
 }
 
 #[test]
@@ -74,10 +76,10 @@ fn comparacao_numerica_no_if() {
 "#,
     );
     m.define_data("cpu", "93.5");
-    assert_eq!(textos(&m.evaluated("cpu").unwrap()), ["alto"]);
+    assert_eq!(textos(m.evaluated("cpu").unwrap()), ["alto"]);
     // "9" > "80" seria verdade como texto; como número não é.
     m.define_data("cpu", "9");
-    assert_eq!(textos(&m.evaluated("cpu").unwrap()), ["normal"]);
+    assert_eq!(textos(m.evaluated("cpu").unwrap()), ["normal"]);
 }
 
 #[test]
@@ -98,13 +100,13 @@ fn if_como_atributo_aceita_expressao() {
     m.define_data("itens", "[]");
     m.define_data("tipo", "long");
     assert_eq!(
-        textos(&m.evaluated("attr").unwrap()),
+        textos(m.evaluated("attr").unwrap()),
         ["salvar", "lista vazia", "é inteiro"]
     );
     m.define_data("ocupado", "true");
     m.define_data("itens", "[1]");
     m.define_data("tipo", "texto");
-    assert!(textos(&m.evaluated("attr").unwrap()).is_empty());
+    assert!(textos(m.evaluated("attr").unwrap()).is_empty());
 }
 
 #[test]
@@ -124,13 +126,13 @@ fn expressao_dentro_de_texto_e_ternario_em_atributo() {
     m.define_data("max", "true");
     m.define_data("lista", r#"["a","b","c"]"#);
     assert_eq!(
-        textos(&m.evaluated("texto").unwrap()),
+        textos(m.evaluated("texto").unwrap()),
         ["⚠ 91%", "restaurar", "3 itens"]
     );
     m.define_data("cpu", "12");
     m.define_data("max", "false");
     assert_eq!(
-        textos(&m.evaluated("texto").unwrap()),
+        textos(m.evaluated("texto").unwrap()),
         ["12%", "maximizar", "3 itens"]
     );
 }
@@ -151,9 +153,9 @@ fn texto_nao_vazio_e_verdadeiro() {
 "#,
     );
     m.define_data("mensagem", "falhou o deploy");
-    assert_eq!(textos(&m.evaluated("verdade").unwrap()), ["falhou o deploy"]);
+    assert_eq!(textos(m.evaluated("verdade").unwrap()), ["falhou o deploy"]);
     m.define_data("mensagem", "");
-    assert!(textos(&m.evaluated("verdade").unwrap()).is_empty());
+    assert!(textos(m.evaluated("verdade").unwrap()).is_empty());
 }
 
 /// As formas antigas continuam valendo, sem mudar de sentido.
@@ -176,7 +178,7 @@ fn formas_antigas_continuam() {
     m.define_data("aba", "logs");
     m.define_data("papel", "admin");
     assert_eq!(
-        textos(&m.evaluated("antigas").unwrap()),
+        textos(m.evaluated("antigas").unwrap()),
         ["logs", "admin", "largura fill"]
     );
 }
@@ -198,20 +200,24 @@ fn dependencia_do_lado_direito_e_registrada() {
     );
     m.define_data("a", "true");
     m.define_data("b", "false");
-    assert!(textos(&m.evaluated("deps").unwrap()).is_empty());
+    assert!(textos(m.evaluated("deps").unwrap()).is_empty());
     m.define_data("b", "true");
-    assert_eq!(textos(&m.evaluated("deps").unwrap()), ["os dois"]);
+    assert_eq!(textos(m.evaluated("deps").unwrap()), ["os dois"]);
 }
 
 #[test]
 fn erro_de_sintaxe_na_condicao_e_erro_de_parse_com_linha() {
     let src = "component {\n  column {\n    if @a && {\n      text(\"x\")\n    }\n  }\n}\n";
-    let err = UiNode::parse_gv_in(src, Some("ruim.gv")).unwrap_err().to_string();
+    let err = UiNode::parse_gv_in(src, Some("ruim.gv"))
+        .unwrap_err()
+        .to_string();
     assert!(err.contains(":3"), "devia citar a linha 3: {err}");
     assert!(err.contains("condição inválida"), "{err}");
 
     let src = "component {\n  text(\"x\", if = @a ==)\n}\n";
-    let err = UiNode::parse_gv_in(src, Some("ruim.gv")).unwrap_err().to_string();
+    let err = UiNode::parse_gv_in(src, Some("ruim.gv"))
+        .unwrap_err()
+        .to_string();
     assert!(err.contains("expressão inválida em `if`"), "{err}");
 }
 
@@ -248,12 +254,12 @@ fn classe_condicional_liga_e_desliga_a_regra() {
     );
     m.define_data("view", "a");
     let ev = m.evaluated("classe").unwrap();
-    assert_eq!(tamanho_de(&ev, "A"), Some(20.0));
-    assert_eq!(tamanho_de(&ev, "B"), None);
+    assert_eq!(tamanho_de(ev, "A"), Some(20.0));
+    assert_eq!(tamanho_de(ev, "B"), None);
     m.define_data("view", "c");
     let ev = m.evaluated("classe").unwrap();
-    assert_eq!(tamanho_de(&ev, "A"), Some(12.0));
-    assert_eq!(tamanho_de(&ev, "B"), Some(30.0));
+    assert_eq!(tamanho_de(ev, "A"), Some(12.0));
+    assert_eq!(tamanho_de(ev, "B"), Some(30.0));
 }
 
 /// Fase 2: qualquer atributo aceita expressão — o ícone da barra de título
@@ -299,11 +305,11 @@ fn seletores_not_e_is() {
 "#,
     );
     let ev = m.evaluated("not_is").unwrap();
-    assert_eq!(tamanho_de(&ev, "ligado"), Some(20.0));
-    assert_eq!(tamanho_de(&ev, "desligado"), None);
-    assert_eq!(tamanho_de(&ev, "A"), Some(30.0));
-    assert_eq!(tamanho_de(&ev, "B"), Some(30.0));
-    assert_eq!(tamanho_de(&ev, "C"), None);
+    assert_eq!(tamanho_de(ev, "ligado"), Some(20.0));
+    assert_eq!(tamanho_de(ev, "desligado"), None);
+    assert_eq!(tamanho_de(ev, "A"), Some(30.0));
+    assert_eq!(tamanho_de(ev, "B"), Some(30.0));
+    assert_eq!(tamanho_de(ev, "C"), None);
 }
 
 /// O valor de ação que um `.gv` com `nome(args)` produz depois de avaliado.
@@ -330,7 +336,7 @@ fn acao_com_argumentos_no_gv() {
 "#,
     );
     m.define_data("item.key", "API_URL");
-    let a = acao_de(&m.evaluated("acoes").unwrap()).unwrap();
+    let a = acao_de(m.evaluated("acoes").unwrap()).unwrap();
     assert!(a.ends_with(r#"exportar(["API_URL",true,2])"#), "{a}");
 
     let mut m = motor_com(
@@ -342,7 +348,7 @@ fn acao_com_argumentos_no_gv() {
 }
 "#,
     );
-    let a = acao_de(&m.evaluated("acoes_embutidas").unwrap()).unwrap();
+    let a = acao_de(m.evaluated("acoes_embutidas").unwrap()).unwrap();
     assert!(a.ends_with("window:resize:se"), "{a}");
 
     // Embutido despachado em Rust pelo prefixo: a forma de chamada volta a
@@ -356,7 +362,7 @@ fn acao_com_argumentos_no_gv() {
 }
 "#,
     );
-    let a = acao_de(&m.evaluated("acoes_textarea").unwrap()).unwrap();
+    let a = acao_de(m.evaluated("acoes_textarea").unwrap()).unwrap();
     assert!(a.ends_with("textarea_end:log"), "{a}");
 }
 
@@ -376,7 +382,7 @@ fn i18n_curto_igual_ao_longo() {
 "#,
     );
     m.define_data("total", "3");
-    let t = textos(&m.evaluated("i18n_curto").unwrap());
+    let t = textos(m.evaluated("i18n_curto").unwrap());
     assert_eq!(t[0], t[1], "curto e longo devem dar o mesmo: {t:?}");
 }
 
@@ -409,12 +415,12 @@ fn botao_ocupado_automatico() {
     m.define_data("__busy.salvar", "true");
     m.define_data("__busy.exportar", "true");
     let ev = m.evaluated("ocupado").unwrap();
-    assert_eq!(desabilitado(&ev, "Salvar"), Some(true));
-    assert_eq!(desabilitado(&ev, "Exportar"), Some(true));
-    assert_eq!(desabilitado(&ev, "Livre"), Some(false));
+    assert_eq!(desabilitado(ev, "Salvar"), Some(true));
+    assert_eq!(desabilitado(ev, "Exportar"), Some(true));
+    assert_eq!(desabilitado(ev, "Livre"), Some(false));
     m.define_data("__busy.salvar", "false");
     let ev = m.evaluated("ocupado").unwrap();
-    assert_eq!(desabilitado(&ev, "Salvar"), Some(false));
+    assert_eq!(desabilitado(ev, "Salvar"), Some(false));
     glacier_ui::eval::set_busy_buttons(false);
 }
 
@@ -439,7 +445,13 @@ fn texto_entre_aspas_na_condicao_le_a_chave() {
     );
     m.define_data("current", "logs");
     m.define_data("target", "logs");
-    assert_eq!(textos(&m.evaluated("aba").unwrap()), vec!["ativa".to_string()]);
+    assert_eq!(
+        textos(m.evaluated("aba").unwrap()),
+        vec!["ativa".to_string()]
+    );
     m.define_data("target", "env");
-    assert_eq!(textos(&m.evaluated("aba").unwrap()), vec!["inativa".to_string()]);
+    assert_eq!(
+        textos(m.evaluated("aba").unwrap()),
+        vec!["inativa".to_string()]
+    );
 }

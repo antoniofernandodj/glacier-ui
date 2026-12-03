@@ -40,21 +40,31 @@ fn modo_css_background_e_fundo_color_e_rotulo() {
     let ev = m.evaluated("cor").unwrap().clone();
 
     let b = botao(&ev, "Classe").unwrap();
-    let NodeType::Button { color, .. } = &b.kind else { unreachable!() };
+    let NodeType::Button { color, .. } = &b.kind else {
+        unreachable!()
+    };
     assert_eq!(color.as_deref(), Some("#112233"), "fundo do botão");
     assert_eq!(b.text_color(), Some("#FFFFFF"), "cor do rótulo");
-    assert_eq!(b.background, None, "o embrulho genérico não pinta um segundo fundo");
+    assert_eq!(
+        b.background, None,
+        "o embrulho genérico não pinta um segundo fundo"
+    );
     let h = b.hover_style().unwrap();
     assert_eq!(h.background.as_deref(), Some("#445566"));
     assert_eq!(h.text_color.as_deref(), Some("#000000"));
 
     let b = botao(&ev, "Inline").unwrap();
-    let NodeType::Button { color, .. } = &b.kind else { unreachable!() };
+    let NodeType::Button { color, .. } = &b.kind else {
+        unreachable!()
+    };
     assert_eq!(color.as_deref(), Some("#ABCDEF"));
     assert_eq!(b.text_color(), Some("#123456"));
 
     // Os estilos embutidos (escritos no sentido antigo) são traduzidos.
-    let frost = glacier_ui::style::by_name("frost").unwrap().sheet().unwrap();
+    let frost = glacier_ui::style::by_name("frost")
+        .unwrap()
+        .sheet()
+        .unwrap();
     let r = &frost.tags["button"];
     assert_eq!(r.background.as_deref(), Some("#fdfdfd"));
     assert_eq!(r.color.as_deref(), Some("#1a1a1a"));

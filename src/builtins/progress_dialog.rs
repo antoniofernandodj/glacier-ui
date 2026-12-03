@@ -99,7 +99,7 @@ impl Component for ProgressDialog {
                   }
                 }
             "##
-                .to_string(),
+            .to_string(),
         )
     }
 

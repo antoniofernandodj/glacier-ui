@@ -177,7 +177,9 @@ impl Focusable for Estado {
     }
 }
 
-impl<'a, Message: Clone + 'a> Widget<Message, iced::Theme, iced::Renderer> for OtpInput<'a, Message> {
+impl<'a, Message: Clone + 'a> Widget<Message, iced::Theme, iced::Renderer>
+    for OtpInput<'a, Message>
+{
     fn tag(&self) -> tree::Tag {
         tree::Tag::of::<Estado>()
     }
@@ -190,10 +192,19 @@ impl<'a, Message: Clone + 'a> Widget<Message, iced::Theme, iced::Renderer> for O
         Size::new(Length::Shrink, Length::Shrink)
     }
 
-    fn layout(&mut self, _tree: &mut Tree, _renderer: &iced::Renderer, limits: &layout::Limits) -> layout::Node {
+    fn layout(
+        &mut self,
+        _tree: &mut Tree,
+        _renderer: &iced::Renderer,
+        limits: &layout::Limits,
+    ) -> layout::Node {
         let n = self.comprimento as f32;
         let largura = n * self.lado + (n - 1.0) * self.espaco;
-        layout::Node::new(limits.resolve(Length::Shrink, Length::Shrink, Size::new(largura, self.altura())))
+        layout::Node::new(limits.resolve(
+            Length::Shrink,
+            Length::Shrink,
+            Size::new(largura, self.altura()),
+        ))
     }
 
     fn operate(
@@ -232,7 +243,10 @@ impl<'a, Message: Clone + 'a> Widget<Message, iced::Theme, iced::Renderer> for O
                 }
             }
             Event::Keyboard(keyboard::Event::KeyPressed {
-                key, modifiers, text, ..
+                key,
+                modifiers,
+                text,
+                ..
             }) if estado.focado => {
                 match key.as_ref() {
                     Key::Named(Named::Backspace) => {
@@ -250,7 +264,9 @@ impl<'a, Message: Clone + 'a> Widget<Message, iced::Theme, iced::Renderer> for O
                     // Tab é do motor (a travessia de foco): não consumir.
                     Key::Named(Named::Tab) => {}
                     Key::Character("v") if modifiers.command() => {
-                        if let Some(colado) = clipboard.read(iced::advanced::clipboard::Kind::Standard) {
+                        if let Some(colado) =
+                            clipboard.read(iced::advanced::clipboard::Kind::Standard)
+                        {
                             // Colar SUBSTITUI: é o código inteiro que chegou.
                             let novo = filtra(&colado, self.modo, self.comprimento);
                             if !novo.is_empty() && novo != self.valor {
@@ -262,7 +278,8 @@ impl<'a, Message: Clone + 'a> Widget<Message, iced::Theme, iced::Renderer> for O
                     _ if modifiers.command() || modifiers.alt() => {}
                     _ => {
                         if let Some(t) = text
-                            && let Some(novo) = acrescenta(&self.valor, t, self.modo, self.comprimento)
+                            && let Some(novo) =
+                                acrescenta(&self.valor, t, self.modo, self.comprimento)
                         {
                             self.publica(novo, shell);
                         }

@@ -3,6 +3,9 @@
 // `new` de fetch/stream/timer. Eles continuam vivos no nativo; o aviso de código
 // morto no wasm seria só ruído.
 #![cfg_attr(target_arch = "wasm32", allow(dead_code))]
+// A documentação aponta para o mecanismo interno de propósito (o "porquê" de um
+// item público mora, muitas vezes, num privado): o link para privado é aceito.
+#![allow(rustdoc::private_intra_doc_links)]
 
 // No navegador o `std` não tem para onde escrever: `eprintln!`/`println!`
 // compilam e a mensagem some. O motor reporta quase todo erro de template por
@@ -74,51 +77,55 @@ pub mod canvas;
 pub mod charts;
 pub mod color_picker;
 pub mod component;
+mod ctx_path;
+mod ctx_types;
 pub mod daemon;
 #[cfg(not(target_arch = "wasm32"))]
 pub mod desktop_entry;
 pub mod dialogs;
 pub mod error;
 pub mod eval;
+pub mod expr;
 pub mod external;
+#[cfg(not(target_arch = "wasm32"))]
+pub mod ferramentas;
 pub mod file_dialog;
-pub mod fonts;
 pub mod focus_button;
-pub mod otp;
+pub mod fonts;
 pub mod forms;
 pub mod gauges;
 pub mod grid;
 pub mod grip;
-pub mod i18n;
 pub mod gv;
 /// Handlers de script e ações de `.gv`, conferidos pelo `glacier check`
 /// (Frente 6 do `TODO.md`).
 pub mod handlers;
+#[cfg(not(target_arch = "wasm32"))]
+mod http_client;
+pub mod i18n;
 pub mod keys;
+mod link_focus;
 #[cfg(not(target_arch = "wasm32"))]
 pub mod luau;
 #[cfg(target_arch = "wasm32")]
 #[path = "luau_web.rs"]
 pub mod luau;
-mod link_focus;
 mod markdown;
-pub mod prose;
-mod transition;
+#[cfg(not(target_arch = "wasm32"))]
+pub mod medida;
 pub mod menu;
 #[cfg(not(target_arch = "wasm32"))]
 pub mod net;
-#[cfg(not(target_arch = "wasm32"))]
-mod http_client;
 #[cfg(target_arch = "wasm32")]
 #[path = "net_web.rs"]
 pub mod net;
-mod ctx_path;
-mod ctx_types;
+pub mod otp;
 mod overflow;
 pub mod panes;
 pub mod parser;
 mod perf;
 pub mod pointer;
+pub mod prose;
 pub mod render_inputs;
 pub mod reveal;
 pub mod shapes;
@@ -127,14 +134,10 @@ mod smooth_scroll;
 pub mod spinner;
 pub mod style;
 pub mod stylesheet;
-pub mod expr;
-#[cfg(not(target_arch = "wasm32"))]
-pub mod medida;
-#[cfg(not(target_arch = "wasm32"))]
-pub mod ferramentas;
 pub mod textarea;
 mod timer;
 pub mod toasts;
+mod transition;
 pub mod tray;
 pub mod widget;
 pub mod wizard;
@@ -162,9 +165,6 @@ pub use app::GlacierApp;
 pub use asset_source::{
     AssetSource, DiskAssets, EmbeddedAssets, EmbeddedDirs, locate_assets_and_chdir,
 };
-/// Reexportado para o `embed_dirs!` expandir no crate do app sem ele depender de `include_dir`.
-#[doc(hidden)]
-pub use include_dir;
 pub use component::{
     BroadcastMessage, Component, Context, ContextVar, DialogAction, Effect, EffectOutcome,
     FetchResult, Nav, Template, WindowSource, WindowSpec,
@@ -177,6 +177,9 @@ pub use eval::{
     normalize_bare_directives, process_template, strip_script,
 };
 pub use forms::{Form, FormBuilder, FormControl, Validator};
+/// Reexportado para o `embed_dirs!` expandir no crate do app sem ele depender de `include_dir`.
+#[doc(hidden)]
+pub use include_dir;
 pub use luau::LuauComponent;
 #[cfg(not(target_arch = "wasm32"))]
 pub use luau::{LuaExtension, register_lua_extension};
@@ -421,6 +424,7 @@ pub struct GlacierUI {
     /// `fetch` e `after`/`every` que um `init` pediu: o `init` roda ao registrar o
     /// componente, antes de existir um loop de tarefas, então eles esperam aqui até o
     /// daemon abrir a janela e chamar [`GlacierUI::take_init_tasks`].
+    #[allow(clippy::type_complexity)]
     init_pendente: Vec<(
         String,
         Vec<component::PendingFetch>,
@@ -1116,7 +1120,12 @@ impl GlacierUI {
         if let Some(pares) = &sheet.theme {
             let tokens: HashMap<String, String> = pares
                 .iter()
-                .map(|(k, v)| (format!("--{k}"), stylesheet::substitute_vars(v, &sheet.variables)))
+                .map(|(k, v)| {
+                    (
+                        format!("--{k}"),
+                        stylesheet::substitute_vars(v, &sheet.variables),
+                    )
+                })
                 .collect();
             let theme = theme_from_tokens("app", &tokens, path)?;
             if let Some(json) = &self.theme_path {
@@ -1215,7 +1224,8 @@ impl GlacierUI {
                     .or_else(|| i18n::system_locale().and_then(|l| i18n::best_match(&l)))
                     .or_else(i18n::default_locale)
                     .unwrap_or_default();
-                self.context_data.insert(i18n::CHAVE_LOCALE.to_string(), escolhida);
+                self.context_data
+                    .insert(i18n::CHAVE_LOCALE.to_string(), escolhida);
             }
             self.context_data.insert(
                 "__locales".to_string(),
@@ -1508,13 +1518,15 @@ impl GlacierUI {
                     APP_SCRIPT,
                     self.assets.clone(),
                 )?;
-                self.active_streams.retain(|(owner, _), _| owner != APP_SCRIPT);
+                self.active_streams
+                    .retain(|(owner, _), _| owner != APP_SCRIPT);
                 self.install_component(APP_SCRIPT, Box::new(comp));
             }
             Some(_) => {}
             None => {
                 if self.components.remove(APP_SCRIPT).is_some() {
-                    self.active_streams.retain(|(owner, _), _| owner != APP_SCRIPT);
+                    self.active_streams
+                        .retain(|(owner, _), _| owner != APP_SCRIPT);
                 }
             }
         }
@@ -1714,7 +1726,10 @@ impl GlacierUI {
                 self.file_mod_times.insert(name.clone(), mod_time);
                 (content, Some(path))
             }
-            Template::Inline(s) => (gv::desugar_inline(&s).map_err(|e| e.in_component(&name))?, None),
+            Template::Inline(s) => (
+                gv::desugar_inline(&s).map_err(|e| e.in_component(&name))?,
+                None,
+            ),
         };
 
         // Parse the XML markup. A `script` block is stripped from the AST
@@ -1771,7 +1786,8 @@ impl GlacierUI {
     /// [`luau::LuauComponent`] when the template carries a `script`).
     fn install_component(&mut self, name: &str, mut comp: Box<dyn component::Component>) {
         let init_streams = {
-            let mut ctx = component::Context::with_types(&mut self.context_data, &mut self.context_types);
+            let mut ctx =
+                component::Context::with_types(&mut self.context_data, &mut self.context_types);
             ctx.set_viewport(self.inputs.viewport());
             comp.init(&mut ctx);
             (ctx.streams, ctx.style, ctx.fetches, ctx.timers, ctx.effects)
@@ -1820,7 +1836,10 @@ impl GlacierUI {
                 let dono = owner.clone();
                 let dur = std::time::Duration::from_millis(t.delay_ms);
                 tasks.push(iced::Task::perform(crate::timer::sleep(dur), move |()| {
-                    EngineMessage::LuauTimer { owner: dono.clone(), id }
+                    EngineMessage::LuauTimer {
+                        owner: dono.clone(),
+                        id,
+                    }
                 }));
             }
         }
@@ -2223,7 +2242,8 @@ impl GlacierUI {
             // Enquanto um `audio` toca: o tick só existe para forçar o quadro (a barra anda)
             // e para entregar o fim/erro da reprodução como a ação que o markup declarou.
             EngineMessage::LocaleChanged(l) => {
-                self.context_data.insert(i18n::CHAVE_LOCALE.to_string(), l.clone());
+                self.context_data
+                    .insert(i18n::CHAVE_LOCALE.to_string(), l.clone());
                 let _ = self.reevaluate_all();
                 return iced::Task::none();
             }
@@ -2474,7 +2494,11 @@ impl GlacierUI {
             // to that component so it can resume the suspended coroutine. The
             // resumed coroutine may itself issue more `fetch`es (chained
             // requests), which `run_on_owner` turns into further tasks.
-            EngineMessage::FetchProgress { owner, id, progress } => {
+            EngineMessage::FetchProgress {
+                owner,
+                id,
+                progress,
+            } => {
                 let owner = owner.clone();
                 let (id, progress) = (*id, *progress);
                 return self.run_on_owner(&owner, false, move |comp, ctx| {
@@ -3308,7 +3332,9 @@ impl GlacierUI {
                 // esperado. Um dono que não é NADA registrado é engano de escrita
                 // — a ação ainda vai para a tela, mas não calada (Frente 6).
                 if !prefixo.contains(':')
-                    && !self.inputs.has_template(prefixo.split_once("@@").map_or(prefixo, |(c, _)| c))
+                    && !self
+                        .inputs
+                        .has_template(prefixo.split_once("@@").map_or(prefixo, |(c, _)| c))
                     && prefixo != "app"
                 {
                     avisa_dono_desconhecido(prefixo, rest);
@@ -3359,6 +3385,7 @@ impl GlacierUI {
     /// O corpo de [`GlacierUI::run_on_owner`], sem genéricos: ele se chama a si
     /// mesmo (retomar uma corrotina cujo diálogo nem chegou a abrir), e um
     /// genérico recursivo com closures diferentes estoura o limite de instanciação.
+    #[allow(clippy::type_complexity)]
     fn run_on_owner_dyn<'a>(
         &mut self,
         owner: &str,
@@ -3385,7 +3412,8 @@ impl GlacierUI {
             editor_appends,
             style_req,
         ) = if let Some(comp) = self.components.get_mut(owner) {
-            let mut ctx = component::Context::with_types(&mut self.context_data, &mut self.context_types);
+            let mut ctx =
+                component::Context::with_types(&mut self.context_data, &mut self.context_types);
             ctx.set_viewport(self.inputs.viewport());
             run(comp.as_mut(), &mut ctx);
             (
@@ -4028,7 +4056,12 @@ impl GlacierUI {
     /// qualquer profundidade: `resources`, `component`…). Vazio fora do modo local.
     /// `do_app`: o `resources` do `app.gv`, o único lugar em que `global = true`
     /// vale (fora dele o import é local mesmo marcado).
-    fn aliases_locais(&self, ast: &UiNode, importer: Option<&str>, do_app: bool) -> HashMap<String, String> {
+    fn aliases_locais(
+        &self,
+        ast: &UiNode,
+        importer: Option<&str>,
+        do_app: bool,
+    ) -> HashMap<String, String> {
         let mut out = HashMap::new();
         if !self.imports_locais {
             return out;
@@ -4038,12 +4071,19 @@ impl GlacierUI {
                 NodeType::Import { name, from } if !name.is_empty() => {
                     out.push((name.clone(), from.clone()));
                 }
-                NodeType::Link { rel, href, name, global }
-                    if !(*global && do_app)
-                        && !href.is_empty()
-                        && matches!(rel.as_str(), "import" | "component") =>
+                NodeType::Link {
+                    rel,
+                    href,
+                    name,
+                    global,
+                } if (!*global || !do_app)
+                    && !href.is_empty()
+                    && matches!(rel.as_str(), "import" | "component") =>
                 {
-                    out.push((name.clone().unwrap_or_else(|| file_stem(href)), href.clone()));
+                    out.push((
+                        name.clone().unwrap_or_else(|| file_stem(href)),
+                        href.clone(),
+                    ));
                 }
                 _ => {}
             }
@@ -5565,9 +5605,9 @@ fn collect_tree_bindings(node: &UiNode, out: &mut TreeBindings, input_context_me
         }
     }
     match &node.kind {
-        NodeType::TextArea { value_var, fixo, .. }
-            if !value_var.is_empty() && !out.textareas.contains(value_var) =>
-        {
+        NodeType::TextArea {
+            value_var, fixo, ..
+        } if !value_var.is_empty() && !out.textareas.contains(value_var) => {
             out.textareas.push(value_var.clone());
             if let Some(f) = fixo {
                 out.fixos.push((value_var.clone(), f.content.clone()));
@@ -5653,7 +5693,12 @@ fn collect_inline_styles(
 /// Collects every `link` in a parsed tree as `(rel, href, name)`, in
 /// document order. Links with an empty `href` are skipped.
 fn collect_links(node: &UiNode, out: &mut Vec<(String, String, Option<String>, bool)>) {
-    if let NodeType::Link { rel, href, name, global } = &node.kind
+    if let NodeType::Link {
+        rel,
+        href,
+        name,
+        global,
+    } = &node.kind
         && !href.is_empty()
     {
         out.push((rel.clone(), href.clone(), name.clone(), *global));
@@ -6171,7 +6216,7 @@ column {
   }
 }
 "##
-                    .to_string(),
+                .to_string(),
             )
         }
         fn update(&mut self, _a: &str, _v: Option<&str>, _c: &mut Context) {}
@@ -6240,7 +6285,11 @@ column {
         assert_eq!(lê(&mut m)[3], "agora existe");
         m.define_data("msg.ola", "plana");
         m.reevaluate_all().unwrap();
-        assert_eq!(lê(&mut m)[0], "plana", "a chave exata sombreia o campo da tabela");
+        assert_eq!(
+            lê(&mut m)[0],
+            "plana",
+            "a chave exata sombreia o campo da tabela"
+        );
     }
 }
 
@@ -6268,7 +6317,7 @@ column {
   }
 }
 "##
-                    .to_string(),
+                .to_string(),
             )
         }
         fn update(&mut self, _a: &str, _v: Option<&str>, _c: &mut Context) {}
@@ -6284,11 +6333,14 @@ column {
             "Cartao"
         }
         fn template(&self) -> Template {
-            Template::Inline(r##"
+            Template::Inline(
+                r##"
 column {
   text(content = "cartao: {rotulo}")
 }
-"##.to_string())
+"##
+                .to_string(),
+            )
         }
         fn update(&mut self, _a: &str, _v: Option<&str>, _c: &mut Context) {}
     }
@@ -6508,11 +6560,14 @@ column {
             "tela_classe"
         }
         fn template(&self) -> Template {
-            Template::Inline(r##"
+            Template::Inline(
+                r##"
 column(class = alvo) {
   text(content = x)
 }
-"##.to_string())
+"##
+                .to_string(),
+            )
         }
         fn update(&mut self, _a: &str, _v: Option<&str>, _c: &mut Context) {}
     }
@@ -6531,9 +6586,12 @@ mod ciclo_de_vida_tests {
             "a"
         }
         fn template(&self) -> Template {
-            Template::Inline(r##"
+            Template::Inline(
+                r##"
 text(content = a)
-"##.to_string())
+"##
+                .to_string(),
+            )
         }
         fn init(&mut self, ctx: &mut Context) {
             let mk = |id, scope| {
@@ -6565,9 +6623,12 @@ text(content = a)
             "b"
         }
         fn template(&self) -> Template {
-            Template::Inline(r##"
+            Template::Inline(
+                r##"
 text(content = b)
-"##.to_string())
+"##
+                .to_string(),
+            )
         }
         fn update(&mut self, action: &str, _v: Option<&str>, ctx: &mut Context) {
             if action == "voltar" {
@@ -6639,9 +6700,12 @@ mod scoped_eval_tests {
             self.0
         }
         fn template(&self) -> Template {
-            Template::Inline(r##"
+            Template::Inline(
+                r##"
 text(content = @msg)
-"##.to_string())
+"##
+                .to_string(),
+            )
         }
         fn update(&mut self, _a: &str, _v: Option<&str>, _c: &mut Context) {}
     }
@@ -6824,11 +6888,19 @@ mod effect_outcome_tests {
 
 /// Roda um `fetch` como tarefa do iced. Com `on_progress` no script, o progresso viaja por um
 /// canal e chega como [`EngineMessage::FetchProgress`] antes do [`EngineMessage::LuauResume`].
-fn fetch_task(mut req: component::PendingFetch, id: u64, owner: String) -> iced::Task<EngineMessage> {
+fn fetch_task(
+    mut req: component::PendingFetch,
+    id: u64,
+    owner: String,
+) -> iced::Task<EngineMessage> {
     use futures::StreamExt as _;
     if !req.wants_progress {
         return iced::Task::perform(crate::net::perform(req), move |result| {
-            EngineMessage::LuauResume { owner: owner.clone(), id, result }
+            EngineMessage::LuauResume {
+                owner: owner.clone(),
+                id,
+                result,
+            }
         });
     }
     let (tx, rx) = futures::channel::mpsc::unbounded();
@@ -6853,7 +6925,9 @@ fn fetch_task(mut req: component::PendingFetch, id: u64, owner: String) -> iced:
 /// coisa (com argumentos, com prefixo `a:b`, interpolada) volta como está.
 pub(crate) fn sem_parenteses_vazios(acao: &str) -> &str {
     match acao.strip_suffix("()") {
-        Some(nome) if !nome.is_empty() && nome.chars().all(|c| c.is_alphanumeric() || c == '_') => nome,
+        Some(nome) if !nome.is_empty() && nome.chars().all(|c| c.is_alphanumeric() || c == '_') => {
+            nome
+        }
         _ => acao,
     }
 }
@@ -6882,7 +6956,11 @@ fn estado_do_template(ast: &UiNode) -> Vec<luau::EstadoDecl> {
             }
         }
         // Um `component` aninhado tem o estado dele.
-        for c in n.children.iter().filter(|c| !matches!(c.kind, NodeType::Define { .. })) {
+        for c in n
+            .children
+            .iter()
+            .filter(|c| !matches!(c.kind, NodeType::Define { .. }))
+        {
             anda(c, out);
         }
     }
@@ -7040,8 +7118,14 @@ mod testes_import {
 
     #[test]
     fn nome_visivel_tira_a_chave_interna() {
-        assert_eq!(nome_visivel(&chave_de_import("Card", "v/./a/Card.gv")), "Card");
-        assert_eq!(chave_de_import("Card", "v/x/../a/Card.gv"), "Card@v/a/Card.gv");
+        assert_eq!(
+            nome_visivel(&chave_de_import("Card", "v/./a/Card.gv")),
+            "Card"
+        );
+        assert_eq!(
+            chave_de_import("Card", "v/x/../a/Card.gv"),
+            "Card@v/a/Card.gv"
+        );
         assert_eq!(nome_visivel("Card"), "Card");
     }
 }
@@ -7077,12 +7161,18 @@ mod testes_slot_aninhado {
     ];
 
     #[test]
-    fn slot_que_o_componente_nao_declara_e_erro() {
+    fn slot_que_o_componente_nao_declara_e_avisado_e_a_tela_desenha() {
+        // Aviso, não erro: um app que perdia o conteúdo calado continua de pé.
         let mut g = GlacierUI::new()
             .with_asset_source(Arc::new(asset_source::EmbeddedAssets::new(SLOT_ERRADO)));
         g.register_component("tela", "v/tela.gv").unwrap();
-        let e = g.evaluated("tela").map(|_| ()).unwrap_err().to_string();
-        assert!(e.contains("'rodap'") && e.contains("rodape"), "{e}");
+        let arvore = g.evaluated("tela").expect("a tela desenha").clone();
+        let mut t = Vec::new();
+        textos(&arvore, &mut t);
+        assert!(
+            !t.contains(&"x".to_string()),
+            "o conteúdo do slot inexistente não aparece: {t:?}"
+        );
     }
 
     fn textos(n: &UiNode, out: &mut Vec<String>) {
@@ -7102,7 +7192,10 @@ mod testes_slot_aninhado {
         let arvore = g.evaluated("tela").unwrap().clone();
         let mut t = Vec::new();
         textos(&arvore, &mut t);
-        assert!(t.contains(&"corpo".to_string()), "o anônimo não chegou: {t:?}\n{arvore:#?}");
+        assert!(
+            t.contains(&"corpo".to_string()),
+            "o anônimo não chegou: {t:?}\n{arvore:#?}"
+        );
         assert!(t.contains(&"fim".to_string()), "o rodapé não chegou: {t:?}");
     }
 }
@@ -7134,7 +7227,9 @@ mod testes_estado_instancia {
         let (mut textos, mut acoes, mut vinculos) = (Vec::new(), Vec::new(), Vec::new());
         anda(&arvore, &mut |n| match &n.kind {
             NodeType::Text { content, .. } => textos.push(content.clone()),
-            NodeType::Button { on_click: Some(a), .. } => acoes.push(a.clone()),
+            NodeType::Button {
+                on_click: Some(a), ..
+            } => acoes.push(a.clone()),
             NodeType::Toggle { checked_var, .. } => vinculos.push(checked_var.clone()),
             _ => {}
         });
@@ -7154,8 +7249,8 @@ mod testes_estado_instancia {
 
     #[test]
     fn com_key_o_estado_acompanha_o_item() {
-        let mut g = GlacierUI::new()
-            .with_asset_source(Arc::new(asset_source::EmbeddedAssets::new(LISTA)));
+        let mut g =
+            GlacierUI::new().with_asset_source(Arc::new(asset_source::EmbeddedAssets::new(LISTA)));
         g.define_data("itens", r#"[{"id":"a","nome":"A"},{"id":"b","nome":"B"}]"#);
         g.register_component("lista", "v/lista.gv").unwrap();
         let ver = |g: &mut GlacierUI| {
@@ -7179,8 +7274,8 @@ mod testes_estado_instancia {
 
     #[test]
     fn duas_instancias_nao_se_veem() {
-        let mut g = GlacierUI::new()
-            .with_asset_source(Arc::new(asset_source::EmbeddedAssets::new(ARQ)));
+        let mut g =
+            GlacierUI::new().with_asset_source(Arc::new(asset_source::EmbeddedAssets::new(ARQ)));
         g.register_component("tela", "v/tela.gv").unwrap();
         g.set_initial_screen("tela");
         let (t, acoes, vinculos) = estado(&mut g);
@@ -7218,8 +7313,8 @@ mod testes_keyed {
 
     #[test]
     fn item_de_each_com_key_leva_a_identidade() {
-        let mut g = GlacierUI::new()
-            .with_asset_source(Arc::new(asset_source::EmbeddedAssets::new(ARQ)));
+        let mut g =
+            GlacierUI::new().with_asset_source(Arc::new(asset_source::EmbeddedAssets::new(ARQ)));
         g.define_data("itens", r#"[{"id":"a","nome":"A"},{"id":"b","nome":"B"}]"#);
         g.register_component("tela", "v/tela.gv").unwrap();
         let arvore = g.evaluated("tela").unwrap().clone();

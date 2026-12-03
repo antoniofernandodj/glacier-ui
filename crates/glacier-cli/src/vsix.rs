@@ -85,7 +85,9 @@ impl Manifesto {
             versao: obrigatorio("version")?,
             display_name: texto(&["displayName"]).unwrap_or_default().to_owned(),
             descricao: texto(&["description"]).unwrap_or_default().to_owned(),
-            engine: texto(&["engines", "vscode"]).unwrap_or("^1.75.0").to_owned(),
+            engine: texto(&["engines", "vscode"])
+                .unwrap_or("^1.75.0")
+                .to_owned(),
             categorias: categorias.join(","),
         })
     }

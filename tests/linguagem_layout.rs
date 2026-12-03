@@ -9,7 +9,9 @@ fn motor_com(nome: &str, src: &str) -> GlacierUI {
     let path = dir.join(format!("{nome}.gv"));
     std::fs::write(&path, src).unwrap();
     let mut motor = GlacierUI::new();
-    motor.register_component(nome, path.to_str().unwrap()).unwrap();
+    motor
+        .register_component(nome, path.to_str().unwrap())
+        .unwrap();
     motor
 }
 
@@ -116,5 +118,9 @@ fn theme_do_gss_vira_o_tema_do_app() {
     let pal = m.theme().palette();
     let bg = pal.background;
     assert!((bg.r - 0x0A as f32 / 255.0).abs() < 0.01, "{bg:?}");
-    assert!((pal.primary.b - 0xFF as f32 / 255.0).abs() < 0.01, "{:?}", pal.primary);
+    assert!(
+        (pal.primary.b - 0xFF as f32 / 255.0).abs() < 0.01,
+        "{:?}",
+        pal.primary
+    );
 }

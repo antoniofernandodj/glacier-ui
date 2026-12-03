@@ -16,6 +16,15 @@ use std::path::{Path, PathBuf};
 
 use regex::Regex;
 
+/// Um `Regex` de padrão fixo, compilado uma vez (e não a cada arquivo de uma
+/// árvore grande, nem a cada volta de um laço).
+macro_rules! re {
+    ($p:expr) => {{
+        static R: std::sync::LazyLock<Regex> = std::sync::LazyLock::new(|| Regex::new($p).unwrap());
+        &*R
+    }};
+}
+
 /// `glacier check`: a variável com o diretório das views.
 pub const ENV_CHECK: &str = "GLACIER_CHECK";
 /// `glacier check --strict`.
@@ -61,7 +70,11 @@ fn arquivos(raiz: &Path, ext: &[&str]) -> Vec<PathBuf> {
         for p in es {
             if p.is_dir() {
                 anda(&p, ext, out);
-            } else if p.extension().and_then(|x| x.to_str()).is_some_and(|x| ext.contains(&x)) {
+            } else if p
+                .extension()
+                .and_then(|x| x.to_str())
+                .is_some_and(|x| ext.contains(&x))
+            {
                 out.push(p);
             }
         }
@@ -74,7 +87,7 @@ fn arquivos(raiz: &Path, ext: &[&str]) -> Vec<PathBuf> {
 
 /// Os blocos `style """…"""` de um `.gv`: (linha do corpo, corpo).
 fn styles_do_gv(src: &str) -> Vec<(u32, String)> {
-    let re = Regex::new(r#"(?s)style(?:\([^)]*\))?\s*"""(.*?)""""#).unwrap();
+    let re = re!(r#"(?s)style(?:\([^)]*\))?\s*"""(.*?)""""#);
     re.captures_iter(src)
         .map(|c| {
             let m = c.get(1).unwrap();
@@ -89,9 +102,9 @@ fn styles_do_gv(src: &str) -> Vec<(u32, String)> {
 fn classes_usadas(src: &str) -> Vec<(String, u32)> {
     let mut out = Vec::new();
     // `class = [a, b]` é lida mais abaixo, item por item.
-    let attr = Regex::new(r#"\bclass\s*=\s*(?:"([^"]*)"|([^\s,)"\[]+))"#).unwrap();
-    let cond = Regex::new(r"\bclass:([A-Za-z0-9_-]+)\s*=").unwrap();
-    let chaves = Regex::new(r"\{[^}]*\}").unwrap();
+    let attr = re!(r#"\bclass\s*=\s*(?:"([^"]*)"|([^\s,)"\[]+))"#);
+    let cond = re!(r"\bclass:([A-Za-z0-9_-]+)\s*=");
+    let chaves = re!(r"\{[^}]*\}");
     for c in attr.captures_iter(src) {
         let m = c.get(1).or(c.get(2)).unwrap();
         let linha = src[..m.start()].matches('\n').count() as u32 + 1;
@@ -110,7 +123,7 @@ fn classes_usadas(src: &str) -> Vec<(String, u32)> {
         out.push((m.as_str().to_string(), linha));
     }
     // As formas da 0.170: `class = [a, b--x, @extra]` e `:class.nome = expr`.
-    let lista = Regex::new(r"\bclass\s*=\s*\[([^\]]*)\]").unwrap();
+    let lista = re!(r"\bclass\s*=\s*\[([^\]]*)\]");
     for c in lista.captures_iter(src) {
         let m = c.get(1).unwrap();
         let linha = src[..m.start()].matches('\n').count() as u32 + 1;
@@ -120,7 +133,7 @@ fn classes_usadas(src: &str) -> Vec<(String, u32)> {
             }
         }
     }
-    let ponto = Regex::new(r":class\.([A-Za-z0-9_-]+)\s*=").unwrap();
+    let ponto = re!(r":class\.([A-Za-z0-9_-]+)\s*=");
     for c in ponto.captures_iter(src) {
         let m = c.get(1).unwrap();
         let linha = src[..m.start()].matches('\n').count() as u32 + 1;
@@ -139,13 +152,15 @@ fn marca_styles_globais(gvs: &[(PathBuf, String)]) -> std::collections::HashMap<
         .iter()
         .map(|(_, src)| classes_usadas(src).into_iter().map(|(c, _)| c).collect())
         .collect();
-    let bloco = Regex::new(r#"(?s)\bstyle\s*"""(.*?)""""#).unwrap();
+    let bloco = re!(r#"(?s)\bstyle\s*"""(.*?)""""#);
     let mut out = HashMap::new();
     for (i, (p, src)) in gvs.iter().enumerate() {
         let mut mudou = false;
         let novo = bloco.replace_all(src, |c: &regex::Captures| {
-            let definidas: HashSet<String> =
-                classes_definidas(&c[1]).into_iter().map(|(n, _)| n).collect();
+            let definidas: HashSet<String> = classes_definidas(&c[1])
+                .into_iter()
+                .map(|(n, _)| n)
+                .collect();
             let fora = usadas
                 .iter()
                 .enumerate()
@@ -167,11 +182,13 @@ fn marca_styles_globais(gvs: &[(PathBuf, String)]) -> std::collections::HashMap<
 /// As classes que um texto `.gss` define (em qualquer posição de um seletor),
 /// com a linha (relativa ao texto).
 fn classes_definidas(gss: &str) -> Vec<(String, u32)> {
-    let sem_coment = Regex::new(r"(?s)/\*.*?\*/").unwrap().replace_all(gss, |c: &regex::Captures| {
-        c[0].chars().map(|ch| if ch == '\n' { '\n' } else { ' ' }).collect::<String>()
+    let sem_coment = re!(r"(?s)/\*.*?\*/").replace_all(gss, |c: &regex::Captures| {
+        c[0].chars()
+            .map(|ch| if ch == '\n' { '\n' } else { ' ' })
+            .collect::<String>()
     });
-    let seletor = Regex::new(r"([^{};]*)\{").unwrap();
-    let classe = Regex::new(r"\.([A-Za-z_][A-Za-z0-9_-]*)").unwrap();
+    let seletor = re!(r"([^{};]*)\{");
+    let classe = re!(r"\.([A-Za-z_][A-Za-z0-9_-]*)");
     let mut out = Vec::new();
     for c in seletor.captures_iter(&sem_coment) {
         let s = c.get(1).unwrap();
@@ -205,17 +222,29 @@ pub fn check(raiz: &Path, estrito: bool) -> std::io::Result<Vec<Achado>> {
         match crate::gv::formas_depreciadas(&src) {
             Ok(formas) => {
                 for (linha, msg) in formas {
-                    achados.push(Achado { arquivo: nome.clone(), linha, msg: msg.to_string() });
+                    achados.push(Achado {
+                        arquivo: nome.clone(),
+                        linha,
+                        msg: msg.to_string(),
+                    });
                 }
             }
-            Err(d) => achados.push(Achado { arquivo: nome.clone(), linha: d.line, msg: d.message }),
+            Err(d) => achados.push(Achado {
+                arquivo: nome.clone(),
+                linha: d.line,
+                msg: d.message,
+            }),
         }
         for (c, l) in classes_usadas(&src) {
             usadas.push((c, nome.clone(), l));
         }
         for (linha0, corpo) in styles_do_gv(&src) {
             if let Err(e) = crate::stylesheet::StyleSheet::parse_in(&corpo, Some(&nome), linha0) {
-                achados.push(Achado { arquivo: nome.clone(), linha: linha0, msg: e.to_string() });
+                achados.push(Achado {
+                    arquivo: nome.clone(),
+                    linha: linha0,
+                    msg: e.to_string(),
+                });
             }
             for (c, l) in classes_definidas(&corpo) {
                 definidas.push((c, nome.clone(), linha0 + l - 1));
@@ -240,7 +269,11 @@ pub fn check(raiz: &Path, estrito: bool) -> std::io::Result<Vec<Achado>> {
                     }
                 }
             }
-            Err(e) => achados.push(Achado { arquivo: nome.clone(), linha: 1, msg: e.to_string() }),
+            Err(e) => achados.push(Achado {
+                arquivo: nome.clone(),
+                linha: 1,
+                msg: e.to_string(),
+            }),
         }
         for (c, l) in classes_definidas(&src) {
             definidas.push((c, nome.clone(), l));
@@ -288,7 +321,11 @@ pub fn check(raiz: &Path, estrito: bool) -> std::io::Result<Vec<Achado>> {
         // Utilitários (`u-*`) e modificadores podem existir para uso futuro ou
         // por interpolação (`x--{@estado}`); o aviso só vale para o resto.
         let dinamico_possivel = c.contains("--");
-        if !uso.contains(c.as_str()) && !c.starts_with("u-") && !dinamico_possivel && vistas.insert(("d", c.clone())) {
+        if !uso.contains(c.as_str())
+            && !c.starts_with("u-")
+            && !dinamico_possivel
+            && vistas.insert(("d", c.clone()))
+        {
             achados.push(Achado {
                 arquivo: arq.clone(),
                 linha: *l,
@@ -361,13 +398,24 @@ fn panorama(raiz: &Path) -> std::io::Result<Panorama> {
         let funcoes = crate::handlers::assinaturas(&src);
         // Um script de módulo (`utils.luau`) é chamado de dentro de outro Luau; o
         // aviso só vale onde a convenção do app põe handler de template.
-        let de_handler = f.display().to_string().replace('\\', "/").contains("handler");
+        let de_handler = f
+            .display()
+            .to_string()
+            .replace('\\', "/")
+            .contains("handler");
         // Só o handler de verdade: função global declarada pelo nome. A função de
         // módulo (`function M.load`, que `assinaturas` também guarda como `load`) e
         // os ganchos de ciclo de vida (`init`, `on_error`…) não são chamados por
         // `.gv` por natureza — avisar deles é ruído.
-        const CICLO_DE_VIDA: &[&str] =
-            &["init", "on_error", "on_broadcast", "on_close", "on_open", "on_resize", "on_message"];
+        const CICLO_DE_VIDA: &[&str] = &[
+            "init",
+            "on_error",
+            "on_broadcast",
+            "on_close",
+            "on_open",
+            "on_resize",
+            "on_message",
+        ];
         let de_modulo: std::collections::HashSet<(String, u32)> = funcoes
             .iter()
             .filter_map(|f| {
@@ -380,11 +428,8 @@ fn panorama(raiz: &Path) -> std::io::Result<Panorama> {
                 || de_modulo.contains(&(fu.nome.clone(), fu.linha))
                 || CICLO_DE_VIDA.contains(&fu.nome.as_str());
             if de_handler && !so_luau {
-                p.nunca_chamados.push((
-                    f.display().to_string(),
-                    fu.nome.clone(),
-                    fu.linha,
-                ));
+                p.nunca_chamados
+                    .push((f.display().to_string(), fu.nome.clone(), fu.linha));
             }
         }
         p.funcoes.extend(funcoes);
@@ -393,27 +438,26 @@ fn panorama(raiz: &Path) -> std::io::Result<Panorama> {
     for f in arquivos(raiz, &["gv"]) {
         let src = std::fs::read_to_string(&f)?;
         p.chaves.do_gv(&src);
-        p.props_de_acao.extend(crate::handlers::Chaves::props_de_acao(&src));
-        for c in Regex::new(r"(?m)\bscreen\s*\([^)]*\bname\s*=\s*\x22?(\w+)").unwrap().captures_iter(&src) {
+        p.props_de_acao
+            .extend(crate::handlers::Chaves::props_de_acao(&src));
+        for c in re!(r"(?m)\bscreen\s*\([^)]*\bname\s*=\s*\x22?(\w+)").captures_iter(&src) {
             p.donos.insert(c[1].to_string());
         }
         if let Some(stem) = f.file_stem().and_then(|n| n.to_str()) {
-            p.donos.insert(stem.strip_suffix(".component").unwrap_or(stem).to_string());
+            p.donos
+                .insert(stem.strip_suffix(".component").unwrap_or(stem).to_string());
         }
         for a in crate::handlers::acoes(&src) {
             p.chamados.insert(a.handler.clone());
         }
         // `component(name = X)` e o nome do arquivo `.component.gv`.
-        for c in Regex::new(r"(?m)^\s*component\s*\([^)]*name\s*=\s*([\w]+)")
-            .unwrap()
-            .captures_iter(&src)
-        {
+        for c in re!(r"(?m)^\s*component\s*\([^)]*name\s*=\s*([\w]+)").captures_iter(&src) {
             p.componentes.insert(c[1].to_string());
         }
-        if let Some(n) = f.file_name().and_then(|n| n.to_str()) {
-            if let Some(stem) = n.strip_suffix(".component.gv") {
-                p.componentes.insert(nome_de_arquivo(stem));
-            }
+        if let Some(n) = f.file_name().and_then(|n| n.to_str())
+            && let Some(stem) = n.strip_suffix(".component.gv")
+        {
+            p.componentes.insert(nome_de_arquivo(stem));
         }
         // O nome dado por um import (`as = StatCard`) também é componente: um
         // arquivo `stat_card.gv` que começa por `component {` não diz o nome.
@@ -429,8 +473,7 @@ fn panorama(raiz: &Path) -> std::io::Result<Panorama> {
             .map(|ns| ns.into_iter().map(|d| d.nome).collect())
             .unwrap_or_default();
         let raiz_de = |k: &str| k.split('.').next().unwrap_or(k).to_string();
-        for c in Regex::new(r"(?mi)(?:^|[(,\s])(?:textinput|input|textarea|texteditor|maskedinput|checkbox|toggle|toggler|comboedit|select|calendar|colorwheel|rating|spinbox|slider)\s*\([^)]*?::?[a-z_]+\s*=\s*@?([\w.]+)")
-            .unwrap()
+        for c in re!(r"(?mi)(?:^|[(,\s])(?:textinput|input|textarea|texteditor|maskedinput|checkbox|toggle|toggler|comboedit|select|calendar|colorwheel|rating|spinbox|slider)\s*\([^)]*?::?[a-z_]+\s*=\s*@?([\w.]+)")
             .captures_iter(&src)
         {
             if locais.contains(&raiz_de(&c[1])) {
@@ -439,8 +482,7 @@ fn panorama(raiz: &Path) -> std::io::Result<Panorama> {
             p.textos.insert(c[1].to_string());
             p.globais.insert(c[1].to_string());
         }
-        for c in Regex::new(r#"(?mi)\b(?:disabled|hidden|busy|if|else_if)\s*=\s*[@{(]*\s*!?\s*@([\w.]+)"#)
-            .unwrap()
+        for c in re!(r#"(?mi)\b(?:disabled|hidden|busy|if|else_if)\s*=\s*[@{(]*\s*!?\s*@([\w.]+)"#)
             .captures_iter(&src)
         {
             if locais.contains(&raiz_de(&c[1])) {
@@ -454,7 +496,7 @@ fn panorama(raiz: &Path) -> std::io::Result<Panorama> {
         p.chaves.do_gv(&src);
     }
     // As chaves que um script grava com tipo também são globais.
-    for (k, _) in &p.chaves.tipos {
+    for k in p.chaves.tipos.keys() {
         p.globais.insert(k.clone());
     }
     p.componentes.remove("");
@@ -501,18 +543,26 @@ fn nome_de_arquivo(stem: &str) -> String {
 fn verificar_handlers(gvs: &[PathBuf], pan: &Panorama) -> Vec<Achado> {
     use crate::handlers as h;
     let mut out = Vec::new();
-    let builtins: std::collections::HashSet<String> =
-        crate::builtins::builtin_aliases().iter().map(|c| c.name().to_string()).collect();
+    let builtins: std::collections::HashSet<String> = crate::builtins::builtin_aliases()
+        .iter()
+        .map(|c| c.name().to_string())
+        .collect();
     for p in gvs {
         let nome = p.display().to_string();
-        let Ok(src) = std::fs::read_to_string(p) else { continue };
+        let Ok(src) = std::fs::read_to_string(p) else {
+            continue;
+        };
         for a in h::acoes_com(&src, &pan.props_de_acao) {
             let prefixo = a.handler.split('.').next().unwrap_or("");
             if h::EMBUTIDAS.contains(&prefixo) {
                 if !a.nua
                     && let Some(msg) = h::conferir_embutida(&a)
                 {
-                    out.push(Achado { arquivo: nome.clone(), linha: a.linha, msg });
+                    out.push(Achado {
+                        arquivo: nome.clone(),
+                        linha: a.linha,
+                        msg,
+                    });
                 }
                 continue;
             }
@@ -548,7 +598,8 @@ fn verificar_handlers(gvs: &[PathBuf], pan: &Panorama) -> Vec<Achado> {
             match problemas {
                 Some(h::Problema::Ausente) => {
                     let sug = h::sugerir(&a.handler, &pan.funcoes);
-                    let dica = sug.map_or_else(String::new, |s| format!("; o mais próximo é `{s}`"));
+                    let dica =
+                        sug.map_or_else(String::new, |s| format!("; o mais próximo é `{s}`"));
                     out.push(Achado {
                         arquivo: nome.clone(),
                         linha,
@@ -566,7 +617,11 @@ fn verificar_handlers(gvs: &[PathBuf], pan: &Panorama) -> Vec<Achado> {
                         a.handler
                     ),
                 }),
-                Some(h::Problema::Tipo { pos, esperado, dado }) => out.push(Achado {
+                Some(h::Problema::Tipo {
+                    pos,
+                    esperado,
+                    dado,
+                }) => out.push(Achado {
                     arquivo: nome.clone(),
                     linha,
                     msg: format!(
@@ -601,11 +656,12 @@ fn verificar_handlers(gvs: &[PathBuf], pan: &Panorama) -> Vec<Achado> {
 /// verdadeiro. A marca só é ligada pela migração quando esta lista está vazia.
 fn verificar_verdade(gvs: &[PathBuf], pan: &Panorama) -> Vec<Achado> {
     let mut out = Vec::new();
-    let re =
-        Regex::new(r"(?mi)\b(if|else_if|hidden|disabled|busy)\s*=\s*!?\s*@([\w.]+)\b").unwrap();
+    let re = re!(r"(?mi)\b(if|else_if|hidden|disabled|busy)\s*=\s*!?\s*@([\w.]+)\b");
     for p in gvs {
         let nome = p.display().to_string();
-        let Ok(src) = std::fs::read_to_string(p) else { continue };
+        let Ok(src) = std::fs::read_to_string(p) else {
+            continue;
+        };
         let mut vistas = std::collections::HashSet::new();
         for c in re.captures_iter(&src) {
             let chave = c[2].to_string();
@@ -643,18 +699,20 @@ pub(crate) struct LinkDeImport {
 }
 
 pub(crate) fn links_de_import(src: &str) -> Vec<LinkDeImport> {
-    let re = Regex::new(r#"(?s)link\s*\(([^)]*)\)"#).unwrap();
-    let rel = Regex::new(r#"rel\s*=\s*"?(import|component)\b"#).unwrap();
-    let as_ = Regex::new(r#"\bas\s*=\s*"?([A-Za-z_]\w*)"#).unwrap();
-    let href = Regex::new(r#"\b(?:href|src|from)\s*=\s*(?:"([^"]+)"|([^\s,)"]+))"#).unwrap();
-    let global = Regex::new(r#"\bglobal\s*=\s*(?:true|1)\b"#).unwrap();
+    let re = re!(r#"(?s)link\s*\(([^)]*)\)"#);
+    let rel = re!(r#"rel\s*=\s*"?(import|component)\b"#);
+    let as_ = re!(r#"\bas\s*=\s*"?([A-Za-z_]\w*)"#);
+    let href = re!(r#"\b(?:href|src|from)\s*=\s*(?:"([^"]+)"|([^\s,)"]+))"#);
+    let global = re!(r#"\bglobal\s*=\s*(?:true|1)\b"#);
     let mut out = Vec::new();
     for c in re.captures_iter(src) {
         let dentro = &c[1];
         if !rel.is_match(dentro) {
             continue;
         }
-        let Some(h) = href.captures(dentro).and_then(|h| h.get(1).or(h.get(2))) else { continue };
+        let Some(h) = href.captures(dentro).and_then(|h| h.get(1).or(h.get(2))) else {
+            continue;
+        };
         out.push(LinkDeImport {
             nome: as_.captures(dentro).map(|n| n[1].to_string()),
             href: h.as_str().to_string(),
@@ -680,7 +738,11 @@ fn caminho_relativo(de: &Path, alvo: &Path) -> String {
     let b: Vec<_> = alvo.components().collect();
     let comum = a.iter().zip(&b).take_while(|(x, y)| x == y).count();
     let mut partes: Vec<String> = vec!["..".to_string(); a.len() - comum];
-    partes.extend(b[comum..].iter().map(|c| c.as_os_str().to_string_lossy().into_owned()));
+    partes.extend(
+        b[comum..]
+            .iter()
+            .map(|c| c.as_os_str().to_string_lossy().into_owned()),
+    );
     partes.join("/")
 }
 
@@ -696,7 +758,10 @@ fn imports_faltando(
     let mut origem: HashMap<String, PathBuf> = HashMap::new();
     let mut globais: HashSet<String> = HashSet::new();
     for (p, src) in gvs {
-        if let Some(stem) = p.file_name().and_then(|n| n.to_str()).and_then(|n| n.strip_suffix(".component.gv"))
+        if let Some(stem) = p
+            .file_name()
+            .and_then(|n| n.to_str())
+            .and_then(|n| n.strip_suffix(".component.gv"))
             && let Ok(c) = p.canonicalize()
         {
             origem.entry(nome_de_arquivo(stem)).or_insert(c);
@@ -719,7 +784,7 @@ fn imports_faltando(
             }
         }
     }
-    let re_uso = Regex::new(r"(?m)^\s*([A-Z][A-Za-z0-9_]*)\s*[({]").unwrap();
+    let re_uso = re!(r"(?m)^\s*([A-Z][A-Za-z0-9_]*)\s*[({]");
     let mut out = HashMap::new();
     for (p, src) in gvs {
         if p.file_name().is_some_and(|n| n == "app.gv") {
@@ -728,12 +793,20 @@ fn imports_faltando(
         let importados = imports_do_arquivo(src);
         let declarados = declares_do_arquivo(src);
         let eu = p.canonicalize().ok();
-        let dir = eu.as_deref().and_then(Path::parent).map(Path::to_path_buf).unwrap_or_default();
+        let dir = eu
+            .as_deref()
+            .and_then(Path::parent)
+            .map(Path::to_path_buf)
+            .unwrap_or_default();
         let mut linhas = Vec::new();
         let mut vistos = HashSet::new();
         for c in re_uso.captures_iter(src) {
             let t = c[1].to_string();
-            if importados.contains(&t) || declarados.contains(&t) || globais.contains(&t) || !vistos.insert(t.clone()) {
+            if importados.contains(&t)
+                || declarados.contains(&t)
+                || globais.contains(&t)
+                || !vistos.insert(t.clone())
+            {
                 continue;
             }
             let Some(alvo) = origem.get(&t) else { continue };
@@ -761,7 +834,10 @@ fn insere_imports(src: &str, links: &[String]) -> String {
         let t = l.trim();
         t == "resources {" || t.starts_with("resources {") && !t.contains('}')
     }) {
-        let recuo: String = linhas[i].chars().take_while(|c| c.is_whitespace()).collect();
+        let recuo: String = linhas[i]
+            .chars()
+            .take_while(|c| c.is_whitespace())
+            .collect();
         let mut out: Vec<String> = linhas[..=i].iter().map(|s| s.to_string()).collect();
         out.extend(links.iter().map(|l| format!("{recuo}  {l}")));
         out.extend(linhas[i + 1..].iter().map(|s| s.to_string()));
@@ -787,7 +863,11 @@ fn insere_imports(src: &str, links: &[String]) -> String {
                 let triplo = cs.get(i + 1) == Some(&'"') && cs.get(i + 2) == Some(&'"');
                 i += if triplo { 3 } else { 1 };
                 while i < cs.len() {
-                    if triplo && cs[i] == '"' && cs.get(i + 1) == Some(&'"') && cs.get(i + 2) == Some(&'"') {
+                    if triplo
+                        && cs[i] == '"'
+                        && cs.get(i + 1) == Some(&'"')
+                        && cs.get(i + 2) == Some(&'"')
+                    {
                         i += 2;
                         break;
                     }
@@ -809,8 +889,13 @@ fn insere_imports(src: &str, links: &[String]) -> String {
         }
         i += 1;
     }
-    let Some(abre) = abre else { return src.to_string() };
-    let fim_da_linha = cs[abre..].iter().position(|c| *c == '\n').map_or(cs.len(), |k| abre + k);
+    let Some(abre) = abre else {
+        return src.to_string();
+    };
+    let fim_da_linha = cs[abre..]
+        .iter()
+        .position(|c| *c == '\n')
+        .map_or(cs.len(), |k| abre + k);
     let antes: String = cs[..fim_da_linha].iter().collect();
     let depois: String = cs[fim_da_linha..].iter().collect();
     let mut bloco = String::from("\n  resources {");
@@ -830,13 +915,15 @@ fn verificar_imports(gvs: &[PathBuf], pan: &Panorama) -> Vec<Achado> {
         return out;
     }
     let globais = imports_globais(gvs);
-    let re_uso = Regex::new(r"(?m)^\s*([A-Z][A-Za-z0-9_]*)\s*[({]").unwrap();
+    let re_uso = re!(r"(?m)^\s*([A-Z][A-Za-z0-9_]*)\s*[({]");
     for p in gvs {
         let nome = p.display().to_string();
         if nome.ends_with("app.gv") {
             continue;
         }
-        let Ok(src) = std::fs::read_to_string(p) else { continue };
+        let Ok(src) = std::fs::read_to_string(p) else {
+            continue;
+        };
         let importados = imports_do_arquivo(&src);
         let declarados = declares_do_arquivo(&src);
         let mut vistas = std::collections::HashSet::new();
@@ -866,13 +953,18 @@ fn verificar_imports(gvs: &[PathBuf], pan: &Panorama) -> Vec<Achado> {
 /// arquivo declara por si (`component(name = …)`).
 fn imports_do_arquivo(src: &str) -> std::collections::HashSet<String> {
     let mut out = std::collections::HashSet::new();
-    let re = Regex::new(r#"(?mi)link\s*\([^)]*(?:rel\s*=\s*import|rel\s*=\s*\"import\")[^)]*\)"#).unwrap();
+    let re = re!(r#"(?mi)link\s*\([^)]*(?:rel\s*=\s*import|rel\s*=\s*\"import\")[^)]*\)"#);
     for c in re.captures_iter(src) {
         let bloco = &c[0];
-        if let Some(n) = Regex::new(r#"as\s*=\s*\"?([\w]+)"#).unwrap().captures(bloco) {
+        if let Some(n) = re!(r#"as\s*=\s*\"?([\w]+)"#).captures(bloco) {
             out.insert(n[1].to_string());
-        } else if let Some(h) = Regex::new(r#"(?:href|src|from)\s*=\s*\"?([^\" ,)]+)"#).unwrap().captures(bloco) {
-            let stem = h[1].rsplit('/').next().unwrap_or("").strip_suffix(".gv").unwrap_or("");
+        } else if let Some(h) = re!(r#"(?:href|src|from)\s*=\s*\"?([^\" ,)]+)"#).captures(bloco) {
+            let stem = h[1]
+                .rsplit('/')
+                .next()
+                .unwrap_or("")
+                .strip_suffix(".gv")
+                .unwrap_or("");
             let stem = stem.strip_suffix(".component").unwrap_or(stem);
             if !stem.is_empty() {
                 out.insert(nome_de_arquivo(stem));
@@ -884,7 +976,7 @@ fn imports_do_arquivo(src: &str) -> std::collections::HashSet<String> {
 
 fn declares_do_arquivo(src: &str) -> std::collections::HashSet<String> {
     let mut out = std::collections::HashSet::new();
-    for c in Regex::new(r"(?m)^\s*component\s*\([^)]*name\s*=\s*([\w]+)").unwrap().captures_iter(src) {
+    for c in re!(r"(?m)^\s*component\s*\([^)]*name\s*=\s*([\w]+)").captures_iter(src) {
         out.insert(c[1].to_string());
     }
     out
@@ -897,11 +989,12 @@ fn imports_globais(gvs: &[PathBuf]) -> std::collections::HashSet<String> {
         if !p.display().to_string().ends_with("app.gv") {
             continue;
         }
-        let Ok(src) = std::fs::read_to_string(p) else { continue };
-        let re =
-            Regex::new(r"(?mi)link\s*\([^)]*global\s*=\s*(?:true|1)[^)]*\)").unwrap();
+        let Ok(src) = std::fs::read_to_string(p) else {
+            continue;
+        };
+        let re = re!(r"(?mi)link\s*\([^)]*global\s*=\s*(?:true|1)[^)]*\)");
         for c in re.captures_iter(&src) {
-            if let Some(n) = Regex::new(r#"as\s*=\s*\"?([\w]+)"#).unwrap().captures(&c[0]) {
+            if let Some(n) = re!(r#"as\s*=\s*\"?([\w]+)"#).captures(&c[0]) {
                 out.insert(n[1].to_string());
             }
         }
@@ -920,15 +1013,23 @@ fn verificar_sombra(gvs: &[PathBuf], pan: &Panorama) -> Vec<Achado> {
     let mut out = Vec::new();
     for p in gvs {
         let nome = p.display().to_string();
-        let Ok(src) = std::fs::read_to_string(p) else { continue };
+        let Ok(src) = std::fs::read_to_string(p) else {
+            continue;
+        };
         // Um `.gv` que não parseia já é acusado pelo resto do `check`.
-        let Ok(nomes) = crate::gv::nomes_declarados(&src) else { continue };
+        let Ok(nomes) = crate::gv::nomes_declarados(&src) else {
+            continue;
+        };
         for d in nomes {
             let k = &d.nome;
             let msg = match d.tipo {
                 TipoDeNome::Prop | TipoDeNome::Estado if d.sombra_ok => continue,
                 TipoDeNome::Prop | TipoDeNome::Estado if pan.globais.contains(k) => {
-                    let o_que = if d.tipo == TipoDeNome::Estado { "o estado" } else { "a prop" };
+                    let o_que = if d.tipo == TipoDeNome::Estado {
+                        "o estado"
+                    } else {
+                        "a prop"
+                    };
                     format!(
                         "{o_que} `{k}` esconde a chave global `{k}`, que o app também escreve — renomeie, leia a global como `@app.{k}`, ou declare `prop(name = {k}, shadow = true)` se a sombra é de propósito"
                     )
@@ -944,7 +1045,11 @@ fn verificar_sombra(gvs: &[PathBuf], pan: &Panorama) -> Vec<Achado> {
                 },
                 _ => continue,
             };
-            out.push(Achado { arquivo: nome.clone(), linha: d.linha, msg });
+            out.push(Achado {
+                arquivo: nome.clone(),
+                linha: d.linha,
+                msg,
+            });
         }
     }
     out
@@ -980,7 +1085,9 @@ fn verificar_cor(gvs: &[PathBuf], gsss: &[PathBuf]) -> Vec<Achado> {
     let mut css = false;
     let mut legacy = None;
     for p in gvs {
-        let Ok(src) = std::fs::read_to_string(p) else { continue };
+        let Ok(src) = std::fs::read_to_string(p) else {
+            continue;
+        };
         let n = p.display().to_string();
         if src.contains("gss_color = css") {
             css = true;
@@ -997,16 +1104,16 @@ fn verificar_cor(gvs: &[PathBuf], gsss: &[PathBuf]) -> Vec<Achado> {
         });
     }
     if css {
-        let re = Regex::new(r"(?m)^\s*text_color\s*:").unwrap();
+        let re = re!(r"(?m)^\s*text_color\s*:");
         for p in gsss {
             let src = std::fs::read_to_string(p).unwrap_or_default();
-            for c in re.captures_iter(&src) {
+            // Um achado por arquivo: o primeiro `text_color`.
+            if let Some(c) = re.captures_iter(&src).next() {
                 out.push(Achado {
                     arquivo: p.display().to_string(),
                     linha: linha_do(&src, &c[0]),
                     msg: "`text_color` é da semântica `legacy`; num app `gss_color = css` o conteúdo é o `color`".to_string(),
                 });
-                break;
             }
         }
         for p in gvs {
@@ -1055,9 +1162,34 @@ pub(crate) fn tipos_do_ctx_com(pan: &Panorama, reserva: bool) -> String {
     // de `each` (ou de um objeto), não uma chave do `ctx` — e um ponto num tipo de
     // tabela faz o luau-lsp recusar o arquivo inteiro.
     chaves.retain(|k| {
-        k.chars().next().is_some_and(|c| c.is_alphabetic() || c == '_')
+        k.chars()
+            .next()
+            .is_some_and(|c| c.is_alphabetic() || c == '_')
             && k.chars().all(|c| c.is_alphanumeric() || c == '_')
-            && !matches!(k.as_str(), "and" | "or" | "not" | "nil" | "true" | "false" | "end" | "function" | "local" | "return" | "if" | "then" | "else" | "elseif" | "for" | "in" | "do" | "while" | "repeat" | "until" | "break")
+            && !matches!(
+                k.as_str(),
+                "and"
+                    | "or"
+                    | "not"
+                    | "nil"
+                    | "true"
+                    | "false"
+                    | "end"
+                    | "function"
+                    | "local"
+                    | "return"
+                    | "if"
+                    | "then"
+                    | "else"
+                    | "elseif"
+                    | "for"
+                    | "in"
+                    | "do"
+                    | "while"
+                    | "repeat"
+                    | "until"
+                    | "break"
+            )
     });
 
     let cabecalho = r"--!strict
@@ -1148,7 +1280,7 @@ pub fn check_from_env() -> Option<i32> {
     let estrito = std::env::var(ENV_CHECK_STRICT).is_ok_and(|v| v == "1");
     // `--tipos`: escreve o `ctx.d.luau` antes de qualquer outra coisa — o tipo das
     // chaves é o que o editor precisa, e não depende dos achados abaixo.
-    if let Some(destino) = std::env::var(ENV_CHECK_TIPOS).ok() {
+    if let Ok(destino) = std::env::var(ENV_CHECK_TIPOS) {
         let caminho = if destino == "1" || destino.is_empty() {
             Path::new(&raiz).join("scripts").join("ctx.d.luau")
         } else {
@@ -1182,7 +1314,11 @@ pub fn check_from_env() -> Option<i32> {
                 println!(
                     "{}: {}",
                     caminho.display(),
-                    if anterior == texto { "já em dia" } else { "escrito" }
+                    if anterior == texto {
+                        "já em dia"
+                    } else {
+                        "escrito"
+                    }
                 );
                 // Dois `declare ctx` numa mesma árvore de sources é erro do
                 // luau-lsp: o preset declara um em `glacier.d.luau`.
@@ -1225,8 +1361,19 @@ pub fn check_from_env() -> Option<i32> {
 /// Os prefixos de ação que o motor trata em Rust (ou o prelúdio Luau, por
 /// nome): não viram a forma de chamada `nome(…)`.
 const ACOES_DO_MOTOR: &[&str] = &[
-    "clipboard", "open", "window", "style", "dialog", "app", "tray", "notifications", "audio",
-    "field", "whatsthis", "textarea_end", "textarea_top",
+    "clipboard",
+    "open",
+    "window",
+    "style",
+    "dialog",
+    "app",
+    "tray",
+    "notifications",
+    "audio",
+    "field",
+    "whatsthis",
+    "textarea_end",
+    "textarea_top",
 ];
 
 /// Um valor de atributo como literal de expressão: `"…"` fica, `@x` fica, o resto
@@ -1235,13 +1382,17 @@ fn como_literal(v: &str) -> String {
     let v = v.trim();
     // `"@tab.id"` / `"{tab.id}"` sozinhos entre aspas eram a chave interpolada:
     // na expressão, a forma clara é a própria chave.
-    let dentro = v.strip_prefix('"').and_then(|x| x.strip_suffix('"')).unwrap_or("");
+    let dentro = v
+        .strip_prefix('"')
+        .and_then(|x| x.strip_suffix('"'))
+        .unwrap_or("");
     let chave = dentro
         .strip_prefix('@')
         .or_else(|| dentro.strip_prefix('{').and_then(|x| x.strip_suffix('}')));
     if let Some(k) = chave
         && !k.is_empty()
-        && k.chars().all(|c| c.is_alphanumeric() || c == '_' || c == '.')
+        && k.chars()
+            .all(|c| c.is_alphanumeric() || c == '_' || c == '.')
     {
         return format!("@{k}");
     }
@@ -1322,15 +1473,29 @@ pub fn migrar_gv(src: &str) -> (String, usize) {
             [a] if a.starts_with("if") && a[2..].trim_start().starts_with('=') => {
                 Some(format!("if {}", a[2..].trim_start()[1..].trim()))
             }
-            [a] if a.starts_with("else_if") => Some(format!("else if {}", a[7..].trim_start()[1..].trim())),
+            [a] if a.starts_with("else_if") => {
+                Some(format!("else if {}", a[7..].trim_start()[1..].trim()))
+            }
             _ => {
-                let fe = attrs.iter().find_map(|a| a.strip_prefix(":for_each").map(|r| r.trim_start_matches([' ', '=']).trim().to_string()));
-                let var = attrs.iter().find_map(|a| a.strip_prefix("var").filter(|r| r.trim_start().starts_with('=')).map(|r| r.trim_start_matches([' ', '=']).trim().to_string()));
+                let fe = attrs.iter().find_map(|a| {
+                    a.strip_prefix(":for_each")
+                        .map(|r| r.trim_start_matches([' ', '=']).trim().to_string())
+                });
+                let var = attrs.iter().find_map(|a| {
+                    a.strip_prefix("var")
+                        .filter(|r| r.trim_start().starts_with('='))
+                        .map(|r| r.trim_start_matches([' ', '=']).trim().to_string())
+                });
                 match (fe, var) {
                     (Some(l), Some(v)) => {
                         let outros: Vec<String> = attrs
                             .iter()
-                            .filter(|a| !a.starts_with(":for_each") && !(a.starts_with("var") && a[3..].trim_start().starts_with('=')))
+                            .filter(|a| {
+                                let eh_var = a
+                                    .strip_prefix("var")
+                                    .is_some_and(|r| r.trim_start().starts_with('='));
+                                !a.starts_with(":for_each") && !eh_var
+                            })
                             .map(|a| a.replacen("reorder_key", "key", 1))
                             .collect();
                         if outros.is_empty() {
@@ -1360,7 +1525,7 @@ pub fn migrar_gv(src: &str) -> (String, usize) {
     s = out;
 
     // 3. `:for_each = x, var = v` num nó → `each = @x as v`.
-    let re = Regex::new(r":for_each\s*=\s*([\w.]+)\s*,(\s*)var\s*=\s*(\w+)").unwrap();
+    let re = re!(r":for_each\s*=\s*([\w.]+)\s*,(\s*)var\s*=\s*(\w+)");
     s = re
         .replace_all(&s, |c: &regex::Captures| {
             n += 1;
@@ -1369,7 +1534,7 @@ pub fn migrar_gv(src: &str) -> (String, usize) {
         .into_owned();
 
     // 4. `"{t('chave')}"` sozinho → `t("chave")`; com argumentos também.
-    let re = Regex::new(r#""\{t\('([^']*)'((?:,\s*[\w.]+\s*=\s*[\w.@]+)*)\)\}""#).unwrap();
+    let re = re!(r#""\{t\('([^']*)'((?:,\s*[\w.]+\s*=\s*[\w.@]+)*)\)\}""#);
     s = re
         .replace_all(&s, |c: &regex::Captures| {
             n += 1;
@@ -1386,7 +1551,7 @@ pub fn migrar_gv(src: &str) -> (String, usize) {
         .into_owned();
 
     // 5. `on_x = handler:arg` → `on_x = handler(arg)` (fora os do motor).
-    let re = Regex::new(r#"(\bon_\w+\s*=\s*)([A-Za-z_]\w*):(@[\w.]+|[\w.-]+)(\s*[,)\n])"#).unwrap();
+    let re = re!(r#"(\bon_\w+\s*=\s*)([A-Za-z_]\w*):(@[\w.]+|[\w.-]+)(\s*[,)\n])"#);
     s = re
         .replace_all(&s, |c: &regex::Captures| {
             if ACOES_DO_MOTOR.contains(&&c[2]) {
@@ -1400,7 +1565,7 @@ pub fn migrar_gv(src: &str) -> (String, usize) {
     // 6. A mesma coisa entre aspas: `on_x = "remover:{c.id}"` → `remover(@c.id)`,
     //    `on_x = "ir:home"` → `ir("home")`. Só o sufixo de UMA interpolação
     //    inteira ou de uma palavra: `"f:a-{x}"` (texto montado) fica como está.
-    let re = Regex::new(r#"(\bon_\w+\s*=\s*)"([A-Za-z_]\w*):(?:\{([A-Za-z_][\w.]*)\}|([\w.-]+))""#).unwrap();
+    let re = re!(r#"(\bon_\w+\s*=\s*)"([A-Za-z_]\w*):(?:\{([A-Za-z_][\w.]*)\}|([\w.-]+))""#);
     s = re
         .replace_all(&s, |c: &regex::Captures| {
             if ACOES_DO_MOTOR.contains(&&c[2]) {
@@ -1422,21 +1587,24 @@ pub fn migrar_gv(src: &str) -> (String, usize) {
 /// [`migrar_gv`] com o conjunto das chaves que a árvore grava como **bool**: só
 /// elas têm o `@x == "true"` trocado pela forma tipada (Frente 1). Sem o
 /// conjunto, a troca é só avisada pelo `check`.
-pub fn migrar_gv_com(src: &str, bools: Option<&std::collections::HashSet<String>>) -> (String, usize) {
+pub fn migrar_gv_com(
+    src: &str,
+    bools: Option<&std::collections::HashSet<String>>,
+) -> (String, usize) {
     let (mut s, mut n) = migrar_gv(src);
 
     // 7. Frente 6: ação é sempre chamada. `on_x = nome` → `nome()`; os embutidos
     //    vão à forma de chamada deles (`window:minimize` → `window.minimize()`,
     //    `field:nome` → `field("nome")`).
-    let re_nua = Regex::new(r"(\bon_\w+\s*=\s*)([A-Za-z_][A-Za-z0-9_.:@]*)(\s*[,)\n])").unwrap();
+    let re_nua = re!(r"(\bon_\w+\s*=\s*)([A-Za-z_][A-Za-z0-9_.:@]*)(\s*[,)\n])");
     s = re_nua
         .replace_all(&s, |c: &regex::Captures| {
             let nome = &c[2];
             let nova = if nome.contains(':') {
                 acao_de_chamada(nome)
-            } else if nome.contains('@') {
-                None
-            } else if ACOES_DO_MOTOR.contains(&nome.split(['.', ':']).next().unwrap_or(nome)) {
+            } else if nome.contains('@')
+                || ACOES_DO_MOTOR.contains(&nome.split(['.', ':']).next().unwrap_or(nome))
+            {
                 None
             } else {
                 Some(format!("{nome}()"))
@@ -1464,7 +1632,9 @@ pub fn migrar_gv_com(src: &str, bools: Option<&std::collections::HashSet<String>
             s = re
                 .replace_all(&s, |c: &regex::Captures| {
                     let a = &c[1];
-                    let Some(chave) = a.strip_prefix('@') else { return c[0].to_string() };
+                    let Some(chave) = a.strip_prefix('@') else {
+                        return c[0].to_string();
+                    };
                     if !bools.contains(chave) {
                         return c[0].to_string();
                     }
@@ -1479,7 +1649,7 @@ pub fn migrar_gv_com(src: &str, bools: Option<&std::collections::HashSet<String>
     }
 
     // 9. Frente 10: `class:nome = expr` → `:class.nome = expr`.
-    let re = Regex::new(r"(?m)([\s(,])class:([\w\-]+)\s*=\s*([^,)\n]+)").unwrap();
+    let re = re!(r"(?m)([\s(,])class:([\w\-]+)\s*=\s*([^,)\n]+)");
     s = re
         .replace_all(&s, |c: &regex::Captures| {
             n += 1;
@@ -1488,7 +1658,7 @@ pub fn migrar_gv_com(src: &str, bools: Option<&std::collections::HashSet<String>
         .into_owned();
 
     // 10. Frente 10: a lista de classes. `"a b"` sem interpolação é uma lista.
-    let re = Regex::new(r#"(?m)([\s(,])class\s*=\s*"([\w\- ]+)""#).unwrap();
+    let re = re!(r#"(?m)([\s(,])class\s*=\s*"([\w\- ]+)""#);
     s = re
         .replace_all(&s, |c: &regex::Captures| {
             let itens: Vec<&str> = c[2].split_whitespace().collect();
@@ -1501,7 +1671,7 @@ pub fn migrar_gv_com(src: &str, bools: Option<&std::collections::HashSet<String>
         .into_owned();
 
     // 11. Frente 10: `{chave|padrão}` → `{@chave ?? "padrão"}`.
-    let re = Regex::new(r#"\{([\w.\-]+)\|([^{}"'`]+)\}"#).unwrap();
+    let re = re!(r#"\{([\w.\-]+)\|([^{}"'`]+)\}"#);
     s = re
         .replace_all(&s, |c: &regex::Captures| {
             n += 1;
@@ -1510,8 +1680,7 @@ pub fn migrar_gv_com(src: &str, bools: Option<&std::collections::HashSet<String>
         .into_owned();
 
     // 13. Frente 10: par numérico como lista.
-    let re = Regex::new(r#"(?m)([\s(,])(size|min_size|max_size|fixed_size)\s*=\s*"(\d+)\s+(\d+)""#)
-        .unwrap();
+    let re = re!(r#"(?m)([\s(,])(size|min_size|max_size|fixed_size)\s*=\s*"(\d+)\s+(\d+)""#);
     s = re
         .replace_all(&s, |c: &regex::Captures| {
             n += 1;
@@ -1553,8 +1722,12 @@ fn sinais_da_frente_10(tag: &str, attrs: &[AttrDeChamada]) -> Edicao {
             if x.starts_with("class") || x == "for_each" || v.is_empty() {
                 continue;
             }
-            let nome_nu = v.chars().next().is_some_and(|c| c.is_alphabetic() || c == '_')
-                && v.chars().all(|c| c.is_alphanumeric() || matches!(c, '_' | '.' | '-'));
+            let nome_nu = v
+                .chars()
+                .next()
+                .is_some_and(|c| c.is_alphabetic() || c == '_')
+                && v.chars()
+                    .all(|c| c.is_alphanumeric() || matches!(c, '_' | '.' | '-'));
             if !nome_nu || v == "true" || v == "false" || v == "null" {
                 continue;
             }
@@ -1649,14 +1822,23 @@ fn editar_chamadas(src: &str, f: impl Fn(&str, &[AttrDeChamada]) -> Edicao) -> (
                     let mut attrs = Vec::new();
                     for w in cortes.windows(2) {
                         let (a, b) = (w[0] + 1, w[1]);
-                        let Some(ini) = (a..b).find(|&k| !cs[k].is_whitespace()) else { continue };
+                        let Some(ini) = (a..b).find(|&k| !cs[k].is_whitespace()) else {
+                            continue;
+                        };
                         let fim = (a..b).rev().find(|&k| !cs[k].is_whitespace()).unwrap() + 1;
                         let texto: String = cs[ini..fim].iter().collect();
                         let (nome, valor) = match texto.split_once('=') {
-                            Some((n, v)) if !v.starts_with('=') => (n.trim().to_string(), v.trim().to_string()),
+                            Some((n, v)) if !v.starts_with('=') => {
+                                (n.trim().to_string(), v.trim().to_string())
+                            }
                             _ => (String::new(), texto.clone()),
                         };
-                        attrs.push(AttrDeChamada { ini, fim, nome, valor });
+                        attrs.push(AttrDeChamada {
+                            ini,
+                            fim,
+                            nome,
+                            valor,
+                        });
                     }
                     // A tag: o nome colado antes do `(`.
                     let tag: String = {
@@ -1679,7 +1861,12 @@ fn editar_chamadas(src: &str, f: impl Fn(&str, &[AttrDeChamada]) -> Edicao) -> (
                             None => {
                                 let depois = (a.fim..i).find(|&j| cs[j] == ',');
                                 match (depois, k.checked_sub(1).map(|p| attrs[p].fim)) {
-                                    (Some(v), _) => (a.ini, (v + 1..=i).find(|&j| !cs[j].is_whitespace() || j == i).unwrap_or(v + 1)),
+                                    (Some(v), _) => (
+                                        a.ini,
+                                        (v + 1..=i)
+                                            .find(|&j| !cs[j].is_whitespace() || j == i)
+                                            .unwrap_or(v + 1),
+                                    ),
                                     (None, Some(ant)) => (ant, a.fim),
                                     (None, None) => (a.ini, a.fim),
                                 }
@@ -1701,7 +1888,7 @@ fn editar_chamadas(src: &str, f: impl Fn(&str, &[AttrDeChamada]) -> Edicao) -> (
     if trocas.is_empty() {
         return (src.to_string(), 0);
     }
-    trocas.sort_by(|a, b| b.0.cmp(&a.0));
+    trocas.sort_by_key(|t| std::cmp::Reverse(t.0));
     let n = trocas.len();
     let mut out = cs;
     for (ini, fim, t) in trocas {
@@ -1733,7 +1920,9 @@ fn colapsa_trio(attrs: &[AttrDeChamada]) -> Edicao {
             // Só um nome simples: `campo_@v.idx` (montado com o item) não tem forma nova.
             ":value" | ":checked"
                 if !a.valor.contains(['@', '{', '"'])
-                    && a.valor.chars().all(|c| c.is_alphanumeric() || matches!(c, '_' | '.' | '-')) =>
+                    && a.valor
+                        .chars()
+                        .all(|c| c.is_alphanumeric() || matches!(c, '_' | '.' | '-')) =>
             {
                 a.valor.trim_start_matches('@').to_string()
             }
@@ -1741,11 +1930,12 @@ fn colapsa_trio(attrs: &[AttrDeChamada]) -> Edicao {
         };
         Some((i, chave))
     });
-    let Some((iv, chave)) = vinculo else { return (apagar, trocas) };
-    let Some(ic) = attrs
-        .iter()
-        .position(|a| a.nome == "on_change" && chave_de_field(&a.valor).as_deref() == Some(chave.as_str()))
-    else {
+    let Some((iv, chave)) = vinculo else {
+        return (apagar, trocas);
+    };
+    let Some(ic) = attrs.iter().position(|a| {
+        a.nome == "on_change" && chave_de_field(&a.valor).as_deref() == Some(chave.as_str())
+    }) else {
         return (apagar, trocas);
     };
     apagar.push(ic);
@@ -1753,7 +1943,9 @@ fn colapsa_trio(attrs: &[AttrDeChamada]) -> Edicao {
         let attr = attrs[iv].nome.trim_start_matches(':');
         trocas.push((iv, format!("::{attr} = @{chave}")));
     }
-    let valida = attrs.iter().any(|a| matches!(a.nome.as_str(), "rules" | "msg" | "error_msg" | "pattern"));
+    let valida = attrs
+        .iter()
+        .any(|a| matches!(a.nome.as_str(), "rules" | "msg" | "error_msg" | "pattern"));
     if !valida
         && let Some(ifc) = attrs
             .iter()
@@ -1767,10 +1959,15 @@ fn colapsa_trio(attrs: &[AttrDeChamada]) -> Edicao {
 /// Num app com `busy_buttons = true`, o `disabled = @busy_salvar` (ou
 /// `@__busy.salvar`) do botão cujo `on_click` é `salvar(…)` é o que o motor já
 /// faz: sai. Uma combinação (`@busy_salvar || !@valido`) fica — é a regra do app.
-fn tira_disabled_de_busy(attrs: &[AttrDeChamada], submits: &std::collections::HashSet<String>) -> Edicao {
+fn tira_disabled_de_busy(
+    attrs: &[AttrDeChamada],
+    submits: &std::collections::HashSet<String>,
+) -> Edicao {
     // Um `button(type = submit)` é ocupado pelo `on_submit` do `form` (Frente 4):
     // vale qualquer handler de submit do arquivo.
-    let submit = attrs.iter().any(|a| a.nome == "type" && a.valor.trim_matches('"') == "submit");
+    let submit = attrs
+        .iter()
+        .any(|a| a.nome == "type" && a.valor.trim_matches('"') == "submit");
     if submit {
         let apagar = attrs
             .iter()
@@ -1787,9 +1984,18 @@ fn tira_disabled_de_busy(attrs: &[AttrDeChamada], submits: &std::collections::Ha
     }
     let handler = attrs.iter().find(|a| a.nome == "on_click").map(|a| {
         let v = a.valor.trim_matches('"');
-        v.split(['(', ':']).next().unwrap_or(v).rsplit("::").next().unwrap_or(v).trim().to_string()
+        v.split(['(', ':'])
+            .next()
+            .unwrap_or(v)
+            .rsplit("::")
+            .next()
+            .unwrap_or(v)
+            .trim()
+            .to_string()
     });
-    let Some(h) = handler.filter(|h| !h.is_empty()) else { return (Vec::new(), Vec::new()) };
+    let Some(h) = handler.filter(|h| !h.is_empty()) else {
+        return (Vec::new(), Vec::new());
+    };
     let apagar = attrs
         .iter()
         .position(|a| {
@@ -1816,10 +2022,16 @@ fn acao_de_chamada(nome: &str) -> Option<String> {
     if !ACOES_DO_MOTOR.contains(pre) {
         return None;
     }
-    let aspas = |ps: &[&str]| ps.iter().map(|p| format!("\"{p}\"")).collect::<Vec<_>>().join(", ");
+    let aspas = |ps: &[&str]| {
+        ps.iter()
+            .map(|p| format!("\"{p}\""))
+            .collect::<Vec<_>>()
+            .join(", ")
+    };
     // Os de argumento (`field:nome`, `clipboard:k`): o que vem depois do `:` é o
     // argumento, não um método.
-    if *pre == "field" || (*pre != "audio" && crate::gv::ACOES_EMBUTIDAS_COM_PREFIXO.contains(pre)) {
+    if *pre == "field" || (*pre != "audio" && crate::gv::ACOES_EMBUTIDAS_COM_PREFIXO.contains(pre))
+    {
         return Some(format!("{pre}({})", aspas(resto)));
     }
     // Os de método (`window:resize:nw`, `tray:open`).
@@ -1904,11 +2116,15 @@ fn partes(s: &str) -> Vec<String> {
 /// Reescreve as formas depreciadas de um `.gss` (`hidden: true` → `display: none`).
 pub fn migrar_gss(src: &str) -> (String, usize) {
     let mut n = 0;
-    let re = Regex::new(r"\bhidden\s*:\s*(true|false|1|0)\b").unwrap();
+    let re = re!(r"\bhidden\s*:\s*(true|false|1|0)\b");
     let s = re
         .replace_all(src, |c: &regex::Captures| {
             n += 1;
-            if matches!(&c[1], "true" | "1") { "display: none".to_string() } else { "display: flex".to_string() }
+            if matches!(&c[1], "true" | "1") {
+                "display: none".to_string()
+            } else {
+                "display: flex".to_string()
+            }
         })
         .into_owned();
     (s, n)
@@ -1919,8 +2135,12 @@ pub fn migrar_gss(src: &str) -> (String, usize) {
 /// antigo do `color` (fundo) pelo do CSS. As regras de outras classes não mudam
 /// (lá o `color` já era a cor do conteúdo). Uma classe usada nos dois tipos de
 /// nó é ambígua: ganha um comentário `TODO glacier-migrate` e fica como está.
-pub fn migrar_cor_gss(src: &str, de_botao: &std::collections::HashSet<String>, ambiguas: &std::collections::HashSet<String>) -> (String, usize) {
-    let re = Regex::new(r"(?m)^(\s*)\.([A-Za-z_][\w-]*)(:[a-z]+)?\s*\{([^{}]*)\}").unwrap();
+pub fn migrar_cor_gss(
+    src: &str,
+    de_botao: &std::collections::HashSet<String>,
+    ambiguas: &std::collections::HashSet<String>,
+) -> (String, usize) {
+    let re = re!(r"(?m)^(\s*)\.([A-Za-z_][\w-]*)(:[a-z]+)?\s*\{([^{}]*)\}");
     let mut n = 0;
     let s = re
         .replace_all(src, |c: &regex::Captures| {
@@ -1935,11 +2155,11 @@ pub fn migrar_cor_gss(src: &str, de_botao: &std::collections::HashSet<String>, a
             n += 1;
             let novo = if estado.is_empty() {
                 // `color` (fundo) → `background`; `text_color` (rótulo) → `color`.
-                let t = Regex::new(r"\bcolor\s*:").unwrap().replace_all(corpo, "__FUNDO__:");
-                let t = Regex::new(r"\btext_color\s*:").unwrap().replace_all(&t, "color:");
+                let t = re!(r"\bcolor\s*:").replace_all(corpo, "__FUNDO__:");
+                let t = re!(r"\btext_color\s*:").replace_all(&t, "color:");
                 t.replace("__FUNDO__:", "background:")
             } else {
-                Regex::new(r"\btext_color\s*:").unwrap().replace_all(corpo, "color:").into_owned()
+                re!(r"\btext_color\s*:").replace_all(corpo, "color:").into_owned()
             };
             format!("{ind}.{classe}{estado} {{{novo}}}")
         })
@@ -1949,14 +2169,23 @@ pub fn migrar_cor_gss(src: &str, de_botao: &std::collections::HashSet<String>, a
 
 /// As classes estáticas usadas em nós `button`/`select`/`comboedit`/`menu` e as
 /// usadas em qualquer outro nó, de todos os `.gv`.
-fn classes_por_tipo(gvs: &[(PathBuf, String)]) -> (std::collections::HashSet<String>, std::collections::HashSet<String>) {
-    let re = Regex::new(r#"\b([a-z][a-z_]*)\s*\(([^()]*(?:\([^()]*\)[^()]*)*)\)"#).unwrap();
+fn classes_por_tipo(
+    gvs: &[(PathBuf, String)],
+) -> (
+    std::collections::HashSet<String>,
+    std::collections::HashSet<String>,
+) {
+    let re = re!(r#"\b([a-z][a-z_]*)\s*\(([^()]*(?:\([^()]*\)[^()]*)*)\)"#);
     let mut botao = std::collections::HashSet::new();
     let mut outro = std::collections::HashSet::new();
     for (_, src) in gvs {
         for c in re.captures_iter(src) {
             let tag = &c[1];
-            let alvo = if crate::stylesheet::TAGS_COM_FUNDO_PROPRIO.contains(&tag) { &mut botao } else { &mut outro };
+            let alvo = if crate::stylesheet::TAGS_COM_FUNDO_PROPRIO.contains(&tag) {
+                &mut botao
+            } else {
+                &mut outro
+            };
             for (cl, _) in classes_usadas(&c[2]) {
                 alvo.insert(cl);
             }
@@ -2080,7 +2309,11 @@ fn busca_bloco_comentario(cs: &[char], mut i: usize) -> Option<usize> {
 }
 
 /// [`fmt`] de um arquivo `.gv`: reindentação + as trocas de migração.
-fn formatar_gv(src: &str, migrar: bool, bools: Option<&std::collections::HashSet<String>>) -> (String, usize) {
+fn formatar_gv(
+    src: &str,
+    migrar: bool,
+    bools: Option<&std::collections::HashSet<String>>,
+) -> (String, usize) {
     let (s, mut n) = if migrar {
         migrar_gv_com(src, bools)
     } else {
@@ -2189,7 +2422,9 @@ fn quebra_atributos(linha: &str) -> Option<String> {
     // e afins são expressão, e uma vírgula final dentro de expressão é erro.
     let cabeca_nome: String = cs[..abre].iter().collect::<String>().trim().to_string();
     if cabeca_nome.is_empty()
-        || !cabeca_nome.chars().all(|c| c.is_alphanumeric() || c == '_' || c == '.')
+        || !cabeca_nome
+            .chars()
+            .all(|c| c.is_alphanumeric() || c == '_' || c == '.')
         || crate::expr::FUNCOES.contains(&cabeca_nome.as_str())
     {
         return None;
@@ -2235,9 +2470,17 @@ pub fn fmt_from_env() -> Option<i32> {
     Some(match fmt(Path::new(&raiz), migrar, cor, seco) {
         Ok(mudados) => {
             for (p, k) in &mudados {
-                println!("{}: {k} troca(s){}", p.display(), if seco { " (não gravado)" } else { "" });
+                println!(
+                    "{}: {k} troca(s){}",
+                    p.display(),
+                    if seco { " (não gravado)" } else { "" }
+                );
             }
-            println!("{} arquivo(s) {}", mudados.len(), if seco { "mudariam" } else { "mudados" });
+            println!(
+                "{} arquivo(s) {}",
+                mudados.len(),
+                if seco { "mudariam" } else { "mudados" }
+            );
             if seco && !mudados.is_empty() { 1 } else { 0 }
         }
         Err(e) => {
@@ -2251,18 +2494,32 @@ pub fn fmt_from_env() -> Option<i32> {
 /// mudariam, com `seco`) e quantas trocas cada um teve. Sempre normaliza o
 /// espaço no fim das linhas e a quebra de linha final. Com `migrar`, os blocos
 /// ` ```gv ` de um `.md` também são reescritos ([`migrar_markdown`]).
-pub fn fmt(raiz: &Path, migrar: bool, cor: bool, seco: bool) -> std::io::Result<Vec<(PathBuf, usize)>> {
+pub fn fmt(
+    raiz: &Path,
+    migrar: bool,
+    cor: bool,
+    seco: bool,
+) -> std::io::Result<Vec<(PathBuf, usize)>> {
     let mut mudados = Vec::new();
     let gvs: Vec<(PathBuf, String)> = arquivos(raiz, &["gv"])
         .into_iter()
         .map(|p| std::fs::read_to_string(&p).map(|s| (p, s)))
         .collect::<std::io::Result<_>>()?;
-    let (botao, outro) = if cor { classes_por_tipo(&gvs) } else { Default::default() };
+    let (botao, outro) = if cor {
+        classes_por_tipo(&gvs)
+    } else {
+        Default::default()
+    };
     let ambiguas: std::collections::HashSet<String> = botao.intersection(&outro).cloned().collect();
-    let so_botao: std::collections::HashSet<String> = botao.difference(&ambiguas).cloned().collect();
+    let so_botao: std::collections::HashSet<String> =
+        botao.difference(&ambiguas).cloned().collect();
 
     let normaliza = |s: &str| -> String {
-        let mut o: String = s.lines().map(|l| l.trim_end()).collect::<Vec<_>>().join("\n");
+        let mut o: String = s
+            .lines()
+            .map(|l| l.trim_end())
+            .collect::<Vec<_>>()
+            .join("\n");
         o.push('\n');
         o
     };
@@ -2288,13 +2545,21 @@ pub fn fmt(raiz: &Path, migrar: bool, cor: bool, seco: bool) -> std::io::Result<
         .unwrap_or_default();
     // Frente 11: o import é local ao arquivo — o `--migrate` acrescenta os que o
     // registro global cobria em silêncio.
-    let faltam = if migrar { imports_faltando(&gvs, raiz) } else { Default::default() };
-    let globais = if migrar { marca_styles_globais(&gvs) } else { Default::default() };
+    let faltam = if migrar {
+        imports_faltando(&gvs, raiz)
+    } else {
+        Default::default()
+    };
+    let globais = if migrar {
+        marca_styles_globais(&gvs)
+    } else {
+        Default::default()
+    };
     // O `busy_buttons` é do `app(...)` — que pode vir depois de um comentário de
     // cabeçalho; nenhum outro `.gv` o declara.
     let ocupado_do_motor = gvs.iter().any(|(p, s)| {
         p.file_name().is_some_and(|n| n == "app.gv")
-            && Regex::new(r"(?m)^[^/\n]*busy_buttons\s*=\s*true").unwrap().is_match(s)
+            && re!(r"(?m)^[^/\n]*busy_buttons\s*=\s*true").is_match(s)
     });
     for (p, src) in &gvs {
         let base = globais.get(p).unwrap_or(src);
@@ -2304,11 +2569,11 @@ pub fn fmt(raiz: &Path, migrar: bool, cor: bool, seco: bool) -> std::io::Result<
         }
         // Frente 4/9: com o botão ocupado do motor ligado, a trava à mão sai.
         if migrar && ocupado_do_motor {
-            let submits: std::collections::HashSet<String> = Regex::new(r"on_submit\s*=\s*\x22?([A-Za-z_]\w*)")
-                .unwrap()
-                .captures_iter(&novo)
-                .map(|c| c[1].to_string())
-                .collect();
+            let submits: std::collections::HashSet<String> =
+                re!(r"on_submit\s*=\s*\x22?([A-Za-z_]\w*)")
+                    .captures_iter(&novo)
+                    .map(|c| c[1].to_string())
+                    .collect();
             let (b, kb) = editar_chamadas(&novo, |_, a| tira_disabled_de_busy(a, &submits));
             novo = b;
             k += kb;
@@ -2353,7 +2618,11 @@ pub fn fmt(raiz: &Path, migrar: bool, cor: bool, seco: bool) -> std::io::Result<
     }
     for p in arquivos(raiz, &["gss"]) {
         let src = std::fs::read_to_string(&p)?;
-        let (mut novo, mut k) = if migrar { migrar_gss(&src) } else { (src.clone(), 0) };
+        let (mut novo, mut k) = if migrar {
+            migrar_gss(&src)
+        } else {
+            (src.clone(), 0)
+        };
         if cor {
             let (c, kc) = migrar_cor_gss(&novo, &so_botao, &ambiguas);
             novo = c;
@@ -2388,12 +2657,14 @@ mod tests {
 
     #[test]
     fn comparadores_viram_expressao() {
-        let (s, n) = migrar_gv(r#"text("a", if = @x, equals = admin)
+        let (s, n) = migrar_gv(
+            r#"text("a", if = @x, equals = admin)
 text("b", if = @x, not_equals = "")
 text("c", if = @view, one_of = "a b")
 text("d", if = @l, empty)
 text("e", else_if = @t, equals = logs)
-text("f", if = @m, empty = "", class = x)"#);
+text("f", if = @m, empty = "", class = x)"#,
+        );
         assert_eq!(n, 6);
         assert!(s.contains("if = @m is empty, class = x"), "{s}");
         assert!(s.contains(r#"if = @x == "admin""#), "{s}");
@@ -2405,7 +2676,9 @@ text("f", if = @m, empty = "", class = x)"#);
 
     #[test]
     fn template_vira_bloco() {
-        let (s, _) = migrar_gv("template(if = @a == \"x\") {\n  text(\"1\")\n}\ntemplate(else) {\n  text(\"2\")\n}\ntemplate(:for_each = l, var = v, reorder_key = id) {\n  text(\"@v\")\n}\n");
+        let (s, _) = migrar_gv(
+            "template(if = @a == \"x\") {\n  text(\"1\")\n}\ntemplate(else) {\n  text(\"2\")\n}\ntemplate(:for_each = l, var = v, reorder_key = id) {\n  text(\"@v\")\n}\n",
+        );
         assert!(s.starts_with("if @a == \"x\" {"), "{s}");
         assert!(s.contains("\nelse {"), "{s}");
         assert!(s.contains("each @l as v (key = id) {"), "{s}");
@@ -2413,16 +2686,21 @@ text("f", if = @m, empty = "", class = x)"#);
 
     #[test]
     fn for_each_i18n_e_acoes() {
-        let (s, _) = migrar_gv(r#"Row(:for_each = itens, var = s, title = @s.name)
+        let (s, _) = migrar_gv(
+            r#"Row(:for_each = itens, var = s, title = @s.name)
 text("{t('comum.ok')}")
 text("{t('svc.nome', nome=nome)}")
 button("x", on_click = abrir:@id, on_change = field:nome)
-button("y", on_click = window:drag)"#);
+button("y", on_click = window:drag)"#,
+        );
         assert!(s.contains("each = @itens as s"), "{s}");
         assert!(s.contains(r#"text(t("comum.ok"))"#), "{s}");
         assert!(s.contains(r#"t("svc.nome", nome = nome)"#), "{s}");
         assert!(s.contains("on_click = abrir(@id)"), "{s}");
-        assert!(s.contains("on_change = field:nome"), "o prefixo do motor fica: {s}");
+        assert!(
+            s.contains("on_change = field:nome"),
+            "o prefixo do motor fica: {s}"
+        );
         assert!(s.contains("on_click = window:drag"), "{s}");
     }
 
@@ -2458,8 +2736,14 @@ button("y", on_click = window:drag)"#);
         assert_eq!(n, 2, "{s}");
         assert!(s.contains("on_click = remover(@c.id)"), "{s}");
         assert!(s.contains("on_click = ir(\"home\")"), "{s}");
-        assert!(s.contains("on_click = \"clipboard:k\""), "embutido do motor fica: {s}");
-        assert!(s.contains("on_click = \"f:a-{x}\""), "texto montado fica: {s}");
+        assert!(
+            s.contains("on_click = \"clipboard:k\""),
+            "embutido do motor fica: {s}"
+        );
+        assert!(
+            s.contains("on_click = \"f:a-{x}\""),
+            "texto montado fica: {s}"
+        );
         assert_eq!(migrar_gv(&s).1, 0, "idempotente");
     }
 
@@ -2477,7 +2761,10 @@ button("y", on_click = window:drag)"#);
         let md = "Antes: `if = @x, equals = y` era a forma.\n\n```gv\ntext(\"a\", if = @x, equals = y)\n```\n";
         let (s, n) = migrar_markdown(md);
         assert_eq!(n, 1);
-        assert!(s.contains("Antes: `if = @x, equals = y`"), "a prosa fica: {s}");
+        assert!(
+            s.contains("Antes: `if = @x, equals = y`"),
+            "a prosa fica: {s}"
+        );
         assert!(s.contains("text(\"a\", if = @x == \"y\")"), "{s}");
     }
 
@@ -2486,9 +2773,16 @@ button("y", on_click = window:drag)"#);
         let d = std::env::temp_dir().join("glacier_fmt_markdown");
         std::fs::create_dir_all(&d).unwrap();
         let md = d.join("AGENTS.md");
-        std::fs::write(&md, "Prosa `equals = y` fica.\n\n```gv\ntext(\"a\", if = @x, equals = y)\n```\n").unwrap();
+        std::fs::write(
+            &md,
+            "Prosa `equals = y` fica.\n\n```gv\ntext(\"a\", if = @x, equals = y)\n```\n",
+        )
+        .unwrap();
         let mudados = fmt(&d, true, false, false).unwrap();
-        assert!(mudados.iter().any(|(p, k)| p == &md && *k == 1), "{mudados:?}");
+        assert!(
+            mudados.iter().any(|(p, k)| p == &md && *k == 1),
+            "{mudados:?}"
+        );
         let s = std::fs::read_to_string(&md).unwrap();
         assert!(s.contains("Prosa `equals = y` fica."), "{s}");
         assert!(s.contains("if = @x == \"y\""), "{s}");
@@ -2498,7 +2792,10 @@ button("y", on_click = window:drag)"#);
     fn hidden_vira_display() {
         let (s, n) = migrar_gss(".a { hidden: true; }\n.b { hidden: false; }");
         assert_eq!(n, 2);
-        assert!(s.contains("display: none") && s.contains("display: flex"), "{s}");
+        assert!(
+            s.contains("display: none") && s.contains("display: flex"),
+            "{s}"
+        );
     }
 
     #[test]
@@ -2510,16 +2807,22 @@ button("y", on_click = window:drag)"#);
             &Default::default(),
         );
         assert!(s.contains(".btn { background: #111; color: #fff; }"), "{s}");
-        assert!(s.contains(".btn:hover { background: #222; color: #000; }"), "{s}");
+        assert!(
+            s.contains(".btn:hover { background: #222; color: #000; }"),
+            "{s}"
+        );
         assert!(s.contains(".rotulo { color: #333; }"), "{s}");
     }
 
     #[test]
     fn classes_usadas_e_definidas() {
-        let u = classes_usadas(r#"column(class = "a b--{@x} {@y}", class:c--on = @z) text(class = d)"#);
+        let u =
+            classes_usadas(r#"column(class = "a b--{@x} {@y}", class:c--on = @z) text(class = d)"#);
         let nomes: Vec<&str> = u.iter().map(|(n, _)| n.as_str()).collect();
         assert_eq!(nomes, ["a", "d", "c--on"]);
-        let d = classes_definidas(".a { x: 1; }\n/* .nao */\n.b > .c:hover { y: 2; }\n@media (max-width: 1) { .e { z: 1; } }");
+        let d = classes_definidas(
+            ".a { x: 1; }\n/* .nao */\n.b > .c:hover { y: 2; }\n@media (max-width: 1) { .e { z: 1; } }",
+        );
         let nomes: Vec<&str> = d.iter().map(|(n, _)| n.as_str()).collect();
         assert_eq!(nomes, ["a", "b", "c", "e"]);
     }
@@ -2615,7 +2918,10 @@ text("b", if = @resposta == "true")"#;
 }"#;
         let (um, _) = m(src);
         let (dois, k) = m(&um);
-        assert_eq!(um, dois, "segunda passada mudou o texto:\n{um}\n---\n{dois}");
+        assert_eq!(
+            um, dois,
+            "segunda passada mudou o texto:\n{um}\n---\n{dois}"
+        );
         assert_eq!(k, 0);
     }
 
@@ -2658,7 +2964,9 @@ text("b", if = @resposta == "true")"#;
         let sem_espaco = |t: &str| t.split_whitespace().collect::<String>();
         let mut falhas = Vec::new();
         for p in &gvs {
-            let Ok(src) = std::fs::read_to_string(p) else { continue };
+            let Ok(src) = std::fs::read_to_string(p) else {
+                continue;
+            };
             let (um, _) = formatar_gv(&src, false, None);
             let (dois, _) = formatar_gv(&um, false, None);
             if um != dois {
@@ -2673,11 +2981,19 @@ text("b", if = @resposta == "true")"#;
                     // A vírgula final que a quebra põe não aparece no XML.
                     Ok(depois) if sem_espaco(&antes) == sem_espaco(&depois) => {}
                     Ok(_) => falhas.push(format!("{}: o XML mudou", p.display())),
-                    Err(e) => falhas.push(format!("{}: deixou de parsear: {}", p.display(), e.message)),
+                    Err(e) => {
+                        falhas.push(format!("{}: deixou de parsear: {}", p.display(), e.message))
+                    }
                 }
             }
         }
-        assert!(falhas.is_empty(), "{} de {}:\n{}", falhas.len(), gvs.len(), falhas.join("\n"));
+        assert!(
+            falhas.is_empty(),
+            "{} de {}:\n{}",
+            falhas.len(),
+            gvs.len(),
+            falhas.join("\n")
+        );
     }
 
     #[test]
@@ -2693,7 +3009,10 @@ text("b", if = @resposta == "true")"#;
         let (s, _) = m("button(t(\"a\"), tooltip = t(\"b\"), title = @x)\n");
         assert!(s.contains(":tooltip = t(\"b\")"), "{s}");
         assert!(s.starts_with("button(t(\"a\")"), "{s}");
-        assert!(s.contains("title = @x"), "a chave simples é valor comum: {s}");
+        assert!(
+            s.contains("title = @x"),
+            "a chave simples é valor comum: {s}"
+        );
         assert_eq!(m(&s).1, 0, "idempotente");
     }
 
@@ -2713,15 +3032,23 @@ text("b", if = @resposta == "true")"#;
     #[test]
     fn style_usado_por_outro_arquivo_vira_global() {
         let q = "\"\"\"";
-        let a = format!("screen {{\n  style {q}\n    .cartao {{ padding: 4; }}\n  {q}\n  style {q}\n    .so-aqui {{ padding: 1; }}\n  {q}\n  text(\"x\", class = so-aqui)\n}}\n");
+        let a = format!(
+            "screen {{\n  style {q}\n    .cartao {{ padding: 4; }}\n  {q}\n  style {q}\n    .so-aqui {{ padding: 1; }}\n  {q}\n  text(\"x\", class = so-aqui)\n}}\n"
+        );
         let gvs = vec![
             (PathBuf::from("a.gv"), a),
-            (PathBuf::from("b.gv"), "screen {\n  column(class = [cartao, outra])\n}\n".to_string()),
+            (
+                PathBuf::from("b.gv"),
+                "screen {\n  column(class = [cartao, outra])\n}\n".to_string(),
+            ),
         ];
         let m = marca_styles_globais(&gvs);
         let a = &m[&PathBuf::from("a.gv")];
         assert_eq!(a.matches("style(global = true)").count(), 1, "{a}");
-        assert!(a.contains(&format!("style(global = true) {q}\n    .cartao")), "{a}");
+        assert!(
+            a.contains(&format!("style(global = true) {q}\n    .cartao")),
+            "{a}"
+        );
         assert!(!m.contains_key(&PathBuf::from("b.gv")));
     }
 
@@ -2729,11 +3056,23 @@ text("b", if = @resposta == "true")"#;
     fn trio_de_campo_vira_o_vinculo() {
         let (s, _) = m("textinput(:value = nome, on_change = field:nome)");
         assert_eq!(s.trim(), "textinput(::value = @nome)", "{s}");
-        let (s, _) = m("textinput(form_control = email, ::value = @email, on_change = field(\"email\"), class = campo)");
-        assert_eq!(s.trim(), "textinput(::value = @email, class = campo)", "{s}");
+        let (s, _) = m(
+            "textinput(form_control = email, ::value = @email, on_change = field(\"email\"), class = campo)",
+        );
+        assert_eq!(
+            s.trim(),
+            "textinput(::value = @email, class = campo)",
+            "{s}"
+        );
         // Com validação, o form precisa do `form_control`.
-        let (s, _) = m("textinput(form_control = email, :value = email, on_change = field:email, rules = required)");
-        assert_eq!(s.trim(), "textinput(form_control = email, ::value = @email, rules = required)", "{s}");
+        let (s, _) = m(
+            "textinput(form_control = email, :value = email, on_change = field:email, rules = required)",
+        );
+        assert_eq!(
+            s.trim(),
+            "textinput(form_control = email, ::value = @email, rules = required)",
+            "{s}"
+        );
         // Em várias linhas, com vírgula final.
         let (s, _) = m("textinput(\n  ::value = @a,\n  on_change = field(\"a\"),\n)\n");
         assert!(!s.contains("on_change"), "{s}");
@@ -2757,7 +3096,8 @@ text("b", if = @resposta == "true")"#;
         let (s, n) = editar_chamadas(src, |_, a| tira_disabled_de_busy(a, &nenhum));
         assert_eq!(n, 1, "{s}");
         // O submit é ocupado pelo `on_submit` do form.
-        let submits: std::collections::HashSet<String> = ["criar".to_string()].into_iter().collect();
+        let submits: std::collections::HashSet<String> =
+            ["criar".to_string()].into_iter().collect();
         let (t, _) = editar_chamadas(
             "form(on_submit = criar()) {\n  button(\"C\", type = submit, disabled = @busy_criar)\n}\n",
             |_, a| tira_disabled_de_busy(a, &submits),
@@ -2765,7 +3105,10 @@ text("b", if = @resposta == "true")"#;
         assert!(t.contains("button(\"C\", type = submit)"), "{t}");
         assert!(s.starts_with("button(\"S\", on_click = salvar())\n"), "{s}");
         assert!(s.contains("@busy_salvar || !@ok"), "{s}");
-        assert!(s.contains("on_click = outro(), disabled = @busy_salvar"), "{s}");
+        assert!(
+            s.contains("on_click = outro(), disabled = @busy_salvar"),
+            "{s}"
+        );
     }
 
     #[test]
@@ -2788,7 +3131,10 @@ text("b", if = @resposta == "true")"#;
 
     #[test]
     fn reindentar_e_idempotente_e_preserva_as_linhas() {
-        for arquivo in ["examples/linguagem_ocupado/app.gv", "examples/linguagem_props/app.gv"] {
+        for arquivo in [
+            "examples/linguagem_ocupado/app.gv",
+            "examples/linguagem_props/app.gv",
+        ] {
             let Ok(src) = std::fs::read_to_string(
                 std::path::Path::new(env!("CARGO_MANIFEST_DIR")).join(arquivo),
             ) else {
@@ -2803,10 +3149,13 @@ text("b", if = @resposta == "true")"#;
                 "{arquivo}: mudou o número de linhas"
             );
             // Comentário nenhum se perde.
-            for (_, l) in src.lines().enumerate() {
+            for l in src.lines() {
                 let nu = l.trim();
                 if nu.starts_with("//") {
-                    assert!(uma.lines().any(|o| o.trim() == nu), "{arquivo}: perdeu `{nu}`");
+                    assert!(
+                        uma.lines().any(|o| o.trim() == nu),
+                        "{arquivo}: perdeu `{nu}`"
+                    );
                 }
             }
         }
@@ -2830,7 +3179,10 @@ text("b", if = @resposta == "true")"#;
         assert!(t.contains("  resources {\n    link(rel = import, href = \"../c/Card.gv\", as = Card)\n    link(rel = stylesheet"), "{t}");
         let sem = "// cabeçalho { com chave }\nscreen(\n  title = \"a { b\",\n) {\n  Card()\n}\n";
         let t = insere_imports(sem, &l);
-        assert!(t.contains(") {\n  resources {\n    link(rel = import"), "{t}");
+        assert!(
+            t.contains(") {\n  resources {\n    link(rel = import"),
+            "{t}"
+        );
         assert!(t.ends_with("  Card()\n}\n"), "{t}");
     }
 
@@ -2842,12 +3194,19 @@ text("b", if = @resposta == "true")"#;
         std::fs::create_dir_all(base.join("v/home")).unwrap();
         let w = |r: &str, t: &str| std::fs::write(base.join(r), t).unwrap();
         w("v/shell/stat_card.gv", "component {\n  text(\"x\")\n}\n");
-        w("v/home/dono.gv", "screen(title = \"a\") {\n  resources {\n    link(rel = import, href = \"../shell/stat_card.gv\", as = StatCard)\n  }\n  StatCard()\n}\n");
-        w("v/home/usa.gv", "component {\n  column {\n    StatCard()\n  }\n}\n");
-        let gvs: Vec<(PathBuf, String)> = ["v/home/dono.gv", "v/home/usa.gv", "v/shell/stat_card.gv"]
-            .iter()
-            .map(|r| (base.join(r), std::fs::read_to_string(base.join(r)).unwrap()))
-            .collect();
+        w(
+            "v/home/dono.gv",
+            "screen(title = \"a\") {\n  resources {\n    link(rel = import, href = \"../shell/stat_card.gv\", as = StatCard)\n  }\n  StatCard()\n}\n",
+        );
+        w(
+            "v/home/usa.gv",
+            "component {\n  column {\n    StatCard()\n  }\n}\n",
+        );
+        let gvs: Vec<(PathBuf, String)> =
+            ["v/home/dono.gv", "v/home/usa.gv", "v/shell/stat_card.gv"]
+                .iter()
+                .map(|r| (base.join(r), std::fs::read_to_string(base.join(r)).unwrap()))
+                .collect();
         let f = imports_faltando(&gvs, &base.join("v"));
         assert_eq!(f.len(), 1, "{f:?}");
         assert_eq!(
@@ -2873,7 +3232,9 @@ text("b", if = @resposta == "true")"#;
             chaves,
             chamados: Default::default(),
             textos: Default::default(),
-            globais: ["contagem".to_string(), "c.can_remove".to_string()].into_iter().collect(),
+            globais: ["contagem".to_string(), "c.can_remove".to_string()]
+                .into_iter()
+                .collect(),
             componentes: Default::default(),
             props_de_acao: Default::default(),
             donos: Default::default(),
@@ -2886,7 +3247,10 @@ text("b", if = @resposta == "true")"#;
         assert!(t.contains("    limite: number,"), "{t}");
         assert!(t.contains("    servicos: { [any]: any },"), "{t}");
         assert!(!t.contains(": table"), "{t}");
-        assert!(!t.contains("can_remove"), "campo de variável de `each` não é chave: {t}");
+        assert!(
+            !t.contains("can_remove"),
+            "campo de variável de `each` não é chave: {t}"
+        );
         assert!(t.contains("    titulo: string,"), "{t}");
         assert!(t.contains("    aberto: boolean,"), "{t}");
         assert!(t.contains("    toques: number,"), "{t}");

@@ -186,9 +186,7 @@ impl SerieNomeada {
                 let obj = item.as_object()?;
                 let campo = |nomes: &[&str]| nomes.iter().find_map(|n| obj.get(*n));
 
-                let pontos_raw =
-                    campo(&["points", "data", "values"])?
-                        .as_array()?;
+                let pontos_raw = campo(&["points", "data", "values"])?.as_array()?;
                 let serie = Serie::de_array(pontos_raw);
 
                 let nome = campo(&["name", "label"])

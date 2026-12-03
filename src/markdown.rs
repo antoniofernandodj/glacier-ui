@@ -53,7 +53,9 @@ pub(crate) fn imagem<'a>(
             .into()
     } else {
         let motivo = if local { "não encontrada" } else { "recusada" };
-        text(format!("[imagem {motivo}: {alt}]")).size(tamanho * 0.9).into()
+        text(format!("[imagem {motivo}: {alt}]"))
+            .size(tamanho * 0.9)
+            .into()
     }
 }
 
@@ -70,15 +72,22 @@ pub(crate) fn figura<'a>(
 }
 
 pub(crate) fn bloco_codigo<'a>(codigo: String, tamanho: f32) -> Element<'a, EngineMessage> {
-    container(text(codigo).font(crate::fonts::mono_font()).size(tamanho * 0.9))
-        .padding(10)
-        .width(Length::Fill)
-        .style(|_| container::Style {
-            background: Some(Background::Color(Color::from_rgba(0.5, 0.5, 0.5, 0.15))),
-            border: iced::Border { radius: 6.0.into(), ..Default::default() },
+    container(
+        text(codigo)
+            .font(crate::fonts::mono_font())
+            .size(tamanho * 0.9),
+    )
+    .padding(10)
+    .width(Length::Fill)
+    .style(|_| container::Style {
+        background: Some(Background::Color(Color::from_rgba(0.5, 0.5, 0.5, 0.15))),
+        border: iced::Border {
+            radius: 6.0.into(),
             ..Default::default()
-        })
-        .into()
+        },
+        ..Default::default()
+    })
+    .into()
 }
 
 pub(crate) fn regua<'a>() -> Element<'a, EngineMessage> {
@@ -132,7 +141,11 @@ impl<'a, 'b> Montador<'a, 'b> {
     }
 
     fn texto(&mut self, conteudo: String, mono: bool) {
-        let mut f = if mono { crate::fonts::mono_font() } else { crate::fonts::default_font() };
+        let mut f = if mono {
+            crate::fonts::mono_font()
+        } else {
+            crate::fonts::default_font()
+        };
         let mut tam = self.tamanho;
         if let Some(n) = self.titulo {
             f.weight = font::Weight::Bold;
@@ -208,7 +221,9 @@ impl<'a, 'b> Montador<'a, 'b> {
                     self.pilha.push((Quadro::Linha, Vec::new()));
                 }
                 Tag::TableRow => self.pilha.push((Quadro::Linha, Vec::new())),
-                Tag::Image { dest_url, title, .. } => {
+                Tag::Image {
+                    dest_url, title, ..
+                } => {
                     self.descarregar();
                     self.imagem = Some((dest_url.to_string(), String::new(), title.to_string()));
                 }
@@ -226,7 +241,8 @@ impl<'a, 'b> Montador<'a, 'b> {
                 TagEnd::Link => self.link = None,
                 TagEnd::CodeBlock => {
                     if let Some(codigo) = self.codigo.take() {
-                        let el = bloco_codigo(codigo.trim_end_matches('\n').to_string(), self.tamanho);
+                        let el =
+                            bloco_codigo(codigo.trim_end_matches('\n').to_string(), self.tamanho);
                         self.empurrar(el);
                     }
                 }
@@ -236,7 +252,9 @@ impl<'a, 'b> Montador<'a, 'b> {
                         Space::new().into()
                     } else {
                         rich_text(spans)
-                            .on_link_click(|url: String| EngineMessage::UiClick(format!("open:{url}")))
+                            .on_link_click(|url: String| {
+                                EngineMessage::UiClick(format!("open:{url}"))
+                            })
                             .width(Length::Fill)
                             .into()
                     };
@@ -279,7 +297,10 @@ impl<'a, 'b> Montador<'a, 'b> {
                         let legenda = (!titulo.trim().is_empty()).then(|| {
                             text(titulo)
                                 .size(self.tamanho * 0.85)
-                                .font(Font { style: font::Style::Italic, ..Font::DEFAULT })
+                                .font(Font {
+                                    style: font::Style::Italic,
+                                    ..Font::DEFAULT
+                                })
                                 .color(LEGENDA)
                                 .into()
                         });
@@ -308,15 +329,16 @@ impl<'a, 'b> Montador<'a, 'b> {
                 TagEnd::BlockQuote(_) => {
                     self.descarregar();
                     if let Some((Quadro::Citacao, filhos)) = self.pilha.pop() {
-                        let barra = container(Space::new())
-                            .width(3)
-                            .height(Length::Fill)
-                            .style(|_| container::Style {
-                                background: Some(Background::Color(Color::from_rgba(
-                                    0.5, 0.5, 0.5, 0.6,
-                                ))),
-                                ..Default::default()
-                            });
+                        let barra =
+                            container(Space::new())
+                                .width(3)
+                                .height(Length::Fill)
+                                .style(|_| container::Style {
+                                    background: Some(Background::Color(Color::from_rgba(
+                                        0.5, 0.5, 0.5, 0.6,
+                                    ))),
+                                    ..Default::default()
+                                });
                         let l = row![barra, column(filhos).spacing(6).width(Length::Fill)]
                             .spacing(10)
                             .height(Length::Shrink);
@@ -377,7 +399,10 @@ pub(crate) fn view<'a>(
     assets: &dyn crate::asset_source::AssetSource,
 ) -> Element<'a, EngineMessage> {
     let mut m = Montador::novo(tamanho, assets);
-    for ev in Parser::new_ext(fonte, Options::ENABLE_STRIKETHROUGH | Options::ENABLE_TABLES) {
+    for ev in Parser::new_ext(
+        fonte,
+        Options::ENABLE_STRIKETHROUGH | Options::ENABLE_TABLES,
+    ) {
         m.evento(ev);
     }
     m.descarregar();

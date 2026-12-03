@@ -232,7 +232,8 @@ impl<'a> Widget<EngineMessage, iced::Theme, iced::Renderer> for Animado<'a> {
             );
 
             // A barra lateral: cheia no começo, vazia no fim; o topo desce.
-            let restante = 1.0 - (e.as_secs_f32() / self.duration.as_secs_f32().max(0.001)).clamp(0.0, 1.0);
+            let restante =
+                1.0 - (e.as_secs_f32() / self.duration.as_secs_f32().max(0.001)).clamp(0.0, 1.0);
             let altura_total = (bounds.height - 18.0).max(0.0);
             let altura = altura_total * restante;
             if altura > 0.5 {
@@ -306,9 +307,13 @@ impl<'a> Widget<EngineMessage, iced::Theme, iced::Renderer> for Animado<'a> {
         viewport: &Rectangle,
         renderer: &iced::Renderer,
     ) -> mouse::Interaction {
-        self.filho
-            .as_widget()
-            .mouse_interaction(&tree.children[0], layout, cursor, viewport, renderer)
+        self.filho.as_widget().mouse_interaction(
+            &tree.children[0],
+            layout,
+            cursor,
+            viewport,
+            renderer,
+        )
     }
 
     fn overlay<'b>(
@@ -319,9 +324,13 @@ impl<'a> Widget<EngineMessage, iced::Theme, iced::Renderer> for Animado<'a> {
         viewport: &Rectangle,
         translation: Vector,
     ) -> Option<overlay::Element<'b, EngineMessage, iced::Theme, iced::Renderer>> {
-        self.filho
-            .as_widget_mut()
-            .overlay(&mut tree.children[0], layout, renderer, viewport, translation)
+        self.filho.as_widget_mut().overlay(
+            &mut tree.children[0],
+            layout,
+            renderer,
+            viewport,
+            translation,
+        )
     }
 }
 
