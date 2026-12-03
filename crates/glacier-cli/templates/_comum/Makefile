@@ -50,7 +50,8 @@ luau: ## Type-check dos scripts Luau com luau-lsp
 		echo "  (nenhum .luau em $(VIEWS)/ — o comportamento está embutido nos .gv)"; \
 	else \
 		luau-lsp analyze --platform=standard \
-			--definitions=$(VIEWS)/scripts/glacier.d.luau \
+			--definitions=@glacier=$(VIEWS)/scripts/glacier.d.luau \
+			--definitions=@ctx=$(VIEWS)/scripts/ctx.d.luau \
 			$$(find $(VIEWS) $(wildcard tests) -name '*.luau' ! -name '*.d.luau'); \
 	fi
 

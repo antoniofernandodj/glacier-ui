@@ -25,6 +25,23 @@ incompatíveis. Toda quebra vem listada em **Quebras** com o que fazer para migr
   `check` passou a acusar). Agora é `background: var(--clear)` (`#00000000`): o mesmo
   desenho, sem a camada redobrada.
 
+### Melhora
+- **Projetos novos: os tipos do `glacier.d.luau` valem no editor desde o primeiro
+  dia.** O `.luaurc` do template lista agora só `require` em `globals` — todo nome
+  listado ali é tratado como `any` e **anula** o `.d.luau`, que é para isso que ele
+  existe. Quem apresenta os tipos ao luau-lsp passou a ser o
+  `luau-lsp.types.definitionFiles` (em forma de mapa, como a extensão pede) do novo
+  `.vscode/settings.json` do template, que carrega `glacier.d.luau` e o novo
+  `ctx.d.luau` inicial — escrito à mão só até o primeiro `glacier check --tipos`,
+  que o reescreve com a chave de cada tipo. O `make luau` ganhou as definições
+  nomeadas (a forma sem nome entra como pacote `@roblox`) e o mesmo `ctx.d.luau`.
+  Apps existentes não mudam: o `.luaurc` e o `.vscode` deles são seus.
+- **`glacier.d.luau`: `open_window` agora aceita as duas formas do prelúdio** —
+  `open_window({ file = … })` e `open_window("componente", { … })`. A declaração só
+  tipava a primeira; com tipos valendo no editor, o preset `janelas` acusou o
+  próprio uso correto. Varredura nova: `glacier new` + `luau-lsp` nos 8 presets,
+  zero achados.
+
 ## glacier-ui 0.171.0 · glacier-cli 0.30.2 · glacier-view 0.34.1 — 2026-12-03 — `feat!`: contexto tipado, cor do CSS, formas antigas como erro
 
 Plano: `docs/arquivados/PLANO_0171_TIPOS_COR_FORMAS.md`; detalhes nas rodadas (4) e (5)

@@ -57,7 +57,8 @@ mod testes {
         assert!(crate::scaffold::PRESETS.iter().all(|p| p.id != COMUM));
     }
 
-    /// Todo preset herda o `.gitignore`, o `.luaurc` e os tipos do luau-lsp.
+    /// Todo preset herda o `.gitignore`, o `.luaurc` e os tipos do luau-lsp —
+    /// inclusive a configuração que apresenta os `.d.luau` ao editor.
     #[test]
     fn presets_herdam_os_arquivos_comuns() {
         for p in crate::scaffold::PRESETS {
@@ -65,9 +66,11 @@ mod testes {
             for esperado in [
                 "gitignore",
                 ".luaurc",
+                ".vscode/settings.json",
                 "AGENTS.md",
                 "glacier.jsonc",
                 "views/scripts/glacier.d.luau",
+                "views/scripts/ctx.d.luau",
             ] {
                 assert!(
                     arquivos.iter().any(|(c, _)| *c == esperado),

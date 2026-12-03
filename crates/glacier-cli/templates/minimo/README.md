@@ -16,7 +16,8 @@ cargo run
 | `views/contador.gv` | a tela: `screen` + `resources` + layout + `script` |
 | `views/styles/app.gss` | a paleta (`:root`) e as classes |
 | `views/scripts/glacier.d.luau` | tipos dos globais do motor, só para o luau-lsp |
-| `.luaurc` | declara esses globais para o type-checker |
+| `.luaurc` | põe o type-checker em modo estrito (`globals` só tem `require` — nome listado ali perde o tipo) |
+| `.vscode/settings.json` | apresenta os `.d.luau` ao luau-lsp do VS Code |
 
 ## Como as peças se ligam
 

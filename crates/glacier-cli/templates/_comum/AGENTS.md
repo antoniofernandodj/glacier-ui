@@ -554,6 +554,8 @@ atributo — `equals`, `not_equals`, `one_of`, `contains`, `empty`, `not_empty`
 meu-app/
 ├── Cargo.toml
 ├── glacier.jsonc         # padrões da CLI `glacier` (serve/test) — ver "O glacier.jsonc"
+├── .luaurc               # modo estrito; só `require` fica em `globals` (ver "Convenções")
+├── .vscode/settings.json # carrega os dois `.d.luau` como definições no luau-lsp
 ├── Makefile              # make run | lint | linux-dist | windows | deb
 ├── src/main.rs           # registra as telas e abre a janela
 ├── services/             # módulos Luau puros (sem ctx), achados pelo `require` dos testes
@@ -565,7 +567,8 @@ meu-app/
     │   ├── app.luau      # o `init` e os handlers da tela
     │   ├── state.luau    # o estado tipado
     │   ├── handlers/     # handlers por assunto
-    │   └── glacier.d.luau# os tipos dos globais (só o luau-lsp lê)
+    │   ├── glacier.d.luau# os tipos dos globais (só o luau-lsp lê)
+    │   └── ctx.d.luau    # os tipos das chaves do `ctx` — gerado pelo `check --tipos`
     └── styles/
         ├── app.gss
         └── theme.json    # as cores base do tema
@@ -3823,6 +3826,11 @@ Todas já custaram diagnósticos errados — algumas ainda são silenciosas:
   `height="fill"`.
 - **`link(rel = theme)` e `.gss` são hot-reload; `.luau` não é.** Mudança de
   comportamento pede reiniciar o app.
+- **Um `TestComponent` sem anotação, passado por um `any`, trava o type-check do
+  Luau** com "esperado exatamente `TestComponent`, obtido `TestComponent`" — o
+  erro parece bug, mas a cura é anotar o parâmetro do helper
+  (`local function nomes(tela: TestComponent)`). Vale para os tipos que o
+  `glacier.d.luau` exporta; não se resolve tirando o tipo.
 
 Antes de dizer que um widget está quebrado, olhe a **árvore avaliada**: o ramo
 existe? O `value` é o nome da chave ou o valor já interpolado? A largura é um
@@ -5113,11 +5121,13 @@ cancelar depois.
 - **Um nome em `globals` no `.luaurc` perde o tipo.** O luau-lsp trata todo nome
   listado ali como `any`, o que **anula** a declaração correspondente do
   `glacier.d.luau`: com `fetch` na lista, `fetch(…).campo_que_nao_existe` deixa
-  de ser erro. O `.luaurc` que vem no template lista os globais do motor para
-  que nenhum apareça como "desconhecido"; o preço é que esses nomes não são
-  checados. Se quiser o type-check de verdade num deles, tire o nome da lista —
-  o `.d.luau` já o declara. E um global **novo** se declara no `.d.luau`, não
-  aqui.
+  de ser erro. Por isso o `.luaurc` deste projeto só guarda `require` em
+  `globals`: os nomes do motor têm tipo declarado em `glacier.d.luau` e em
+  `ctx.d.luau`, e quem os apresenta ao luau-lsp é o `definitionFiles` do
+  `.vscode/settings.json` (e o `make luau`). Se um global do motor aparecer
+  "desconhecido" no editor, falta o arquivo de definições — pôr o nome em
+  `globals` cala o aviso e mata o type-check dele junto. E um global **novo** se
+  declara no `.d.luau`, não aqui.
 - **Um valor que o app nomeia não precisa de estado por instância.** A chave
   entra por prop e a ação carrega a chave — é como `spinbox`, `tabbar` e
   `pagination` funcionam sem colidir entre instâncias.

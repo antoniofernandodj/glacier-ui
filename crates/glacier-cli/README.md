@@ -95,7 +95,10 @@ ferramenta), sobre `views/` ou a pasta dada:
   aridade/tipo errado, sombra de nome, import faltando. `--strict` reprova.
 - `glacier check --tipos` — escreve `views/scripts/ctx.d.luau` com o tipo de cada
   chave do `ctx` (o arquivo fechado, sem `[string]: any`, continua fechado);
-  `--tipos-check` só confere e falha se estiver desatualizado (para o CI).
+  `--tipos-check` só confere e falha se estiver desatualizado (para o CI). O
+  projeto gerado já nasce com um `.vscode/settings.json` que carrega este arquivo
+  e o `glacier.d.luau` no luau-lsp — tipos no editor sem pôr nome nenhum em
+  `globals` do `.luaurc`.
 - `glacier fmt` — reindenta e quebra a linha acima de 100 colunas; `--migrate`
   reescreve as formas depreciadas (também nos blocos ` ```gv ` de `.md`);
   `--migrate-color` passa à cor do CSS; `--check` só lista.
@@ -115,9 +118,10 @@ ferramenta), sobre `views/` ou a pasta dada:
 | `formulario` | App de cadastro: `maskedinput`, `spinbox`, `dateedit`, `select`, `buttonbox` + validação em Luau que publica `erro_<campo>` |
 | `crud` | Model/view: uma `tableview` ligada a um array do contexto, com Novo/Editar/Excluir por `prompt{}`/`confirm{}` (dados em memória) |
 
-Todos herdam o `.gitignore`, o `.luaurc`, o `views/scripts/glacier.d.luau` (os
-tipos dos globais que o motor injeta, para o luau-lsp) e a camada de build e
-empacotamento abaixo.
+Todos herdam o `.gitignore`, o `.luaurc`, o `.vscode/settings.json`, o
+`views/scripts/glacier.d.luau` (os tipos dos globais que o motor injeta) e um
+`ctx.d.luau` inicial — os dois para o luau-lsp, que o `settings.json` apresenta —
+e a camada de build e empacotamento abaixo.
 
 ## Compilar, empacotar e instalar
 

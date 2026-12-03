@@ -1,37 +1,6 @@
 {
     "languageMode": "strict",
     "globals": [
-        "require",
-        "ctx",
-        "value",
-        "fetch",
-        "abort_controller",
-        "clear_cookies",
-        "websocket",
-        "sse",
-        "require",
-        "json",
-        "toast",
-        "confirm",
-        "navigate",
-        "navigate_back",
-        "after",
-        "viewport",
-        "storage",
-        "date",
-        "every",
-        "notify",
-        "prompt",
-        "progress",
-        "progress_close",
-        "open_dialog",
-        "progress_set",
-        "pick_color",
-        "pick_font",
-        "http",
-        "console",
-        "open_window",
-        "i18n",
-        "audio"
+        "require"
     ]
 }

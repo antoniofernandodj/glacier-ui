@@ -12,7 +12,10 @@ local function nova()
     return tela
 end
 
-local function nomes(tela): { string }
+-- O parâmetro anotado não é preciosismo: passado por um `any` do `assert_eq`, um
+-- `TestComponent` sem anotação trava o Luau num "esperado TestComponent, dado
+-- TestComponent". Anotado, some.
+local function nomes(tela: TestComponent): { string }
     local lista = {}
     for _, linha in json.decode(tela:get("linhas") or "[]") do
         table.insert(lista, linha.nome)

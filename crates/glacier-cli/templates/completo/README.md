@@ -187,13 +187,16 @@ redesenha. Só `src/main.rs` exige recompilar — e ele quase não muda.
 
 ## Tipos no editor
 
-O `.luaurc` declara os globais que o motor injeta, e
-`views/scripts/glacier.d.luau` os tipa. Com o
-[luau-lsp](https://github.com/JohnnyMorganz/luau-lsp):
+Os globais que o motor injeta têm tipo em `views/scripts/glacier.d.luau`, e as
+chaves do `ctx` em `views/scripts/ctx.d.luau` (gerado por `glacier check
+--tipos`). O `.vscode/settings.json` do projeto já apresenta os dois ao
+[luau-lsp](https://github.com/JohnnyMorganz/luau-lsp); na linha de comando é:
 
 ```
-luau-lsp analyze --definitions=views/scripts/glacier.d.luau views/scripts
+luau-lsp analyze --definitions=@glacier=views/scripts/glacier.d.luau --definitions=@ctx=views/scripts/ctx.d.luau views/scripts
 ```
+
+Ou, simplesmente, `make luau`.
 
 Para realce e ir-para-definição nos `.gv`/`.gss`, instale as extensões de VS
 Code com `glacier install-extensions`.

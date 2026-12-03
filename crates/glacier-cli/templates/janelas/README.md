@@ -18,7 +18,8 @@ views/
 ├── scripts/
 │   ├── painel.luau             abrir filha, notificar, receber broadcast
 │   ├── detalhe.luau            contador próprio, broadcast + close_window
-│   └── glacier.d.luau          tipos dos globais do motor (só para o luau-lsp)
+│   ├── glacier.d.luau          tipos dos globais do motor (só para o luau-lsp)
+│   └── ctx.d.luau              tipos das chaves do ctx (gerado pelo `check --tipos`)
 └── styles/app.gss              tokens :root + classes das duas janelas
 ```
 

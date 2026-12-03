@@ -300,7 +300,9 @@ declare function navigate_back(): ()
 -- (`fusion`, `fusion-dark`…). Não suspende; no `init`, vale já no 1º quadro.
 declare function set_style(nome: string): ()
 
-declare function open_window(opts: any): ()
+-- Duas formas, como no prelúdio: `open_window({ file = … })` ou
+-- `open_window("componente", { size = … })` — a segunda entra por `mais`.
+declare function open_window(opts: any, mais: any?): ()
 declare function broadcast(event: string, payload: any?): ()
 declare function close_window(): ()
 
