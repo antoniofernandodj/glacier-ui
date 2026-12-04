@@ -15,6 +15,81 @@ fechado precisa de estado local. A entrega só termina com a **migração do rus
 (Frente 9): o motor ganhar o recurso e o app continuar com a solução caseira é
 justamente o problema que motivou este plano.
 
+## A fazer (quando houver tempo) — a verdade vem do tipo: texto `"0"` é verdadeiro
+
+**Pedido do dono em 2026-12-03:** com o `ctx` tipado, `"0"` ser falso está errado. `"0"` é um
+texto não vazio, e texto não vazio é **verdadeiro**. Corrigir todos estes valores no motor e
+depois adaptar o rustploy-gui.
+
+### Hoje
+
+Com `app(truthy = typed)`, `texto_verdadeiro_tipado` (`src/expr.rs`) ainda **interpreta** o
+texto: `""`, `"false"`, `"null"`, `"[]"`, `"{}"` e qualquer texto que seja o número zero
+(`"0"`, `"0.0"`) são falsos. Um campo em que a pessoa digitou `0` ou `false` conta como
+desligado.
+
+### Regra desejada
+
+| Valor | Falso quando |
+|---|---|
+| bool | `false` |
+| número | `0` |
+| nulo / chave ausente | sempre |
+| lista / objeto | vazio |
+| texto | **só** `""` (`"0"`, `"false"`, `"null"`, `"[]"`, `"{}"` são verdadeiros) |
+
+A mesma pergunta vale para o `is empty`: `Valor::vazio` trata os textos `"null"`, `"[]"` e
+`"{}"` como vazios. Pela regra acima, só `""` seria.
+
+### Sem a cláusula `truthy = typed`
+
+**Decisão do dono (2026-12-03):** o app não precisa declarar nada. A regra desta seção vira a
+única, e `truthy` **sai da API** em vez de virar um modo novo. A lib ainda não é pública (só o
+dono usa), então não há período de transição nem compatibilidade com a regra textual.
+
+- [ ] Remover o atributo `app(truthy = …)` do parser, `set_verdade_tipada`, `verdade_tipada`,
+      o `static VERDADE_TIPADA` e a regra textual de `texto_verdadeiro` (`no`/`não`/`off`).
+- [ ] Remover do `check` e do `fmt --migrate` o que existia só para a transição
+      (`verificar_verdade`, o passo que liga `truthy = typed` no `app`).
+- [ ] Limpar `docs/LINGUAGEM.md`, README, templates do `glacier new`, presets, exemplos,
+      extensão do editor e testes que citam `truthy`.
+- [ ] No rustploy-gui: apagar `truthy = typed` (e o comentário dele) de `views/app.gv` e
+      ajustar o `AGENTS.md`, junto do bump que trouxer a mudança.
+
+### No motor
+
+- [ ] `Valor::Texto` em `Valor::verdadeiro` e `Valor::vazio` passa a olhar só se é vazio.
+- [ ] Auditar **todo caminho que perde o tipo** e entrega bool/número como texto, porque
+      hoje a regra textual esconde isso: item de `each` e campo aninhado (`src/ctx_path.rs`,
+      conferir se `@r.flag` chega como `Bool`), `spread` e props, `default` de prop,
+      `state { … }`, escrita de widget (`::checked`, toggler, `field(…)`), `storage`,
+      janelas filhas (`open_window{ data = … }`), `i18n`.
+- [ ] Rever os usos de `is_truthy`/`texto_verdadeiro` sobre texto cru (`src/widget.rs`,
+      `src/menu.rs`, `src/daemon.rs` na bandeja, `src/a11y.rs`, builtins como
+      `splash_screen` e `notification_dot`, que documentam `"0"` como falso).
+- [ ] Comparação: decidir se `==` continua coagindo texto e número (`"0" == 0`). O rustploy
+      depende disso nos contadores que nascem `"…"` e viram número.
+- [ ] `glacier check`: acusar teste nu numa chave em que o Luau escreve `"0"`/`"false"`
+      (`ctx.x = "false"`), que muda de valor com a regra nova.
+- [ ] `fmt --migrate` onde der para reescrever com segurança.
+- [ ] Quebra comportamento e API: `feat!`, CHANGELOG e `docs/LINGUAGEM.md` ("Verdade com
+      tipo").
+- [ ] Testes: a tabela acima, caso a caso, inclusive dentro de `each` e via widget.
+
+### Depois: adaptar o rustploy-gui
+
+- [ ] Trocar as flags que ainda são texto `"true"`/`"false"` no Luau por booleanos (ex.:
+      `data_loading`, `data_backup_running`, `has_warm`, o `flag()` de
+      `format/state_git.luau`). Em 2026-12-03 há cerca de 280 linhas com esses literais em
+      `views/scripts` e 190 em `tests/` (nem todas são flags). **Sem isso, `"false"` passa a
+      acender a tela, sem erro nenhum.**
+- [ ] Rever quem lê no Luau: `Helpers.is_true` / `Helpers.is_false`.
+- [ ] As flags `"1"`/`"0"` e os contadores já foram tipados no app 0.1.101
+      (`docs/plano-flags-e-contadores-tipados.md` no agregador do rustploy).
+- [ ] Ordem: primeiro as flags do app (booleanos funcionam nas duas regras), depois o motor,
+      e por fim o bump no app, que no mesmo commit tira o `truthy = typed` (o atributo deixa de
+      existir).
+
 ## Por que isto existe: o que o rustploy mostra
 
 | Sintoma no rustploy-gui | Número | Causa no motor |
