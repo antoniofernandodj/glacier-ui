@@ -119,8 +119,10 @@ fn prop_default_e_spread_levam_o_tipo_para_dentro_do_componente() {
     .unwrap();
     let mut m = motor_com(
         "usa",
-        r#"link(rel = import, href = marca.gv, as = Marca)
-component {
+        r#"component {
+  resources {
+    link(rel = import, href = "marca.gv", as = Marca)
+  }
   column {
     Marca(nome = chave, on = @desligado)
     Marca(nome = literal, on = false)
@@ -151,7 +153,13 @@ component {
 fn hidden_disabled_e_escrita_de_widget() {
     let mut m = motor_com(
         "widget",
+        // Com um `script`, a tela tem dono: sem ele a ação do widget não grava.
         r#"component {
+  resources {
+    script """
+      function salvar() end
+    """
+  }
   column {
     checkbox(label = "x", ::checked = @marcado)
     button("salvar", disabled = @marcado, on_click = salvar())

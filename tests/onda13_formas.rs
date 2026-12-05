@@ -203,7 +203,7 @@ fn whatsthis_liga_e_desliga_a_chave_do_motor() {
     let _ = motor.dispatch(&EngineMessage::UiClick("whatsthis:toggle".into()));
     assert_eq!(
         motor.context().get("__whatsthis").map(String::as_str),
-        Some("1"),
+        Some("true"),
         "toggle liga"
     );
 

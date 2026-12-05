@@ -45,6 +45,7 @@ muda a comparação.
   `define_data("x", "false")` → `define_value("x", false)`. Listas postas como
   texto JSON por Rust: `define_value`/`set_value`/`set_json`, senão `"[]"` é um
   texto (verdadeiro, e não vazio para o `is empty`).
+- A chave `__whatsthis` ligada vale o bool `true` (era o texto `"1"`).
 - **No Luau, o `value` de um widget com tipo chega com o tipo**: `boolean`
   (`checkbox`, `toggle`) ou `number` (`slider`, `rating`, `pagination`…).
   `value == "true"` → `value`. No Rust nada muda (`value: Option<&str>`), e
