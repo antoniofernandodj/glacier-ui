@@ -2,7 +2,7 @@
   "name": "glacier-view",
   "displayName": "Glacier View",
   "description": "Language support for Glacier View markup (.gv): syntax highlighting plus clickable links and go-to-definition from script(src), action attributes, link/style sheets, class/id attributes, imports and component tags to the files (and functions) they name.",
-  "version": "0.35.0",
+  "version": "0.35.1",
   "publisher": "antoniofernandodj",
   "license": "MIT",
   "author": {
@@ -54,8 +54,7 @@
         "scopeName": "source.glacier-view",
         "path": "./syntaxes/glacier-view.tmLanguage.json",
         "embeddedLanguages": {
-          "meta.embedded.block.lua": "lua",
-          "meta.embedded.block.gss": "gss"
+          "meta.embedded.block.lua": "lua"
         }
       },
       {

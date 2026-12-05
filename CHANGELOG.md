@@ -8,6 +8,14 @@ incompatíveis. Toda quebra vem listada em **Quebras** com o que fazer para migr
 
 ---
 
+## Extensão glacier-view 0.35.1 — 2026-12-05 (ainda não embutida na CLI publicada)
+
+O CSS de um `style { … }` deixa de ser marcado como a linguagem `gss`: as chaves
+dos seletores passam a usar os colchetes do próprio `.gv`, sem depender de o VS
+Code ter carregado a configuração da outra linguagem. O destaque do GSS não muda.
+
+---
+
 ## glacier-ui 0.173.0 — 2026-12-05
 
 (glacier-cli 0.30.6: re-embute o motor, os presets e o manual; extensão glacier-view
