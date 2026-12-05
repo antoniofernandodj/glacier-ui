@@ -1,0 +1,36 @@
+// Um serviço da lista, com `state` próprio: aberto ou fechado é de CADA item.
+component {
+  props {
+    prop(name = nome, type = string)
+    prop(name = situacao, type = string)
+  }
+  state {
+    aberto = false,
+  }
+  computed {
+    rotulo = @aberto ? "Fechar" : "Detalhes"
+  }
+
+  column(class = linha) {
+    row(class = linha__topo, align_y = center) {
+      text(@nome, class = linha__nome)
+      match @situacao {
+        "live" { text("no ar", class = selo--ok) }
+        "building", "deploying" { text("publicando", class = selo--meio) }
+        "failed" { text("falhou", class = selo--erro) }
+        else { text("parado", class = selo) }
+      }
+      button(@rotulo, on_click = alternar())
+    }
+    if @aberto {
+      text("Situação gravada: @situacao", class = nota)
+    }
+  }
+
+  script """
+    --!strict
+    function alternar()
+      ctx.aberto = not ctx.aberto
+    end
+  """
+}

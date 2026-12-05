@@ -1,0 +1,32 @@
+// `each … (key = id)`, `match` e `computed`.
+app(id = derivados, size = [620, 560]) {
+  resources {
+    link(rel = import, href = "examples/derivados/linha.component.gv", as = Linha)
+    link(rel = stylesheet, href = "examples/derivados/app.gss")
+    script(src = "scripts/app.luau")
+  }
+
+  screen(name = principal, initial = true, title = "Estado derivado") {
+    computed {
+      total = len(@servicos)
+      vazio = @total == 0
+      titulo = @vazio ? "Nenhum serviço" : "@total serviços"
+    }
+
+    column(class = tela) {
+      text(@titulo, class = titulo)
+      row(class = barra) {
+        button("Adicionar no topo", on_click = adicionar())
+        button("Inverter", on_click = inverter(), disabled = @vazio)
+        button("Avançar situações", on_click = avancar(), disabled = @vazio)
+      }
+      scrollable(height = fill) {
+        column(class = lista) {
+          each @servicos as s (key = id) {
+            Linha(nome = @s.nome, situacao = @s.situacao)
+          }
+        }
+      }
+    }
+  }
+}

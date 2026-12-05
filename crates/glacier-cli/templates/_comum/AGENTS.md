@@ -502,6 +502,31 @@ each @servicos as s(fallback = NenhumServico) {
 }
 ```
 
+**`match`**, quando os ramos comparam o mesmo valor com literais:
+
+```gv
+match @s.estado {
+  "live" { text("no ar", class = selo--ok) }
+  "building", "deploying" { spinner }
+  else { text("parado", class = selo) }
+}
+```
+
+**`computed`**, para o valor que a view deriva (contagem, rótulo, condição repetida), no
+lugar de uma chave que o script recalcula e regrava:
+
+```gv
+computed {
+  total = len(@servicos)
+  vazio = @total == 0
+}
+if @vazio { text("Nada aqui") }
+```
+
+É só da view (o script não lê), uma entrada por linha, e vale no bloco onde está.
+`::value` num computed é erro. Em toda lista cujo item tem identidade, escreva
+`each @l as v (key = id)`: foco, texto digitado e `state` acompanham o item.
+
 **A expressão** (vale no `if`/`else if` de bloco, no `if =`/`else_if =` curto e
 em qualquer atributo que não seja ação nem ligação):
 

@@ -858,6 +858,28 @@ saem como irmãos diretos do pai. Veja
 [`examples/linguagem_expressoes`](examples/linguagem_expressoes),
 [`examples/condicional`](examples/condicional) e [`examples/lista`](examples/lista).
 
+### `match` e `computed`
+
+```gv
+computed {
+  total = len(@servicos)
+  vazio = @total == 0
+}
+
+each @servicos as s (key = id) {
+  match @s.situacao {
+    "live" { text("no ar") }
+    "building", "deploying" { spinner }
+    else { text("parado") }
+  }
+}
+```
+
+`computed` é o estado derivado de um bloco (só da view, recalculado quando o que lê
+muda) e `match` é a cadeia de `if` sobre um valor só. Com `key`, o `state`, o foco e o
+cache de cada item acompanham o item. Ver
+[`examples/derivados`](examples/derivados) e [`docs/LINGUAGEM.md`](docs/LINGUAGEM.md).
+
 ### Formas antigas
 
 Continuam funcionando, e o `glacier fmt --migrate` reescreve todas (inclusive os
@@ -2302,6 +2324,7 @@ Todos em [`examples/`](examples), rodáveis com `cargo run --example nome`.
 | `linguagem_expressoes` | a linguagem de expressão da 0.169: `&&`/`\|\|`/`!`, comparação numérica, `in`, `is empty`, ternário, `class:x = expr` e `if`/`else` curto e de bloco. |
 | `linguagem_props` | props com tipo (`string`, `bool`, `number`, `list`); troque um literal para ver o erro de tipo na janela. |
 | `linguagem_ocupado` | `app(busy_buttons = true)`: o botão desabilita sozinho durante um diálogo e um `fetch`; `busy = false` num nó. |
+| `derivados` | `each … (key = id)` com `state` por item, `match` e `computed`. |
 | `linguagem_frentes` | a linguagem da 0.170: `:`/`::` (uma via e vínculo), ação sempre chamada, `state` por instância num componente importado, slot com reserva, botão ocupado com `submit` e `busy_release = toast`, contexto tipado. |
 | `linguagem_gss` | GSS da 0.169: aninhamento com `&`, `:not()`/`:is()`, `font_weight`, `line_height`, `box_shadow`, `@theme` e `gss_strict`. |
 | `gpui_kit_luau` | a fase gpui-kit em Luau: `command` (paleta com Ctrl+K, filtro por palavras, `on_select`), `alert` dirigido pelo script com "×", `descriptionlist` da ficha do serviço e `kbd` nos atalhos. |

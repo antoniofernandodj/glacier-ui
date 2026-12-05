@@ -7023,10 +7023,7 @@ pub fn render_node<'a>(
             }
             rv.into()
         }
-        NodeType::Column
-            if node.virtualize.is_none()
-                && node.children.iter().any(|c| c.item_key().is_some()) =>
-        {
+        NodeType::Column if node.children.iter().any(|c| c.item_key().is_some()) => {
             // Frente 5: um `each` com `key` dentro. O `keyed_column` casa o estado
             // dos widgets pela chave, não pela posição — inserir ou remover um item
             // no meio não leva o foco/texto/rolagem de um item para o vizinho. Um
@@ -7049,16 +7046,31 @@ pub fn render_node<'a>(
                 col = col.spacing(sp);
             }
             col = col.padding(parse_padding(&node.padding));
-            let mut vistas = std::collections::HashSet::new();
-            for (i, child) in node
+            let visiveis: Vec<&UiNode> = node
                 .children
                 .iter()
                 .filter(|c| c.hidden != Some(true))
-                .enumerate()
+                .collect();
+            // Virtualizada, só a fatia da janela é montada, entre dois vãos que
+            // mantêm a altura do conteúdo (ver a coluna sem chave, abaixo).
+            let passo = node
+                .virtualize
+                .filter(|h| *h > 0.0)
+                .map(|h| h + node.spacing.unwrap_or(0.0));
+            let fatia = passo.and_then(|p| view.fatia(visiveis.len(), p).map(|f| (p, f)));
+            let (pular, quantos) = fatia.map_or((0, visiveis.len()), |(_, f)| f);
+            let s = node.spacing.unwrap_or(0.0);
+            let vao = |p: f32, n: usize| Space::new().height((n as f32 * p - s).max(0.0));
+            if let Some((p, _)) = fatia
+                && pular > 0
             {
+                col = col.push(u64::MAX, vao(p, pular));
+            }
+            let mut vistas = std::collections::HashSet::new();
+            for (i, child) in visiveis.iter().enumerate().skip(pular).take(quantos) {
                 let mut k = chave_de(child, 0);
-                // Chave repetida (dois itens com o mesmo `key`, ou o mesmo nó
-                // estático duas vezes): desempata pela posição.
+                // Chave repetida (o mesmo nó estático duas vezes): desempata
+                // pela posição.
                 if !vistas.insert(k) {
                     k = chave_de(child, i + 1);
                     vistas.insert(k);
@@ -7067,6 +7079,12 @@ pub fn render_node<'a>(
                     k,
                     render_node(child, context, editors, combos, assets, view),
                 );
+            }
+            if let Some((p, _)) = fatia {
+                let sobra = visiveis.len() - pular - quantos;
+                if sobra > 0 {
+                    col = col.push(u64::MAX - 1, vao(p, sobra));
+                }
             }
             if node.width.is_some() {
                 col = col.width(parse_length(&node.width));
@@ -7352,6 +7370,7 @@ pub fn render_node<'a>(
         | NodeType::DialogDef(_)
         | NodeType::Resources
         | NodeType::Props(_)
+        | NodeType::Computed { .. }
         | NodeType::Prop => {
             // O cabeçalho (`screen`/`resources`) é declaração: o daemon lê os
             // metadados, a avaliação strip a; aqui não há o que desenhar. O

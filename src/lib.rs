@@ -5988,11 +5988,10 @@ fn reorder_context_json(context: &mut ContextMap, list: &str, reorder_key: &str,
     let mut by_key: HashMap<String, serde_json::Value> = HashMap::default();
     let mut leftovers: Vec<serde_json::Value> = Vec::new();
     for item in arr {
-        match item
-            .get(reorder_key)
-            .and_then(|v| v.as_str())
-            .map(String::from)
-        {
+        match item.get(reorder_key).map(|v| match v {
+            serde_json::Value::String(s) => s.clone(),
+            outro => outro.to_string(),
+        }) {
             Some(k) => {
                 by_key.insert(k, item);
             }

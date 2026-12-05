@@ -1835,11 +1835,11 @@ dependencies = [
 
 [[package]]
 name = "glacier-cli"
-version = "0.30.7"
+version = "0.31.0"
 
 [[package]]
 name = "glacier-ui"
-version = "0.173.0"
+version = "0.174.0"
 dependencies = [
  "accesskit",
  "accesskit_unix",

@@ -8,6 +8,26 @@ incompatíveis. Toda quebra vem listada em **Quebras** com o que fazer para migr
 
 ---
 
+## glacier-ui 0.174.0 — 2026-12-05
+
+(glacier-cli 0.31.0, extensão glacier-view 0.37.0.) Plano em
+`docs/arquivados/PLANO_CHAVE_MATCH_COMPUTED.md`; exemplo `derivados`.
+
+### Novo
+
+- **`match @x { "a" { … } "b", "c" { … } else { … } }`**.
+- **`computed { nome = expressão }`**: estado derivado, só da view.
+
+### Corrigido
+
+- **`state` dividido entre itens.** Num `each` com `key` dentro de outro, os itens de
+  mesma chave em grupos diferentes tinham o mesmo estado; num `each` sem `key` dentro de
+  um componente que estava num item com `key`, todos os itens dividiam um só.
+- **`key` numérica** sumia da ordem do arrasto (`on_reorder`).
+- O cache da avaliação passa a acompanhar a `key` (inserir no topo não reavalia a lista),
+  e a coluna **virtualizada** também casa os widgets pela chave.
+- Chave repetida numa lista é avisada no terminal.
+
 ## glacier-cli 0.30.7 / extensão glacier-view 0.36.0 — 2026-12-05
 
 (O motor não muda: segue o 0.173.0.)

@@ -264,6 +264,7 @@ const NATIVE_TAGS = {
   Resources: ["resources"],
   Props: ["props"],
   Prop: ["prop"],
+  Computed: ["computed"],
 };
 
 // Lowercased spelling -> canonical name.
@@ -1662,6 +1663,16 @@ function localImports(documentUri, text) {
 // Props declaradas (props no cabeçalho de um component)
 // ---------------------------------------------------------------------------
 
+/** Onde um `computed` do documento declara `name` (deslocamento), ou -1. */
+function computedDecl(text, name) {
+  const raiz = name.split(".")[0].replace(/[^A-Za-z0-9_-]/g, "");
+  for (const bloco of text.matchAll(/<computed\b[^>]*>([\s\S]*?)<\/computed\s*>/gi)) {
+    const m = new RegExp(`\\bname\\s*=\\s*"(${raiz})"`).exec(bloco[0]);
+    if (m) return bloco.index + m.index + m[0].indexOf(m[1]);
+  }
+  return -1;
+}
+
 const PROPS_BLOCK_RE = /<props\s*>([\s\S]*?)<\/props\s*>/i;
 
 /**
@@ -3051,6 +3062,10 @@ async function resolveDefinition(document, position) {
       if (loop) {
         return [new vscode.Location(document.uri, document.positionAt(loop.start))];
       }
+    }
+    const derivado = computedDecl(text, hit.name);
+    if (derivado >= 0) {
+      return [new vscode.Location(document.uri, document.positionAt(derivado))];
     }
     const lua = resolveContextKeyInLua(scriptSources(document.uri, text), hit.name);
     if (lua) return [lua];

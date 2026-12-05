@@ -935,6 +935,12 @@ Condição por [expressão](#expressões). Forma curta: `if = expr` em qualquer 
 - `matches = @busca` — **busca de texto**: ao lado de um `if =`, casa quando cada palavra do valor aparece, sem diferenciar maiúsculas, no valor da condição. Agulha vazia casa sempre. `text("{s.nome}", if = @s.nome, matches = @busca)` filtra uma lista sem uma linha de script; é o que o `command` usa por dentro.
 - Os comparadores antigos (`equals`, `not_equals`, `one_of`/`equals_any`, `contains`/`has`, `empty`/`not_empty`) ainda são aceitos, com aviso de depreciação (a tag `elseif` também é aceita, sem aviso); ver [Formas depreciadas](#formas-depreciadas).
 
+### `computed`
+Estado derivado do bloco: `computed { total = len(@itens) }`. Uma entrada por linha (ou separadas por vírgula), cada uma uma expressão que pode ler as anteriores; vale para os irmãos e descendentes (no nível do `component`/`screen`, também para a raiz) e é recalculada quando o que lê muda. Só a view enxerga. Ligar um widget pelo nome (`::value = @total`) é erro de parse.
+
+### `match`
+`match @x { "a" { … } "b", "c" { … } else { … } }`: a cadeia `if`/`else if`/`else` sobre o mesmo valor. Padrões literais; `else` opcional, por último.
+
 ### `template`
 Agrupa nós sem desenhar caixa: o uso que resta é `template(slot = nome) { … }`, para mandar vários nós a um slot nomeado. Como condição ou laço (`template(if = …)`, `template(:for_each = …)`) está depreciado — use o `if`/`each` de bloco.
 

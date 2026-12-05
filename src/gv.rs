@@ -238,6 +238,7 @@ pub enum TipoDeNome {
     Prop,
     Estado,
     Each,
+    Computed,
 }
 
 /// Os nomes declarados por um `.gv` — props, `state` e variáveis de `each` — com
@@ -292,6 +293,24 @@ fn nomes_em(nodes: &[Node], escopo: &mut Vec<(String, String)>, out: &mut Vec<No
                         format!("{o_que} `{nome}` do componente `{comp}`"),
                     ));
                 }
+            }
+        }
+        for bloco in n.children.iter().filter(|c| c.tag == "computed") {
+            for d in &bloco.children {
+                let Some(nome) = attr_de(d, "name") else {
+                    continue;
+                };
+                out.push(NomeDeclarado {
+                    nome: nome.to_string(),
+                    linha: d.line,
+                    tipo: TipoDeNome::Computed,
+                    sombra_ok: false,
+                    esconde: None,
+                });
+                escopo.push((
+                    nome.to_string(),
+                    format!("o computed `{nome}` da linha {}", d.line),
+                ));
             }
         }
         let laco = n.tag == "foreach" || attr_de(n, ":for_each").is_some();
@@ -581,6 +600,7 @@ impl Parser {
                     fundir_estado(&mut out);
                     vincular_estado(&mut out);
                     chave_do_each_curto(&mut out);
+                    conferir_computed(&out, &mut Vec::new())?;
                     check_else_positions(&out)?;
                     return Ok(out);
                 }
@@ -1114,6 +1134,22 @@ impl Parser {
             );
         }
 
+        // `computed { … }` e `match @x { … }` só são palavras da linguagem nesta
+        // forma; com outra coisa depois, são o nome de uma tag como qualquer outra.
+        if name == "computed" || name == "match" {
+            let m = self.mark();
+            self.skip_ws()?;
+            let abre = if name == "computed" { '{' } else { '@' };
+            if self.peek() == Some(abre) {
+                return if name == "computed" {
+                    self.computed_block(line).map(|n| Item(vec![n]))
+                } else {
+                    self.match_chain(line).map(Item)
+                };
+            }
+            self.reset(m);
+        }
+
         match name.as_str() {
             "if" => self.if_chain(line).map(Item),
             "each" => self.each(line).map(|n| Item(vec![n])),
@@ -1602,6 +1638,11 @@ impl Parser {
                 return Ok(raw);
             }
             if self.starts_with("//") || self.starts_with("/*") {
+                // Onde a quebra de linha termina a expressão, um comentário de
+                // linha também termina: o `skip_ws` levaria a quebra junto.
+                if prof == 0 && fim.contains(&'\n') && self.starts_with("//") {
+                    return Ok(raw);
+                }
                 self.skip_ws()?;
                 raw.push(' ');
                 continue;
@@ -1817,6 +1858,169 @@ impl Parser {
             line,
             end_line: fim,
         })
+    }
+
+    /// `computed { nome = expr … }`: o estado derivado de um bloco. Cada entrada é
+    /// uma expressão, uma por linha ou separadas por vírgula; vira
+    /// `<computed><prop name value="{expr}"/></computed>`.
+    fn computed_block(&mut self, line: u32) -> Res<Node> {
+        self.bump(); // `{`
+        let mut decls: Vec<Node> = Vec::new();
+        loop {
+            self.skip_ws()?;
+            match self.peek() {
+                None => return self.err("este `{` do `computed` nunca é fechado"),
+                Some('}') => {
+                    self.bump();
+                    break;
+                }
+                Some(',') => {
+                    self.bump();
+                    continue;
+                }
+                _ => {}
+            }
+            let l = self.line;
+            let nome = self.ident();
+            self.skip_ws()?;
+            if nome.is_empty() || self.peek() != Some('=') {
+                return self.err_hint(
+                    "esperava `nome = expressão` dentro de `computed { … }`",
+                    "computed { total = len(@itens)  ·  vazio = @total == 0 }",
+                );
+            }
+            self.bump();
+            let (l0, c0) = (self.line, (self.pos - self.line_start + 1) as u32);
+            let raw = self.expression_source(&[',', '}', '\n'])?;
+            let src = raw.trim();
+            if src.is_empty() {
+                return self.err(format!("o computed `{nome}` está sem expressão"));
+            }
+            if let Err(e) = crate::expr::parse(src) {
+                return Err(Error {
+                    line: l0,
+                    col: c0 + e.pos as u32,
+                    msg: format!("expressão inválida no computed `{nome}`: {}", e.msg),
+                    hint: Some("para quebrar uma expressão em várias linhas, use parênteses"),
+                });
+            }
+            if decls.iter().any(|d| attr_de(d, "name") == Some(&nome)) {
+                return self.err(format!("o computed `{nome}` foi declarado duas vezes"));
+            }
+            let attr = |name: &str, value: String| Attr {
+                name: name.into(),
+                value,
+                line: l,
+            };
+            decls.push(Node {
+                tag: "prop".into(),
+                attrs: vec![attr("name", nome), attr("value", format!("{{{src}}}"))],
+                text: None,
+                children: Vec::new(),
+                line: l,
+                end_line: l,
+            });
+        }
+        Ok(Node {
+            tag: "computed".into(),
+            attrs: Vec::new(),
+            text: None,
+            children: decls,
+            line,
+            end_line: self.line,
+        })
+    }
+
+    /// `match @x { "a" { … } "b", "c" { … } else { … } }`: açúcar para a cadeia
+    /// `if`/`else if`/`else` sobre o mesmo sujeito. Os padrões são literais.
+    fn match_chain(&mut self, line: u32) -> Res<Vec<Node>> {
+        const FORMA: &str = "match @estado { \"erro\" { … } \"ok\", \"live\" { … } else { … } }";
+        let raw = self.expression_source(&['{'])?;
+        let sujeito = raw.trim().to_string();
+        if let Err(e) = crate::expr::parse(&sujeito) {
+            return self.err_hint(format!("sujeito do `match` inválido: {}", e.msg), FORMA);
+        }
+        self.bump(); // `{`
+        let mut ramos: Vec<Node> = Vec::new();
+        let mut vistos: Vec<crate::expr::Valor> = Vec::new();
+        loop {
+            self.skip_ws()?;
+            match self.peek() {
+                None => return self.err("este `{` do `match` nunca é fechado"),
+                Some('}') => {
+                    self.bump();
+                    break;
+                }
+                _ => {}
+            }
+            let l = self.line;
+            let m = self.mark();
+            let senao = self.ident() == "else";
+            let attrs = if senao {
+                self.skip_ws()?;
+                if ramos.is_empty() {
+                    return self.err_hint("`else` num `match` sem nenhum padrão antes", FORMA);
+                }
+                if self.peek() != Some('{') {
+                    return self.err_hint("esperava `{` depois do `else`", FORMA);
+                }
+                vec![Attr {
+                    name: "else".into(),
+                    value: String::new(),
+                    line: l,
+                }]
+            } else {
+                self.reset(m);
+                let raw = self.expression_source(&['{', '}'])?;
+                if self.peek() != Some('{') {
+                    return self.err_hint("esperava `padrão { … }` no `match`", FORMA);
+                }
+                let mut padroes: Vec<String> = Vec::new();
+                for p in split_args(raw.trim()) {
+                    let p = p.trim();
+                    let Ok(crate::expr::Expr::Lit(v)) = crate::expr::parse(p) else {
+                        return self.err_hint(
+                            format!("`{p}` não é um padrão do `match`: use um texto entre aspas, um número, `true` ou `false`"),
+                            FORMA,
+                        );
+                    };
+                    if vistos.contains(&v) {
+                        return self.err(format!("o padrão `{p}` aparece duas vezes no `match`"));
+                    }
+                    vistos.push(v);
+                    padroes.push(p.to_string());
+                }
+                let cond = match padroes.as_slice() {
+                    [] => return self.err_hint("ramo do `match` sem padrão", FORMA),
+                    [um] => format!("{{({sujeito}) == {um}}}"),
+                    varios => format!("{{({sujeito}) in [{}]}}", varios.join(", ")),
+                };
+                vec![Attr {
+                    name: if ramos.is_empty() { "if" } else { "else_if" }.into(),
+                    value: cond,
+                    line: l,
+                }]
+            };
+            let (children, end_line) = self.block()?;
+            ramos.push(Node {
+                tag: "template".into(),
+                attrs,
+                text: None,
+                children,
+                line: l,
+                end_line,
+            });
+            if senao {
+                self.skip_ws()?;
+                if self.peek() != Some('}') {
+                    return self.err_hint("o `else` tem de ser o último ramo do `match`", FORMA);
+                }
+            }
+        }
+        if ramos.is_empty() {
+            return self.err_hint(format!("`match` da linha {line} sem nenhum ramo"), FORMA);
+        }
+        Ok(ramos)
     }
 
     /// A lista de itens de um atributo de palavras (`class`, `size`, `padding`):
@@ -2169,6 +2373,43 @@ fn fundir_estado(nodes: &mut Vec<Node>) {
 /// `__inst` na camada do componente (o caminho da instância na árvore), e o
 /// vínculo de um widget passa pelo interpolador — então `{__inst}` vira o id.
 pub(crate) const PREFIXO_ESTADO: &str = "__estado.";
+
+/// Um widget que lê uma chave **pelo nome** (`::value = @x`, `:items`…) a procura
+/// no contexto global, e um `computed` não está lá: ficaria vazio em silêncio.
+fn conferir_computed(nodes: &[Node], escopo: &mut Vec<String>) -> Res<()> {
+    let base = escopo.len();
+    for bloco in nodes.iter().filter(|n| n.tag == "computed") {
+        escopo.extend(
+            bloco
+                .children
+                .iter()
+                .filter_map(|d| attr_de(d, "name").map(str::to_string)),
+        );
+    }
+    for n in nodes {
+        for a in &n.attrs {
+            if a.name.starts_with(':') && a.name != ":for_each" && !a.name.starts_with(":class") {
+                let raiz = a.value.split('.').next().unwrap_or_default();
+                if escopo.iter().any(|c| c == raiz) {
+                    return Err(Error {
+                        line: a.line,
+                        col: 1,
+                        msg: format!(
+                            "`{raiz}` é um computed: `{}` lê (ou grava) a chave pelo nome, no contexto",
+                            a.name.trim_start_matches(':')
+                        ),
+                        hint: Some(
+                            "ligue o widget a uma chave do contexto; o computed é só para ler",
+                        ),
+                    });
+                }
+            }
+        }
+        conferir_computed(&n.children, escopo)?;
+    }
+    escopo.truncate(base);
+    Ok(())
+}
 
 /// Frente 2: dentro de um `component` com `state`, o vínculo de um widget a uma
 /// chave do estado (`toggle(::checked = @aberto)`, que vira `:checked="aberto"`)

@@ -59,8 +59,45 @@ funções := t num date len lower upper trim json
 `if =` na raiz de um componente vale (a raiz é embrulhada num `Fragment`).
 
 `key = campo` num `each` (nas duas formas) dá a cada item uma identidade estável:
-a coluna em volta casa os widgets pela chave, então inserir ou remover um item no
-meio não leva o foco, o texto digitado ou a rolagem de um item para o vizinho.
+a coluna em volta casa os widgets pela chave (também a virtualizada), o `state` dos
+componentes é o do item e o cache da avaliação o acompanha. Inserir, remover ou
+reordenar não leva nada de um item para o vizinho. A chave pode ser texto ou número;
+repetida na mesma lista, é avisada no terminal e distinguida pela ordem. Numa `row`
+o `state` segue o item, mas o foco continua na posição (o iced não tem linha com chave).
+
+### `match`
+
+```gv
+match @service.status {
+  "live" { badge("no ar") }
+  "building", "deploying" { spinner }
+  else { text("parado") }
+}
+```
+
+Os padrões são literais (texto entre aspas, número, `true`/`false`); o `else` é
+opcional e vem por último. É a cadeia `if`/`else if`/`else` escrita uma vez só.
+
+### `computed`: estado derivado
+
+```gv
+component {
+  computed {
+    total = len(@services)
+    vazio = @total == 0
+    titulo = @vazio ? "Nenhum serviço" : "@total serviços"
+  }
+  column {
+    text(@titulo)
+  }
+}
+```
+
+Uma entrada por linha (ou separadas por vírgula; para quebrar uma expressão, use
+parênteses), e uma pode ler as anteriores. Vale no bloco onde está escrito, para os
+irmãos e descendentes; no nível do `component`/`screen`, também para os atributos da
+raiz. É recalculado quando o que ele lê muda, e é **só da view**: o script não lê
+`ctx.total`. Ligar um widget pelo nome (`::value = @total`) é erro de parse.
 
 ### Classe e atributo condicionais
 

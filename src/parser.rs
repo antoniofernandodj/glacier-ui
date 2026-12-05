@@ -2200,6 +2200,13 @@ pub enum NodeType {
     /// descartada na avaliação; quem a consome é o inline de componente, em
     /// `eval.rs`. Ver [`PropDecl`].
     Props(Vec<PropDecl>),
+    /// `computed { nome = expr }`: o estado derivado de um bloco, como pares
+    /// `(nome, "{expr}")`. `raiz` marca o do cabeçalho (`component`/`screen`),
+    /// que também vale para os atributos da raiz. Não desenha nada.
+    Computed {
+        decls: Vec<(String, String)>,
+        raiz: bool,
+    },
     /// Um `prop(name = "…", default = "…")` de dentro do `props`. Vira
     /// [`PropDecl`] no próprio parse, então esta variante só existe para o
     /// achatamento — como [`NodeType::Resources`].
@@ -3793,6 +3800,7 @@ impl NodeType {
             | NodeType::Define { .. }
             | NodeType::Resources
             | NodeType::Props(_)
+            | NodeType::Computed { .. }
             | NodeType::Prop
             | NodeType::Slot { .. }
             | NodeType::App(_)
@@ -6513,6 +6521,19 @@ impl UiNode {
                 None => NodeType::ComponentRoot,
             },
             "resources" => NodeType::Resources,
+            "computed" => NodeType::Computed {
+                decls: node
+                    .children()
+                    .filter(Node::is_element)
+                    .filter_map(|p| {
+                        Some((
+                            p.attribute("name")?.to_string(),
+                            p.attribute("value")?.to_string(),
+                        ))
+                    })
+                    .collect(),
+                raiz: false,
+            },
             "props" => {
                 // As props são lidas do XML aqui mesmo (como os atributos do
                 // `screen`), e não dos `children` montados abaixo: um `prop`
@@ -6981,6 +7002,13 @@ impl UiNode {
                     | NodeType::Link { .. }
                     | NodeType::Style { .. }
                     | NodeType::Props(_) => decls.push(child),
+                    NodeType::Computed { decls: d, .. } => decls.push(empty_node(
+                        NodeType::Computed {
+                            decls: d,
+                            raiz: true,
+                        },
+                        Vec::new(),
+                    )),
                     _ => {
                         header_is_empty = false;
                         roots.push(child);
@@ -7508,6 +7536,13 @@ pub(crate) fn corpo_de_componente(filhos: Vec<UiNode>) -> UiNode {
             | NodeType::Link { .. }
             | NodeType::Style { .. }
             | NodeType::Props(_) => decls.push(filho),
+            NodeType::Computed { decls: d, .. } => decls.push(empty_node(
+                NodeType::Computed {
+                    decls: d,
+                    raiz: true,
+                },
+                Vec::new(),
+            )),
             _ => roots.push(filho),
         }
     }

@@ -1185,6 +1185,9 @@ fn verificar_sombra(gvs: &[PathBuf], pan: &Panorama) -> Vec<Achado> {
             let k = &d.nome;
             let msg = match d.tipo {
                 TipoDeNome::Prop | TipoDeNome::Estado if d.sombra_ok => continue,
+                TipoDeNome::Computed if pan.globais.contains(k) => format!(
+                    "o computed `{k}` esconde a chave global `{k}`, que o app também escreve — renomeie, ou leia a global como `@app.{k}`"
+                ),
                 TipoDeNome::Prop | TipoDeNome::Estado if pan.globais.contains(k) => {
                     let o_que = if d.tipo == TipoDeNome::Estado {
                         "o estado"

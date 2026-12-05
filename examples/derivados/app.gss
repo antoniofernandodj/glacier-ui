@@ -1,0 +1,12 @@
+.tela { padding: 16; spacing: 12; width: fill; height: fill; }
+.titulo { size: 20; bold: true; }
+.barra { spacing: 8; }
+.lista { spacing: 6; width: fill; }
+.linha { spacing: 4; padding: 8; width: fill; }
+.linha__topo { spacing: 10; width: fill; }
+.linha__nome { width: fill; }
+.selo { size: 12; color: #8B949E; }
+.selo--ok { size: 12; color: #3FB950; }
+.selo--meio { size: 12; color: #D29922; }
+.selo--erro { size: 12; color: #F85149; }
+.nota { size: 12; color: #8B949E; }

@@ -190,7 +190,7 @@
       "patterns": [
         {
           "comment": "if / else if / else, each … as, e os operadores da linguagem de expressão (src/expr.rs)",
-          "match": "(?<![\\w.])(if|else|each|as)(?![\\w-])",
+          "match": "(?<![\\w.])(?:(if|else|each|as)(?![\\w-])|match(?=\\s+@)|computed(?=\\s*\\{))",
           "name": "keyword.control.conditional.glacier-view"
         },
         {

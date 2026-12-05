@@ -347,7 +347,101 @@ class Parser {
     if (w.text === "if") return this.ifChain(parent, w.off);
     if (w.text === "each") return this.each(parent, w.off);
     if (w.text === "else") throw new Error("else");
+    if (w.text === "match" || w.text === "computed") {
+      const save = this.i;
+      this.skipWs();
+      if (w.text === "match" && this.peek() === "@") return this.matchChain(parent, w.off);
+      if (w.text === "computed" && this.peek() === "{") return this.computed(parent, w.off);
+      this.i = save;
+    }
     this.element(parent, w);
+  }
+
+  // `match @x { "a" { … } else { … } }`: a mesma cadeia de `template` do `if` —
+  // o primeiro ramo carrega o sujeito, os seguintes o padrão.
+  matchChain(parent, at) {
+    const trecho = (fim) => {
+      const start = this.i;
+      const end = this.exprEnd(fim);
+      let e = end;
+      while (e > start && isWs(this.s[e - 1])) e--;
+      this.i = end;
+      return { kind: "src", raw: this.s.slice(start, e), off: start, triple: true };
+    };
+    const subject = trecho((d, depth) => depth === 0 && d === "{");
+    if (this.peek() !== "{") return;
+    this.i++;
+    let first = true;
+    for (;;) {
+      this.skipWs();
+      const c = this.peek();
+      if (c === undefined) return;
+      if (c === "}") {
+        this.i++;
+        return;
+      }
+      const l = this.i;
+      let attr;
+      if (this.wordIs("else")) {
+        this.i += 4;
+        attr = { name: "else", nameOff: l, v: { kind: "lit", text: "", off: l } };
+      } else {
+        const pattern = trecho((d, depth) => depth === 0 && (d === "{" || d === "}"));
+        attr = { name: first ? "if" : "else_if", nameOff: l, v: first ? subject : pattern };
+      }
+      first = false;
+      const node = { tag: "template", tagOff: l, attrs: [attr], text: null, children: [], closeOff: l };
+      parent.children.push(node);
+      this.skipWs();
+      if (this.peek() === "{") this.block(node);
+      if (this.i === l) this.i++;
+    }
+  }
+
+  // `computed { nome = expr }`: cada entrada vira um `prop` dentro de `computed`.
+  computed(parent, at) {
+    const node = { tag: "computed", tagOff: at, attrs: [], text: null, children: [], closeOff: at };
+    parent.children.push(node);
+    this.i++;
+    for (;;) {
+      this.skipWs();
+      const c = this.peek();
+      if (c === undefined) return;
+      if (c === "}") {
+        node.closeOff = this.i;
+        this.i++;
+        return;
+      }
+      if (c === ",") {
+        this.i++;
+        continue;
+      }
+      if (!isIdent(c)) {
+        this.i++;
+        continue;
+      }
+      const id = this.ident();
+      this.skipWs();
+      if (this.peek() !== "=") continue;
+      this.i++;
+      this.skipWs();
+      const start = this.i;
+      const end = this.exprEnd((d, depth) => depth === 0 && (d === "," || d === "}"));
+      let e = end;
+      while (e > start && isWs(this.s[e - 1])) e--;
+      this.i = end;
+      node.children.push({
+        tag: "prop",
+        tagOff: id.off,
+        attrs: [
+          { name: "name", nameOff: id.off, v: { kind: "lit", text: id.text, off: id.off, map: true } },
+          { name: "value", nameOff: id.off, v: { kind: "src", raw: this.s.slice(start, e), off: start, triple: true } },
+        ],
+        text: null,
+        children: [],
+        closeOff: e,
+      });
+    }
   }
 
   element(parent, w) {

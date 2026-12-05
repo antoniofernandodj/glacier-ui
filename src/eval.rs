@@ -273,6 +273,10 @@ pub fn normalize_bare_directives(xml: &str) -> String {
 #[derive(Clone, Copy)]
 pub struct EvalCtx<'a> {
     base: &'a ContextMap,
+    /// A identidade de instância: só o que diz "qual cópia é esta" — o item de
+    /// cada `each` (a `key`, ou a posição) e cada uso de componente. Separada do
+    /// caminho de cache, que também carrega classe, estado e cadeia de seletores.
+    ident: u64,
     /// A camada mais interna; cada uma aponta para a de fora (lista ligada na
     /// pilha, sem alocação).
     layer: Option<&'a Layer<'a>>,
@@ -759,6 +763,7 @@ impl<'a> EvalCtx<'a> {
             layer: None,
             reads: None,
             path: 0,
+            ident: 0,
             depth: 0,
         }
     }
@@ -770,6 +775,7 @@ impl<'a> EvalCtx<'a> {
             layer: None,
             reads: Some(reads),
             path: 0,
+            ident: 0,
             depth: 0,
         }
     }
@@ -917,6 +923,29 @@ impl<'a> EvalCtx<'a> {
         Some(std::borrow::Cow::Borrowed(v))
     }
 
+    /// O mesmo contexto com a **identidade** estendida por `passo`: o item de um
+    /// `each` ou o uso de um componente. Ver [`EvalCtx::ident`].
+    fn identificado(mut self, passo: u64) -> Self {
+        self.ident = mix(self.ident, passo);
+        self
+    }
+
+    /// O mesmo contexto com `layer` empilhada, sem mexer no caminho nem na
+    /// identidade: é o escopo de um `computed`, que não cria instância nenhuma.
+    fn sobre<'c>(&self, layer: &'c Layer<'c>) -> EvalCtx<'c>
+    where
+        'a: 'c,
+    {
+        EvalCtx {
+            base: self.base,
+            layer: Some(layer),
+            reads: self.reads,
+            path: self.path,
+            ident: self.ident,
+            depth: self.depth + 1,
+        }
+    }
+
     /// O mesmo contexto com `layer` empilhada por cima (a camada precisa viver
     /// no frame do chamador — é isso que torna a operação O(1), sem cópia), o
     /// caminho estendido por `step` (a identidade desta instância; ver
@@ -936,6 +965,7 @@ impl<'a> EvalCtx<'a> {
             layer: Some(layer),
             reads: self.reads,
             path: mix(self.path, step),
+            ident: self.ident,
             depth: self.depth + 1,
         }
     }
@@ -1048,6 +1078,82 @@ fn json_scalar(v: &serde_json::Value) -> String {
     }
 }
 
+/// Os `computed` declarados entre `nos`: os do cabeçalho (`raiz`) ou os de bloco.
+fn computados(nos: &[UiNode], raiz: bool) -> Vec<&(String, String)> {
+    nos.iter()
+        .filter_map(|n| match &n.kind {
+            NodeType::Computed { decls, raiz: r } if *r == raiz => Some(decls),
+            _ => None,
+        })
+        .flatten()
+        .collect()
+}
+
+/// A camada com os valores, já tipados, de um bloco `computed`, avaliados em ordem:
+/// uma entrada enxerga as anteriores. As leituras das expressões são dependências
+/// do quadro em volta; as do nome computado ficam locais.
+fn camada_computada<'b>(decls: &[&(String, String)], context: &EvalCtx<'b>) -> Layer<'b> {
+    let mut camada = Layer::new(context.layer());
+    for (nome, expr) in decls.iter().copied() {
+        let (valor, tag) = resolve_tipado(expr, &context.sobre(&camada));
+        camada.set(nome.clone(), valor, tag);
+    }
+    camada
+}
+
+/// Os dois passos de um item de `each`: o da **identidade** e o do **cache**.
+///
+/// Com `key`, o item é a chave: reordenar, filtrar ou inserir no topo leva junto o
+/// `state` e a entrada de cache. Sem ela, é a posição. Uma chave repetida na mesma
+/// lista é distinguida pela ocorrência (`vistas`) e avisada uma vez. Com
+/// `:nth-child` no `.gss`, posição e tamanho entram no cache, porque o estilo
+/// depende deles.
+fn passos_do_item(
+    no: u64,
+    indice: usize,
+    total: usize,
+    chave: Option<&str>,
+    estrutural: bool,
+    vistas: &mut HashMap<String, u32>,
+) -> (u64, u64, Option<String>) {
+    let (ident, unica) = match chave {
+        Some(c) => {
+            let n = vistas.entry(c.to_string()).or_insert(0);
+            *n += 1;
+            let unica = if *n == 1 {
+                c.to_string()
+            } else {
+                if *n == 2 {
+                    avisa_chave_repetida(c);
+                }
+                format!("{c}~{n}")
+            };
+            (mix(mix(no, 0x4B), hash_str(&unica)), Some(unica))
+        }
+        None => (mix(no, indice as u64), None),
+    };
+    let cache = if estrutural {
+        mix(mix(ident, indice as u64), total as u64)
+    } else {
+        ident
+    };
+    (ident, cache, unica)
+}
+
+/// Avisa, uma vez por chave, que um `each` tem dois itens com a mesma `key`.
+fn avisa_chave_repetida(chave: &str) {
+    static AVISADAS: std::sync::Mutex<Vec<String>> = std::sync::Mutex::new(Vec::new());
+    if let Ok(mut ja) = AVISADAS.lock()
+        && ja.len() < 32
+        && !ja.iter().any(|c| c == chave)
+    {
+        ja.push(chave.to_string());
+        eprintln!(
+            "glacier-ui: `each` com `key` repetida (\"{chave}\"): os itens são distinguidos pela ordem em que aparecem"
+        );
+    }
+}
+
 /// Monta a camada de variáveis de **um item** de `for-each`: `{var.campo}` para
 /// cada campo de um objeto, ou `{var}` para um escalar. Devolve também a
 /// identidade do item (o valor de `reorder_key`), de que o drag-and-drop precisa.
@@ -1084,12 +1190,6 @@ fn item_layer<'b>(
 
     // Drag highlight: expõe se ESTE item é o que está sendo arrastado, para o
     // template poder estilizar a linha agarrada (ver `crate::DRAG_KEY_CONTEXT`).
-    // A identidade do item (`key = id`) para quem estiver dentro dele: um
-    // componente com `state` a usa no lugar da posição (Frente 2) — reordenar a
-    // lista leva o estado junto do item.
-    if let Some(key) = &this_key {
-        layer.set("__item_key".to_string(), key.clone(), None);
-    }
     if let Some(key) = &this_key {
         let dragging = context.get(crate::DRAG_KEY_CONTEXT).as_deref() == Some(key.as_str());
         layer.set(
@@ -1170,7 +1270,8 @@ fn expand_table(
 
     for (i, linha) in linhas.iter().enumerate() {
         let (layer, _) = item_layer(linha, row_var, None, context);
-        let linha_ctx = context.with(&layer, mix(node.node_id, i as u64));
+        let passo = mix(node.node_id, i as u64);
+        let linha_ctx = context.with(&layer, passo).identificado(passo);
         for coluna in &colunas {
             let mut celula = Vec::new();
             expand_children(
@@ -1977,6 +2078,16 @@ fn expand_children(
     slot: Option<&SlotContent>,
     cache: &mut EvalCache,
 ) -> Result<()> {
+    let decls = computados(children, false);
+    let camada;
+    let escopo;
+    let context = if decls.is_empty() {
+        context
+    } else {
+        camada = camada_computada(&decls, context);
+        escopo = context.sobre(&camada);
+        &escopo
+    };
     // Tracks the result of the immediately preceding `if`, so an `else`
     // can bind to it. Reset by any other (non-else) node.
     let mut last_if: Option<bool> = None;
@@ -1997,6 +2108,7 @@ fn expand_children(
                 | NodeType::DialogDef(_)
                 | NodeType::Resources
                 | NodeType::Props(_)
+                | NodeType::Computed { .. }
                 | NodeType::Prop
                 | NodeType::App(_)
                 | NodeType::Tray(_)
@@ -2033,7 +2145,7 @@ fn expand_children(
                 let full_order: Vec<String> = match &reorder_key {
                     Some(rk) => arr
                         .iter()
-                        .filter_map(|item| item.get(rk).and_then(|v| v.as_str()).map(String::from))
+                        .filter_map(|item| item.get(rk).map(json_scalar))
                         .collect(),
                     None => Vec::new(),
                 };
@@ -2045,22 +2157,21 @@ fn expand_children(
                 // um item com a ordem velha. São listas pequenas (env vars);
                 // reavaliá-las sempre não custa nada.
                 let cacheable = on_reorder.is_none();
+                let mut vistas = HashMap::new();
 
                 for (index, item) in arr.iter().enumerate() {
                     // Variáveis do item numa CAMADA sobre o contexto, sem
                     // clonar a base (ver `EvalCtx`).
                     let (layer, this_key) = item_layer(item, var, reorder_key.as_deref(), context);
-                    let item_ctx = context.with(
-                        &layer,
-                        styles.salt(mix(
-                            mix(child.node_id, index as u64),
-                            if styles.has_structural {
-                                arr.len() as u64
-                            } else {
-                                0
-                            },
-                        )),
+                    let (ident, passo, chave_unica) = passos_do_item(
+                        child.node_id,
+                        index,
+                        arr.len(),
+                        this_key.as_deref(),
+                        styles.has_structural,
+                        &mut vistas,
                     );
+                    let item_ctx = context.with(&layer, styles.salt(passo)).identificado(ident);
 
                     if cacheable && reuse(&item_ctx, cache, out) {
                         continue;
@@ -2107,7 +2218,7 @@ fn expand_children(
                         slot,
                         cache,
                     )?;
-                    marca_chave_de_item(&mut item_out, this_key.as_deref());
+                    marca_chave_de_item(&mut item_out, chave_unica.as_deref());
                     if cacheable {
                         store(&item_ctx, cache, &item_out);
                     }
@@ -2220,6 +2331,7 @@ fn expand_children(
             | NodeType::DialogDef(_)
             | NodeType::Resources
             | NodeType::Props(_)
+            | NodeType::Computed { .. }
             | NodeType::Prop
             | NodeType::App(_)
             | NodeType::Tray(_) => {}
@@ -2246,31 +2358,28 @@ fn expand_children(
                     let full_order: Vec<String> = match &reorder_key {
                         Some(rk) => arr
                             .iter()
-                            .filter_map(|item| {
-                                item.get(rk).and_then(|v| v.as_str()).map(String::from)
-                            })
+                            .filter_map(|item| item.get(rk).map(json_scalar))
                             .collect(),
                         None => Vec::new(),
                     };
                     // Ver o porquê no `for-each` de atributo, acima.
                     let cacheable = on_reorder.is_none();
+                    let mut vistas = HashMap::new();
 
                     for (index, item) in arr.iter().enumerate() {
                         // Variáveis do item numa CAMADA sobre o contexto, sem
                         // clonar a base (ver `EvalCtx`).
                         let (layer, this_key) =
                             item_layer(item, var, reorder_key.as_deref(), context);
-                        let item_ctx = context.with(
-                            &layer,
-                            styles.salt(mix(
-                                mix(child.node_id, index as u64),
-                                if styles.has_structural {
-                                    arr.len() as u64
-                                } else {
-                                    0
-                                },
-                            )),
+                        let (ident, passo, chave_unica) = passos_do_item(
+                            child.node_id,
+                            index,
+                            arr.len(),
+                            this_key.as_deref(),
+                            styles.has_structural,
+                            &mut vistas,
                         );
+                        let item_ctx = context.with(&layer, styles.salt(passo)).identificado(ident);
 
                         if cacheable && reuse(&item_ctx, cache, out) {
                             continue;
@@ -2316,7 +2425,7 @@ fn expand_children(
                             slot,
                             cache,
                         )?;
-                        marca_chave_de_item(&mut item_out, this_key.as_deref());
+                        marca_chave_de_item(&mut item_out, chave_unica.as_deref());
                         if cacheable {
                             store(&item_ctx, cache, &item_out);
                         }
@@ -2840,12 +2949,78 @@ fn avisa_campo_de_spread(componente: &str, campo: &str) {
     }
 }
 
+/// [`eval_no`] dentro do escopo do `computed` do cabeçalho, quando o nó é a raiz
+/// de um template que o declara: os atributos e os filhos dele já enxergam os nomes.
+#[allow(clippy::too_many_arguments)]
+fn eval_owned(
+    node: &UiNode,
+    context: &EvalCtx,
+    templates: &HashMap<String, UiNode>,
+    styles: &StyleContext,
+    scope: Option<&str>,
+    owner: Option<&str>,
+    // Underlay de **tag-de-componente** (`Card {}`), passado só para a raiz
+    // avaliada do template de um componente: entra como o tier de MENOR
+    // especificidade (abaixo de tag builtin/classe/id/inline). `None` no caso
+    // comum. Aninhamento: o componente interno recebe o do externo já mesclado.
+    underlay: Option<&StyleRule>,
+    underlay_states: Option<&StateStyles>,
+    // Overlay de **classe/id escritos no USO** de um componente, passado só para
+    // a raiz avaliada do template dele. Gêmeo do `underlay` acima, no outro
+    // extremo: entra ACIMA da classe do template e ABAIXO dos atributos inline
+    // dele. A regra em uma frase: a classe escrita no uso vence as classes do
+    // template, e perde para o que o template cravou inline. `None` no caso
+    // comum. Ver `PLANO_CLASS_EM_COMPONENTE.md`.
+    overlay: Option<&StyleRule>,
+    overlay_states: Option<&StateStyles>,
+    // Conteúdo escrito entre as tags do componente que está sendo expandido —
+    // **já avaliado**, no contexto e com o dono de QUEM USOU, repartido por
+    // destino. É o que um `slot` no template devolve. `None` fora de um
+    // componente. Ver [`SlotContent`] e [`crate::parser::NodeType::Slot`].
+    slot: Option<&SlotContent>,
+    cache: &mut EvalCache,
+) -> Result<UiNode> {
+    let decls = computados(&node.children, true);
+    if decls.is_empty() {
+        return eval_no(
+            node,
+            context,
+            templates,
+            styles,
+            scope,
+            owner,
+            underlay,
+            underlay_states,
+            overlay,
+            overlay_states,
+            slot,
+            cache,
+        );
+    }
+    let camada = camada_computada(&decls, context);
+    let context = &context.sobre(&camada);
+    eval_no(
+        node,
+        context,
+        templates,
+        styles,
+        scope,
+        owner,
+        underlay,
+        underlay_states,
+        overlay,
+        overlay_states,
+        slot,
+        cache,
+    )
+}
+
 /// Core of [`evaluate_node`]. `owner` is the name of the nearest enclosing
 /// `Component`/`Include` reference, used to namespace its actions. `scope`
 /// is the component whose `link`-scoped stylesheets are currently in effect
 /// (it follows the same component boundaries as `owner`).
 #[allow(clippy::too_many_arguments)]
-fn eval_owned(
+fn eval_no(
     node: &UiNode,
     context: &EvalCtx,
     templates: &HashMap<String, UiNode>,
@@ -3159,21 +3334,10 @@ fn eval_owned(
         // como antes.
         let mut layer = Layer::new(context.layer());
 
-        // Frente 2: a identidade desta INSTÂNCIA — o caminho dela na árvore (a
-        // posição de cada `each` e de cada componente de fora) mais o nó do uso.
-        // Estável entre reavaliações; muda se a lista for reordenada.
+        // Frente 2: a identidade desta INSTÂNCIA — o item de cada `each` e cada
+        // uso de componente de fora ([`EvalCtx::ident`]) mais o nó do uso.
         let tem_estado = declaradas.is_some_and(|d| d.iter().any(|x| x.estado));
-        let instancia = tem_estado.then(|| {
-            // Dentro de um `each` com `key`, a identidade é o item (e o
-            // componente de fora), não a posição: reordenar leva o estado junto.
-            match context.get("__item_key") {
-                Some(k) => {
-                    let fora = context.get("__inst").map(|i| hash_str(&i)).unwrap_or(0);
-                    format!("{:x}", mix(mix(fora, node.node_id), hash_str(&k)))
-                }
-                None => format!("{:x}", mix(context.path, node.node_id)),
-            }
-        });
+        let instancia = tem_estado.then(|| format!("{:x}", mix(context.ident, node.node_id)));
         let dono_da_instancia = instancia.as_ref().map(|i| format!("{name}@@{i}"));
         let mut assinatura_estado = 0u64;
 
@@ -3421,10 +3585,12 @@ fn eval_owned(
         // O valor do estado foi lido FORA do quadro da expansão (como a classe do
         // uso): entra na chave do cache, senão um `aberto` que mudasse serviria a
         // árvore velha.
-        let local_context = context.with(
-            &layer,
-            styles.salt(mix(mix(node.node_id, assinatura_estilo), assinatura_estado)),
-        );
+        let local_context = context
+            .with(
+                &layer,
+                styles.salt(mix(mix(node.node_id, assinatura_estilo), assinatura_estado)),
+            )
+            .identificado(node.node_id);
 
         // O uso de um componente é uma fronteira natural de cache: é uma
         // subárvore inteira com uma entrada de dados bem definida (as props). É
@@ -4756,6 +4922,7 @@ fn eval_owned(
         | NodeType::DialogDef(_)
         | NodeType::Resources
         | NodeType::Props(_)
+        | NodeType::Computed { .. }
         | NodeType::Prop
         | NodeType::App(_)
         | NodeType::Tray(_) => NodeType::Container,
