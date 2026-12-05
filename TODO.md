@@ -15,6 +15,12 @@ fechado precisa de estado local. A entrega só termina com a **migração do rus
 (Frente 9): o motor ganhar o recurso e o app continuar com a solução caseira é
 justamente o problema que motivou este plano.
 
+## Feito (0.173.0, 2026-12-05) — o `style` em bloco
+
+- [x] `style { … }` no lugar de `style """ … """` (motor, `fmt --migrate`, extensão,
+      presets, exemplos, docs). Plano: `docs/arquivados/PLANO_STYLE_EM_BLOCO.md`.
+- [x] `component()` de um `app(...)` acha o script da tela inicial que vem por `src`.
+
 ## Feito (0.172.0, 2026-12-05) — a verdade vem do tipo: texto `"0"` é verdadeiro
 
 Plano: [`docs/arquivados/PLANO_VERDADE_PELO_TIPO.md`](docs/arquivados/PLANO_VERDADE_PELO_TIPO.md).

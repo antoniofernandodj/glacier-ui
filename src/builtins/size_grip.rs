@@ -60,10 +60,10 @@ impl Component for SizeGrip {
         Template::Inline(
             r##"
                 container(class = "sizegrip {grip_class}", width = "{size|14}", height = "{size|14}", on_press = "window:resize:{corner|se}", cursor = "{corner|se}", tooltip = "{tooltip|}") {
-                  style """
+                  style {
                                         .sizegrip { padding: 2; }
                                         .sizegrip-marca { color: var(--sizegrip-cor, #6C7086); }
-                                    """
+                                    }
                   column(spacing = 2, align_x = end) {
                     rule(class = sizegrip-marca, width = 4)
                     rule(class = sizegrip-marca, width = 8)

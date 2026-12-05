@@ -104,9 +104,9 @@ impl Component for SplashScreen {
         Template::Inline(
             r##"
                 stack(width = "{width|fill}", height = "{height|fill}") {
-                  style """
+                  style {
                                         .splash-panel { background: #1e1e2e; }
-                                    """
+                                    }
                   slot
                   /* SEM `notEquals="false"`, e o motivo custou quatro
                                          rodadas de correção errada: com ele, a condição virava

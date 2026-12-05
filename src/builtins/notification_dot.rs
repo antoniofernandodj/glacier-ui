@@ -53,9 +53,9 @@ impl Component for NotificationDot {
         Template::Inline(
             r##"
                 stack {
-                  style """
+                  style {
                                         .notification-dot { background: #F38BA8; }
-                                    """
+                                    }
                   slot
                   /* Sem `notEquals="false"`: a condição precisa ser
                                          TRUTHY, não "diferente da string false" — desligar uma

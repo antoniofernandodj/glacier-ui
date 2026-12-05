@@ -24,7 +24,7 @@ auto-closing are gone with the XML spelling they served.
   - Action attributes (`on_click`, `on_change`, `on_toggle`, …) are highlighted
     distinctly, and their handler names are scoped as functions.
   - **Embedded Lua** inside `script """…"""`.
-  - **Embedded GSS** inside `style """…"""` (needs the *Glacier GSS* extension
+  - **Embedded GSS** inside `style {…}` (needs the *Glacier GSS* extension
     for full GSS colors).
 - **Links** — every file a template names is underlined and Ctrl/Cmd+clickable,
   and answers **Go to Definition** (F12) too:

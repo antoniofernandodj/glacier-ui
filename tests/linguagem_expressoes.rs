@@ -243,11 +243,11 @@ fn classe_condicional_liga_e_desliga_a_regra() {
         "classe",
         r#"component {
   resources {
-    style """
+    style {
     .item { size: 12; }
     .item--ativo { size: 20; }
     .grande { size: 30; }
-    """
+    }
   }
   column {
     text("A", class = item, :class.item--ativo = @view == "a")
@@ -293,10 +293,10 @@ fn seletores_not_e_is() {
         "not_is",
         r#"component {
   resources {
-    style """
+    style {
     .item:not(.item--off) { size: 20; }
     text:is(.a, .b) { size: 30; }
-    """
+    }
   }
   column {
     text("ligado", class = item)

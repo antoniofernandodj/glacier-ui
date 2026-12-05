@@ -42,10 +42,10 @@ impl Component for Badge {
         Template::Inline(
             r##"
                 container(class = badge-pill, background = @badge_bg, padding = "4 10", border_radius = 12) {
-                  style """
+                  style {
                                         .badge-pill { background: #89B4FA; }
                                         .badge-text { color: #11111B; }
-                                    """
+                                    }
                   text(class = "badge-text {text_class}", content = "{badge_text|Badge}", color = @badge_fg, size = "{badge_size|13}", bold = true)
                 }
             "##

@@ -81,7 +81,7 @@ impl Component for Frame {
         Template::Inline(
             r##"
                 container(width = "{width|fill}") {
-                  style """
+                  style {
                                         .frame-box {
                                             border_width: 1;
                                             border_color: #80808059;
@@ -91,7 +91,7 @@ impl Component for Frame {
                                             background: #8080801f;
                                             border_radius: 6;
                                         }
-                                    """
+                                    }
                   template(if = "{shape|box}", equals = filled) {
                     container(class = "frame-filled {box_class}", background = @background, padding = "{padding|12}", width = "{width|fill}") {
                       column(class = @content_class, spacing = "{spacing|8}", width = "{width|fill}") {

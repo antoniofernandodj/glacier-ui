@@ -37,9 +37,9 @@ impl Component for Skeleton {
         Template::Inline(
             r##"
                 container(class = skeleton-placeholder, background = @background, width = "{width|fill}", height = "{height|16}", border_radius = "{radius|4}") {
-                  style """
+                  style {
                                         .skeleton-placeholder { background: #8080802f; }
-                                    """
+                                    }
                 }
             "##
                 .to_string(),

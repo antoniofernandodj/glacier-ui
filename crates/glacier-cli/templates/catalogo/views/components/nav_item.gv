@@ -7,7 +7,7 @@ component {
   }
 
   resources {
-    style(scoped = true) """
+    style(scoped = true) {
       .nav_on {
         background: var(--raised);
         color: var(--text);
@@ -24,7 +24,7 @@ component {
       .nav_off:hover {
         color: var(--text);
       }
-    """
+    }
   }
 
   column {

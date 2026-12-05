@@ -112,7 +112,7 @@ impl Component for ListView {
         Template::Inline(
             r##"
                 scrollable(width = "{width|fill}", height = "{height|240}") {
-                  style """
+                  style {
                                         .listview-item {
                                             background: #00000000;
                                             color: #cdd6f4;
@@ -125,7 +125,7 @@ impl Component for ListView {
                                             color: #cdd6f4;
                                         }
                                         .listview-sub { color: #80868d; }
-                                    """
+                                    }
                   column(class = @list_class, spacing = "{spacing|2}", width = fill, virtualize = "{virtualize|0}") {
                     template(:for_each = "{items}", var = it) {
                       template(if = "{mode|single}", equals = multi) {

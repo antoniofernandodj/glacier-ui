@@ -89,12 +89,12 @@ impl Component for Field {
         Template::Inline(
             r##"
                 column(spacing = "{spacing|6}", width = "{width|fill}") {
-                  style """
+                  style {
                                         .field-label { size: 13; }
                                         .field-required { color: #F38BA8; }
                                         .field-description { size: 12; color: #80868d; }
                                         .field-error { size: 12; color: #F38BA8; }
-                                    """
+                                    }
                   template(if = "{label_position|top}", equals = left) {
                     row(spacing = 12, width = fill, align_y = center) {
                       row(spacing = 2, width = "{label_width|140}") {

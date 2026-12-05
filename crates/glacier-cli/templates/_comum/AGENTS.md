@@ -165,11 +165,14 @@ screen(title = Contador, size = [320, 240]) {
    recuo que passar do comum fica; `"` entra sem escape; vale em valor de
    atributo, não no corpo cru de `script`/`style`. O `"…"` não interpreta `\n`
    (só `\"` e `\\` são escapes).
-7. **`script` e `style` levam o corpo cru em `"""`**, depois do cabeçalho — a única
-   string solta que existe: sem `@`, sem escape, sem colapso, porque é Luau e
-   GSS. `script """ … """` (e `script(src = "x.luau")` quando o código mora em
-   outro arquivo); com atributos, `script(lang = python) """ … """`. O corpo não
-   pode conter `"""`.
+7. **`script` leva o corpo cru em `"""`, `style` leva o CSS num bloco `{ … }`** — os
+   dois lidos sem `@`, sem escape e sem colapso, porque são Luau e GSS.
+   `script """ … """` (e `script(src = "x.luau")` quando o código mora em outro
+   arquivo); com atributos, `script(lang = python) """ … """`. `style { .a {
+   padding: 4; } }`, ou `style(global = true) { … }`. O corpo do `script` não
+   pode conter `"""`; o `style` termina no `}` que equilibra o seu `{` (chaves em
+   comentário ou string não contam). `style """ … """` é erro desde a 0.173
+   (`glacier fmt --migrate` reescreve).
 8. **Comentário é `//` ou `/* … */`**, e podem citar tags à vontade — o `--` não é
    proibido em lugar nenhum.
 9. **Condicional e repetição** têm **duas formas por conceito** — a de bloco
@@ -2962,7 +2965,7 @@ lista leva o estado junto (e a coluna mantém foco e texto digitado de cada item
 | `link(rel = import, href = "views/cartao.gv")` | `resources` |
 | `link(rel = data, as = paises, href = "paises.json")` | `resources`; `as` é obrigatório |
 | `script(src = "scripts/app.luau")` | `resources` |
-| `style """ … """` | folha embutida; **global** por default, `scoped="true"` a prende ao componente |
+| `style { … }` | folha embutida; **global** por default, `scoped="true"` a prende ao componente |
 | `dialog(name = config)` | `resources`; abre com a ação `dialog:config` |
 
 Um `style` num componente é global a menos que você escreva
@@ -4726,6 +4729,9 @@ usam. O `eval` entra na VM certa — mesmo `ctx`, mesmos globais, e o `require`
 devolve o **mesmo** módulo (o cache é por arquivo) — e é como um teste injeta o
 que o handler consome e que não alcança de fora, tipicamente um cliente de rede
 falso:
+
+Num `app(...)` cuja tela inicial vem de `screen(src = …)`, `component("views/app.gv")`
+carrega o script dessa tela (desde a 0.173).
 
 ```lua
 local function nova_com_api(respostas)

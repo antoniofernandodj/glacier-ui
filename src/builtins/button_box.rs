@@ -116,7 +116,7 @@ impl Component for ButtonBox {
         Template::Inline(
             r##"
 row(spacing = "{spacing|8}", align_y = center, width = "{width|fill}") {
-  style """
+  style {
     .bbox-accept {
       background: #89b4fa;
       color: #11111b;
@@ -138,7 +138,7 @@ row(spacing = "{spacing|8}", align_y = center, width = "{width|fill}") {
       border_radius: 6;
     }
     .bbox-destructive:hover { background: #ff9fb8; }
-  """
+  }
 
   // O destrutivo e o conteúdo do slot ficam na esquerda, separados das ações
   // por um `space`: é a única separação que impede um clique errado de ser

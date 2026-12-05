@@ -9,10 +9,10 @@ widget; `{var}` interpola o contexto; `script` carrega o comportamento em Luau;
 ```gv
 screen(title = "Olá", size = [480, 320]) {
   resources {
-    style """
+    style {
       .tela { padding: 24; spacing: 16; align_x: center; }
       .titulo { size: 22; }
-    """
+    }
     script """
       function fazer_algo(): ()
         ctx.nome = "mundo"
@@ -30,7 +30,7 @@ screen(title = "Olá", size = [480, 320]) {
 - **Interpolação**: `text("Valor: {contador}")` — lê `ctx.contador`. `{k|default}` usa `default` quando a chave falta. `@chave` é o valor da chave; `:atributo = chave` passa o **nome** da chave.
 - **Ações**: `on_click`, `on_change`, `on_toggle`, `on_submit`, `on_select`, `on_close`, `on_complete`, `on_reorder`, `on_open`/`on_message`/`on_error`. O valor é o **nome de uma função** definida no `script` (inline ou `src=`). Só a grafia em inglês com sublinhado existe.
 - **Comportamento**: `script """…"""` (Lua inline) ou `script(src = "arquivo.luau")` (externo, relativo ao template).
-- **Estilo**: `style """…"""` (GSS inline) ou `link(rel = stylesheet, href = "app.gss")`. Ver a extensão *Glacier GSS*.
+- **Estilo**: `style {…}` (GSS inline) ou `link(rel = stylesheet, href = "app.gss")`. Ver a extensão *Glacier GSS*.
 - **Cabeçalho** (obrigatório em arquivo, desde a 0.61): `screen(title = "…", size = "960 700")` (uma janela) ou `component` (o resto) como raiz, envolvendo o arquivo inteiro — um `resources` agrupando `style`/`script`/`link`/`import`, um `props` opcional e o layout depois. Ver `screen` abaixo.
 
 
@@ -989,7 +989,7 @@ Comportamento em Lua: `script """…"""` (inline) ou `script(src = "arquivo.luau
 Recurso externo declarado no próprio template. `rel` escolhe o tipo: `stylesheet` (padrão, um `.gss` global), `import`/`component` (outro template, nomeado por `as`/`name`), `data` (JSON no contexto, sob a chave `as`/`name`) e `theme` (paleta JSON). Atributo do caminho: `href`.
 
 ### `style`
-`style """…"""` é GSS inline — global por padrão, restrito ao componente com `scoped="true"`. `style(href = "…")` equivale a `link(rel = stylesheet)`.
+`style {…}` é GSS inline — global por padrão, restrito ao componente com `scoped="true"`. `style(href = "…")` equivale a `link(rel = stylesheet)`.
 
 ---
 

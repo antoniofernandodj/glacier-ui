@@ -50,7 +50,7 @@ impl Component for Kbd {
         Template::Inline(
             r##"
                 container(class = kbd-cap, padding = "2 6") {
-                  style """
+                  style {
                                         .kbd-cap {
                                             background: #8080801f;
                                             border_width: 1;
@@ -58,7 +58,7 @@ impl Component for Kbd {
                                             border_radius: 4;
                                         }
                                         .kbd-text { font_family: monospace; }
-                                    """
+                                    }
                   text(class = "kbd-text {text_class}", content = @keys, size = "{size|12}")
                 }
             "##

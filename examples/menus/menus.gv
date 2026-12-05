@@ -10,7 +10,7 @@ screen(title = "Glacier - Menus") {
     // outro cujo conteúdo vem de ctx.dynamic_menu (JSON populado pelo script
     // Lua abaixo, mesma convenção do atributo options de um Select). Ver
     // src/menu.rs.
-    style """
+    style {
       .bar      { background: #2E3440; padding: 4; }
       .screen   { width: fill; height: fill; }
       .content  { spacing: 20; padding: 30; }
@@ -20,7 +20,7 @@ screen(title = "Glacier - Menus") {
       .title    { color: #ECEFF4; size: 20; bold: true; }
       .divider  { width: 560; }
       .result   { color: #A3BE8C; size: 14; }
-    """
+    }
 
     script """
       -- Lua behavior, interpreted at runtime. ctx.dynamic_menu segue a mesma

@@ -88,7 +88,7 @@ impl Component for Card {
         Template::Inline(
             r##"
                 container(class = card-surface, padding = "{padding|16}", width = "{width|fill}") {
-                  style """
+                  style {
                                         .card-surface {
                                             background: #8080801f;
                                             border_width: 1;
@@ -96,7 +96,7 @@ impl Component for Card {
                                             border_radius: 10;
                                         }
                                         .card-subtitle { color: #80868d; }
-                                    """
+                                    }
                   column(spacing = "{spacing|12}", width = "{width|fill}") {
                     template(if = "{title}{subtitle}", not_equals = "") {
                       column(class = @header_class, spacing = 2, width = "{width|fill}") {

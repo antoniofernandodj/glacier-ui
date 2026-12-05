@@ -44,11 +44,11 @@ impl Component for Chip {
         Template::Inline(
             r##"
                 row(class = chip-pill, background = @bg, padding = "4 6 4 10", border_radius = 12, spacing = 6, align_y = center) {
-                  style """
+                  style {
                                         .chip-pill { background: #89B4FA33; }
                                         .chip-label { color: #cdd6f4; }
                                         .chip-close { background: #7f849c; }
-                                    """
+                                    }
                   text(class = "chip-label {label_class}", content = @label, color = @fg, size = "{size|13}")
                   template(if = @on_remove, not_equals = "") {
                     button(class = "chip-close {close_class}", text = "×", on_click = @on_remove)

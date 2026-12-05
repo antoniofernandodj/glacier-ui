@@ -1,10 +1,10 @@
 component {
   resources {
-    style(scoped = true) """
+    style(scoped = true) {
       .linha_doc { spacing: 10; align_y: center; }
       .chave { width: 150; size: 12; bold: true; color: var(--muted); }
       .valor { size: 12; color: var(--text-2); }
-    """
+    }
   }
 
   column(class = conteudo) {

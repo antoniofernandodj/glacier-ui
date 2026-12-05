@@ -85,9 +85,9 @@ impl Component for Drawer {
         Template::Inline(
             r##"
                 reveal(open = @open, duration = "{duration|180}", axis = x, height = fill) {
-                  style """
+                  style {
                                         .drawer-panel { border_color: #8080803D; }
-                                    """
+                                    }
                   column(class = "drawer-panel {panel_class}", width = "{size|240}", height = fill, padding = "{padding|12}", spacing = "{spacing|8}") {
                     slot
                   }

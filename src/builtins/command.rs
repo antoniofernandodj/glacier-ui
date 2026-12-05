@@ -87,7 +87,7 @@ impl Component for Command {
         Template::Inline(
             r##"
                 column(spacing = 6, width = "{width|fill}") {
-                  style """
+                  style {
                                         .command-item {
                                             background: #00000000;
                                             color: #cdd6f4;
@@ -96,7 +96,7 @@ impl Component for Command {
                                         }
                                         .command-item:hover { background: #8080802e; }
                                         .command-hint { color: #80868d; }
-                                    """
+                                    }
                   textinput(class = @input_class, :value = "{value}", on_change = "edit:{value}", placeholder = "{placeholder|Digite um comando…}", autofocus = true, width = fill)
                   scrollable(max_height = "{max_height|320}", width = fill) {
                     column(spacing = 2, width = fill) {

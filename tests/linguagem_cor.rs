@@ -22,10 +22,10 @@ fn modo_css_background_e_fundo_color_e_rotulo() {
         &path,
         r##"component {
   resources {
-    style """
+    style {
     .btn { background: #112233; color: #FFFFFF; }
     .btn:hover { background: #445566; color: #000000; }
-    """
+    }
   }
   column {
     button("Classe", class = btn, on_click = x())

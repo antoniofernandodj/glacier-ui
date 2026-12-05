@@ -8,7 +8,7 @@ screen(title = "Glacier - Estilos inline (XML)") {
     // as classes a este componente — sem `scoped`, um style vale globalmente
     // (igual a link(rel = stylesheet) ou motor.load_stylesheet()).
     // Edite os valores abaixo com a app rodando: o hot-reload recarrega junto.
-    style(scoped = true) """
+    style(scoped = true) {
       .card {
         padding: 28;
         background: #1E1E2E;
@@ -51,7 +51,7 @@ screen(title = "Glacier - Estilos inline (XML)") {
         height: fill;
       }
       .texto { color: #7F849C; }
-    """
+    }
   }
 
   container(class = caixa) {

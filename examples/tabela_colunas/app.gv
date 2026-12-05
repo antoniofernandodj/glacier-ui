@@ -7,7 +7,7 @@
 screen(title = "Glacier - Tabela com colunas") {
   resources {
     link(rel = data, href = "examples/tabela_colunas/dados.json", as = d)
-    style """
+    style {
     .cab     { background: #161B22; border_radius: 5; padding: 14 18; size: 11; bold: true; color: #6E7681; }
     .lin     { padding: 12 18; size: 13; color: #C9D1D9; border_color: #21262D; }
     .lin:hover { background: #0D1117; }
@@ -23,7 +23,7 @@ screen(title = "Glacier - Tabela com colunas") {
     @media (max-width: 800) {
       .col_dono { display: none; }
     }
-    """
+    }
   }
 
   column(width = fill, height = fill, padding = 20, spacing = 10) {

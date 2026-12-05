@@ -232,6 +232,25 @@ fica desabilitado, um segundo disparo da mesma ação é descartado, o `type = s
 
 ## `.gss`
 
+### Dentro de um `.gv`: `style { … }`
+
+```gv
+screen {
+  resources {
+    style {
+      .cartao { padding: 12; &:hover { background: var(--hover); } }
+    }
+    style(global = true) { .titulo { size: 18; } }
+  }
+}
+```
+
+O CSS vai num bloco, lido cru (sem `@nome`, sem escape). O bloco termina no `}` que
+equilibra o seu `{`; chaves em comentário ou em string não contam. Um `}` esquecido
+é apontado na linha da regra que ficou aberta. A forma antiga, `style """ … """`, é
+erro desde a 0.173 (`glacier fmt --migrate` reescreve). O `script` continua em
+`""" … """`.
+
 ### Seletores
 
 `.classe`, `#id`, `tag`, `*`, compostos (`row.a`, `.a.b`), `>` (filho), espaço

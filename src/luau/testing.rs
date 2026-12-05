@@ -1164,6 +1164,15 @@ fn missing_keys(path: &str, data: &ContextMap) -> crate::Result<Vec<String>> {
     let tela = is_app.then_some(name.as_str());
     let ligadas = parser::binding_keys(&content, tela)
         .map_err(|e| GlacierError::io("template", path, std::io::Error::other(e)))?;
+    // A tela inicial que mora em outro arquivo também liga chaves.
+    let mut ligadas = ligadas;
+    if let Some((_, arquivo)) = tela_inicial_em_arquivo(path) {
+        let fonte = crate::asset_source::read_markup(&DiskAssets, &arquivo)
+            .map_err(|e| GlacierError::io("template", arquivo.as_str(), e))?;
+        ligadas.extend(parser::binding_keys(&fonte, None).map_err(|e| {
+            GlacierError::io("template", arquivo.as_str(), std::io::Error::other(e))
+        })?);
+    }
     // Uma ligação por caminho (`:items = msg.lista`) não está ausente se o caminho
     // resolve dentro de um JSON do contexto.
     missing.extend(
@@ -1203,10 +1212,41 @@ fn guardar(data: &mut ContextMap, chave: String, texto: String, tag: Option<Tag>
     data.insert_tagged(chave, texto, tag);
 }
 
+/// O arquivo da tela inicial de um `app(...)`, quando ela vem por `src`.
+/// `None` para uma tela solta ou uma tela inicial escrita no próprio manifesto;
+/// um arquivo ilegível ou quebrado também, e quem o carrega relata o erro.
+fn tela_inicial_em_arquivo(path: &str) -> Option<(Option<String>, String)> {
+    use crate::parser;
+    let content = crate::asset_source::read_markup(&DiskAssets, path).ok()?;
+    let manifest = parser::UiNode::parse_app_xml(&content, Some(path)).ok()??;
+    let inicial = manifest
+        .screens
+        .iter()
+        .find(|s| s.initial)
+        .or_else(|| manifest.screens.first())?;
+    match &inicial.source {
+        parser::ScreenSource::File(src) => Some((
+            manifest.script.clone(),
+            crate::GlacierUI::new().resolve_import_href(src, Some(path)),
+        )),
+        _ => None,
+    }
+}
+
+/// De onde `component(path)` tira o script: do próprio arquivo, ou — num
+/// `app(...)` sem `script` seu e com a tela inicial em outro arquivo — dela.
+fn arquivo_do_script(path: &str) -> String {
+    match tela_inicial_em_arquivo(path) {
+        Some((None, tela)) => tela,
+        _ => path.to_string(),
+    }
+}
+
 fn install_component(lua: &Lua) -> mlua::Result<()> {
     let component =
         lua.create_function(|lua, (path, initial): (String, Option<mlua::Table>)| {
-            let comp = LuauComponent::from_file(path.clone(), path.clone())
+            let script = arquivo_do_script(&path);
+            let comp = LuauComponent::from_file(script.clone(), path.clone())
                 .map_err(|e| mlua::Error::runtime(e.to_string()))?;
             let mut data = ContextMap::default();
             if let Some(initial) = initial {
@@ -1274,6 +1314,30 @@ mod tests {
         let s = run_file(&file, None, Options::default());
         assert_eq!((s.passed, s.failed, s.broken_files), (3, 1, 0));
         let _ = std::fs::remove_dir_all(&dir);
+    }
+
+    #[test]
+    fn component_de_um_app_acha_o_script_da_tela_inicial_em_arquivo() {
+        let dir = std::env::temp_dir().join(format!("glacier-app-tela-{}", std::process::id()));
+        std::fs::create_dir_all(&dir).unwrap();
+        std::fs::write(
+            dir.join("app.gv"),
+            "app {\n  screen(name = home, initial = true, src = \"home.screen.gv\")\n}\n",
+        )
+        .unwrap();
+        std::fs::write(
+            dir.join("home.screen.gv"),
+            "screen {\n  resources { script \"\"\"\n    function init() ctx.ok = true end\n  \"\"\" }\n  textinput(::value = @nome)\n}\n",
+        )
+        .unwrap();
+        let app = dir.join("app.gv").to_string_lossy().into_owned();
+        let comp = LuauComponent::from_file(arquivo_do_script(&app), app.clone()).unwrap();
+        let mut data = ContextMap::default();
+        let mut ctx = Context::new(&mut data);
+        assert!(comp.run_inner("init", None, &mut ctx).unwrap());
+        let faltam = missing_keys(&app, &ContextMap::default()).unwrap();
+        assert!(faltam.contains(&"nome".to_string()), "{faltam:?}");
+        std::fs::remove_dir_all(&dir).ok();
     }
 
     #[test]

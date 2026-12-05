@@ -79,8 +79,8 @@
       ]
     },
     "style-embed": {
-      "comment": "`style \"\"\"` … `\"\"\"` e `style(atributos) \"\"\"` … `\"\"\"` — corpo cru.",
-      "begin": "^(\\s*)(style)((?:\\s*\\([^()\\n]*\\))?)(\\s+)(\"\"\")",
+      "comment": "`style { … }` e `style(atributos) { … }` — o CSS num bloco, lido cru.",
+      "begin": "^(\\s*)(style)((?:\\s*\\([^()\\n]*\\))?)(\\s*)(\\{)",
       "beginCaptures": {
         "2": {
           "name": "entity.name.tag.style.glacier-view"
@@ -102,17 +102,32 @@
           ]
         },
         "5": {
-          "name": "punctuation.definition.string.begin.glacier-view"
+          "name": "punctuation.section.block.begin.glacier-view"
         }
       },
-      "end": "(\"\"\")",
+      "end": "(\\})",
       "endCaptures": {
         "1": {
-          "name": "punctuation.definition.string.end.glacier-view"
+          "name": "punctuation.section.block.end.glacier-view"
         }
       },
       "contentName": "meta.embedded.block.gss",
       "patterns": [
+        {
+          "include": "#style-braces"
+        },
+        {
+          "include": "source.gss"
+        }
+      ]
+    },
+    "style-braces": {
+      "begin": "\\{",
+      "end": "\\}",
+      "patterns": [
+        {
+          "include": "#style-braces"
+        },
         {
           "include": "source.gss"
         }

@@ -434,9 +434,9 @@ o que não desenha do que desenha:
 ```gv
 screen(title = "Detalhe do serviço", size = [960, 700], min_size = [640, 480]) {
   resources {
-    style(scoped = true) """
+    style(scoped = true) {
             .card { padding: 18; background: #161B22; }
-        """
+        }
     script(src = "detalhe.luau")
   }
   container(class = card) {
@@ -455,7 +455,7 @@ podem ficar soltas dentro do `screen` mesmo, que o efeito é o mesmo.
 
 ```gv
 screen(title = Sobre, size = [480, 320]) {
-  style(scoped = true) """ … """
+  style(scoped = true) { … }
   column("…")
 }
 ```
@@ -511,9 +511,9 @@ teriam a quem se aplicar. Para esses, a raiz é `component`:
 ```gv
 component {
   resources {
-    style """
+    style {
             .stat_card { background: #161B22; padding: 16 22; }
-        """
+        }
   }
   column(class = stat_card) {
     text(class = stat_num, content = @value)
@@ -1854,12 +1854,12 @@ ou declare no template. Um `style` inline é **global** por padrão, ou **com
 escopo** ao componente com `scoped="true"` — a única forma de escopar um `.gss`:
 
 ```gv
-style """
+style {
     .card  { padding: 24; background: #1E1E2E; border_radius: 16; }
-"""
-style(scoped = true) """
+}
+style(scoped = true) {
     .only_here { color: red; }
-"""
+}
 ```
 
 Veja [`examples/estilos`](examples/estilos) (arquivo + `link`) e

@@ -1174,7 +1174,29 @@ impl Parser {
             self.reset(m);
         }
 
-        // O corpo cru de um `script`/`style`: uma string solta depois do cabeçalho.
+        // O CSS de um `style` vai num bloco, lido cru: `style { .a { … } }`.
+        if node.tag == "style" {
+            let m = self.mark();
+            self.skip_ws()?;
+            if self.peek() == Some('{') {
+                let tline = self.line;
+                let (value, end) = self.css_block(line)?;
+                node.text = Some(Text { value, line: tline });
+                node.end_line = end;
+                return Ok(node);
+            }
+            if self.peek() == Some('"') {
+                self.avisos.push((
+                    self.line,
+                    "style-string",
+                    "`style \"\"\"…\"\"\"` está depreciado — o CSS vai num bloco: `style { … }`",
+                ));
+            }
+            self.reset(m);
+        }
+
+        // O corpo cru de um `script` (e do `style` antigo): uma string solta
+        // depois do cabeçalho.
         let m = self.mark();
         self.skip_ws()?;
         if self.peek() == Some('"') && !raw {
@@ -1207,6 +1229,116 @@ impl Parser {
         }
 
         Ok(node)
+    }
+
+    /// O corpo `{ … }` de um `style`: CSS cru, sem `@nome` nem escape. O bloco
+    /// termina no `}` que equilibra o seu `{`; chaves dentro de comentário ou de
+    /// string não contam.
+    fn css_block(&mut self, tag_line: u32) -> Res<(String, u32)> {
+        let recuo_do_style = self
+            .chars
+            .split(|c| *c == '\n')
+            .nth(tag_line.saturating_sub(1) as usize)
+            .map_or(0, |l| l.iter().take_while(|c| c.is_whitespace()).count());
+        let (linha, coluna) = (self.line, (self.pos - self.line_start + 1) as u32);
+        self.bump(); // o `{`
+        let ini = self.pos;
+        // Uma entrada por `{` aberto dentro do bloco: (linha, recuo dela).
+        let mut abertas: Vec<(u32, usize)> = Vec::new();
+        // A primeira regra fechada por um `}` MENOS recuado que ela: sozinho não
+        // é erro, mas é onde procurar o `}` que faltou.
+        let mut suspeita: Option<u32> = None;
+        let nunca_fechada = |l: u32, c: u32| Error {
+            line: l,
+            col: c,
+            msg: "a regra aberta nesta linha não foi fechada".into(),
+            hint: Some("falta um `}` no CSS deste `style { … }`"),
+        };
+        loop {
+            match self.peek() {
+                None => {
+                    return Err(match suspeita.or(abertas.last().map(|a| a.0)) {
+                        Some(l) => nunca_fechada(l, 1),
+                        None => Error {
+                            line: linha,
+                            col: coluna,
+                            msg: "bloco `style {` nunca fechado".into(),
+                            hint: None,
+                        },
+                    });
+                }
+                Some('/') if self.peek_at(1) == Some('*') => {
+                    let (l, c) = (self.line, (self.pos - self.line_start + 1) as u32);
+                    self.bump();
+                    self.bump();
+                    while !self.starts_with("*/") {
+                        if self.bump().is_none() {
+                            return Err(Error {
+                                line: l,
+                                col: c,
+                                msg: "comentário de bloco `/* ... */` nunca fechado".into(),
+                                hint: None,
+                            });
+                        }
+                    }
+                    self.bump();
+                    self.bump();
+                }
+                Some('/') if self.peek_at(1) == Some('/') => {
+                    while self.peek().is_some_and(|c| c != '\n') {
+                        self.bump();
+                    }
+                }
+                Some(q @ ('"' | '\'')) => {
+                    self.bump();
+                    while self.peek().is_some_and(|c| c != '\n') {
+                        match self.bump() {
+                            Some('\\') => {
+                                self.bump();
+                            }
+                            Some(c) if c == q => break,
+                            _ => {}
+                        }
+                    }
+                }
+                Some('{') => {
+                    let recuo = self.chars[self.line_start..self.pos]
+                        .iter()
+                        .take_while(|c| c.is_whitespace())
+                        .count();
+                    abertas.push((self.line, recuo));
+                    self.bump();
+                }
+                Some('}') => {
+                    let antes = &self.chars[self.line_start..self.pos];
+                    let sozinho = antes.iter().all(|c| c.is_whitespace());
+                    let recuo = antes.len();
+                    match abertas.pop() {
+                        Some((l, r)) => {
+                            if sozinho && l != self.line && recuo < r {
+                                suspeita.get_or_insert(l);
+                            }
+                            self.bump();
+                        }
+                        None => {
+                            if let Some(l) = suspeita
+                                && sozinho
+                                && recuo < recuo_do_style
+                            {
+                                return Err(nunca_fechada(l, 1));
+                            }
+                            let corpo: String = self.chars[ini..self.pos].iter().collect();
+                            let fim = self.line;
+                            self.bump();
+                            return Ok((corpo, fim));
+                        }
+                    }
+                }
+                Some(_) => {
+                    self.bump();
+                }
+            }
+        }
     }
 
     /// Anota as formas que o plano da linguagem deprecia (Fase 4): cada uma tem
@@ -2599,6 +2731,43 @@ fn escape(s: &str, attr: bool) -> String {
 #[cfg(test)]
 mod tests {
     use super::*;
+
+    #[test]
+    fn style_em_bloco_leva_o_css_cru() {
+        let x = desugar(
+            "screen {\n  style {\n    /* } */\n    .a { padding: 4; &:hover { color: #fff; } }\n    @media (max-width: 720) { .a { padding: 1; } }\n  }\n  text(\"x\")\n}\n",
+        )
+        .unwrap();
+        assert!(x.contains("<style>\n    /* } */\n    .a {"), "{x}");
+        assert!(
+            x.contains("@media (max-width: 720) { .a { padding: 1; } }\n  </style>"),
+            "{x}"
+        );
+        let y = desugar("screen { style(global = true) { .b { size: 2; } } text(\"x\") }").unwrap();
+        assert!(
+            y.contains("<style global=\"true\"> .b { size: 2; } </style>"),
+            "{y}"
+        );
+    }
+
+    #[test]
+    fn chave_que_falta_no_style_aponta_a_regra() {
+        let e = desugar(
+            "screen {\n  resources {\n    style {\n      .a {\n        padding: 4;\n      .b {\n        size: 1;\n      }\n    }\n  }\n  text(\"x\")\n}\n",
+        )
+        .unwrap_err();
+        assert_eq!(e.line, 4, "{e:?}");
+        let e = desugar("screen {\n  style {\n    .a { padding: 4;\n").unwrap_err();
+        assert_eq!(e.line, 3, "{e:?}");
+    }
+
+    #[test]
+    fn style_em_string_e_forma_antiga() {
+        let src = "screen {\n  style \"\"\" .a { padding: 4; } \"\"\"\n  text(\"x\")\n}\n";
+        let e = desugar_em_com(src, "a.gv", true).unwrap_err();
+        assert_eq!(e.line, 2);
+        assert!(desugar_em_com(src, "a.gv", false).is_ok());
+    }
 
     fn d(src: &str) -> String {
         desugar(src).unwrap_or_else(|e| panic!("{}\n{src}", e.message))

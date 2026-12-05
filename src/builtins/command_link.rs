@@ -47,11 +47,11 @@ impl Component for CommandLink {
         Template::Inline(
             r##"
                 button(on_click = @on_click, width = "{width|fill}") {
-                  style """
+                  style {
                                         .commandlink-title { color: #cdd6f4; }
                                         .commandlink-desc { color: #7f849c; }
                                         .commandlink-arrow { color: #7f849c; }
-                                    """
+                                    }
                   row(spacing = 12, align_y = center, width = fill) {
                     column(spacing = 2, width = fill) {
                       text(class = "commandlink-title {title_class}", content = @title, bold = true)

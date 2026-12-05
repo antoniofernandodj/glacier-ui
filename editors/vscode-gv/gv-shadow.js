@@ -86,6 +86,40 @@ class Parser {
     return { raw, off, triple: false };
   }
 
+  /** O `{ … }` de um `style` → o CSS; chaves em comentário ou string não contam. */
+  cssBlock() {
+    this.i++; // `{`
+    const off = this.i;
+    let depth = 0;
+    while (this.i < this.s.length) {
+      const c = this.s[this.i];
+      if (this.starts("/*")) {
+        const e = this.s.indexOf("*/", this.i + 2);
+        this.i = e < 0 ? this.s.length : e + 2;
+        continue;
+      }
+      if (this.starts("//")) {
+        while (this.i < this.s.length && this.s[this.i] !== "\n") this.i++;
+        continue;
+      }
+      if (c === '"' || c === "'") {
+        this.i++;
+        while (this.i < this.s.length && this.s[this.i] !== c && this.s[this.i] !== "\n") {
+          if (this.s[this.i] === "\\") this.i++;
+          this.i++;
+        }
+      } else if (c === "{") depth++;
+      else if (c === "}") {
+        if (depth === 0) break;
+        depth--;
+      }
+      this.i++;
+    }
+    const raw = this.s.slice(off, this.i);
+    if (this.s[this.i] === "}") this.i++;
+    return { raw, off, triple: true };
+  }
+
   /** O valor de um `nome =`: entre aspas, ou nu até o espaço, a `,` ou o `)`. */
   value() {
     const c = this.peek();
@@ -334,6 +368,12 @@ class Parser {
       node.closeOff = this.i;
       save = this.i;
       this.skipWs();
+    }
+    // `style { … }`: o CSS vai num bloco, lido cru.
+    if (w.text === "style" && this.peek() === "{") {
+      node.text = { ...this.cssBlock(), raw_body: true };
+      node.closeOff = this.i;
+      return;
     }
     if (this.peek() === '"') {
       node.text = { ...this.string(), raw_body: node.rawTag };

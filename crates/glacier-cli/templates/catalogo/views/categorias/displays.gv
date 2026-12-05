@@ -1,6 +1,6 @@
 component {
   resources {
-    style(scoped = true) """
+    style(scoped = true) {
       /* Traço/preenchimento das formas do &lt;canvas&gt; — `fill`/`stroke`/
        `stroke-width` são apelidos de `background`/`border-color`/`border-width`. */
       .tela_desenho { width: fill; height: 180; background: var(--raised); border_radius: 8; }
@@ -10,7 +10,7 @@ component {
       .marca_svg { size: 11; color: var(--muted); }
 
       .cartao { width: 200; }
-    """
+    }
   }
 
   column(class = secao) {

@@ -185,7 +185,7 @@ impl Component for SpinBox {
         Template::Inline(
             r##"
                 row(spacing = 0, align_y = center) {
-                  style """
+                  style {
                                         .spinbox-step {
                                             background: #8080801f;
                                             color: #80868d;
@@ -194,7 +194,7 @@ impl Component for SpinBox {
                                         }
                                         .spinbox-step:hover  { background: #8080803d; }
                                         .spinbox-step:active { background: #80808066; }
-                                    """
+                                    }
                   template(if = "{layout|stacked}", equals = inline) {
                     button(class = "spinbox-step {step_class}", on_click = "dec:{value}|{min|0}|{max|100}|{step|1}|{decimals|}", padding = "6 12") {
                       text(class = @glyph_class, content = "{dec_text|−}", size = "{glyph_size|15}")

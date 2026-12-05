@@ -4,7 +4,7 @@ screen(title = "Glacier — Galeria de Estilos", size = [560, 640]) {
     // as classes a este componente). A markup carrega só estrutura e comportamento
     // (bindings/ações) — o visual dos widgets em si (fundo/borda/hover de botões,
     // select, inputs) vem do ESTILO BUILTIN ativo, não daqui.
-    style(scoped = true) """
+    style(scoped = true) {
       .galeria { padding: 16; width: fill; height: fill; }
       .pilha { spacing: 14; width: fill; }
       /* A barra do combo "Style:". */
@@ -24,7 +24,7 @@ screen(title = "Glacier — Galeria de Estilos", size = [560, 640]) {
       .linha-inputs { spacing: 10; width: fill; }
       .input { width: fill; padding: 7 9; }
       .notas { height: 120; padding: 8; }
-    """
+    }
 
     script """
       -- Demonstra a camada Lua sobre o `Component` Rust (`Galeria`, em main.rs):

@@ -13,7 +13,7 @@ component {
   }
 
   resources {
-    style(scoped = true) """
+    style(scoped = true) {
       .stat {
         width: fill;
         background: var(--raised);
@@ -34,7 +34,7 @@ component {
         bold: true;
         color: var(--ok);
       }
-    """
+    }
   }
 
   column(class = stat, :class.stat--fixado = @fixado, on_click = fixar()) {

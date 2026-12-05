@@ -9,7 +9,7 @@ screen(title = "Glacier - Diálogos de Arquivo") {
     // arquivos, diretório e salvar (ver src/file_dialog.rs). Cada botão chama
     // o sugar Lua correspondente; como é um diálogo de verdade do SO, só dá
     // pra conferir rodando o exemplo file_dialog e clicando.
-    style """
+    style {
       .screen      { width: fill; height: fill; padding: 30; spacing: 20; }
       .title       { color: #ECEFF4; size: 20; bold: true; }
       .hint        { color: #D8DEE9; size: 13; }
@@ -20,7 +20,7 @@ screen(title = "Glacier - Diálogos de Arquivo") {
       .btn-warn { background: #D08770; }
       .divider     { width: 600; }
       .result      { color: #A3BE8C; size: 14; }
-    """
+    }
 
     script """
       function init()

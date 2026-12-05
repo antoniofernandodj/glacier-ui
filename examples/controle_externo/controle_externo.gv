@@ -9,7 +9,7 @@ screen(title = "Controle externo", size = [1000, 700], min_size = [480, 360]) {
   resources {
     link(rel = theme, href = "examples/controle_externo/theme.json")
 
-    style(scoped = true) """
+    style(scoped = true) {
       /* Sem `background`: a cor da janela é do TEMA (theme.json). Pintar um nó
          `fill/fill` com a cor que o tema já pinta é uma camada a mais em cada
          pixel da tela, e ela custa (ver AGENTS.md). */
@@ -45,7 +45,7 @@ screen(title = "Controle externo", size = [1000, 700], min_size = [480, 360]) {
           background: #4C566A;
           padding: 10 20;
       }
-    """
+    }
 
     // Ações em Lua, num arquivo separado (resolvido relativo a este template).
     script(src = controle_externo.luau)

@@ -106,14 +106,14 @@ impl Component for GroupBox {
         Template::Inline(
             r##"
                 column(spacing = 6, width = "{width|fill}") {
-                  style """
+                  style {
                                         .groupbox-frame {
                                             border_width: 1;
                                             border_color: #80808059;
                                             border_radius: 6;
                                         }
                                         .groupbox-title { color: #80868d; }
-                                    """
+                                    }
                   /* Cabeçalho: o título à esquerda e, quando o uso
                                          preenche `slot="actions"`, os controles à direita —
                                          o "Mostrar tudo" de um grupo, o `setCheckable` do Qt

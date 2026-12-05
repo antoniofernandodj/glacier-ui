@@ -17,7 +17,7 @@ app(
     resources {
       script(src = "scripts/app.luau")
 
-      style(scoped = true) """
+      style(scoped = true) {
         .titlebar       { width: fill; height: 34; background: var(--surface); align_y: center; }
         .titlebar_drag  { width: fill; height: fill; align_y: center; padding: 0 0 0 14; spacing: 9; }
         .titlebar_ponto { size: 10; color: var(--accent); }
@@ -38,7 +38,7 @@ app(
         .rz_ne     { cursor: resize-ne; }
         .rz_sw     { cursor: resize-sw; }
         .rz_se     { cursor: resize-se; }
-      """
+      }
     }
 
     column(class = janela) {

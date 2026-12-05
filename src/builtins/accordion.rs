@@ -153,7 +153,7 @@ reveal(open = %ABERTO%, duration = "{duration|180}", width = fill) {
     Template::Inline(
         r##"
 column(spacing = 0, width = "{width|fill}") {
-  style """
+  style {
     .accordion-head {
       background: #8080801f;
       color: #cdd6f4;
@@ -163,7 +163,7 @@ column(spacing = 0, width = "{width|fill}") {
     .accordion-head:hover { background: #8080803d; }
     .accordion-mark { color: #80868d; }
     .accordion-sub  { color: #80868d; }
-  """
+  }
 
   template(if = @open, %TESTE%) {
     %ABERTO%

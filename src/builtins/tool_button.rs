@@ -81,7 +81,7 @@ impl Component for ToolButton {
         Template::Inline(
             r##"
                 button(class = toolbutton, on_click = "app:{on_click}", padding = "{padding|6 8}", tooltip = @tooltip) {
-                  style """
+                  style {
                                         .toolbutton {
                                             background: #00000000;
                                             border_width: 0;
@@ -98,7 +98,7 @@ impl Component for ToolButton {
                                            para o glifo de texto e para o `<Svg>`. */
                                         .toolbutton-icon   { color: #80868d; }
                                         .toolbutton-label  { color: #80868d; }
-                                    """
+                                    }
                   template(if = "{layout|icon}", equals = beside) {
                     row(class = @content_class, spacing = 6, align_y = center) {
                       template(if = @icon_src, not_equals = "") {

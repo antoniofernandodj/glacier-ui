@@ -1,6 +1,6 @@
 component {
   resources {
-    style(scoped = true) """
+    style(scoped = true) {
       .painel     { background: var(--raised); border_radius: 8; border_width: 1; border_color: var(--border); padding: 12; spacing: 6; }
       .caixa_stack { width: fill; height: 120; background: var(--raised); border_radius: 8; }
       .marca_pos  { size: 11; bold: true; color: var(--accent); }
@@ -11,7 +11,7 @@ component {
       .coluna_2 { width: fill; height: fill; align_x: center; align_y: center; }
       .coluna_3 { align_x: center; align_y: center; spacing: 10; }
       .texto { cursor: grab; }
-    """
+    }
   }
 
   column(class = secao) {

@@ -65,7 +65,7 @@ impl Component for Alert {
         Template::Inline(
             r##"
                 row(class = "alert alert-{variant|info}", padding = "10 12", spacing = 10, width = "{width|fill}") {
-                  style """
+                  style {
                                         .alert { border_width: 1; border_radius: 8; }
                                         .alert-info    { background: #89B4FA1a; border_color: #89B4FA73; }
                                         .alert-success { background: #A6E3A11a; border_color: #A6E3A173; }
@@ -78,7 +78,7 @@ impl Component for Alert {
                                         .alert-description  { color: #80868d; }
                                         .alert-close { background: #00000000; color: #80868d; border_width: 0; }
                                         .alert-close:hover { color: #cdd6f4; }
-                                    """
+                                    }
                   template(if = "{icon|}", not_equals = none) {
                     template(if = "{icon|}", not_equals = "") {
                       text(class = "alert-icon alert-icon-{variant|info}", content = @icon, size = 16, bold = true)

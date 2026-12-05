@@ -6,16 +6,16 @@ use glacier_ui::UiNode;
 use glacier_ui::stylesheet::parse_gss;
 
 /// Uma tag literal num comentário `//`, num comentário `/* */` dentro de
-/// `style """…"""` e num comentário entre atributos não quebra o parse.
+/// `style {…}` e num comentário entre atributos não quebra o parse.
 #[test]
 fn tag_dentro_de_comentario_nao_quebra_o_gv() {
     let src = r#"// Um <column> no comentário do topo, e um </text> solto.
 component {
   resources {
-    style """
+    style {
     /* <text> e <button class="x"> num comentário do style */
     .a { size: 12; }
-    """
+    }
   }
 
   column(

@@ -5793,12 +5793,12 @@ fn builtins_aceitam_classe_nos_nos_de_dentro() {
             Template::Inline(
                 r##"
 component {
-  style """
+  style {
         .linha       { background: #101010; }
         .linha_ativa { background: #202020; }
         .titulo_card { color: #303030; }
         .selo_txt    { color: #404040; }
-        """
+        }
   column {
     listview(:items = itens, :value = qual, selected = @qual, item_class = linha, selected_class = linha_ativa)
     card(title = Servidor, title_class = titulo_card)
@@ -8096,9 +8096,9 @@ fn test_border_radius_por_canto() {
         &mut motor,
         "t_raio",
         r#"resources {
-  style """
+  style {
     .esq { border_radius: 6 0 0 6; }
-  """
+  }
 }
 column {
   button("a", class = esq)

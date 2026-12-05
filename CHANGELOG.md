@@ -8,6 +8,35 @@ incompatíveis. Toda quebra vem listada em **Quebras** com o que fazer para migr
 
 ---
 
+## glacier-ui 0.173.0 — 2026-12-05
+
+(glacier-cli 0.30.6: re-embute o motor, os presets e o manual; extensão glacier-view
+0.35.0: a gramática e o analisador entendem o `style { … }`.)
+
+### O CSS de um `.gv` vai num bloco
+
+`style { .cartao { padding: 4; } }` (e `style(global = true) { … }`) no lugar de
+`style """ … """`: o CSS abre chaves como o resto do `.gv`. O corpo continua
+lido cru e termina no `}` que equilibra o seu `{`, sem contar chaves em
+comentário ou string. Um `}` esquecido é apontado na linha da regra que ficou
+aberta. `glacier fmt --migrate` converte os arquivos (e os blocos ```` ```gv ````
+de um `.md`), e o `fmt` passa a reindentar o CSS junto.
+
+### `component()` num app com a tela principal em arquivo
+
+No `glacier test`, `component("views/app.gv")` não achava o script quando a tela
+inicial vinha de `screen(src = …)`: o `init` e os handlers sumiam. Agora, num
+`app(...)` sem `script` próprio, o script é o da tela inicial, e o `:missing()`
+considera as ligações desse arquivo.
+
+### Quebras
+
+- **`style """ … """` é erro de parse num arquivo `.gv`.** Rode
+  `glacier fmt --migrate`. Para carregar enquanto não migra,
+  `GLACIER_FORMAS_ANTIGAS=aviso`.
+
+---
+
 ## glacier-ui 0.172.0 — 2026-12-05
 
 (glacier-cli 0.30.5: re-embute o motor, os presets e o manual; extensão glacier-view

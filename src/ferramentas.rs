@@ -85,16 +85,98 @@ fn arquivos(raiz: &Path, ext: &[&str]) -> Vec<PathBuf> {
 
 // ───────────────────────────── check ─────────────────────────────
 
-/// Os blocos `style """…"""` de um `.gv`: (linha do corpo, corpo).
+/// Um bloco `style { … }` achado no texto de um `.gv`, em posições de byte.
+struct BlocoStyle {
+    /// Onde começa a palavra `style`.
+    inicio: usize,
+    /// O CSS, entre o `{` e o `}`.
+    corpo: std::ops::Range<usize>,
+}
+
+/// Os blocos `style { … }` de um `.gv`, na ordem. Um `style` dentro de comentário
+/// ou de string não conta.
+fn blocos_style(src: &str) -> Vec<BlocoStyle> {
+    let re = re!(r"(?m)\bstyle(?:\s*\([^()]*\))?\s*\{");
+    let mut out: Vec<BlocoStyle> = Vec::new();
+    for m in re.find_iter(src) {
+        if out.last().is_some_and(|b| m.start() < b.corpo.end) {
+            continue;
+        }
+        let inicio_da_linha = src[..m.start()].rfind('\n').map_or(0, |i| i + 1);
+        let antes = src[inicio_da_linha..m.start()].trim_start();
+        if antes.starts_with("/*") || antes.contains("//") || antes.matches('"').count() % 2 == 1 {
+            continue;
+        }
+        if let Some(fim) = fecha_css(src, m.end()) {
+            out.push(BlocoStyle {
+                inicio: m.start(),
+                corpo: m.end()..fim,
+            });
+        }
+    }
+    out
+}
+
+/// A posição do `}` que fecha o CSS começado em `ini`.
+fn fecha_css(src: &str, ini: usize) -> Option<usize> {
+    let b = src.as_bytes();
+    let (mut i, mut prof) = (ini, 0u32);
+    while i < b.len() {
+        match b[i] {
+            b'/' if b.get(i + 1) == Some(&b'*') => {
+                i += 2 + src.get(i + 2..)?.find("*/")? + 2;
+                continue;
+            }
+            b'/' if b.get(i + 1) == Some(&b'/') => {
+                while i < b.len() && b[i] != b'\n' {
+                    i += 1;
+                }
+                continue;
+            }
+            q @ (b'"' | b'\'') => {
+                i += 1;
+                while i < b.len() && b[i] != q && b[i] != b'\n' {
+                    if b[i] == b'\\' {
+                        i += 1;
+                    }
+                    i += 1;
+                }
+            }
+            b'{' => prof += 1,
+            b'}' if prof == 0 => return Some(i),
+            b'}' => prof -= 1,
+            _ => {}
+        }
+        i += 1;
+    }
+    None
+}
+
+/// Os blocos `style { … }` de um `.gv`: (linha do corpo, corpo).
 fn styles_do_gv(src: &str) -> Vec<(u32, String)> {
-    let re = re!(r#"(?s)style(?:\([^)]*\))?\s*"""(.*?)""""#);
-    re.captures_iter(src)
-        .map(|c| {
-            let m = c.get(1).unwrap();
-            let linha = src[..m.start()].matches('\n').count() as u32 + 1;
-            (linha, m.as_str().to_string())
+    blocos_style(src)
+        .into_iter()
+        .map(|b| {
+            let linha = src[..b.corpo.start].matches('\n').count() as u32 + 1;
+            (linha, src[b.corpo].to_string())
         })
         .collect()
+}
+
+/// `style """…"""` (a forma antiga) vira `style { … }`.
+fn migrar_style_em_bloco(src: &str) -> (String, usize) {
+    let re = re!(r#"(?s)\b(style(?:\s*\([^()]*\))?)\s*"""(.*?)""""#);
+    let mut n = 0;
+    let s = re.replace_all(src, |c: &regex::Captures| {
+        let todo = c.get(0).unwrap();
+        let inicio_da_linha = src[..todo.start()].rfind('\n').map_or(0, |i| i + 1);
+        if src[inicio_da_linha..todo.start()].contains("//") {
+            return todo.as_str().to_string();
+        }
+        n += 1;
+        format!("{} {{{}}}", &c[1], &c[2])
+    });
+    (s.into_owned(), n)
 }
 
 /// As classes ESTÁTICAS que um `.gv` usa: os nomes de `class = …` (sem as partes
@@ -144,7 +226,7 @@ fn classes_usadas(src: &str) -> Vec<(String, u32)> {
     out
 }
 
-/// Frente 11: o `style """…"""` sem marca de um arquivo cujas classes outro arquivo
+/// Frente 11: o `style { … }` sem marca de um arquivo cujas classes outro arquivo
 /// usa. Hoje ele vaza para o app inteiro, e é desse vazamento que a outra tela
 /// vive; quando o `style` ficar local por padrão, ela perde o estilo. O
 /// `--migrate` o marca `style(global = true)` — o que ele já é, dito por escrito.
@@ -154,12 +236,17 @@ fn marca_styles_globais(gvs: &[(PathBuf, String)]) -> std::collections::HashMap<
         .iter()
         .map(|(_, src)| classes_usadas(src).into_iter().map(|(c, _)| c).collect())
         .collect();
-    let bloco = re!(r#"(?s)\bstyle\s*"""(.*?)""""#);
     let mut out = HashMap::new();
     for (i, (p, src)) in gvs.iter().enumerate() {
-        let mut mudou = false;
-        let novo = bloco.replace_all(src, |c: &regex::Captures| {
-            let definidas: HashSet<String> = classes_definidas(&c[1])
+        let (src, _) = migrar_style_em_bloco(src);
+        let mut novo = src.clone();
+        // De trás para a frente: inserir não desloca o que ainda falta.
+        for bloco in blocos_style(&src).into_iter().rev() {
+            let cabeca = &src[bloco.inicio..bloco.corpo.start - 1];
+            if cabeca.contains('(') {
+                continue;
+            }
+            let definidas: HashSet<String> = classes_definidas(&src[bloco.corpo])
                 .into_iter()
                 .map(|(n, _)| n)
                 .collect();
@@ -168,14 +255,11 @@ fn marca_styles_globais(gvs: &[(PathBuf, String)]) -> std::collections::HashMap<
                 .enumerate()
                 .any(|(j, u)| j != i && u.iter().any(|x| definidas.contains(x)));
             if fora {
-                mudou = true;
-                format!("style(global = true) {q}{}{q}", &c[1], q = "\"\"\"")
-            } else {
-                c[0].to_string()
+                novo.insert_str(bloco.inicio + "style".len(), "(global = true)");
             }
-        });
-        if mudou {
-            out.insert(p.clone(), novo.into_owned());
+        }
+        if novo != src {
+            out.insert(p.clone(), novo);
         }
     }
     out
@@ -2271,8 +2355,9 @@ pub fn migrar_markdown(src: &str) -> (String, usize) {
             resto = "";
             break;
         };
-        let (bloco, k) = migrar_gv_com(&resto[ini..ini + fim], None);
-        n += k;
+        let (bloco, k0) = migrar_style_em_bloco(&resto[ini..ini + fim]);
+        let (bloco, k) = migrar_gv_com(&bloco, None);
+        n += k0 + k;
         out.push_str(&bloco);
         resto = &resto[ini + fim..];
     }
@@ -2407,7 +2492,7 @@ pub fn migrar_cor_gss(
 }
 
 /// Só a parte de cor do `glacier fmt --migrate-color`, sem reindentar nem
-/// tocar em mais nada: os `.gss` da árvore, os `style """…"""` dos `.gv` e o
+/// tocar em mais nada: os `.gss` da árvore, os `style { … }` dos `.gv` e o
 /// `gss_color` do `app`. É o que passou os exemplos do repositório para a cor
 /// do CSS (Frente 8) sem um diff de formatação junto.
 pub fn migrar_cor_arvore(raiz: &Path, seco: bool) -> std::io::Result<Vec<(PathBuf, usize)>> {
@@ -2709,7 +2794,9 @@ fn formatar_gv(
     bools: Option<&std::collections::HashSet<String>>,
 ) -> (String, usize) {
     let (s, mut n) = if migrar {
-        migrar_gv_com(src, bools)
+        let (blocos, k) = migrar_style_em_bloco(src);
+        let (s, n) = migrar_gv_com(&blocos, bools);
+        (s, n + k)
     } else {
         (src.to_string(), 0)
     };
@@ -3006,7 +3093,7 @@ pub fn fmt(
             k += kb;
         }
         if cor {
-            // O `style """…"""` de um `.gv` também é `.gss`.
+            // O `style { … }` de um `.gv` também é `.gss`.
             let (c, kc) = migrar_cor_gss(&novo, &so_botao, &ambiguas);
             novo = c;
             k += kc;
@@ -3538,11 +3625,23 @@ text("b", if = @resposta == "true")"#;
     }
 
     #[test]
-    fn style_usado_por_outro_arquivo_vira_global() {
-        let q = "\"\"\"";
-        let a = format!(
-            "screen {{\n  style {q}\n    .cartao {{ padding: 4; }}\n  {q}\n  style {q}\n    .so-aqui {{ padding: 1; }}\n  {q}\n  text(\"x\", class = so-aqui)\n}}\n"
+    fn style_em_string_vira_bloco_no_migrate() {
+        let antigo = "screen {\n  style \"\"\"\n    .a { padding: 4; }\n  \"\"\"\n  // style \"\"\" x \"\"\"\n}\n";
+        let (novo, n) = migrar_style_em_bloco(antigo);
+        assert_eq!(n, 1, "{novo}");
+        assert!(
+            novo.contains("  style {\n    .a { padding: 4; }\n  }\n"),
+            "{novo}"
         );
+        assert_eq!(
+            styles_do_gv(&novo),
+            vec![(2, "\n    .a { padding: 4; }\n  ".to_string())]
+        );
+    }
+
+    #[test]
+    fn style_usado_por_outro_arquivo_vira_global() {
+        let a = "screen {\n  style {\n    .cartao { padding: 4; }\n  }\n  style {\n    .so-aqui { padding: 1; }\n  }\n  text(\"x\", class = so-aqui)\n}\n".to_string();
         let gvs = vec![
             (PathBuf::from("a.gv"), a),
             (
@@ -3553,10 +3652,7 @@ text("b", if = @resposta == "true")"#;
         let m = marca_styles_globais(&gvs);
         let a = &m[&PathBuf::from("a.gv")];
         assert_eq!(a.matches("style(global = true)").count(), 1, "{a}");
-        assert!(
-            a.contains(&format!("style(global = true) {q}\n    .cartao")),
-            "{a}"
-        );
+        assert!(a.contains("style(global = true) {\n    .cartao"), "{a}");
         assert!(!m.contains_key(&PathBuf::from("b.gv")));
     }
 

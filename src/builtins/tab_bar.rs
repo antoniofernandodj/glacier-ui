@@ -90,7 +90,7 @@ impl Component for TabBar {
         Template::Inline(
             r##"
                 row(spacing = "{spacing|2}", align_y = center, width = "{width|fill}") {
-                  style """
+                  style {
                                         .tab {
                                             background: #00000000;
                                             color: #80868d;
@@ -102,7 +102,7 @@ impl Component for TabBar {
                                             background: #8080803d;
                                             color: #cdd6f4;
                                         }
-                                    """
+                                    }
                   template(:for_each = "{items}", var = tab) {
                     template(if = @tab.id, equals = @active) {
                       button(class = "tab tab-active {tab_class} {tab_active_class}", on_click = "pick:{value}|{tab.id}", padding = "{padding|7 14}") {

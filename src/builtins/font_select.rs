@@ -54,7 +54,7 @@ impl Component for FontSelect {
         Template::Inline(
             r##"
                 column(spacing = 8, width = "{width|fill}", class = @class) {
-                  style """
+                  style {
                                         .fontselect-item {
                                             background: #00000000;
                                             color: #cdd6f4;
@@ -64,7 +64,7 @@ impl Component for FontSelect {
                                         .fontselect-item:hover { background: #8080803d; }
                                         .fontselect-item-sel { background: #8080805c; }
                                         .fontselect-preview { color: #a6adc8; }
-                                    """
+                                    }
                   scrollable(width = fill, height = "{height|220}") {
                     column(spacing = 2, width = fill) {
                       template(:for_each = "{items|__fonts}", var = fam) {

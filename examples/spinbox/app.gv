@@ -20,7 +20,7 @@ screen(title = "Glacier - SpinBox", size = [620, 560]) {
     // em cada pixel da tela, e ela custa (ver AGENTS.md).
     link(rel = theme, href = "examples/spinbox/theme.json")
 
-    style """
+    style {
       .moldura   { border_width: 1; border_color: #89B4FA; border_radius: 6; padding: 4; }
       .campo_num { background: #11111B; }
 
@@ -37,7 +37,7 @@ screen(title = "Glacier - SpinBox", size = [620, 560]) {
       .formulario { spacing: 10; }
       .campo { width: 220; }
 
-    """
+    }
   }
 
   column(class = coluna) {

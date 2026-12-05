@@ -1,6 +1,6 @@
 screen(title = "Glacier - Contador (script)") {
   resources {
-    style """
+    style {
       .center-xy  { align_x: Center; align_y: Center; }
       .center     { align_x: Center; }
       .fill       { width: fill; height: fill; }
@@ -15,7 +15,7 @@ screen(title = "Glacier - Contador (script)") {
       .linha { spacing: 15; }
 
       .linha_2 { align_y: Center; }
-    """
+    }
 
     script """
       -- Lua behavior, interpreted at runtime (no compilation).

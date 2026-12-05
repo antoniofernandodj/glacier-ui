@@ -90,7 +90,7 @@ impl Component for InputGroup {
         Template::Inline(
             r##"
                 row(class = inputgroup, spacing = 0, align_y = center, width = "{width|fill}") {
-                  style """
+                  style {
                                         .inputgroup {
                                             border_width: 1;
                                             border_color: #80808059;
@@ -106,7 +106,7 @@ impl Component for InputGroup {
                                             background: #00000000;
                                             border_width: 0;
                                         }
-                                    """
+                                    }
                   template(if = "{slot_prefix|false}", equals = true) {
                     container(padding = "0 4 0 8") {
                       slot(name = prefix)

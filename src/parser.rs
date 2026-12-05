@@ -8,7 +8,7 @@ use roxmltree::Node;
 /// ```gv
 /// screen(title = "Detalhe do serviço", size = "960 700", min-size = "640 480") {
 ///   resources {
-///     style """ … """
+///     style { … }
 ///   }
 ///   column("…")
 /// }

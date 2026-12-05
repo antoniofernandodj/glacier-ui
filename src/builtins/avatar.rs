@@ -80,10 +80,10 @@ impl Component for Avatar {
         Template::Inline(
             r##"
                 container {
-                  style """
+                  style {
                                         .avatar-fallback { background: #8080803d; }
                                         .avatar-initials { color: #cdd6f4; }
-                                    """
+                                    }
                   template(if = @src, not_equals = "") {
                     image(class = @image_class, source = @src, width = "{size|40}", height = "{size|40}", clip = Circle)
                   }

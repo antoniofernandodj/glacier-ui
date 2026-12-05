@@ -4218,7 +4218,7 @@ impl GlacierUI {
     /// written before this resolution existed already embeds a
     /// workspace-root path (e.g. `crates/app/views/components/nav_item.gv`),
     /// and those must keep loading unmodified.
-    fn resolve_import_href(&self, href: &str, importer_path: Option<&str>) -> String {
+    pub(crate) fn resolve_import_href(&self, href: &str, importer_path: Option<&str>) -> String {
         if href.starts_with('/') {
             return href.to_string(); // filesystem-absolute: never relative.
         }

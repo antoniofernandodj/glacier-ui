@@ -4,7 +4,7 @@
 //   WGPU_BACKEND=gl cargo run --example inline_script
 screen(title = "Glacier — script inline (.gv)", size = [560, 420]) {
   resources {
-    style """
+    style {
       /* GSS inline: o realce tem de pintar propriedades e cores. */
       :root { --fundo: #1E1E2E; --texto: #CDD6F4; --acento: #89B4FA; }
 
@@ -13,7 +13,7 @@ screen(title = "Glacier — script inline (.gv)", size = [560, 420]) {
       .valor  { size: 40; bold: true; color: var(--acento); }
       .nota   { size: 12; color: #7F849C; }
       .botoes { spacing: 10; }
-    """
+    }
 
     script """
       --!strict

@@ -48,9 +48,9 @@ fn coluna_com_fundo_e_filhos_fill_nao_colapsa() {
         "com_fundo",
         r#"component {
   resources {
-    style """
+    style {
     .painel { background: #222222; border_radius: 4; }
-    """
+    }
   }
   column(width = fill) {
     column(class = painel) {
