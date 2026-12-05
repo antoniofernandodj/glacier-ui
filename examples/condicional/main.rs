@@ -14,14 +14,14 @@ impl Component for Condicional {
     }
 
     fn init(&mut self, ctx: &mut Context) {
-        ctx.set("logado", "false");
+        ctx.set_bool("logado", false);
         ctx.set("usuario", "Clara Silva");
     }
 
     fn update(&mut self, action: &str, _value: Option<&str>, ctx: &mut Context) {
         match action {
-            "login" => ctx.set("logado", "true"),
-            "logout" => ctx.set("logado", "false"),
+            "login" => ctx.set_bool("logado", true),
+            "logout" => ctx.set_bool("logado", false),
             _ => {}
         }
     }

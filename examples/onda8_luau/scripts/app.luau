@@ -41,7 +41,7 @@ function salvar_rotulo()
     local texto = ctx["__dialog.texto"] or ""
     local cor = ctx["__dialog.cor"] or ""
     local tamanho = ctx["__dialog.tamanho"] or ""
-    local negrito = ctx["__dialog.negrito"] == "true"
+    local negrito = ctx["__dialog.negrito"] == true
 
     if texto == "" then texto = "(sem texto)" end
     if cor == "" then cor = "azul" end

@@ -36,10 +36,10 @@ impl Component for PseudoEstados {
         ctx.set("texto", "");
         ctx.set("cores", r#"["Azul", "Verde", "Vermelho", "Roxo"]"#);
         ctx.set("cor_selecionada", "Azul");
-        ctx.set("marcado", "false");
-        ctx.set("marcado_travado", "true");
-        ctx.set("ligado", "false");
-        ctx.set("ligado_travado", "true");
+        ctx.set_bool("marcado", false);
+        ctx.set_bool("marcado_travado", true);
+        ctx.set_bool("ligado", false);
+        ctx.set_bool("ligado_travado", true);
     }
 
     fn update(&mut self, action: &str, value: Option<&str>, ctx: &mut Context) {

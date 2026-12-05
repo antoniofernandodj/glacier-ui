@@ -20,7 +20,7 @@ function test_dados__o_init_publica_os_servicos_semeados()
 end
 
 --- `ativo` sai como bool no JSON (não "1"/"0"): é o que deixa a tela escrever
---- `if = @i.ativo` com `truthy = typed`.
+--- `if = @i.ativo` (a verdade vem do tipo).
 function test_dados__ativo_e_bool_no_json()
     local tela = nova()
     local itens = json.decode(tela:get("itens") or "[]")

@@ -52,9 +52,9 @@ impl Component for Galeria {
         // `progressbar`: valor no range 0..1 (widget clampa, mas mantemos
         // a fonte da verdade já dentro do range configurado no template).
         ctx.set("progresso", "0.3");
-        ctx.set("marcado", "true");
+        ctx.set_bool("marcado", true);
         ctx.set("tres_estados", "mixed"); // parcial, como no gallery do Qt
-        ctx.set("ligado", "false");
+        ctx.set_bool("ligado", false);
         ctx.set("texto", "");
         ctx.set("senha", "");
         ctx.set(

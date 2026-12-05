@@ -35,7 +35,7 @@ function init()
     ctx.tem_notificacao = true
 
     -- ── SplashScreen ─────────────────────────────────────────────────
-    ctx.carregando = "true"
+    ctx.carregando = true
 
     -- ── MdiArea ──────────────────────────────────────────────────────
     --
@@ -86,7 +86,7 @@ function fechar_splash()
 end
 
 function abrir_splash()
-    ctx.carregando = "true"
+    ctx.carregando = true
 end
 
 -- ── NotificationDot ──────────────────────────────────────────────────────

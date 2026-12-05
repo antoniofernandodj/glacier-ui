@@ -518,12 +518,6 @@ fn igual_ci(a: &str, b: &str) -> bool {
     a.eq_ignore_ascii_case(b)
 }
 
-/// Whether a context string should count as "checked"/true.
-pub(crate) fn is_truthy(s: &str) -> bool {
-    let s = s.trim();
-    igual_ci(s, "true") || igual_ci(s, "yes") || igual_ci(s, "on") || igual_ci(s, "sim") || s == "1"
-}
-
 /// Maps `start`/`center`/`end` (and aliases) to a horizontal text alignment.
 fn parse_text_align(s: Option<&str>) -> Option<iced::alignment::Horizontal> {
     use iced::alignment::Horizontal;
@@ -2954,7 +2948,7 @@ fn render_popover<'a>(
     };
     let conteudo = empilha(&painel, context, editors, combos, assets, view);
 
-    let aberto = context.get(value_var).is_some_and(|v| is_truthy(v));
+    let aberto = crate::ctx_path::verdade(context, value_var);
 
     // Fechar é a mesma decisão de sempre — o contrato do `textinput`: sem
     // `onClose` o widget zera a chave; com ele, delega. O valor entregue é
@@ -5445,7 +5439,7 @@ pub fn render_node<'a>(
             // marcada, mas com um traço no lugar do check (como o
             // `Qt::PartiallyChecked`).
             let mixed = *tristate && raw.trim().eq_ignore_ascii_case("mixed");
-            let checked = mixed || is_truthy(raw);
+            let checked = mixed || crate::ctx_path::verdade(context, checked_var);
             let mut c = checkbox(checked).label(label.as_str());
             if mixed {
                 c = c.icon(iced::widget::checkbox::Icon {
@@ -5488,10 +5482,7 @@ pub fn render_node<'a>(
             checked_var,
             on_toggle,
         } => {
-            let checked = context
-                .get(checked_var)
-                .map(|s| is_truthy(s))
-                .unwrap_or(false);
+            let checked = crate::ctx_path::verdade(context, checked_var);
             // Toggler próprio, com o knob animado (o do iced teleporta) — mesmo
             // catálogo de estilo/paleta. Ver `crate::animated_toggler`.
             let mut t = crate::animated_toggler::animated_toggler(checked);
@@ -6021,7 +6012,7 @@ pub fn render_node<'a>(
             // `calendarPopup`: o botão que abre a grade, e a chave do motor
             // que guarda o aberto/fechado desta instância.
             let chave_pop = format!("{DTPOP_PREFIX}{value_var}");
-            let aberto = context.get(&chave_pop).is_some_and(|v| is_truthy(v));
+            let aberto = context.is_truthy(&chave_pop);
             let botao_grade = popup.then(|| {
                 let alvo = if aberto { "" } else { "true" };
                 button(text("📅").size(13))
@@ -7020,7 +7011,8 @@ pub fn render_node<'a>(
                 .width(parse_length(&node.width))
                 .height(parse_length(&node.height));
 
-            let mut rv = crate::reveal::reveal(corpo, is_truthy(open)).horizontal(*horizontal);
+            let mut rv = crate::reveal::reveal(corpo, crate::ctx_types::literal_verdadeiro(open))
+                .horizontal(*horizontal);
             // `duration="0"` desliga a animação (abre de estalo, como era antes
             // da 0.90) — é o escape para quem não a quer.
             if let Some(ms) = duration
@@ -7755,7 +7747,7 @@ pub fn render_node<'a>(
     // `QWhatsThis` (Onda 13): com o modo pegajoso ligado (`__whatsthis`), um nó
     // com `whats_this=` mostra ESSA ajuda em vez do `tooltip=` transiente. Sem
     // o modo, ou sem `whats_this`, é o balão de sempre.
-    let modo_whats = context.get("__whatsthis").is_some_and(|v| is_truthy(v));
+    let modo_whats = context.is_truthy("__whatsthis");
     let tip_efetiva: Option<String> = if modo_whats {
         node.whats_this()
             .map(|s| format!("?  {s}"))

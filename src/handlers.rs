@@ -140,12 +140,14 @@ fn limpo(src: &str) -> String {
                 j += 1;
             }
             i = (j + 2).min(cs.len());
-            out.push(' ');
+            out.push_str("\"\"");
             continue;
         }
         if cs[i] == '"' || cs[i] == '\'' {
             let q = cs[i];
-            out.push(' ');
+            // A string vira uma vazia, não um espaço: `local p = "x"` seguido de
+            // `function f()` não pode ser lido como `p = function`.
+            out.push_str("\"\"");
             let mut j = i + 1;
             while j < cs.len() && cs[j] != q {
                 if cs[j] == '\\' {
@@ -1088,6 +1090,13 @@ campo = function(v: number) end
 
     fn funcoes() -> Vec<Funcao> {
         assinaturas(SCRIPT)
+    }
+
+    #[test]
+    fn funcao_depois_de_uma_string_continua_vista() {
+        let src = "local PALAVRA = \"false\"\n\nfunction grava()\nend\nlocal l = [[x]]\nfunction outra() end\n";
+        let nomes: Vec<String> = assinaturas(src).into_iter().map(|f| f.nome).collect();
+        assert_eq!(nomes, vec!["grava", "outra"]);
     }
 
     #[test]

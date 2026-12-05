@@ -466,7 +466,7 @@ fn wizard_as_quatro_regras() {
     assert!(Plano::novo(&passos, "dados", "").pode_avancar);
     assert!(Plano::novo(&passos, "dados", "true").pode_avancar);
     assert!(!Plano::novo(&passos, "dados", "false").pode_avancar);
-    assert!(!Plano::novo(&passos, "dados", "nao").pode_avancar);
+    assert!(!Plano::novo(&passos, "dados", "0").pode_avancar);
 
     // Um wizard de um passo só é primeiro E último ao mesmo tempo.
     let unico = Plano::novo(&["so"], "so", "");

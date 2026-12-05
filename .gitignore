@@ -19,3 +19,4 @@ crates/glacier-cli/engine-version.txt
 
 # Sessão local do editor/agente: nunca entra no repositório nem no pacote publicado.
 /last.session
+/.qwen/tmp/

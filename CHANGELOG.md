@@ -8,6 +8,48 @@ incompatíveis. Toda quebra vem listada em **Quebras** com o que fazer para migr
 
 ---
 
+## glacier-ui 0.172.0 — 2026-12-05
+
+(glacier-cli 0.30.5: re-embute o motor, os presets e o manual; extensão glacier-view
+0.34.3: a referência com a regra nova.)
+
+### A verdade vem do tipo
+
+Falso é o bool `false`, o número `0`, `null`/chave ausente, a lista ou o objeto
+vazio e o texto `""`. **Todo outro texto é verdadeiro**, inclusive `"0"`,
+`"false"`, `"null"`, `"[]"`, `"{}"`, `"não"`. O `is empty` segue a mesma regra.
+
+O tipo passou a acompanhar o valor por onde se perdia: item e campo de `each`,
+caminho (`@cfg.ligado`), prop, `spread`, `default`, `state`, `open_window{ data }`,
+a chave `glacier_window_maximized` e o `value`/argumento do handler de um
+`checkbox`/`toggle`/`slider`. API nova no Rust: `GlacierUI::define_value`,
+`WindowSpec::with_value`, `Value::is_truthy`, `ContextMap::is_truthy`.
+
+`glacier check` aponta o teste nu numa chave em que um script grava o texto
+`"false"`/`"0"`; `glacier fmt --migrate` tira o `truthy = …` do `app`. Exemplo:
+`verdade_pelo_tipo`.
+
+De carona, corrigido no `check`: uma `function` declarada logo depois de uma
+linha terminada em string (`local P = "x"`) era lida como `P = function`, e o
+handler aparecia como inexistente.
+
+`==` continua coagindo texto e número (`"0" == 0`): a regra de verdade não
+muda a comparação.
+
+### Quebras
+
+- **`app(truthy = …)` saiu da API** (e a regra textual com ela). Apague a linha
+  (`glacier fmt --migrate` faz isso).
+- **Flags gravadas como texto passam a ligar.** `ctx.x = "false"` → `ctx.x = false`;
+  no Rust, `ctx.set("x", "false")` → `ctx.set_bool("x", false)` e
+  `define_data("x", "false")` → `define_value("x", false)`. Listas postas como
+  texto JSON por Rust: `define_value`/`set_value`/`set_json`, senão `"[]"` é um
+  texto (verdadeiro, e não vazio para o `is empty`).
+- **No Luau, o `value` de um widget com tipo chega com o tipo**: `boolean`
+  (`checkbox`, `toggle`) ou `number` (`slider`, `rating`, `pagination`…).
+  `value == "true"` → `value`. No Rust nada muda (`value: Option<&str>`), e
+  `ctx.set(acao, valor)` mantém o tipo.
+
 ## glacier-view 0.34.2 · glacier-cli 0.30.4 — 2026-12-03 — links e cores do `.gss` na lista de classes
 
 ### Corrigido

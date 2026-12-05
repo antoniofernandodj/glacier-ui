@@ -1196,7 +1196,11 @@ impl Runtime {
                 }
                 self.route(
                     id,
-                    EngineMessage::ContextPatch(vec![(WINDOW_MAXIMIZED_KEY.to_string(), value)]),
+                    EngineMessage::ContextPatchTyped(vec![(
+                        WINDOW_MAXIMIZED_KEY.to_string(),
+                        value,
+                        Some(crate::widget::InputKind::Bool),
+                    )]),
                 )
             }
             DaemonMessage::Closed(id) => {
@@ -1587,10 +1591,12 @@ impl Runtime {
             resizable,
             decorations,
             data,
+            tipados,
         } = spec;
         let (engine, fallback_title) = build_engine_with(
             source,
             &data,
+            &tipados,
             self.assets.clone(),
             self.style.as_ref(),
             Some(&self.main_setup),
@@ -1633,6 +1639,7 @@ impl Runtime {
                 resizable,
                 decorations,
                 data,
+                tipados,
             };
             f(&echo, &mut settings);
         }
@@ -2041,7 +2048,7 @@ impl TrayBindings {
                     let marcado = item
                         .checked
                         .as_deref()
-                        .is_some_and(|c| truthy(&tray_text(c, engine)));
+                        .is_some_and(|c| tray_marcado(c, engine));
                     self.labels.insert(item.id.clone(), rotulo.clone());
                     self.checked.insert(item.id.clone(), marcado);
                     items.push(TrayItem::check(&item.id, rotulo, marcado));
@@ -2069,7 +2076,7 @@ impl TrayBindings {
                 self.labels.insert(item.id.clone(), rotulo);
             }
             if let Some(c) = &item.checked {
-                let marcado = truthy(&tray_text(c, engine));
+                let marcado = tray_marcado(c, engine);
                 if self.checked.get(&item.id) != Some(&marcado) {
                     acoes.set_checked(&item.id, marcado);
                     self.checked.insert(item.id.clone(), marcado);
@@ -2080,26 +2087,27 @@ impl TrayBindings {
 }
 
 /// O texto de um item da `tray`, interpolado no contexto da janela principal.
+fn tray_text(template: &str, engine: &GlacierUI) -> String {
+    crate::eval::process_template(&com_notificacoes(template), engine.context())
+}
+
+/// O `checked` de um item da `tray`: a mesma verdade de um `if` do markup.
+fn tray_marcado(template: &str, engine: &GlacierUI) -> bool {
+    crate::eval::verdade_do_template(&com_notificacoes(template), engine.context())
+}
+
 /// `{__notifications}` é a chave do motor para o interruptor global das
 /// notificações (`notifications:toggle`), que não mora no contexto de motor
 /// nenhum.
-fn tray_text(template: &str, engine: &GlacierUI) -> String {
-    let template = template.replace(
+fn com_notificacoes(template: &str) -> String {
+    template.replace(
         "{__notifications}",
         if crate::tray::notifications_enabled() {
             "true"
         } else {
             "false"
         },
-    );
-    crate::eval::process_template(&template, engine.context())
-}
-
-/// O mesmo teste do `if="{chave}"` sem comparador: vazio, `false` e `0` são
-/// falsos.
-fn truthy(valor: &str) -> bool {
-    let v = valor.trim();
-    !(v.is_empty() || v.eq_ignore_ascii_case("false") || v == "0")
+    )
 }
 
 #[cfg(test)]
@@ -2109,7 +2117,7 @@ fn build_engine(
     assets: Arc<dyn AssetSource>,
     style: Option<&crate::style::Style>,
 ) -> (GlacierUI, String) {
-    build_engine_with(source, data, assets, style, None, None)
+    build_engine_with(source, data, &[], assets, style, None, None)
 }
 
 /// Como [`build_engine`], com o `setup` da principal à mão: uma janela aberta
@@ -2118,6 +2126,7 @@ fn build_engine(
 fn build_engine_with(
     source: WindowSource,
     data: &[(String, String)],
+    tipados: &[(String, crate::Value)],
     assets: Arc<dyn AssetSource>,
     style: Option<&crate::style::Style>,
     setup: Option<&SetupHook>,
@@ -2127,6 +2136,10 @@ fn build_engine_with(
     apply_style(&mut engine, style);
     for (k, v) in data {
         engine.define_data(k, v);
+    }
+    // O tipo de cada par, quando quem abriu a janela o disse (`data = { on = false }`).
+    for (k, v) in tipados {
+        engine.define_value(k, v.clone());
     }
     let title = match source {
         WindowSource::Component(comp) => {

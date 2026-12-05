@@ -15,13 +15,15 @@ fechado precisa de estado local. A entrega só termina com a **migração do rus
 (Frente 9): o motor ganhar o recurso e o app continuar com a solução caseira é
 justamente o problema que motivou este plano.
 
-## A fazer (quando houver tempo) — a verdade vem do tipo: texto `"0"` é verdadeiro
+## Feito (0.172.0, 2026-12-05) — a verdade vem do tipo: texto `"0"` é verdadeiro
+
+Plano: [`docs/arquivados/PLANO_VERDADE_PELO_TIPO.md`](docs/arquivados/PLANO_VERDADE_PELO_TIPO.md).
 
 **Pedido do dono em 2026-12-03:** com o `ctx` tipado, `"0"` ser falso está errado. `"0"` é um
 texto não vazio, e texto não vazio é **verdadeiro**. Corrigir todos estes valores no motor e
 depois adaptar o rustploy-gui.
 
-### Hoje
+### Como era
 
 Com `app(truthy = typed)`, `texto_verdadeiro_tipado` (`src/expr.rs`) ainda **interpreta** o
 texto: `""`, `"false"`, `"null"`, `"[]"`, `"{}"` e qualquer texto que seja o número zero
@@ -47,34 +49,34 @@ A mesma pergunta vale para o `is empty`: `Valor::vazio` trata os textos `"null"`
 única, e `truthy` **sai da API** em vez de virar um modo novo. A lib ainda não é pública (só o
 dono usa), então não há período de transição nem compatibilidade com a regra textual.
 
-- [ ] Remover o atributo `app(truthy = …)` do parser, `set_verdade_tipada`, `verdade_tipada`,
+- [x] Remover o atributo `app(truthy = …)` do parser, `set_verdade_tipada`, `verdade_tipada`,
       o `static VERDADE_TIPADA` e a regra textual de `texto_verdadeiro` (`no`/`não`/`off`).
-- [ ] Remover do `check` e do `fmt --migrate` o que existia só para a transição
+- [x] Remover do `check` e do `fmt --migrate` o que existia só para a transição
       (`verificar_verdade`, o passo que liga `truthy = typed` no `app`).
-- [ ] Limpar `docs/LINGUAGEM.md`, README, templates do `glacier new`, presets, exemplos,
+- [x] Limpar `docs/LINGUAGEM.md`, README, templates do `glacier new`, presets, exemplos,
       extensão do editor e testes que citam `truthy`.
 - [ ] No rustploy-gui: apagar `truthy = typed` (e o comentário dele) de `views/app.gv` e
       ajustar o `AGENTS.md`, junto do bump que trouxer a mudança.
 
 ### No motor
 
-- [ ] `Valor::Texto` em `Valor::verdadeiro` e `Valor::vazio` passa a olhar só se é vazio.
-- [ ] Auditar **todo caminho que perde o tipo** e entrega bool/número como texto, porque
+- [x] `Valor::Texto` em `Valor::verdadeiro` e `Valor::vazio` passa a olhar só se é vazio.
+- [x] Auditar **todo caminho que perde o tipo** e entrega bool/número como texto, porque
       hoje a regra textual esconde isso: item de `each` e campo aninhado (`src/ctx_path.rs`,
       conferir se `@r.flag` chega como `Bool`), `spread` e props, `default` de prop,
       `state { … }`, escrita de widget (`::checked`, toggler, `field(…)`), `storage`,
       janelas filhas (`open_window{ data = … }`), `i18n`.
-- [ ] Rever os usos de `is_truthy`/`texto_verdadeiro` sobre texto cru (`src/widget.rs`,
+- [x] Rever os usos de `is_truthy`/`texto_verdadeiro` sobre texto cru (`src/widget.rs`,
       `src/menu.rs`, `src/daemon.rs` na bandeja, `src/a11y.rs`, builtins como
       `splash_screen` e `notification_dot`, que documentam `"0"` como falso).
-- [ ] Comparação: decidir se `==` continua coagindo texto e número (`"0" == 0`). O rustploy
+- [x] *(continua coagindo)* Comparação: decidir se `==` continua coagindo texto e número (`"0" == 0`). O rustploy
       depende disso nos contadores que nascem `"…"` e viram número.
-- [ ] `glacier check`: acusar teste nu numa chave em que o Luau escreve `"0"`/`"false"`
+- [x] `glacier check`: acusar teste nu numa chave em que o Luau escreve `"0"`/`"false"`
       (`ctx.x = "false"`), que muda de valor com a regra nova.
-- [ ] `fmt --migrate` onde der para reescrever com segurança.
-- [ ] Quebra comportamento e API: `feat!`, CHANGELOG e `docs/LINGUAGEM.md` ("Verdade com
+- [x] *(só o que é seguro: tirar o `truthy` do `app`)* `fmt --migrate` onde der para reescrever com segurança.
+- [x] Quebra comportamento e API: `feat!`, CHANGELOG e `docs/LINGUAGEM.md` ("Verdade com
       tipo").
-- [ ] Testes: a tabela acima, caso a caso, inclusive dentro de `each` e via widget.
+- [x] Testes: a tabela acima, caso a caso, inclusive dentro de `each` e via widget.
 
 ### Depois: adaptar o rustploy-gui
 
@@ -331,7 +333,7 @@ de `button`, `select`, `comboedit` e `menu` é o **fundo** e o rótulo é `text_
 - [x] Passar os 82 `.gss` de exemplo e os estilos do repositório por
       `glacier fmt --migrate-color` *(0.171; **falta** conferir em janela os que têm botão,
       select, comboedit e menu)*.
-- [ ] Migrar o rustploy-gui (Frente 9) com o mesmo comando.
+- [x] Migrar o rustploy-gui (Frente 9) com o mesmo comando. *(rodada (5))*
 - [x] Trocar o padrão para `css` numa `feat!`; `legacy` continua aceito por
       `app(gss_color = legacy)` com aviso de depreciação, e some numa versão seguinte.
       *(0.171, não testado)*
@@ -684,8 +686,7 @@ nada foi aberto em janela — o dono vai testar depois. Rodar antes de publicar:
    `"0"` no contador numérico e o `crud` gravava número em `sel` (comparado com id texto —
    o `editar` logo depois do `novo` não achava a linha).
 
-Fica para a próxima: `dashboard`/`crud` com `app(...)` + `truthy = typed` (hoje são só
-`screen`, e o `truthy` é atributo do `app`); o CHANGELOG/bump desta rodada.
+*(Sem objeto desde a 0.172: o `truthy` saiu da API e a regra vale em todo preset.)*
 
 ## Rodada de 2026-12-03 (4) — Frentes 1, 8 e 10, **escritas e não testadas** (0.171, `feat!`)
 

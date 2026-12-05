@@ -25,7 +25,7 @@ function Dados.publicar(): ()
         table.insert(linhas, {
             id = item.id,
             nome = item.nome,
-            -- bool de verdade: a tela testa `if = @i.ativo` (`truthy = typed`).
+            -- bool de verdade: a tela testa `if = @i.ativo` (a verdade vem do tipo).
             ativo = item.ativo,
         })
     end

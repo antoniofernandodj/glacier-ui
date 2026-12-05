@@ -39,11 +39,10 @@ expr    := cond ? expr : expr      (o `: expr` é opcional; falso dá "")
 funções := t num date len lower upper trim json
 ```
 
-- **Tipos.** O contexto guarda texto; o tipo é inferido na operação. `==` compara texto
-  igual ou, se os dois lados são número, o número (`"1.0" == 1`). `<`/`>` só com
-  número (texto dá falso). Falso: ausente, `""`, `false`, `0`, `no`/`não`, `off`, `null`,
-  `[]`, `{}` — todo o resto é verdadeiro, inclusive um texto qualquer.
-- **`is empty`**: ausente, `""`, `null`, `[]`, `{}`.
+- **Tipos.** Cada valor tem tipo (o que o `ctx` gravou). `==` compara texto
+  igual ou, se os dois lados são número, o número (`"1.0" == 1`, `"0" == 0`). `<`/`>` só
+  com número (texto dá falso). A verdade vem do tipo — ver [Verdade](#verdade-com-tipo).
+- **`is empty`**: ausente, `null`, `""`, lista ou objeto vazio.
 - **`in`**: lista literal, array JSON do contexto ou texto separado por vírgula/espaço.
 - **`{chave|padrão}`**: o padrão (texto livre) quando a chave está ausente.
 - **Texto entre aspas interpola** também dentro da expressão: `if @atual == "@alvo"` compara
@@ -201,10 +200,27 @@ de componente passado como **valor** (`render(component = @x)`, prop
 
 ### Verdade com tipo
 
-`app(truthy = typed)`: falso é `false`, `0`, `null`, `""`, `[]` e `{}`; **todo
-texto é verdadeiro**, inclusive `"não"`, `"no"` e `"off"`. Sem a marca, vale a
-regra textual de sempre. O `glacier check` lista os testes que mudam de valor com
-a marca, e o `fmt --migrate` só a liga quando essa lista está vazia.
+A verdade vem do **tipo** do valor (desde a 0.172, sem opção):
+
+| Valor | Falso quando |
+|---|---|
+| bool | `false` |
+| número | `0` |
+| nulo / chave ausente | sempre |
+| lista / objeto | vazio |
+| texto | **só** `""` (`"0"`, `"false"`, `"null"`, `"[]"`, `"não"` são verdadeiros) |
+
+O tipo acompanha o valor: item e campo de `each`, caminho (`@cfg.ligado`), prop,
+`spread`, `default`, `state`, `open_window{ data = … }` e o `value` de um
+checkbox/toggle/slider no handler. Um **literal escrito no markup** (`ativo = false`,
+`{x|0}`, `default = false`) é bool ou número; num `prop(type = string)` é texto.
+
+No Luau grave o bool, não a palavra: `ctx.aberto = false` (o texto `"false"` **liga**
+um `if = @aberto`; o `glacier check` aponta o teste nu numa chave que algum script
+grava assim). No Rust: `ctx.set_bool`, `ctx.set_value`, `motor.define_value`.
+Repassar o valor do evento (`ctx.set(acao, valor)`) mantém o tipo.
+
+`app(truthy = …)` saiu da API; o `glacier fmt --migrate` tira a linha.
 
 ### Botão ocupado
 

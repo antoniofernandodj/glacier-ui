@@ -39,7 +39,7 @@ component {
     column(class = lista) {
       row(class = item, each = @itens as i) {
         text(class = item_nome, content = "@i.nome")
-        // `ativo` é bool no JSON: com `truthy = typed`, `if = @i.ativo` basta.
+        // `ativo` é bool no JSON: `if = @i.ativo` basta.
         text(class = tag_ok, if = @i.ativo, content = "ativo")
         text(class = tag_off, else, content = "parado")
       }

@@ -361,9 +361,9 @@ pub(crate) struct Panorama {
     pub chaves: crate::handlers::Chaves,
     /// Os handlers referenciados por algum `.gv`.
     pub chamados: std::collections::HashSet<String>,
-    /// As chaves que alguém grava como **texto** (de um `textinput`, de um
-    /// `ctx.x = "…"`): com `app(truthy = typed)` um teste nelas muda de valor.
-    pub textos: std::collections::HashSet<String>,
+    /// As chaves em que um script grava o **texto** `"false"` ou `"0"`: texto não
+    /// vazio é verdadeiro, e um teste nu nelas liga em vez de desligar.
+    pub textos_falsos: std::collections::HashSet<String>,
     /// As chaves escritas no contexto global por script ou widget nenhum `.gv` de
     /// componente — o que um `state`/`prop` de mesmo nome esconderia.
     pub globais: std::collections::HashSet<String>,
@@ -388,7 +388,7 @@ fn panorama(raiz: &Path) -> std::io::Result<Panorama> {
         funcoes: Vec::new(),
         chaves: crate::handlers::Chaves::default(),
         chamados: HashSet::new(),
-        textos: HashSet::new(),
+        textos_falsos: HashSet::new(),
         globais: HashSet::new(),
         componentes: HashSet::new(),
         props_de_acao: HashSet::new(),
@@ -444,6 +444,7 @@ fn panorama(raiz: &Path) -> std::io::Result<Panorama> {
         }
         p.funcoes.extend(funcoes);
         p.chaves.do_script_em(&src, &f.display().to_string());
+        p.textos_falsos.extend(textos_falsos(&src));
     }
     // As chaves que um SCRIPT grava com tipo são globais. Lidas aqui, antes dos
     // `.gv`: o `do_gv` abaixo põe no mesmo mapa as props e o `state` de cada
@@ -501,16 +502,6 @@ fn panorama(raiz: &Path) -> std::io::Result<Panorama> {
                 continue;
             }
             p.globais.insert(c[1].to_string());
-        }
-        // Os que gravam TEXTO de verdade. O `checkbox`/`toggle` grava `"true"` ou
-        // `"false"` — o mesmo valor de verdade nas duas regras —, então não entra
-        // no risco do `truthy = typed`.
-        for c in re!(r"(?mi)(?:^|[(,\s])(?:textinput|input|textarea|texteditor|maskedinput|comboedit|select|calendar|colorwheel|rating|spinbox|slider)\s*\([^)]*?::?[a-z_]+\s*=\s*@?([\w.]+)")
-            .captures_iter(&src)
-        {
-            if !locais.contains(&raiz_de(&c[1])) {
-                p.textos.insert(c[1].to_string());
-            }
         }
         for c in re!(r#"(?mi)\b(?:disabled|hidden|busy|if|else_if)\s*=\s*[@{(]*\s*!?\s*@([\w.]+)"#)
             .captures_iter(&src)
@@ -680,16 +671,46 @@ fn verificar_handlers(gvs: &[PathBuf], pan: &Panorama) -> Vec<Achado> {
     out
 }
 
-// ────────────────── Frente 1: o que a regra tipada muda ──────────────────
+// ────────────────────── a verdade vem do tipo ──────────────────────
 
-/// Os testes de verdade cuja chave pode receber **texto**: hoje `"não"`, `"no"` e
-/// `"off"` são falsos; com `app(truthy = typed)` passam a ser texto, e texto é
-/// verdadeiro. A marca só é ligada pela migração quando esta lista está vazia.
+/// As chaves em que um trecho de Luau grava o texto `"false"` ou `"0"`:
+/// `ctx.x = "false"`, `ctx["x"] = "0"`.
+fn textos_falsos(src: &str) -> Vec<String> {
+    // A lista de alvos inteira, para a atribuição múltipla (`ctx.a, ctx.b = x, y`)
+    // casar cada chave com o valor da sua posição.
+    let re = re!(
+        r#"(?m)((?:\bctx(?:\.[A-Za-z_]\w*|\[\s*["'][\w.]+["']\s*\])\s*,\s*)*\bctx(?:\.[A-Za-z_]\w*|\[\s*["'][\w.]+["']\s*\]))\s*=([^=\n][^\n]*)"#
+    );
+    let alvo = re!(r#"ctx(?:\.([A-Za-z_]\w*)|\[\s*["']([\w.]+)["']\s*\])"#);
+    let mut out = Vec::new();
+    for c in re.captures_iter(src) {
+        // `--` antes na mesma linha: é comentário.
+        let ini = c.get(0).map_or(0, |m| m.start());
+        if src[src[..ini].rfind('\n').map_or(0, |i| i + 1)..ini].contains("--") {
+            continue;
+        }
+        for (k, valor) in alvo.captures_iter(&c[1]).zip(c[2].split(',')) {
+            let valor = valor.split("--").next().unwrap_or_default().trim();
+            let valor = valor.trim_end_matches([';', ' ']);
+            if matches!(valor, r#""false""# | r#""0""# | "'false'" | "'0'")
+                && let Some(m) = k.get(1).or_else(|| k.get(2))
+            {
+                out.push(m.as_str().to_string());
+            }
+        }
+    }
+    out
+}
+
+/// Os testes de verdade numa chave em que um script grava o texto `"false"` ou
+/// `"0"`: os dois são texto não vazio, portanto **verdadeiros**.
 fn verificar_verdade(gvs: &[PathBuf], pan: &Panorama) -> Vec<Achado> {
     let mut out = Vec::new();
-    // Só o teste NU (`if = @x`, `if = !@x`): o valor acaba na chave. `if = @x !=
-    // ""` já compara, e não depende da regra de verdade.
-    let re = re!(r"(?mi)\b(if|else_if|hidden|disabled|busy)\s*=\s*!?\s*@([\w.]+)\s*(?:[,)\n]|$)");
+    // Só o teste NU (`if = @x`, `if = !@x`, `if @x {`): `if = @x != "false"` já
+    // compara, e não depende da regra de verdade.
+    let re = re!(
+        r"(?mi)\b(if|else_if|hidden|disabled|busy|checked|open|class[:.]\w[\w-]*)(?:\s*=)?\s*!?\s*@([\w.]+)\s*(?:[,){\n]|$)"
+    );
     for p in gvs {
         let nome = p.display().to_string();
         let Ok(src) = std::fs::read_to_string(p) else {
@@ -698,14 +719,14 @@ fn verificar_verdade(gvs: &[PathBuf], pan: &Panorama) -> Vec<Achado> {
         let mut vistas = std::collections::HashSet::new();
         for c in re.captures_iter(&src) {
             let chave = c[2].to_string();
-            if !pan.textos.contains(&chave) || !vistas.insert(chave.clone()) {
+            if !pan.textos_falsos.contains(&chave) || !vistas.insert(chave.clone()) {
                 continue;
             }
             out.push(Achado {
                 arquivo: nome.clone(),
                 linha: linha_do(&src, &c[0]),
                 msg: format!(
-                    "`{} = @{chave}` depende da regra de verdade: `{chave}` recebe texto, e com `app(truthy = typed)` um texto é sempre verdadeiro — teste `@{chave} != \"\"` ou dê o tipo à chave",
+                    "`{} @{chave}`: um script grava o TEXTO \"false\"/\"0\" em `{chave}`, e texto não vazio é verdadeiro — grave o bool ou o número (`ctx.{chave} = false`)",
                     &c[1]
                 ),
             });
@@ -720,6 +741,29 @@ fn linha_do(src: &str, trecho: &str) -> u32 {
         Some(i) => src[..i].matches('\n').count() as u32 + 1,
         None => 1,
     }
+}
+
+/// Tira o `truthy = …` (ou `verdade = …`) do `app(...)`.
+fn tira_truthy(src: &str) -> (String, usize) {
+    let linha = re!(r#"(?m)^[ \t]*(?:truthy|verdade)\s*=\s*"?\w+"?\s*,?[ \t]*\r?\n"#);
+    let meio = re!(
+        r#"(\bapp\s*\([^)]*?)(?:\b(?:truthy|verdade)\s*=\s*"?\w+"?\s*,\s*|,\s*\b(?:truthy|verdade)\s*=\s*"?\w+"?)"#
+    );
+    // Só dentro do cabeçalho do `app(...)`: um componente pode ter uma prop `verdade`.
+    let Some(ini) = re!(r"(?m)^\s*app\s*\(").find(src).map(|m| m.start()) else {
+        return (src.to_string(), 0);
+    };
+    let Some(fim) = src[ini..].find(')').map(|i| ini + i + 1) else {
+        return (src.to_string(), 0);
+    };
+    let cabeca = &src[ini..fim];
+    let n = usize::from(linha.is_match(cabeca) || meio.is_match(cabeca));
+    if n == 0 {
+        return (src.to_string(), 0);
+    }
+    let nova = linha.replace(cabeca, "");
+    let nova = meio.replace(&nova, "$1");
+    (format!("{}{nova}{}", &src[..ini], &src[fim..]), n)
 }
 
 // ───────────────── Frente 11: import e escopo local ─────────────────
@@ -1098,7 +1142,7 @@ fn verificar_conflitos(pan: &Panorama) -> Vec<Achado> {
             arquivo: c.agora.1.clone(),
             linha: c.agora.2.max(1),
             msg: format!(
-                "`ctx.{}` é gravada como {} aqui e como {} em {}:{} — o template lê um tipo só; escolha um (com a regra tipada, `\"0\"` é verdadeiro e `0` é falso)",
+                "`ctx.{}` é gravada como {} aqui e como {} em {}:{} — o template lê um tipo só; escolha um (o texto `\"0\"` é verdadeiro e o número `0` é falso)",
                 c.chave,
                 c.agora.0.nome(),
                 c.antes.0.nome(),
@@ -2887,12 +2931,6 @@ pub fn fmt(
                 .collect()
         })
         .unwrap_or_default();
-    // Riscos de verdade por arquivo: enquanto houver, a marca `truthy = typed` não
-    // é ligada — a migração só fecha quando a lista está vazia ou revista.
-    let riscos = pan
-        .as_ref()
-        .map(|p| verificar_verdade(&gvs.iter().map(|(p, _)| p.clone()).collect::<Vec<_>>(), p))
-        .unwrap_or_default();
     // Frente 11: o import é local ao arquivo — o `--migrate` acrescenta os que o
     // registro global cobria em silêncio.
     let faltam = if migrar {
@@ -2961,16 +2999,11 @@ pub fn fmt(
             novo = insere_imports(&novo, links);
             k += links.len();
         }
-        if migrar
-            && novo.trim_start().starts_with("app(")
-            && !novo.contains("truthy")
-            // A regra nova vale para o app inteiro: só com a ÁRVORE sem risco
-            // (Frente 1), não só o `app.gv`.
-            && riscos.is_empty()
-            && k > 0
-        {
-            novo = novo.replacen("app(", "app(\n  truthy = typed,", 1);
-            k += 1;
+        // `app(truthy = …)` saiu da API: a verdade vem sempre do tipo.
+        if migrar {
+            let (b, kb) = tira_truthy(&novo);
+            novo = b;
+            k += kb;
         }
         if cor {
             // O `style """…"""` de um `.gv` também é `.gss`.
@@ -3611,8 +3644,8 @@ text("b", if = @resposta == "true")"#;
             "app(id = x) {"
         );
         assert_eq!(
-            tira_gss_color("app(\n  truthy = typed,\n  gss_color = css,\n  id = x,\n) {"),
-            "app(\n  truthy = typed,\n  id = x,\n) {"
+            tira_gss_color("app(\n  single_instance = true,\n  gss_color = css,\n  id = x,\n) {"),
+            "app(\n  single_instance = true,\n  id = x,\n) {"
         );
         assert_eq!(tira_gss_color("app(id = x) {"), "app(id = x) {");
     }
@@ -3806,7 +3839,7 @@ text("b", if = @resposta == "true")"#;
             funcoes: Vec::new(),
             chaves,
             chamados: Default::default(),
-            textos: Default::default(),
+            textos_falsos: Default::default(),
             globais: ["contagem".to_string(), "c.can_remove".to_string()]
                 .into_iter()
                 .collect(),
@@ -3907,5 +3940,33 @@ text("b", if = @resposta == "true")"#;
                 .any(|m| m.contains("o estado `aberto` esconde a chave global")),
             "a sombra de uma chave que o script grava continua acusada: {msgs:?}"
         );
+    }
+
+    #[test]
+    fn so_o_texto_falso_gravado_por_script_e_apontado() {
+        let src = r#"
+ctx.a = "false"
+ctx["b.c"] = "0" -- comentário
+ctx.d, ctx.e = "0", false
+ctx.f = false
+ctx.g = 0
+if ctx.h == "false" then end
+-- ctx.i = "false"
+ctx.j = "falso"
+"#;
+        assert_eq!(textos_falsos(src), vec!["a", "b.c", "d"]);
+    }
+
+    #[test]
+    fn o_migrate_tira_o_truthy_do_app() {
+        let (s, n) = tira_truthy("app(id = x, truthy = typed) {\n}\n");
+        assert_eq!((s.as_str(), n), ("app(id = x) {\n}\n", 1));
+        let (s, n) = tira_truthy("app(\n  id = x,\n  truthy = typed,\n  imports = local\n) {}\n");
+        assert_eq!(
+            (s.as_str(), n),
+            ("app(\n  id = x,\n  imports = local\n) {}\n", 1)
+        );
+        let igual = "component(name = C) { props { prop(name = verdade) } }\n";
+        assert_eq!(tira_truthy(igual), (igual.to_string(), 0));
     }
 }

@@ -30,7 +30,7 @@ end
 -- `:invalid`); só devolvemos os valores ao estado inicial.
 function limpar(): ()
   ctx.f_nome, ctx.f_cpf, ctx.f_tel = "", "", ""
-  ctx.f_idade, ctx.f_nasc, ctx.f_aceite = "25", "", "false"
+  ctx.f_idade, ctx.f_nasc, ctx.f_aceite = "25", "", false
   ctx.f_uf = "SP"
   ctx.f_status = ""
 end

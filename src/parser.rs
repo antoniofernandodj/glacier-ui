@@ -107,11 +107,6 @@ pub struct AppMeta {
     /// `select`, `comboedit` e `menu` volta a ser o fundo. Ver
     /// `crate::eval::set_cor_css`.
     pub gss_color_css: bool,
-    /// `truthy = typed`: a regra de verdade dos **tipos** — falso é só `false`,
-    /// `0`, `null`, `""`, `[]` e `{}`; uma palavra digitada por alguém ("não",
-    /// "off") é texto, e texto é verdadeiro. O padrão é `textual`, a regra de
-    /// sempre. Ligado pela migração da tela, nunca por troca de padrão (Frente 1).
-    pub truthy_typed: bool,
     /// `imports = local`: o nome dado por um `link(rel = import, as = X)` vale só
     /// no arquivo que importou (Frente 11 do `TODO.md`). Sem isto, o nome é do
     /// app inteiro e vence quem importou primeiro.
@@ -430,8 +425,6 @@ const APP_MONO_FONT_ATTRS: &[&str] = &["mono_font"];
 const APP_GSS_STRICT_ATTRS: &[&str] = &["gss_strict"];
 const APP_BUSY_BUTTONS_ATTRS: &[&str] = &["busy_buttons"];
 const APP_GSS_COLOR_ATTRS: &[&str] = &["gss_color"];
-/// `truthy = typed | textual` — a regra de verdade (Frente 1 do `TODO.md`).
-const APP_TRUTHY_ATTRS: &[&str] = &["truthy", "verdade"];
 /// `imports = local | global` — o escopo do nome importado (Frente 11).
 const APP_IMPORTS_ATTRS: &[&str] = &["imports"];
 /// `busy_release = toast | fim` — quando o botão ocupado se libera (Frente 4).
@@ -450,7 +443,6 @@ const APP_ATTR_GROUPS: &[&[&str]] = &[
     APP_GSS_STRICT_ATTRS,
     APP_BUSY_BUTTONS_ATTRS,
     APP_GSS_COLOR_ATTRS,
-    APP_TRUTHY_ATTRS,
     APP_BUSY_RELEASE_ATTRS,
     APP_APPLICATION_ID_ATTRS,
 ];
@@ -6820,8 +6812,6 @@ impl UiNode {
                 .as_deref()
                 .and_then(parse_bool_value)
                 .unwrap_or(false),
-            truthy_typed: Self::get_attr(node, APP_TRUTHY_ATTRS)
-                .is_some_and(|v| matches!(v.trim(), "typed" | "tipada" | "tipado" | "true" | "1")),
             imports_local: Self::get_attr(node, APP_IMPORTS_ATTRS)
                 .is_some_and(|v| matches!(v.trim(), "local" | "locais")),
             busy_release_toast: Self::get_attr(node, APP_BUSY_RELEASE_ATTRS)

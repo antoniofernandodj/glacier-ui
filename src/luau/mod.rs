@@ -687,7 +687,13 @@ impl LuauComponent {
             return Ok(true);
         }
         self.sync_to_luau(ctx)?;
-        self.luau.globals().set("value", value)?;
+        // O valor do evento chega com o tipo do widget: `ctx.ligado = value` de um
+        // `toggle` grava um booleano (o texto "false" seria verdadeiro).
+        let value = match value {
+            Some(v) => Some(self.valor_do_evento(v, ctx.input_hint)?),
+            None => None,
+        };
+        self.luau.globals().set("value", value.clone())?;
 
         // Resolve a ação para uma função global. Primeiro tenta o nome exato;
         // se não houver e a ação for `nome:sufixo`, cai para `nome(sufixo, value)`
@@ -710,8 +716,8 @@ impl LuauComponent {
             for a in &args {
                 items.push(self.luau.to_value(a)?);
             }
-            if let Some(v) = value {
-                items.push(Value::String(self.luau.create_string(v)?));
+            if let Some(v) = &value {
+                items.push(v.clone());
             }
             self.roda_ocupando(thread, MultiValue::from_iter(items), nome, ctx)?;
             return Ok(true);
@@ -737,11 +743,25 @@ impl LuauComponent {
             items.push(Value::String(self.luau.create_string(s)?));
         }
         if let Some(v) = value {
-            items.push(Value::String(self.luau.create_string(v)?));
+            items.push(v);
         }
         let args = MultiValue::from_iter(items);
         self.roda_ocupando(thread, args, crate::eval::nome_do_handler(func), ctx)?;
         Ok(true)
+    }
+
+    /// O valor de um evento de widget como o script o recebe: `boolean` de um
+    /// `checkbox`/`toggle`, `number` de um `slider`/`rating`/`spinbox`, string do
+    /// resto.
+    fn valor_do_evento(&self, v: &str, hint: Option<Tag>) -> mlua::Result<Value> {
+        Ok(match hint {
+            Some(Tag::Bool) if matches!(v, "true" | "false") => Value::Boolean(v == "true"),
+            Some(Tag::Number) => match texto_para_numero(v) {
+                Some(n) => Value::Number(n),
+                None => Value::String(self.luau.create_string(v)?),
+            },
+            _ => Value::String(self.luau.create_string(v)?),
+        })
     }
 
     /// A guarda de reentrada do `run_inner`: a mesma ação clicada duas vezes, com
@@ -2396,13 +2416,18 @@ fn build_window_spec(lua: &Lua, req: &Table) -> mlua::Result<crate::component::W
         spec = spec.decorations(decorations);
     }
     // `data = { chave = valor, ... }`: semeia o contexto da nova janela. Cada
-    // valor é convertido em string pela mesma regra de `ctx.foo = ...` (tabelas
-    // viram JSON); `nil` é ignorado.
+    // valor é convertido pela mesma regra de `ctx.foo = ...` (o tipo vai junto;
+    // tabelas viram JSON); `nil` é ignorado.
     if let Some(data) = req.get::<Option<Table>>("data")? {
         for pair in data.pairs::<String, Value>() {
             let (key, value) = pair?;
-            if let Some(v) = luau_value_to_string(lua, &value) {
-                spec = spec.with_data(key, v);
+            if let Some((texto, tag)) = luau_value_to_ctx(lua, &value) {
+                spec = match tag {
+                    None => spec.with_data(key, texto),
+                    Some(tag) => {
+                        spec.with_value(key, crate::ctx_types::Value::de_entrada(&texto, Some(tag)))
+                    }
+                };
             }
         }
     }

@@ -6,7 +6,7 @@
 //!
 //! | Frente | O que fazer na tela para ver |
 //! |---|---|
-//! | 1 — contexto tipado | mover o slider (`@n > 3` é número), marcar/desmarcar o toggle (`@ativo` é bool), escrever "não" no campo e ver que `if @resposta` é **verdadeiro** com `truthy = typed` |
+//! | 1 — contexto tipado | mover o slider (`@n > 3` é número), marcar/desmarcar o toggle (`@ativo` é bool), escrever "não" no campo e ver que `if @resposta` é **verdadeiro** (texto não vazio) |
 //! | 2 — estado local | o `Cartao` tem `state { aberto = false }` próprio; os dois cartões não se veem; `@app.contagem` é o global explícito |
 //! | 3 — componente fechado | `Cartao` recebe props tipadas, tem slot nomeado com `fallback` e emite `on_abrir(@id)` |
 //! | 4 — botão ocupado | `app(busy_buttons = true, busy_release = toast)`: clicar duas vezes em "Salvar (lento)" não dispara duas vezes, e o spinner some no toast, antes do `after(1200)` acabar |

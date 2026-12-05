@@ -159,7 +159,14 @@ fn migracao_preserva_a_tela() {
                 .unwrap();
             m.define_data("servicos", r#"[{"nome":"api"},{"nome":"web"}]"#);
             for (k, v) in ctx {
-                m.define_data(k, v);
+                // A lista vai com o tipo: o texto "[]" é um texto, não uma lista.
+                match serde_json::from_str::<serde_json::Value>(v) {
+                    Ok(j) => m.define_value(k, j),
+                    Err(_) => {
+                        m.define_data(k, v);
+                        true
+                    }
+                };
             }
             vistos.push(textos(m.evaluated(nome).unwrap()));
         }

@@ -105,8 +105,8 @@ function init()
     ctx.desconto = "0"
 
     -- As duas chaves das seções da aba 2, que os widgets escrevem sozinhos.
-    ctx.usar_proxy = "false"
-    ctx.avisar = "true"
+    ctx.usar_proxy = false
+    ctx.avisar = true
     ctx.uso_disco = "41"
 
     ctx.status = "Pronto"

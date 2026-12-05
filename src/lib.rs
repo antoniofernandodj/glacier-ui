@@ -1424,7 +1424,6 @@ impl GlacierUI {
                  (`background` é o fundo, `color` é o conteúdo)"
             );
         }
-        crate::expr::set_verdade_tipada(manifest.app.truthy_typed);
         eval::set_busy_release_toast(manifest.app.busy_release_toast);
         self.imports_locais = manifest.app.imports_local;
 
@@ -1883,10 +1882,7 @@ impl GlacierUI {
             // ligado (`__whatsthis`), pairar sobre um nó com `whats_this=`
             // mostra essa ajuda em vez do `tooltip=`.
             if let Some(cmd) = a.strip_prefix("whatsthis:") {
-                let ligado = self
-                    .context_data
-                    .get("__whatsthis")
-                    .is_some_and(|v| widget::is_truthy(v));
+                let ligado = self.context_data.is_truthy("__whatsthis");
                 let novo = match cmd {
                     "on" => true,
                     "off" => false,
@@ -1894,7 +1890,7 @@ impl GlacierUI {
                 };
                 if novo {
                     self.context_data
-                        .insert("__whatsthis".to_string(), "1".to_string());
+                        .insert_value("__whatsthis".to_string(), true);
                 } else {
                     self.context_data.remove("__whatsthis");
                 }
@@ -3126,6 +3122,7 @@ impl GlacierUI {
         let hint = self.input_hint.take();
         self.route_to_owner(action, move |comp, bare_action, ctx| {
             ctx.input_hint = hint;
+            ctx.input_value = hint.and(value).map(str::to_string);
             let acao = component::acao_para(&*comp, bare_action).into_owned();
             comp.update(&acao, value, ctx);
             if let Some(ff) = &form_field {
@@ -4245,6 +4242,16 @@ impl GlacierUI {
         let _ = self.reevaluate_all();
     }
 
+    /// Como [`GlacierUI::define_data`], gravando um valor **com tipo**
+    /// (`engine.define_value("ligado", false)`). A verdade de um `if` vem do tipo:
+    /// o texto `"false"` é um texto não vazio, portanto verdadeiro. Devolve
+    /// `false` (nada gravado) para um número sem texto (`NaN`, `±inf`).
+    pub fn define_value(&mut self, key: &str, value: impl Into<Value>) -> bool {
+        let gravou = self.context_data.insert_value(key.to_string(), value);
+        let _ = self.reevaluate_all();
+        gravou
+    }
+
     /// Gets a value from the state context
     pub fn get_data(&self, key: &str) -> Option<&String> {
         self.context_data.get(key)
@@ -4859,7 +4866,7 @@ impl GlacierUI {
     /// contexto de agora — a pergunta "posso reaproveitar o que já está pronto?".
     fn deps_hold(&self, deps: &[(String, Option<String>)]) -> bool {
         deps.iter()
-            .all(|(k, v)| self.context_data.get(k).map(String::as_str) == v.as_deref())
+            .all(|(k, v)| eval::dependencia_vale(&self.context_data, k, v.as_deref()))
     }
 
     /// Alinha o cache de avaliação com a época dos [`render_inputs`]: se algo que

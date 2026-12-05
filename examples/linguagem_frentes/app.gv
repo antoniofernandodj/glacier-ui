@@ -10,7 +10,6 @@ app(
   id = linguagem_frentes,
   size = [940, 900],
   // Frente 1: a regra de verdade é a dos tipos — texto é texto.
-  truthy = typed,
   // Frente 4: o botão ocupado do motor, liberando no toast da própria ação.
   busy_buttons = true,
   busy_release = toast,

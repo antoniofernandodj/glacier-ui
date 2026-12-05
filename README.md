@@ -804,12 +804,14 @@ Valem em `if`, em **qualquer atributo** (um valor que começa por `@`, `!`, `(`,
 | `@a && @b`, `@a \|\| @b`, `!@a` | e, ou, não |
 | `@x == "y"`, `!=`, `<`, `<=`, `>`, `>=` | comparação (`<`/`>` só entre números) |
 | `"rede" in @abertas`, `@aba in ["a", "b"]` | pertence (lista literal, array JSON ou texto separado por vírgula/espaço) |
-| `@itens is empty`, `is not empty` | ausente, `""`, `null`, `[]` ou `{}` |
+| `@itens is empty`, `is not empty` | ausente, `null`, `""`, lista ou objeto vazio |
 | `@n > 9 ? "9+" : @n` | ternário (sem o `: b`, falso dá `""`) |
 | `len(@x)`, `num(@x)`, `lower`, `upper`, `trim`, `t("chave")` | funções |
 
-**Falso** é: ausente, `""`, `false`, `0`, `no`/`não`, `off`, `null`, `[]` e
-`{}`. Todo o resto é verdadeiro, inclusive um texto qualquer.
+A **verdade vem do tipo**: falso é o bool `false`, o número `0`, `null`/ausente,
+a lista ou o objeto vazio e o texto `""`. Todo outro texto é verdadeiro, inclusive
+`"0"` e `"false"` — no script, grave o bool (`ctx.aberto = false`). Ver
+[`docs/LINGUAGEM.md`](docs/LINGUAGEM.md#verdade-com-tipo).
 
 ```gv
 text("{@total > 9 ? '9+' : @total}", if = @total > 0)
@@ -2263,7 +2265,8 @@ Todos em [`examples/`](examples), rodáveis com `cargo run --example nome`.
 | `perfil` | inputs, `import` de um cartão, `image` circular e `ContextVar`. |
 | `lista` | `foreach` sobre JSON com um componente (`import`) por item. |
 | `lista_reordenavel` | drag-and-drop: `on_reorder`/`reorder_key`/`drag_handle`. |
-| `condicional` | `if`/`else` (truthy e comparação). |
+| `condicional` | `if`/`else` (verdade pelo tipo e comparação). |
+| `verdade_pelo_tipo` | a regra de verdade da 0.172: texto digitado (`0`, `false`) é verdadeiro, bool/número/lista pelo tipo, e a armadilha de gravar a palavra. |
 | `aninhado` | componente dentro de outro via `children()`, roteamento por namespace. |
 | `navegacao` | múltiplas telas, histórico e `navigate_to`/`navigate_back` declarativos. |
 | `navegacao_luau` | navegação decidida pelo script (`navigate` após validar); `GlacierApp::bootstrap`. |

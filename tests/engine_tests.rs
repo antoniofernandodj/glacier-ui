@@ -161,7 +161,7 @@ fn test_if_else() {
     motor.register_component("cond", path).unwrap();
 
     // Estado inicial: deslogado, papel comum.
-    motor.define_data("logado", "false");
+    motor.define_value("logado", false);
     motor.define_data("usuario", "Ana");
     motor.define_data("papel", "user");
 
@@ -174,7 +174,7 @@ fn test_if_else() {
     }
 
     // Loga como admin: ramo if + comparação equals=admin.
-    motor.define_data("logado", "true");
+    motor.define_value("logado", true);
     motor.define_data("papel", "admin");
 
     let ev = motor.evaluated("cond").unwrap();
@@ -3367,7 +3367,7 @@ fn test_directives_as_attributes() {
     motor.register_component("cond_attr", path).unwrap();
 
     // Estado inicial: deslogado, papel comum
-    motor.define_data("logado", "false");
+    motor.define_value("logado", false);
     motor.define_data("usuario", "Ana");
     motor.define_data("papel", "user");
 
@@ -3387,7 +3387,7 @@ fn test_directives_as_attributes() {
     }
 
     // Logado como admin
-    motor.define_data("logado", "true");
+    motor.define_value("logado", true);
     motor.define_data("papel", "admin");
 
     let ev = motor.evaluated("cond_attr").unwrap();
@@ -3429,9 +3429,9 @@ fn test_precedence_foreach_if_attributes() {
     motor.register_component("precedence", path).unwrap();
 
     let json = serde_json::json!([
-        { "nome": "Clara", "ativo": "true" },
-        { "nome": "Sophia", "ativo": "false" },
-        { "nome": "Mateus", "ativo": "true" }
+        { "nome": "Clara", "ativo": true },
+        { "nome": "Sophia", "ativo": false },
+        { "nome": "Mateus", "ativo": true }
     ])
     .to_string();
     motor.define_data("usuarios", &json);
@@ -4481,7 +4481,7 @@ fn reveal_interpola_open_e_duration() {
     motor.set_initial_screen("rev");
 
     for (mostrar, ms) in [("true", "300"), ("false", "0")] {
-        motor.define_data("mostrar", mostrar);
+        motor.define_value("mostrar", mostrar == "true");
         motor.define_data("ms", ms);
         motor.reevaluate_all().unwrap();
         let tela = motor.evaluated("rev").unwrap();
@@ -8201,7 +8201,7 @@ fn test_tooltip_delay_unidades() {
 #[test]
 fn test_textinput_readonly_e_menu_disabled_por_chave() {
     let mut motor = GlacierUI::new();
-    motor.define_data("ocupado", "true");
+    motor.define_value("ocupado", true);
     let ev = tela_gpui(
         &mut motor,
         "t_ro",
@@ -8235,7 +8235,7 @@ fn test_textinput_readonly_e_menu_disabled_por_chave() {
     assert_eq!(menu.children[0].disabled, Some(true));
     assert_ne!(menu.children[1].disabled, Some(true));
 
-    motor.define_data("ocupado", "false");
+    motor.define_value("ocupado", false);
     let _ = motor.reevaluate_all();
     let ev = motor.evaluated("t_ro").unwrap().clone();
     assert_eq!(ev.children[2].children[0].disabled, Some(false));

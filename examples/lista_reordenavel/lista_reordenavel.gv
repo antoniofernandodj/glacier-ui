@@ -19,12 +19,12 @@ screen(title = "Glacier - Lista Reordenável (drag-and-drop)") {
       )
 
       column(class = coluna_2) {
-        // Durante o arrasto, cada item recebe `{t.__dragging}` = "true" no
+        // Durante o arrasto, cada item recebe `{t.__dragging}` = true no
         // item que está sendo segurado (injetado pelo engine). Trocamos o
         // fundo/borda para destacar a linha agarrada — o resto da lista
         // reflui em volta.
         each @tarefas as t (on_reorder = reordenar(), reorder_key = id) {
-          row(if = @t.__dragging == "true", class = linha) {
+          row(if = @t.__dragging, class = linha) {
             text(drag_handle = true, content = "⋮⋮", class = texto)
 
             text(content = "@t.nome", class = texto_2)

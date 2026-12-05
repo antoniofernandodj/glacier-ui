@@ -30,7 +30,7 @@
 /// - `anchor` — qual canto: `top-right` (default, o comum para notificação),
 ///   `top-left`, `bottom-right`, `bottom-left`, e os outros cinco da grade 3×3
 ///   (ver `NodeType::Stack`).
-/// - `show`   — valor **truthy** mostra o pontinho; vazio, `"false"` ou `"0"`
+/// - `show`   — valor verdadeiro mostra o pontinho; `false`, `0` ou vazio
 ///   o escondem sem remover o ícone (`show="{tem_notificacao}"`). Default: mostrado.
 ///
 /// # Classes

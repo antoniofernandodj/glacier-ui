@@ -49,12 +49,12 @@ fn if_de_bloco_com_e_ou_nao() {
 }
 "#,
     );
-    m.define_data("logado", "true");
-    m.define_data("bloqueado", "false");
+    m.define_value("logado", true);
+    m.define_value("bloqueado", false);
     assert_eq!(textos(m.evaluated("bloco").unwrap()), ["entra"]);
-    m.define_data("bloqueado", "true");
+    m.define_value("bloqueado", true);
     assert_eq!(textos(m.evaluated("bloco").unwrap()), ["espera"]);
-    m.define_data("logado", "false");
+    m.define_value("logado", false);
     m.define_data("convidado", "");
     assert_eq!(textos(m.evaluated("bloco").unwrap()), ["fora"]);
 }
@@ -95,16 +95,16 @@ fn if_como_atributo_aceita_expressao() {
 }
 "#,
     );
-    m.define_data("sujo", "true");
-    m.define_data("ocupado", "false");
-    m.define_data("itens", "[]");
+    m.define_value("sujo", true);
+    m.define_value("ocupado", false);
+    m.define_value("itens", serde_json::json!([]));
     m.define_data("tipo", "long");
     assert_eq!(
         textos(m.evaluated("attr").unwrap()),
         ["salvar", "lista vazia", "é inteiro"]
     );
-    m.define_data("ocupado", "true");
-    m.define_data("itens", "[1]");
+    m.define_value("ocupado", true);
+    m.define_value("itens", serde_json::json!([1]));
     m.define_data("tipo", "texto");
     assert!(textos(m.evaluated("attr").unwrap()).is_empty());
 }
@@ -123,14 +123,14 @@ fn expressao_dentro_de_texto_e_ternario_em_atributo() {
 "#,
     );
     m.define_data("cpu", "91");
-    m.define_data("max", "true");
+    m.define_value("max", true);
     m.define_data("lista", r#"["a","b","c"]"#);
     assert_eq!(
         textos(m.evaluated("texto").unwrap()),
         ["⚠ 91%", "restaurar", "3 itens"]
     );
     m.define_data("cpu", "12");
-    m.define_data("max", "false");
+    m.define_value("max", false);
     assert_eq!(
         textos(m.evaluated("texto").unwrap()),
         ["12%", "maximizar", "3 itens"]
@@ -202,10 +202,10 @@ fn dependencia_do_lado_direito_e_registrada() {
 }
 "#,
     );
-    m.define_data("a", "true");
-    m.define_data("b", "false");
+    m.define_value("a", true);
+    m.define_value("b", false);
     assert!(textos(m.evaluated("deps").unwrap()).is_empty());
-    m.define_data("b", "true");
+    m.define_value("b", true);
     assert_eq!(textos(m.evaluated("deps").unwrap()), ["os dois"]);
 }
 
@@ -277,11 +277,11 @@ fn atributo_qualquer_com_ternario() {
 }
 "#;
     let mut m = motor_com("svg_ternario", m_src);
-    m.define_data("maximizada", "true");
+    m.define_value("maximizada", true);
     let ev = m.evaluated("svg_ternario").unwrap();
     let dbg = format!("{ev:?}");
     assert!(dbg.contains("restaurar.svg"), "{dbg}");
-    m.define_data("maximizada", "false");
+    m.define_value("maximizada", false);
     let dbg = format!("{:?}", m.evaluated("svg_ternario").unwrap());
     assert!(dbg.contains("maximizar.svg"), "{dbg}");
 }
@@ -416,13 +416,13 @@ fn botao_ocupado_automatico() {
 }
 "#,
     );
-    m.define_data("__busy.salvar", "true");
-    m.define_data("__busy.exportar", "true");
+    m.define_value("__busy.salvar", true);
+    m.define_value("__busy.exportar", true);
     let ev = m.evaluated("ocupado").unwrap();
     assert_eq!(desabilitado(ev, "Salvar"), Some(true));
     assert_eq!(desabilitado(ev, "Exportar"), Some(true));
     assert_eq!(desabilitado(ev, "Livre"), Some(false));
-    m.define_data("__busy.salvar", "false");
+    m.define_value("__busy.salvar", false);
     let ev = m.evaluated("ocupado").unwrap();
     assert_eq!(desabilitado(ev, "Salvar"), Some(false));
     glacier_ui::eval::set_busy_buttons(false);

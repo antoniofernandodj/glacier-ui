@@ -184,3 +184,12 @@ Uma ressalva que continua valendo: `WGPU_BACKEND=gl` **não** ajuda neste caso �
 se o `wgpu` não sobe de jeito nenhum, a escolha de backend não muda nada. Ela
 vale para as duas seções anteriores, não para esta.
 
+## Painel ou item que "não desliga" desde a 0.172
+
+A verdade vem do tipo: o **texto** `"false"` (ou `"0"`) é um texto não vazio,
+portanto verdadeiro. Um `ctx.aberto = "false"`, um `ctx.set("aberto", "false")` ou
+um `define_data("aberto", "false")` ligam o `if = @aberto`, sem erro nenhum.
+
+Grave o tipo: `ctx.aberto = false` no Luau; `ctx.set_bool` / `ctx.set_value` /
+`motor.define_value` no Rust. O `glacier check` aponta a escrita literal no Luau;
+flag gravada por variável, vinda de JSON em texto ou do Rust, só procurando.

@@ -1,5 +1,5 @@
 app(
-  truthy = typed, busy_buttons = true,
+  busy_buttons = true,
   id = "{{nome_projeto}}", remember_geometry = true,
   size = [980, 640], min_size = [560, 420], decorations = false,
 ) {

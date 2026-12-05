@@ -34,15 +34,10 @@
 //!   em booleano por igualdade.
 //! - `<`, `<=`, `>`, `>=`: só número. Com um lado que não é número o resultado é
 //!   falso (e o motor avisa uma vez por expressão).
-//! - Verdade (regra **textual**, o padrão de hoje): falso é ausente, `""`,
-//!   `false`, `0`, `no`, `off`, `null`, `[]` e `{}`; todo o resto é verdadeiro.
-//!   Com `app(truthy = typed)` ([`set_verdade_tipada`]) a regra passa a ser a dos
-//!   **tipos**: falso é só o bool `false`, o número `0`, `null`, `""`, `[]` e `{}`
-//!   — uma palavra digitada por alguém ("não", "no", "off") é texto, e texto é
-//!   verdadeiro. As formas canônicas `true`/`false`/`0` continuam valendo porque
-//!   são o texto em que um bool ou um número é gravado no contexto.
-//! - `is empty`: ausente, `""`, `null`, `[]` e `{}`. Um texto qualquer **não** é
-//!   vazio (o `empty` antigo achava que era: só entendia array).
+//! - Verdade: **vem do tipo**. Falso é o bool `false`, o número `0`, `null` ou a
+//!   chave ausente, a lista ou o objeto vazio, e o texto `""`. Todo outro texto é
+//!   verdadeiro — `"0"`, `"false"`, `"não"`, `"[]"` também, porque são texto.
+//! - `is empty`: ausente, `null`, lista ou objeto vazio, e o texto `""`.
 //! - `in`: a lista pode ser literal (`["a", "b"]`), um array JSON do contexto ou um
 //!   texto separado por vírgula, ponto e vírgula ou espaço.
 //!
@@ -175,6 +170,9 @@ pub enum Valor {
     /// Texto — inclusive o que veio do contexto, cujo tipo é inferido na hora.
     Texto(String),
     Lista(Vec<Valor>),
+    /// Um objeto com tipo (uma tabela gravada no `ctx`), pelo JSON compacto dele.
+    /// Existe para a verdade e o `is empty`: `{}` é falso/vazio, o resto não.
+    Objeto(String),
 }
 
 impl Valor {
@@ -185,7 +183,7 @@ impl Valor {
             Valor::Bool(true) => Cow::Borrowed("true"),
             Valor::Bool(false) => Cow::Borrowed("false"),
             Valor::Num(n) => Cow::Owned(formata_num(*n)),
-            Valor::Texto(s) => Cow::Borrowed(s),
+            Valor::Texto(s) | Valor::Objeto(s) => Cow::Borrowed(s),
             Valor::Lista(itens) => {
                 let json: Vec<serde_json::Value> = itens.iter().map(Valor::json).collect();
                 Cow::Owned(serde_json::Value::Array(json).to_string())
@@ -205,6 +203,9 @@ impl Valor {
                 .map(serde_json::Value::Number)
                 .unwrap_or(serde_json::Value::Null),
             Valor::Texto(s) => serde_json::Value::String(s.clone()),
+            Valor::Objeto(s) => {
+                serde_json::from_str(s).unwrap_or_else(|_| serde_json::Value::String(s.clone()))
+            }
             Valor::Lista(v) => serde_json::Value::Array(v.iter().map(Valor::json).collect()),
         }
     }
@@ -232,6 +233,7 @@ impl Valor {
             Valor::Num(n) => *n != 0.0,
             Valor::Lista(v) => !v.is_empty(),
             Valor::Texto(s) => texto_verdadeiro(s),
+            Valor::Objeto(s) => !objeto_vazio(s),
         }
     }
 
@@ -240,7 +242,8 @@ impl Valor {
         match self {
             Valor::Nulo => true,
             Valor::Lista(v) => v.is_empty(),
-            Valor::Texto(s) => matches!(s.trim(), "" | "null" | "[]" | "{}"),
+            Valor::Texto(s) => s.is_empty(),
+            Valor::Objeto(s) => objeto_vazio(s),
             Valor::Bool(_) | Valor::Num(_) => false,
         }
     }
@@ -268,50 +271,10 @@ impl Valor {
     }
 }
 
-static VERDADE_TIPADA: std::sync::atomic::AtomicBool = std::sync::atomic::AtomicBool::new(false);
-
-/// `app(truthy = typed)`: a regra de verdade dos tipos, em vez da textual.
-/// Ligada pela migração da tela, nunca por troca de padrão do motor (Frente 1).
-pub fn set_verdade_tipada(sim: bool) {
-    VERDADE_TIPADA.store(sim, std::sync::atomic::Ordering::Relaxed);
-}
-
-/// Qual regra de verdade está valendo agora.
-pub fn verdade_tipada() -> bool {
-    VERDADE_TIPADA.load(std::sync::atomic::Ordering::Relaxed)
-}
-
-/// A verdade de um texto — é também a do `if @x` simples (`eval::is_truthy`).
-///
-/// Com a regra tipada ligada, só as formas canônicas de um valor não-textual são
-/// falsas: `""`, `false`, `0`, `null`, `[]`, `{}`. `no`, `não` e `off` passam a
-/// ser o que são — palavras.
+/// A verdade de um **texto**: só o vazio é falso (ver o doc do módulo). Um valor
+/// com tipo não passa por aqui — quem o testa é [`Valor::verdadeiro`].
 pub fn texto_verdadeiro(s: &str) -> bool {
-    if verdade_tipada() {
-        return texto_verdadeiro_tipado(s);
-    }
-    let t = s.trim();
-    !(t.is_empty()
-        || t.eq_ignore_ascii_case("false")
-        || t.eq_ignore_ascii_case("no")
-        || t.eq_ignore_ascii_case("nao")
-        || t.eq_ignore_ascii_case("não")
-        || t.eq_ignore_ascii_case("off")
-        || t.eq_ignore_ascii_case("null")
-        || t == "[]"
-        || t == "{}"
-        || t.parse::<f64>().is_ok_and(|n| n == 0.0))
-}
-
-/// A regra tipada (ver [`texto_verdadeiro`]).
-fn texto_verdadeiro_tipado(s: &str) -> bool {
-    let t = s.trim();
-    !(t.is_empty()
-        || t.eq_ignore_ascii_case("false")
-        || t.eq_ignore_ascii_case("null")
-        || t == "[]"
-        || t == "{}"
-        || t.parse::<f64>().is_ok_and(|n| n == 0.0))
+    !s.is_empty()
 }
 
 pub(crate) fn de_json(v: serde_json::Value) -> Valor {
@@ -321,8 +284,12 @@ pub(crate) fn de_json(v: serde_json::Value) -> Valor {
         serde_json::Value::Number(n) => Valor::Num(n.as_f64().unwrap_or(0.0)),
         serde_json::Value::String(s) => Valor::Texto(s),
         serde_json::Value::Array(a) => Valor::Lista(a.into_iter().map(de_json).collect()),
-        outro @ serde_json::Value::Object(_) => Valor::Texto(outro.to_string()),
+        outro @ serde_json::Value::Object(_) => Valor::Objeto(outro.to_string()),
     }
+}
+
+fn objeto_vazio(json: &str) -> bool {
+    json.chars().filter(|c| !c.is_whitespace()).eq("{}".chars())
 }
 
 /// Inteiro sem `.0` quando cabe; senão o `f64` mais curto — a mesma forma
@@ -972,16 +939,10 @@ mod tests {
     #[test]
     fn precedencia_e_ou_nao() {
         assert_eq!(
-            ev(
-                "@a || @b && @c",
-                &[("a", "false"), ("b", "true"), ("c", "false")]
-            ),
+            ev("@a || @b && @c", &[("a", ""), ("b", "true"), ("c", "")]),
             "false"
         );
-        assert_eq!(
-            ev("(@a || @b) && !@c", &[("a", "true"), ("c", "false")]),
-            "true"
-        );
+        assert_eq!(ev("(@a || @b) && !@c", &[("a", "true"), ("c", "")]), "true");
         assert_eq!(ev("!@a", &[]), "true");
     }
 
@@ -1000,15 +961,9 @@ mod tests {
 
     #[test]
     fn verdade_de_texto() {
-        for falso in ["", "false", "0", "no", "off", "null", "[]", "{}", "0.0"] {
-            assert_eq!(ev("@x ? 'v' : 'f'", &[("x", falso)]), "f", "{falso:?}");
-        }
-        for verdadeiro in ["true", "1", "abc", "[1]", "yes"] {
-            assert_eq!(
-                ev("@x ? 'v' : 'f'", &[("x", verdadeiro)]),
-                "v",
-                "{verdadeiro:?}"
-            );
+        assert_eq!(ev("@x ? 'v' : 'f'", &[("x", "")]), "f");
+        for texto in ["true", "1", "abc", "false", "0", "no", "off", "null", "[]"] {
+            assert_eq!(ev("@x ? 'v' : 'f'", &[("x", texto)]), "v", "{texto:?}");
         }
         assert_eq!(ev("@ausente ? 'v' : 'f'", &[]), "f");
     }
@@ -1016,7 +971,8 @@ mod tests {
     #[test]
     fn is_empty_em_cada_tipo() {
         assert_eq!(ev("@x is empty", &[("x", "")]), "true");
-        assert_eq!(ev("@x is empty", &[("x", "[]")]), "true");
+        assert_eq!(ev("@x is empty", &[("x", "[]")]), "false");
+        assert_eq!(ev("[] is empty", &[]), "true");
         assert_eq!(ev("@x is empty", &[]), "true");
         // A armadilha antiga: um texto comum contava como vazio.
         assert_eq!(ev("@x is empty", &[("x", "olá")]), "false");
@@ -1041,13 +997,10 @@ mod tests {
     #[test]
     fn ternario_e_padrao() {
         assert_eq!(ev("@n > 80 ? '⚠ ' : ''", &[("n", "90")]), "⚠ ");
-        assert_eq!(ev("@ok ? 'sim'", &[("ok", "false")]), "");
+        assert_eq!(ev("@ok ? 'sim'", &[("ok", "")]), "");
         assert_eq!(ev("largura|fill", &[]), "fill");
         assert_eq!(ev("largura|fill", &[("largura", "200")]), "200");
-        assert_eq!(
-            ev("@a ? @b ? 1 : 2 : 3", &[("a", "true"), ("b", "false")]),
-            "2"
-        );
+        assert_eq!(ev("@a ? @b ? 1 : 2 : 3", &[("a", "true"), ("b", "")]), "2");
     }
 
     #[test]
@@ -1080,7 +1033,7 @@ mod tests {
         let mut ler = |k: &str| {
             lidas.push(k.to_string());
             if k == "a" {
-                Some("false".to_string())
+                Some(String::new())
             } else {
                 Some("true".to_string())
             }
@@ -1150,14 +1103,8 @@ mod tests {
             Valor::Bool(true)
         );
         assert!(!evt("@ativo", &[("ativo", Valor::Bool(false))]).verdadeiro());
-        // Texto continua texto: com a regra textual (o padrão até a tela migrar)
-        // "não" é falso; com a tipada, verdadeiro (`regra_de_verdade_tipada`).
-        let nao = evt(
-            "@nao_digitado",
-            &[("nao_digitado", Valor::Texto("não".into()))],
-        );
-        assert_eq!(nao, Valor::Texto("não".into()));
-        assert!(texto_verdadeiro_tipado("não"));
+        // O texto "false" não é o bool `false`: é texto, e texto é verdadeiro.
+        assert!(evt("@t", &[("t", Valor::Texto("false".into()))]).verdadeiro());
         assert_eq!(evt("@n > 3", &[("n", Valor::Num(4.0))]), Valor::Bool(true));
         assert_eq!(evt("@n > 3", &[("n", Valor::Num(3.0))]), Valor::Bool(false));
     }
@@ -1199,32 +1146,42 @@ mod tests {
     }
 
     #[test]
-    fn regra_de_verdade_tipada() {
-        // Sem mexer na marca global: os testes rodam em paralelo, e ligar a regra
-        // tipada aqui mudaria o `verdade_de_texto` no meio dele.
-        let textual = texto_verdadeiro;
-        let tipada = texto_verdadeiro_tipado;
-        // A regra de hoje: palavra negativa é falsa.
-        assert!(!textual("não"));
-        assert!(!textual("off"));
-        assert!(!textual("false"));
-        assert!(!textual("0"));
-        // A regra nova: palavra é texto, e texto é verdadeiro. As formas
-        // canônicas de um bool/número continuam falsas.
-        assert!(tipada("não"));
-        assert!(tipada("no"));
-        assert!(tipada("off"));
-        assert!(tipada("falso"));
-        assert!(!tipada("false"));
-        assert!(!tipada("0"));
-        assert!(!tipada(""));
-        assert!(!tipada("[]"));
-        assert!(!tipada("{}"));
-        assert!(tipada("1"));
-        // `Valor::Bool` e `Valor::Num` não passam por texto nenhum.
-        assert!(!Valor::Bool(false).verdadeiro());
-        assert!(!Valor::Num(0.0).verdadeiro());
-        assert!(!Valor::Nulo.verdadeiro());
-        assert!(!Valor::Lista(vec![]).verdadeiro());
+    fn a_verdade_vem_do_tipo() {
+        let falsos = [
+            Valor::Nulo,
+            Valor::Bool(false),
+            Valor::Num(0.0),
+            Valor::Lista(vec![]),
+            Valor::Objeto("{}".into()),
+            Valor::Texto(String::new()),
+        ];
+        for v in &falsos {
+            assert!(!v.verdadeiro(), "{v:?}");
+        }
+        let verdadeiros = [
+            Valor::Bool(true),
+            Valor::Num(-1.0),
+            Valor::Lista(vec![Valor::Nulo]),
+            Valor::Objeto(r#"{"a":1}"#.into()),
+        ];
+        for v in &verdadeiros {
+            assert!(v.verdadeiro(), "{v:?}");
+        }
+        for t in [
+            "0", "0.0", "false", "null", "[]", "{}", "não", "no", "off", " ",
+        ] {
+            assert!(texto_verdadeiro(t), "{t:?}");
+            assert!(!Valor::Texto(t.into()).vazio(), "{t:?}");
+        }
+    }
+
+    #[test]
+    fn is_empty_segue_a_mesma_regra() {
+        assert!(Valor::Nulo.vazio());
+        assert!(Valor::Texto(String::new()).vazio());
+        assert!(Valor::Lista(vec![]).vazio());
+        assert!(Valor::Objeto("{}".into()).vazio());
+        assert!(!Valor::Bool(false).vazio());
+        assert!(!Valor::Num(0.0).vazio());
     }
 }

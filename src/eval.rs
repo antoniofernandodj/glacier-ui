@@ -1,4 +1,5 @@
 use crate::ContextMap;
+use crate::ctx_types::Tag;
 use crate::error::Result;
 use crate::parser::{BoolAttr, NodeType, NumAttr, UiNode};
 use crate::stylesheet::{
@@ -538,6 +539,32 @@ impl ItemVars<'_> {
         crate::ctx_path::folha_em(val, caminho)
     }
 
+    /// [`ItemVars::get`] com o tipo que o campo tem no JSON do item.
+    fn valor(&self, key: &str) -> Option<crate::expr::Valor> {
+        if key == self.var {
+            return Some(crate::expr::de_json(self.inteiro.0.clone()));
+        }
+        let campo = key.strip_prefix(self.var)?.strip_prefix('.')?;
+        let (_, val, _) = self.campos.iter().find(|(k, _, _)| *k == campo)?;
+        Some(crate::expr::de_json((*val).clone()))
+    }
+
+    /// [`ItemVars::get_path`] com o tipo da folha.
+    fn valor_path(&self, key: &str) -> Option<crate::expr::Valor> {
+        let resto = key.strip_prefix(self.var)?.strip_prefix('.')?;
+        let (primeiro, caminho) = resto.split_once('.')?;
+        let (_, val, _) = self.campos.iter().find(|(k, _, _)| *k == primeiro)?;
+        let mut v: &serde_json::Value = val;
+        for seg in caminho.split('.') {
+            v = match v {
+                serde_json::Value::Object(m) => m.get(seg)?,
+                serde_json::Value::Array(a) => a.get(seg.parse::<usize>().ok()?)?,
+                _ => return None,
+            };
+        }
+        Some(crate::expr::de_json(v.clone()))
+    }
+
     /// O valor de `key` neste item, ou `None` se a chave não é dele.
     fn get(&self, key: &str) -> Option<&str> {
         if key == self.var {
@@ -629,7 +656,10 @@ pub type FxMapPub<K, V> = HashMap<K, V, Fx>;
 
 /// Um conjunto de variáveis locais empilhado sobre o contexto. Ver [`EvalCtx`].
 pub struct Layer<'a> {
-    vars: Vec<(String, String)>,
+    /// `(chave, texto, tipo)` — o tipo acompanha o valor para dentro do componente
+    /// e do item, senão um bool `false` passado como prop viraria o texto
+    /// "false", que é verdadeiro.
+    vars: Vec<(String, String, Option<Tag>)>,
     /// As variáveis de um item de `for-each`, preguiçosas. Ver [`ItemVars`].
     item: Option<ItemVars<'a>>,
     outer: Option<&'a Layer<'a>>,
@@ -644,12 +674,43 @@ impl<'a> Layer<'a> {
         }
     }
 
-    fn set(&mut self, key: String, value: String) {
+    fn set(&mut self, key: String, value: String, tag: Option<Tag>) {
         // Uma chave repetida na MESMA camada sobrescreve (semântica de `insert`).
-        match self.vars.iter_mut().find(|(k, _)| *k == key) {
-            Some(slot) => slot.1 = value,
-            None => self.vars.push((key, value)),
+        match self.vars.iter_mut().find(|(k, _, _)| *k == key) {
+            Some(slot) => {
+                slot.1 = value;
+                slot.2 = tag;
+            }
+            None => self.vars.push((key, value, tag)),
         }
+    }
+
+    /// O valor **com tipo** de `key` nas camadas, na mesma ordem de busca do
+    /// [`Layer::get`].
+    fn valor(&self, key: &str) -> Option<crate::expr::Valor> {
+        let mut cur = Some(self);
+        while let Some(l) = cur {
+            if let Some((_, v, tag)) = l.vars.iter().find(|(k, _, _)| k == key) {
+                return Some(valor_do_tipo(v.clone(), *tag));
+            }
+            if let Some(v) = l.item.as_ref().and_then(|i| i.valor(key)) {
+                return Some(v);
+            }
+            cur = l.outer;
+        }
+        None
+    }
+
+    /// O mesmo para o caminho aninhado de uma variável de item.
+    fn valor_path(&self, key: &str) -> Option<crate::expr::Valor> {
+        let mut cur = Some(self);
+        while let Some(l) = cur {
+            if let Some(v) = l.item.as_ref().and_then(|i| i.valor_path(key)) {
+                return Some(v);
+            }
+            cur = l.outer;
+        }
+        None
     }
 
     /// O valor de `key` e a **profundidade** da camada que o resolveu, sabendo
@@ -677,7 +738,7 @@ impl<'a> Layer<'a> {
             // `vars` primeiro: é onde mora o que foi escrito por cima do item
             // (o `{var.__dragging}`, por exemplo, que sobrescreve um campo
             // homônimo — a mesma precedência que o `set` ansioso dava).
-            if let Some((_, v)) = l.vars.iter().find(|(k, _)| k == key) {
+            if let Some((_, v, _)) = l.vars.iter().find(|(k, _, _)| k == key) {
                 return Some((v, d));
             }
             if let Some(v) = l.item.as_ref().and_then(|i| i.get(key)) {
@@ -751,14 +812,18 @@ impl<'a> EvalCtx<'a> {
     /// Registra a leitura de `key` — e a da chave global que um `@app.x` abriu.
     fn leu(&self, key: &str, value: Option<&str>, src: u32) {
         let Some(reads) = self.reads else { return };
-        reads.record(key, value, src);
+        reads.record(key, self.assinatura(key, value).as_deref(), src);
         if src != 0 {
             return;
         }
         if let Some(global) = key.strip_prefix("app.")
             && let Some(v) = self.base.get(global)
         {
-            reads.record(global, Some(v.as_str()), 0);
+            reads.record(
+                global,
+                self.assinatura(global, Some(v.as_str())).as_deref(),
+                0,
+            );
         }
     }
 
@@ -787,21 +852,69 @@ impl<'a> EvalCtx<'a> {
         value
     }
 
-    /// O valor de `key` **com o tipo** que o script gravou (Frente 1 do
-    /// `TODO.md`): a tag do [`crate::ctx_types`] só vale para a chave da base —
-    /// uma variável de `each` ou uma prop sombreada é texto, porque quem a pôs
-    /// ali nunca gravou um tipo.
+    /// O valor de `key` **com o tipo** dele: o que o `ctx` gravou, o campo no JSON
+    /// de um item de `each`, ou o tipo com que uma prop entrou na camada.
     ///
     /// Continua sendo UMA leitura pelo caminho único de rastreamento.
     pub(crate) fn valor(&self, key: &str) -> Option<crate::expr::Valor> {
         let (value, src) = self.lookup(key);
-        let texto = value.map(|v| v.into_owned());
-        self.leu(key, texto.as_deref(), src);
-        let texto = texto?;
-        if src != 0 {
-            return Some(crate::expr::Valor::Texto(texto));
+        self.leu(key, value.as_deref(), src);
+        let texto = value?.into_owned();
+        Some(self.tipado(key, texto))
+    }
+
+    /// O `Valor` do texto que o [`EvalCtx::lookup`] devolveu para `key`, seguindo
+    /// a mesma ordem de busca dele.
+    fn tipado(&self, key: &str, texto: String) -> crate::expr::Valor {
+        use crate::expr::Valor;
+        if let Some(v) = self.layer.and_then(|l| l.valor(key)) {
+            return v;
         }
-        Some(refazer_pelo_tipo(self.base, key, texto))
+        if self.base.contains_key(key) {
+            return valor_do_tipo(texto, self.base.tag(key));
+        }
+        if key.contains('.') {
+            if let Some(v) = self.layer.and_then(|l| l.valor_path(key)) {
+                return v;
+            }
+            if let Some(v) = crate::ctx_path::folha_tipada(key, |k| {
+                self.exata(k)
+                    .map(|(v, d)| (std::borrow::Cow::Borrowed(v), d))
+            }) {
+                return crate::expr::de_json(v);
+            }
+        }
+        if let Some(global) = key.strip_prefix("app.")
+            && self.base.contains_key(global)
+        {
+            return valor_do_tipo(texto, self.base.tag(global));
+        }
+        Valor::Texto(texto)
+    }
+
+    /// A verdade de `key` (ausente = falso), registrando a leitura.
+    pub(crate) fn verdade_de(&self, key: &str) -> bool {
+        self.valor(key).is_some_and(|v| v.verdadeiro())
+    }
+
+    /// O que uma dependência guarda: o texto lido — marcado quando é um texto sem
+    /// tipo que se escreve como um valor falso (`"false"` texto × `false` bool),
+    /// para a troca de um pelo outro reavaliar a subárvore.
+    fn assinatura<'v>(
+        &self,
+        key: &str,
+        value: Option<&'v str>,
+    ) -> Option<std::borrow::Cow<'v, str>> {
+        let v = value?;
+        if crate::ctx_types::texto_ambiguo(v)
+            && matches!(
+                self.tipado(key, v.to_string()),
+                crate::expr::Valor::Texto(_)
+            )
+        {
+            return Some(std::borrow::Cow::Owned(format!("{MARCA_TEXTO}{v}")));
+        }
+        Some(std::borrow::Cow::Borrowed(v))
     }
 
     /// O mesmo contexto com `layer` empilhada por cima (a camada precisa viver
@@ -836,8 +949,10 @@ impl<'a> EvalCtx<'a> {
     /// com o contexto de agora. É a pergunta "algo de que essa subárvore depende
     /// mudou?" — e nada além disso decide um acerto de cache.
     fn deps_hold(&self, deps: &[(String, Option<String>)]) -> bool {
-        deps.iter()
-            .all(|(k, v)| self.lookup(k).0.as_deref() == v.as_deref())
+        deps.iter().all(|(k, v)| {
+            let atual = self.lookup(k).0;
+            self.assinatura(k, atual.as_deref()).as_deref() == v.as_deref()
+        })
     }
 }
 
@@ -973,11 +1088,15 @@ fn item_layer<'b>(
     // componente com `state` a usa no lugar da posição (Frente 2) — reordenar a
     // lista leva o estado junto do item.
     if let Some(key) = &this_key {
-        layer.set("__item_key".to_string(), key.clone());
+        layer.set("__item_key".to_string(), key.clone(), None);
     }
     if let Some(key) = &this_key {
         let dragging = context.get(crate::DRAG_KEY_CONTEXT).as_deref() == Some(key.as_str());
-        layer.set(format!("{var}.__dragging"), dragging.to_string());
+        layer.set(
+            format!("{var}.__dragging"),
+            dragging.to_string(),
+            Some(Tag::Bool),
+        );
     }
 
     (layer, this_key)
@@ -1389,7 +1508,7 @@ pub fn nome_do_handler(acao: &str) -> &str {
 /// form, e era exatamente o caso que o motor não cobria.
 fn ocupado(node: &UiNode, context: &EvalCtx) -> Option<bool> {
     if let Some(b) = node.busy_attr() {
-        let sim = is_truthy(&process_tpl(b, context));
+        let sim = verdade_tpl(b, context);
         if !sim {
             // `busy = false` é o opt-out do nó: o botão continua clicável enquanto
             // a ação roda, e a guarda de reentrada do despacho o deixa passar.
@@ -1406,11 +1525,7 @@ fn ocupado(node: &UiNode, context: &EvalCtx) -> Option<bool> {
     if nome.is_empty() {
         return None;
     }
-    Some(
-        context
-            .get(&format!("{BUSY_PREFIX}{nome}"))
-            .is_some_and(|v| is_truthy(&v)),
-    )
+    Some(context.verdade_de(&format!("{BUSY_PREFIX}{nome}")))
 }
 
 /// A ação que um clique neste nó dispara, em forma de nome de handler: o
@@ -1455,47 +1570,181 @@ pub fn acao_livre_para_reentrada(nome: &str) -> bool {
         .is_some_and(|g| g.contains(nome))
 }
 
-/// Whether a (already-interpolated) string should be considered true.
-///
-/// É a regra de verdade da linguagem de expressão ([`crate::expr::texto_verdadeiro`]):
-/// falso é vazio, `false`, `0`, `no`/`não`, `off`, `null`, `[]` e `{}`; **todo o resto
-/// é verdadeiro** — inclusive um texto qualquer. Antes só `true`/`1`/`yes`/`on`
-/// eram verdadeiros, e `if @mensagem { … }` nunca casava com uma mensagem: o
-/// template tinha de escrever `@mensagem != ""`.
-fn is_truthy(s: &str) -> bool {
-    crate::expr::texto_verdadeiro(s)
-}
-
 // ─────────────────────── os tipos do contexto ───────────────────────
 //
 // O tipo mora na própria entrada do `ContextMap` (`ctx_types`): o avaliador o lê
 // direto do mapa que está avaliando.
 
-/// O texto que o `ctx` guarda volta ao tipo com que foi gravado: `Bool` é
-/// booleano, `Number` é número, `Json` de lista é lista. Um objeto JSON continua
-/// texto (a linguagem de expressão não tem um tipo de objeto).
-fn refazer_pelo_tipo(base: &ContextMap, key: &str, texto: String) -> crate::expr::Valor {
-    use crate::ctx_types::Tag;
+/// O prefixo de uma dependência que leu um texto ambíguo (ver
+/// [`EvalCtx::assinatura`]).
+const MARCA_TEXTO: char = '\u{1}';
+
+/// A comparação "a dependência guardada ainda vale?" contra a base, para o motor
+/// (que confere as dependências da tela sem um [`EvalCtx`] em mãos).
+pub(crate) fn dependencia_vale(base: &ContextMap, key: &str, guardada: Option<&str>) -> bool {
+    let atual = base.get(key).map(String::as_str);
+    EvalCtx::new(base).assinatura(key, atual).as_deref() == guardada
+}
+
+/// O texto guardado volta ao tipo com que foi gravado: `Bool` é booleano, `Number`
+/// é número, `Json` é lista ou objeto. Sem tag, é texto.
+fn valor_do_tipo(texto: String, tag: Option<Tag>) -> crate::expr::Valor {
     use crate::expr::Valor;
-    // A tag só vale para o texto que está no mapa: um `texto` que veio de outro
-    // lugar (um caminho dentro de um JSON) é texto.
-    let tag = base
-        .get(key)
-        .filter(|t| **t == texto)
-        .and_then(|_| base.tag(key));
     match tag {
         Some(Tag::Bool) => Valor::Bool(texto.trim() == "true"),
         Some(Tag::Number) => {
             crate::ctx_types::texto_para_numero(&texto).map_or(Valor::Texto(texto), Valor::Num)
         }
         Some(Tag::Json) => match serde_json::from_str::<serde_json::Value>(texto.trim()) {
-            Ok(serde_json::Value::Array(a)) => {
-                Valor::Lista(a.into_iter().map(crate::expr::de_json).collect())
-            }
-            Ok(serde_json::Value::Null) => Valor::Nulo,
-            _ => Valor::Texto(texto),
+            Ok(v) => crate::expr::de_json(v),
+            Err(_) => Valor::Texto(texto),
         },
         None => Valor::Texto(texto),
+    }
+}
+
+/// A verdade de um **atributo de condição** já em XML (`if`, `hidden`, `disabled`,
+/// `busy`, `class:x`):
+///
+/// - um buraco só (`{@x}`, `{x|false}`, `{@a && !@b}`) é avaliado **com o tipo**;
+/// - um literal escrito no markup segue [`crate::ctx_types::literal_verdadeiro`];
+/// - texto misturado com buracos é texto: falso só quando sai vazio.
+fn verdade_tpl(template: &str, context: &EvalCtx) -> bool {
+    let t = template.trim();
+    if !t.contains('{') {
+        return crate::ctx_types::literal_verdadeiro(t);
+    }
+    match buraco_unico(t) {
+        Some(k) => valor_do_buraco(k, context).is_some_and(|v| v.verdadeiro()),
+        None => !process_tpl(template, context).is_empty(),
+    }
+}
+
+/// A verdade de um atributo de condição para quem está fora do avaliador (o
+/// `checked` de um item da `tray`).
+pub(crate) fn verdade_do_template(template: &str, context: &ContextMap) -> bool {
+    verdade_tpl(template, &EvalCtx::new(context))
+}
+
+/// O conteúdo de `{…}` quando o template inteiro é um buraco só.
+fn buraco_unico(t: &str) -> Option<&str> {
+    let dentro = t.strip_prefix('{')?.strip_suffix('}')?;
+    let mut aspas: Option<char> = None;
+    for c in dentro.chars() {
+        match (aspas, c) {
+            (None, '}') => return None,
+            (None, '"' | '\'') => aspas = Some(c),
+            (Some(q), _) if q == c => aspas = None,
+            _ => {}
+        }
+    }
+    Some(dentro.trim())
+}
+
+/// O valor com tipo do conteúdo de um buraco; `None` quando é uma chave ausente.
+fn valor_do_buraco(k: &str, context: &EvalCtx) -> Option<crate::expr::Valor> {
+    if crate::expr::eh_caminho(k) {
+        let chave = k.strip_prefix('@').unwrap_or(k);
+        let v = context.valor(chave);
+        if v.is_none() {
+            anotar_ausente(chave, false);
+        }
+        return v;
+    }
+    match crate::expr::parse_cached(k) {
+        Ok(expr) => {
+            if let crate::expr::Expr::Padrao(chave, padrao) = &*expr {
+                return Some(context.valor(chave).unwrap_or_else(|| {
+                    anotar_ausente(chave, true);
+                    valor_do_tipo(padrao.clone(), crate::ctx_types::tag_do_literal(padrao))
+                }));
+            }
+            let mut ler = |k: &str| context.valor(k);
+            Some(crate::expr::avalia_tipado(&expr, &mut ler))
+        }
+        Err(erro) => {
+            avisar_expressao_invalida(k, &erro);
+            context.valor(k)
+        }
+    }
+}
+
+/// O valor que um template entrega a uma camada (prop, `default`, estado): o texto
+/// de sempre, **mais o tipo** — o do literal escrito no markup, ou o do que o buraco
+/// único leu. Texto misturado é texto.
+fn resolve_tipado(template: &str, context: &EvalCtx) -> (String, Option<Tag>) {
+    let texto = process_tpl(template, context);
+    if !template.contains('{') {
+        let tag = crate::ctx_types::tag_do_literal(&texto);
+        return (texto, tag);
+    }
+    use crate::expr::Valor;
+    let tag = buraco_unico(template.trim())
+        .and_then(|k| valor_do_buraco(k, context))
+        .and_then(|v| match v {
+            Valor::Bool(_) => Some(Tag::Bool),
+            Valor::Num(_) => Some(Tag::Number),
+            Valor::Lista(_) | Valor::Objeto(_) => Some(Tag::Json),
+            Valor::Texto(_) | Valor::Nulo => None,
+        })
+        .filter(|tag| texto_serve(*tag, &texto));
+    (texto, tag)
+}
+
+/// O texto é a forma canônica de um valor desse tipo?
+fn texto_serve(tag: Tag, texto: &str) -> bool {
+    match tag {
+        Tag::Bool => matches!(texto, "true" | "false"),
+        Tag::Number => crate::ctx_types::texto_para_numero(texto).is_some(),
+        Tag::Json => texto.trim_start().starts_with(['[', '{']),
+    }
+}
+
+/// O `prop(type = …)` manda no tipo: `string` é texto mesmo que se escreva
+/// `false`; `bool` aceita `"1"`/`"0"` do markup e os guarda como `true`/`false`.
+fn pelo_contrato(
+    tipo: Option<crate::parser::TipoProp>,
+    (texto, tag): (String, Option<Tag>),
+) -> (String, Option<Tag>) {
+    use crate::parser::TipoProp as T;
+    match tipo {
+        None => (texto, tag),
+        Some(T::Bool) => match texto.trim() {
+            "true" | "1" => ("true".to_string(), Some(Tag::Bool)),
+            "false" | "0" => ("false".to_string(), Some(Tag::Bool)),
+            _ => (texto, None),
+        },
+        Some(T::Numero) => {
+            let tag = texto_serve(Tag::Number, &texto).then_some(Tag::Number);
+            (texto, tag)
+        }
+        Some(T::Lista | T::Objeto) => {
+            let tag = texto_serve(Tag::Json, &texto).then_some(Tag::Json);
+            (texto, tag)
+        }
+        Some(_) => (texto, None),
+    }
+}
+
+/// Um valor já gravado no contexto, com o tipo dele.
+fn resolve_gravado(chave: &str, texto: String, context: &EvalCtx) -> (String, Option<Tag>) {
+    let tag = if context.base.contains_key(chave) {
+        context.base.tag(chave)
+    } else {
+        None
+    };
+    (texto, tag)
+}
+
+/// O tipo com que um valor JSON (um campo de `spread`) entra na camada.
+fn tag_do_json(v: &serde_json::Value) -> Option<Tag> {
+    match v {
+        serde_json::Value::Bool(_) => Some(Tag::Bool),
+        serde_json::Value::Number(_) => Some(Tag::Number),
+        serde_json::Value::Array(_) | serde_json::Value::Object(_) | serde_json::Value::Null => {
+            Some(Tag::Json)
+        }
+        serde_json::Value::String(_) => None,
     }
 }
 
@@ -1513,6 +1762,16 @@ fn eval_condition(
     not_empty: bool,
     context: &EvalCtx,
 ) -> bool {
+    if equals.is_none()
+        && not_equals.is_none()
+        && one_of.is_none()
+        && contains.is_none()
+        && matches.is_none()
+        && !empty
+        && !not_empty
+    {
+        return verdade_tpl(cond, context);
+    }
     let value = process_tpl(cond, context);
     if let Some(eq) = equals {
         return value == process_tpl(eq, context);
@@ -1554,10 +1813,8 @@ fn eval_condition(
     if empty {
         return json_array_is_empty(&value);
     }
-    if not_empty {
-        return !json_array_is_empty(&value);
-    }
-    is_truthy(&value)
+    // Sobrou o `not_empty`.
+    !json_array_is_empty(&value)
 }
 
 /// O teste do `matches=`: cada palavra da `agulha` aparece em `palheiro`, sem
@@ -3000,19 +3257,25 @@ fn eval_owned(
                 if decl.estado {
                     let inst = instancia.as_deref().unwrap_or_default();
                     let chave = format!("{}{inst}.{}", crate::gv::PREFIXO_ESTADO, decl.name);
-                    let valor = match context.get(&chave) {
-                        Some(v) => v.into_owned(),
-                        None => decl
-                            .default
-                            .as_deref()
-                            .map(|d| process_tpl(d, context))
-                            .unwrap_or_default(),
+                    let (valor, tag) = match context.get(&chave) {
+                        Some(v) => resolve_gravado(&chave, v.into_owned(), context),
+                        None => pelo_contrato(
+                            decl.tipo,
+                            decl.default
+                                .as_deref()
+                                .map(|d| resolve_tipado(d, context))
+                                .unwrap_or_default(),
+                        ),
                     };
-                    for b in chave.bytes().chain(valor.bytes()) {
+                    for b in chave
+                        .bytes()
+                        .chain(valor.bytes())
+                        .chain([tag.map_or(0, |t| t as u8 + 1)])
+                    {
                         assinatura_estado ^= b as u64;
                         assinatura_estado = assinatura_estado.wrapping_mul(0x100_0000_01b3);
                     }
-                    layer.set(decl.name.clone(), valor);
+                    layer.set(decl.name.clone(), valor, tag);
                     continue;
                 }
                 // O spread entra ANTES do default, e depois do atributo escrito
@@ -3020,7 +3283,7 @@ fn eval_owned(
                 // explicitamente ao lado de um `spread` é como se sobrepõe um
                 // campo do objeto.
                 if let Some(v) = spread.get(&decl.name) {
-                    layer.set(decl.name.clone(), json_scalar(v));
+                    layer.set(decl.name.clone(), json_scalar(v), tag_do_json(v));
                     continue;
                 }
                 match &decl.default {
@@ -3037,7 +3300,8 @@ fn eval_owned(
                                 value: format!("{valor} (o default do prop)"),
                             });
                         }
-                        layer.set(decl.name.clone(), valor)
+                        let (valor, tag) = pelo_contrato(decl.tipo, resolve_tipado(v, context));
+                        layer.set(decl.name.clone(), valor, tag)
                     }
                     None => {
                         return Err(crate::error::GlacierError::MissingProp {
@@ -3053,7 +3317,7 @@ fn eval_owned(
             // com um item de `for-each`. Mantém valendo a regra da 0.61 — quem
             // não declara não é checado.
             for (key, val) in &spread {
-                layer.set(key.clone(), json_scalar(val));
+                layer.set(key.clone(), json_scalar(val), tag_do_json(val));
             }
         }
         for (key, val_template) in props {
@@ -3080,7 +3344,11 @@ fn eval_owned(
                 }
                 avisar_tipo_de_prop(name, key, tipo.nome(), &valor);
             }
-            layer.set(key.clone(), valor);
+            let tipo = declaradas
+                .and_then(|d| d.iter().find(|p| &p.name == key))
+                .and_then(|p| p.tipo);
+            let (valor, tag) = pelo_contrato(tipo, resolve_tipado(val_template, context));
+            layer.set(key.clone(), valor, tag);
         }
 
         // `prop(component, name = vazio)`: o valor é o NOME de um componente.
@@ -3124,7 +3392,7 @@ fn eval_owned(
         // mesmo nome vence, em vez de o motor sobrescrever o que o app pediu.
         for (nome, conteudo) in &slot_conteudo.nomeados {
             if !conteudo.is_empty() {
-                layer.set(format!("slot_{nome}"), "true".to_string());
+                layer.set(format!("slot_{nome}"), "true".to_string(), Some(Tag::Bool));
             }
         }
 
@@ -3148,7 +3416,7 @@ fn eval_owned(
             }
         }
         if let Some(i) = &instancia {
-            layer.set("__inst".to_string(), i.clone());
+            layer.set("__inst".to_string(), i.clone(), None);
         }
         // O valor do estado foi lido FORA do quadro da expansão (como a classe do
         // uso): entra na chave do cache, senão um `aberto` que mudasse serviria a
@@ -3438,7 +3706,7 @@ fn eval_owned(
         node.bool_templates
             .iter()
             .find(|(a, _)| *a == attr)
-            .map(|(_, t)| is_truthy(&process_tpl(t, context)))
+            .map(|(_, t)| verdade_tpl(t, context))
     };
 
     // A cor de um nó que se DESENHA (os sete da Onda 7): o atributo, ou a cor
@@ -4360,7 +4628,7 @@ fn eval_owned(
         } => NodeType::Reveal {
             // `open` guarda o VALOR (`"true"`, ou um `{var}` a interpolar), não
             // o nome de uma chave — ver o comentário da variante em `parser.rs`.
-            open: process_tpl(open, context),
+            open: verdade_tpl(open, context).to_string(),
             duration: duration
                 .as_ref()
                 .map(|d| process_tpl(d, context))
@@ -5532,7 +5800,7 @@ mod tests {
     fn hidden_e_disabled_resolvem_placeholder_do_contexto() {
         let mut ctx = crate::ContextMap::default();
         ctx.insert("oculto".to_string(), "true".to_string());
-        ctx.insert("travado".to_string(), "false".to_string());
+        ctx.insert_value("travado".to_string(), false);
 
         let node = parse(r#"<button text="x" hidden="{oculto}" disabled="{travado}" />"#);
         let out = eval_ctx(&node, &ctx);
@@ -5541,7 +5809,7 @@ mod tests {
 
         // A mesma árvore com o contexto invertido produz o inverso — é o ponto
         // todo do binding: o valor acompanha o estado, não o texto do template.
-        ctx.insert("oculto".to_string(), "false".to_string());
+        ctx.insert_value("oculto".to_string(), false);
         ctx.insert("travado".to_string(), "yes".to_string());
         let out = eval_ctx(&node, &ctx);
         assert_eq!(out.hidden, Some(false));

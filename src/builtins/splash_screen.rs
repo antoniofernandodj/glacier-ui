@@ -66,7 +66,7 @@
 ///
 /// # Props
 ///
-/// - `show`       — chave/valor truthy: mostra a splash. Default `true` (uma
+/// - `show`       — chave/valor verdadeiro: mostra a splash. Default `true` (uma
 ///   splash que nasce sem `show` começa visível, o caso comum).
 /// - `width`/`height` — tamanho do `Stack` raiz. Default `fill`/`fill` — o
 ///   caso comum é cobrir o app inteiro. Dê um `height` fixo para um preview
@@ -116,9 +116,8 @@ impl Component for SplashScreen {
                                          em `!= "false"`, então a splash abria e NUNCA fechava:
                                          o botão rodava a ação, o status mudava, e o painel
                                          ficava. Sem comparador nenhum, `eval_condition` cai no
-                                         `is_truthy` do motor — vazio, "false" e "0" são
-                                         falsos, "true"/"1"/"yes"/"sim" são verdadeiros —, que
-                                         é a semântica que todo o resto do motor usa. */
+                                         teste de verdade do motor — que vem do tipo do valor —,
+                                         que é a semântica que todo o resto do motor usa. */
                   template(if = "{show|true}") {
                     container(class = "splash-panel {panel_class}", background = @background, width = fill, height = fill, align_x = center, align_y = center) {
                       slot(name = splash)

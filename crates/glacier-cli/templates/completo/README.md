@@ -39,7 +39,7 @@ views/
   `views/scripts/`. A exceção é o componente com estado próprio
   (`components/stat_card.gv`): o `state { fixado = false }` e o handler `fixar`
   são **dele** — cada cartão tem o seu, e clicar num não mexe nos outros.
-- **Tipos de verdade.** Com `app(truthy = typed)`, `ctx.x = true` chega à tela
+- **Tipos de verdade.** `ctx.x = true` chega à tela
   como bool (`if = @i.ativo`, `@itens is empty`), sem `== "1"`. `state.luau`
   guarda as estruturas de verdade; `Dados.publicar()` projeta uma na outra.
 - **Botão ocupado.** `app(busy_buttons = true)`: enquanto `buscar_ip` espera o

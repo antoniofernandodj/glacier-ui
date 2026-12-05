@@ -538,6 +538,8 @@ pub struct WindowSpec {
     /// janela (`open_window({ file = ..., data = { url = ..., token = ... } })`
     /// na camada Lua). Vazio por padrão.
     pub data: Vec<(String, String)>,
+    /// Os pares de [`Self::data`] que têm tipo ([`WindowSpec::with_value`]).
+    pub(crate) tipados: Vec<(String, crate::Value)>,
 }
 
 impl WindowSpec {
@@ -564,12 +566,26 @@ impl WindowSpec {
             resizable: true,
             decorations: None,
             data: Vec::new(),
+            tipados: Vec::new(),
         }
     }
 
     /// Semeia um par `(chave, valor)` no contexto da nova janela (encadeável).
     pub fn with_data(mut self, key: impl Into<String>, value: impl Into<String>) -> Self {
-        self.data.push((key.into(), value.into()));
+        let key = key.into();
+        self.tipados.retain(|(k, _)| *k != key);
+        self.data.push((key, value.into()));
+        self
+    }
+
+    /// Como [`WindowSpec::with_data`], levando o **tipo** do valor: a verdade de
+    /// um `if` na janela nova vem dele (o texto `"false"` é verdadeiro; o bool
+    /// `false`, não).
+    pub fn with_value(mut self, key: impl Into<String>, value: impl Into<crate::Value>) -> Self {
+        let key = key.into();
+        let value = value.into();
+        self = self.with_data(key.clone(), value.to_text());
+        self.tipados.push((key, value));
         self
     }
 
@@ -680,6 +696,9 @@ pub struct Context<'a> {
     /// O tipo do valor que o widget que disparou esta entrada escreve (`None` =
     /// texto). Lido por [`Context::set_input`]; ver [`crate::widget::InputKind`].
     pub(crate) input_hint: Option<crate::ctx_types::Tag>,
+    /// O texto do valor desse evento: copiá-lo para o contexto com
+    /// [`Context::set`] mantém o tipo.
+    pub(crate) input_value: Option<String>,
     pub(crate) nav: Option<Nav>,
     pub(crate) effects: Vec<Effect>,
     pub(crate) dialog: Option<DialogAction>,
@@ -781,6 +800,7 @@ impl<'a> Context<'a> {
         Self {
             data,
             input_hint: None,
+            input_value: None,
             nav: None,
             effects: Vec::new(),
             dialog: None,
@@ -818,8 +838,17 @@ impl<'a> Context<'a> {
     /// É uma escrita **de texto**: apaga o tipo que a chave tinha, e o script a
     /// lê de volta como string. Para gravar com tipo, [`Context::set_bool`] e
     /// [`Context::set_number`].
+    ///
+    /// Uma exceção, para o repasse de sempre (`ctx.set(acao, valor)`): dentro do
+    /// evento de um widget com tipo (`checkbox`, `toggle`, `slider`…), gravar o
+    /// próprio valor do evento leva o tipo dele — senão desmarcar uma caixa
+    /// gravaria o texto "false", que é um texto não vazio, portanto verdadeiro.
     pub fn set(&mut self, key: &str, value: impl Into<String>) {
-        self.data.insert(key.to_string(), value.into());
+        let value = value.into();
+        let tag = self
+            .input_hint
+            .filter(|_| self.input_value.as_deref() == Some(value.as_str()));
+        self.data.insert_tagged(key.to_string(), value, tag);
     }
 
     /// Grava um [`crate::Value`] com o tipo dele (`false` para um número sem

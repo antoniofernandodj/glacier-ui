@@ -110,6 +110,41 @@ fn avisa_prefixo_nao_json(chave: &str, prefixo: &str) {
     });
 }
 
+/// A verdade de `chave` no contexto: a chave exata pelo tipo dela, ou a folha de
+/// um caminho (`msg.ativo`) pelo tipo que ela tem dentro do JSON.
+pub(crate) fn verdade(ctx: &crate::ContextMap, chave: &str) -> bool {
+    if ctx.contains_key(chave) {
+        return ctx.is_truthy(chave);
+    }
+    folha_tipada(chave, |k| {
+        ctx.get(k).map(|v| (Cow::Borrowed(v.as_str()), 0))
+    })
+    .is_some_and(|v| crate::Value::from(v).is_truthy())
+}
+
+/// O valor JSON da folha de um caminho, com o tipo dele (o [`resolver`] devolve o
+/// texto). `None` quando o caminho não resolve.
+pub(crate) fn folha_tipada<'a>(
+    chave: &str,
+    mut exata: impl FnMut(&str) -> Option<(Cow<'a, str>, u32)>,
+) -> Option<Value> {
+    let pontos: Vec<usize> = chave.match_indices('.').map(|(i, _)| i).collect();
+    for &p in pontos.iter().rev() {
+        let prefixo = &chave[..p];
+        if prefixo.is_empty() {
+            continue;
+        }
+        let Some((texto, _)) = exata(prefixo) else {
+            continue;
+        };
+        let Some(raiz) = container(prefixo, &texto) else {
+            continue;
+        };
+        return descer(&raiz, &chave[p + 1..]).cloned();
+    }
+    None
+}
+
 /// A folha em `caminho` dentro de um valor JSON que o chamador já tem interpretado
 /// (o item de um `for-each`): desce sem reserializar nem reinterpretar.
 pub(crate) fn folha_em(v: &Value, caminho: &str) -> Option<String> {

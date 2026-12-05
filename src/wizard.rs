@@ -67,7 +67,7 @@ impl Plano {
             ultimo: i + 1 >= total,
             // Ausente = todo passo é válido. Um wizard sem validação declarada
             // não pode nascer travado.
-            pode_avancar: valid.trim().is_empty() || verdadeiro(valid),
+            pode_avancar: valid.trim().is_empty() || crate::ctx_types::literal_verdadeiro(valid),
         }
     }
 
@@ -215,13 +215,6 @@ fn lista(bruto: &str) -> Vec<&str> {
         .map(str::trim)
         .filter(|s| !s.is_empty())
         .collect()
-}
-
-/// A mesma leitura de verdade do resto do motor: vazio, `false`, `0`, `nao` e
-/// `não` são falsos; o resto é verdadeiro.
-fn verdadeiro(v: &str) -> bool {
-    let v = v.trim().to_ascii_lowercase();
-    !(v.is_empty() || v == "false" || v == "0" || v == "nao" || v == "não")
 }
 
 fn nao_vazio(v: &str, padrao: &str) -> String {

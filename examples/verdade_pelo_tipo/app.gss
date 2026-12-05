@@ -1,0 +1,30 @@
+:root {
+  --fundo: #1E1F22;
+  --caixa: #2B2D31;
+  --texto: #DBDEE1;
+  --fraco: #949BA4;
+  --azul: #4752C4;
+  --verde: #57D982;
+}
+
+.tela      { padding: 24; spacing: 16; width: fill; }
+.titulo    { size: 22; color: var(--texto); }
+.subtitulo { size: 15; color: var(--texto); }
+.nota      { size: 13; color: var(--fraco); }
+.valor     { size: 15; color: var(--texto); }
+.ligado    { size: 14; color: var(--verde); }
+.desligado { size: 14; color: var(--fraco); }
+
+.bloco {
+  width: fill;
+  padding: 14;
+  spacing: 10;
+  background: var(--caixa);
+}
+.linha { spacing: 12; align_y: center; }
+
+.btn {
+  background: var(--azul);
+  color: #FFFFFF;
+  padding: 6 14;
+}

@@ -243,13 +243,13 @@ ctx.total = 3        total = "3"              text("{total}")
 
 Três consequências que mudam como se escreve:
 
-1. **O markup lê texto; o script lê o tipo que gravou.** `ctx.total = 3` mostra
+1. **O markup mostra texto e testa o tipo; o script lê o tipo que gravou.** `ctx.total = 3` mostra
    `3` na tela e volta ao script como o `number` `3`; `ctx.ativo = false` volta
    como o `boolean` `false` (e `if ctx.ativo then` é falso, como se espera).
    Um valor que o script **não** gravou com tipo — o que veio do markup, de um
-   widget ou de uma string escrita à mão (`ctx.ativo = "false"`) — volta como
+   widget de texto ou de uma string escrita à mão (`ctx.ativo = "false"`) — volta como
    **texto**: `ctx.total = "3"` é a string `"3"`, e `"false"` como string é
-   verdadeira. Se outro caminho sobrescrever a chave com texto, o tipo se perde
+   verdadeira, no Luau **e no markup** (`if = @ativo` liga). Se outro caminho sobrescrever a chave com texto, o tipo se perde
    e ela volta a ser string. NaN e infinito não têm representação e não são
    gravados.
 
@@ -258,9 +258,10 @@ Três consequências que mudam como se escreve:
    `spinbox`, `rating`, `dial` e `pagination` gravam `number`. Os demais
    (`textinput`, `select`, `combobox`, `radiogroup`, `dateedit`…) gravam texto.
    `if ctx.aceito then` funciona direto num checkbox; o texto na tela segue o que o
-   widget escreveu (`0.50` de um slider continua `0.50`). **Atenção:** o argumento
-   de um handler (`on_change`/`on_toggle` apontando para uma função sua) continua
-   **texto** (`"true"`), como o global `value`; só a escrita direta no `ctx` é tipada.
+   widget escreveu (`0.50` de um slider continua `0.50`). O argumento do handler e o
+   global `value` chegam **com o mesmo tipo**: `boolean` de um `checkbox`/`toggle`,
+   `number` de um `slider`/`spinbox`/`rating`/`pagination`, string do resto. Compare
+   com o tipo (`if value then`, `value == 3`), não com `"true"`.
    Em teste, `tela:input("aceito", "true", "bool")` faz o que o checkbox faz.
 2. **Uma tabela vira JSON — e volta tabela.** `ctx.itens = { {id="1"}, {id="2"} }`
    grava o JSON, que é o formato que `items="itens"` espera nos widgets de
@@ -275,7 +276,7 @@ Três consequências que mudam como se escreve:
      do `ctx`) devolve o JSON dela.
    - **O markup lê um campo da tabela pelo caminho**: com `ctx.msg = { ola = "mundo" }`,
      `text(content = "@msg.ola")` mostra `mundo`. Vale em qualquer `@…`/`{…}`
-     (`@cfg.db.host`, `{msg.x|padrão}`, `if @cfg.ativo == "true"`), desce em lista
+     (`@cfg.db.host`, `{msg.x|padrão}`, `if @cfg.ativo`), desce em lista
      por **índice a partir de 0** (`@itens.0.nome`) e em objeto aninhado pelo nome;
      dentro de um `each`, também (`@i.endereco.cidade`). Uma folha número ou
      booleano sai como texto (`3`, `true`); um objeto ou lista sai como o JSON em
@@ -506,7 +507,7 @@ cond ? expr : expr        // ternário; sem o `: expr`, falso dá ""
 a || b   a && b   !a
 == != < <= > >=           // < e > só comparam número
 item in lista             // lista literal, array JSON ou texto separado por vírgula/espaço
-x is empty / is not empty // ausente, "", null, [] e {} são vazios
+x is empty / is not empty // ausente, null, "", lista ou objeto vazio
 @chave  "texto"  12  true  false  null  [a, b, c]  (expr)
 t num date len lower upper trim json   // as funções
 ```
@@ -518,8 +519,12 @@ svg(:src = @maximizada ? "restaurar.svg" : "maximizar.svg")
 text("{@total > 0 ? 'com itens' : 'vazio'}")
 ```
 
-**Verdade:** todo texto não vazio é verdadeiro, **exceto** `false`, `0`,
-`no`/`não`, `off`, `null`, `[]` e `{}`. `if @mensagem` já testa "tem mensagem".
+**Verdade vem do tipo:** falso é o bool `false`, o número `0`, `null`/ausente, a
+lista ou o objeto vazio e o texto `""`. **Todo outro texto é verdadeiro**, inclusive
+`"0"`, `"false"` e `"não"`. `if @mensagem` testa "tem mensagem"; uma flag se grava
+como bool (`ctx.aberto = false`, nunca `"false"`). No markup, um literal (`ativo =
+false`, `{x|0}`) é bool/número; num `prop(type = string)` é texto. No Rust:
+`ctx.set_bool`, `ctx.set_value`, `motor.define_value`.
 
 **O `else` curto tem lugar certo:** o irmão imediatamente anterior precisa ter
 `if =` (ou ser um `else_if`). Um nó no meio é **erro de parse**, com a linha e a
@@ -1163,7 +1168,6 @@ app(id = meu-app, single_instance = true, remember_geometry = true, size = [960,
 | `reload_period` / `toast_period` | período do hot-reload e da expiração de toasts, em **milissegundos** inteiros positivos |
 | `busy_buttons` | `true`: todo `button` com `on_click` (e o `type = submit` de um `form`) fica desabilitado enquanto o handler está suspenso (num `fetch`, num diálogo) — ver "Botão ocupado automático" |
 | `busy_release` | `toast`: o primeiro `toast` da ação libera o botão (a resposta chegou), sem esperar o handler terminar |
-| `truthy` | `typed`: falso é só `false`, `0`, `null`, `""`, `[]`, `{}` — `"não"`, `"no"`, `"off"` viram texto (verdadeiro). Ligue depois que o `glacier check` não listar mais teste de verdade em chave de texto |
 | `imports` | `local`: o `as = X` de um `link(rel = import)` vale só no arquivo que importou; nome do app inteiro só com `global = true` no `app.gv` |
 | `gss_strict` | `true`: propriedade desconhecida no `.gss` é **erro**, não aviso |
 | `gss_color` | `legacy` (depreciado): volta ao sentido antigo, em que o `color` de `button` é o fundo. Sem ele vale o CSS (o padrão): `background` é o fundo e `color` a cor do conteúdo em **todo** widget |
@@ -1206,7 +1210,7 @@ A `tray` pede a feature `tray` do `glacier-ui` no `Cargo.toml`, e com ela
 | item | atributos |
 |---|---|
 | `item` | `label` (obrigatório), `on_click`, `id` |
-| `check` | os mesmos, mais `checked="{chave}"` (truthy) |
+| `check` | os mesmos, mais `checked="{chave}"` (verdade vem do tipo) |
 | `separator` | nenhum |
 
 - `tray:open` reabre/foca a principal, `tray:quit` encerra e
@@ -1277,7 +1281,7 @@ na tabela de cada widget:
 | `border_width` | um número |
 | `border_color` | `#rrggbb`/`#rrggbbaa` |
 | `max_width`, `max_height` | um número; o motor embrulha o nó num container que limita |
-| `hidden`, `disabled` | expressão ou truthy: todo texto não vazio liga, exceto `false`, `0`, `no`/`não`, `off`, `null`, `[]`, `{}`. `disabled = @ocupado || !@valido` vale |
+| `hidden`, `disabled` | expressão ou chave; a verdade vem do tipo (texto só é falso quando vazio). `disabled = @ocupado || !@valido` vale |
 | `class:nome` | classe condicional: `class:nav-item--active = @view == "home"` liga e desliga a classe sem montar string |
 | `tooltip`, `tooltip_position`, `tooltip_delay` | texto do balão; a posição é `top`/`bottom`/`left`/`right`/`follow`; o atraso até aparecer é `"600ms"`, `"1.5s"` ou um número puro em ms (default: imediato) |
 | `whats_this` | ajuda do `QWhatsThis`. Só aparece com o **modo pegajoso** ligado (ação `whatsthis:on`/`off`/`toggle` → chave `__whatsthis`), e aí toma o lugar do `tooltip=` no hover |
@@ -1636,7 +1640,7 @@ do filho de 0 até a natural.
 
 | atributo | default |
 |---|---|
-| `open` | truthy; aceita `{chave}` |
+| `open` | verdade vem do tipo; aceita `{chave}` |
 | `duration` | `180` (ms) |
 | `axis="x"` | anima a **largura** em vez da altura |
 
@@ -2657,7 +2661,7 @@ clique no gatilho já vêm prontos — não é preciso uma linha de script.
 âncora, centrado na janela.
 
 **`NotificationDot(show = @tem_alerta)`** — pontinho num canto do que ele
-embrulha. Props: `show` (truthy, default `true`), `anchor` (`top-right`), `size`
+embrulha. Props: `show` (verdade vem do tipo, default `true`), `anchor` (`top-right`), `size`
 (10), `dot_class`.
 
 **`SplashScreen(show = @carregando)`** — cobre o conteúdo principal. O
@@ -2675,14 +2679,14 @@ splashscreen(show = @carregando, background = #1e1e2e) {
 }
 ```
 
-`show` é **truthy**: todo texto não vazio liga; vazio, `false`, `0`, `no`/`não`,
-`off`, `null`, `[]` e `{}` desligam. A forma idiomática de fechar é apagar a
-chave (`ctx.carregando = nil`).
+`show` segue a verdade do tipo: `false`, `0`, vazio ou chave apagada desligam; o
+texto `"false"` **liga**. A forma idiomática de fechar é `ctx.carregando = false`
+(ou `nil`).
 
 Este widget já falhou de um jeito que vale conhecer: a condição dele testava
 `!= "false"`, e como o valor "desligado" é a string **vazia**, `"" != "false"`
 era sempre verdadeiro e o painel nunca sumia. Condição de visibilidade se
-escreve truthy — `if = @carregando`, sem comparador.
+escreve sem comparador — `if = @carregando`.
 
 **`rubberband(items = caixas, :selection = marcados)`** — retângulo de seleção
 arrastado sobre uma área. Cada alvo é `{ id, x, y, w, h }` (o `id` cai para o
@@ -2722,7 +2726,7 @@ declare `on_change` e no handler grave as chaves (`storage.set` no Luau).
 | tag | atributos |
 |---|---|
 | `menu` | `label`, `icon`, `disabled` (aceita `@chave`, como o `busy_*` de uma ação em curso), `items`, `variant` (`primary`/`secondary`: o gatilho com o estilo de botão do tema; vazio = chapado, como numa `menubar`), `on_click` (fora da `menubar`: vira split button — o rótulo dispara a ação, o "▾" abre o menu) |
-| `menuitem` | `label`, `icon`, `on_click`, `checked` (nome de chave, truthy), `disabled` |
+| `menuitem` | `label`, `icon`, `on_click`, `checked` (nome de chave), `disabled` |
 | `menuseparator` | — |
 | `contextmenu(:items = acoes)` | botão direito no **primeiro** filho; o resto é o menu |
 
@@ -2851,11 +2855,11 @@ formas, uma semântica") vale no bloco e no atributo curto, em **qualquer** tag:
 
 | forma | testa |
 |---|---|
-| `if = @erro` / `if @erro { … }` | verdade: todo texto não vazio, exceto `false`, `0`, `no`/`não`, `off`, `null`, `[]`, `{}` |
+| `if = @erro` / `if @erro { … }` | verdade do tipo: falso é `false`, `0`, ausente, lista/objeto vazio e o texto `""` |
 | `if = @aba == "rede"` | igualdade (número dos dois lados compara como número: `"1.0" == 1`) |
 | `if = @estado != "ok"` | diferença |
 | `if = @papel in ["admin", "editor"]` | pertence à lista (literal, array JSON da chave ou texto separado por vírgula/espaço) |
-| `if = @itens is empty` / `is not empty` | ausente, `""`, `null`, `[]` e `{}` são vazios |
+| `if = @itens is empty` / `is not empty` | ausente, `null`, `""`, lista ou objeto vazio |
 | `if = @a && !@b` | combina (`&&`, `||`, `!`, ternário) |
 | `platform="desktop"` | `desktop` ou `web` — não são nomes de sistema operacional |
 
@@ -3136,7 +3140,7 @@ function salvar_servico()
   -- No aceite, o rascunho AINDA está no contexto. Leia aqui.
   local nome     = ctx["__dialog.nome"]     or ""
   local replicas = tonumber(ctx["__dialog.replicas"]) or 1
-  local restart  = ctx["__dialog.restart"] == "true"
+  local restart  = ctx["__dialog.restart"] == true
   ctx.ultimo = nome .. " · " .. replicas .. (restart and " · restart" or "")
 end
 ```
@@ -3807,12 +3811,11 @@ Todas já custaram diagnósticos errados — algumas ainda são silenciosas:
   `.gv` torna `.rotulo { size: 14 }` inalcançável — e a busca começa no `.gss`,
   que é o lugar errado.
 - **Desligar uma chave é gravar vazio nela.** Por isso a condição de
-  visibilidade não leva comparador: `if = @x` é **truthy** — todo texto não
-  vazio é verdadeiro, exceto `false`, `0`, `no`/`não`, `off`, `null`, `[]` e
-  `{}`. Com `if = @x != "false"`, o vazio passa — e o painel abre e nunca
+  visibilidade não leva comparador: `if = @x` testa a verdade do **tipo** — texto
+  só é falso quando vazio. Com `if = @x != "false"`, o vazio passa — e o painel abre e nunca
   fecha. Foi exatamente esse o bug que deixou o `splashscreen` visível para
   sempre.
-- **`is empty` cobre ausente, `""`, `null`, `[]` e `{}`** — texto e lista
+- **`is empty` cobre ausente, `null`, `""`, lista e objeto vazios** — texto e lista
   JSON. Os atributos antigos `empty`/`not_empty` (depreciados) testavam só
   array JSON: num valor que não parseava como array, `empty` era sempre
   verdadeiro.
@@ -3944,8 +3947,9 @@ Três coisas que mordem:
 1. **Chave nunca escrita é `nil`, não `""`.** `string.lower(ctx.busca)` estoura
    se ninguém escreveu `busca`. Use `ctx.busca or ""`, ou semeie no `init`.
 2. **Gravar `nil` apaga a chave** — e é assim que se desliga uma flag. Combina
-   com o teste truthy do markup: chave ausente, `""`, `"false"` e `"0"` são
-   falsos para um `if=` sem comparador.
+   com o teste de verdade do markup: chave ausente, `""`, o bool `false` e o
+   número `0` são falsos para um `if=` sem comparador — o **texto** `"false"` ou
+   `"0"` não é.
 3. **`json.array(t)` antes de encodar lista.** Sem ele, uma lista vazia vira
    `{}` (objeto) em vez de `[]`, e o widget de coleção não acha itens.
 

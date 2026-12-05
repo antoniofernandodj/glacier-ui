@@ -62,10 +62,10 @@ impl Component for Onda11 {
         ctx.set("aba", "empilhamento".to_string());
 
         // ── 1. NotificationDot ──────────────────────────────────────────
-        ctx.set("tem_notificacao", "true".to_string());
+        ctx.set_bool("tem_notificacao", true);
 
         // ── 2. SplashScreen ─────────────────────────────────────────────
-        ctx.set("carregando", "true".to_string());
+        ctx.set_bool("carregando", true);
 
         // ── 3. MdiArea ──────────────────────────────────────────────────
         //
@@ -112,22 +112,13 @@ impl Component for Onda11 {
                 );
             }
             "abrir_splash" => {
-                ctx.set("carregando", "true".to_string());
+                ctx.set_bool("carregando", true);
             }
             "alternar_notificacao" => {
-                let ligado = ctx.get("tem_notificacao").is_some_and(|v| {
-                    let s = v.trim().to_lowercase();
-                    !s.is_empty() && s != "false" && s != "0"
-                });
-
-                ctx.set(
-                    "tem_notificacao",
-                    if ligado {
-                        "false".to_string()
-                    } else {
-                        "true".to_string()
-                    },
-                );
+                let ligado = ctx
+                    .get_value("tem_notificacao")
+                    .is_some_and(|v| v.is_truthy());
+                ctx.set_bool("tem_notificacao", !ligado);
             }
             "instalar_tipica" => ctx.set(
                 "status",

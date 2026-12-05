@@ -110,9 +110,7 @@ impl Component for Drawer {
         if chave.is_empty() {
             return;
         }
-        let aberta = ctx
-            .get(chave)
-            .is_some_and(|v| crate::widget::is_truthy(v.trim()));
+        let aberta = ctx.get_value(chave).is_some_and(|v| v.is_truthy());
         ctx.set(
             chave,
             if aberta {

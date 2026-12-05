@@ -137,8 +137,8 @@ impl Component for Onda4 {
         // NÃO alternam: o clique escreve `true`, mas a chave que o widget lê
         // continua ausente no primeiro quadro. E a `progressbar` sem chave
         // desenha a barra vazia, que parece um bug de render e não é.
-        ctx.set("usar_proxy", "false".to_string());
-        ctx.set("avisar", "true".to_string());
+        ctx.set_bool("usar_proxy", false);
+        ctx.set_bool("avisar", true);
         ctx.set("uso_disco", "41".to_string());
 
         // Campos.

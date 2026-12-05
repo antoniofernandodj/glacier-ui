@@ -48,7 +48,7 @@ impl Component for Onda2 {
 
         // Chaves dos controles que moram dentro dos recipientes. Um `spinbox`
         // cuja chave nunca foi escrita nasce em branco.
-        ctx.set("usar_proxy", "true".to_string());
+        ctx.set_bool("usar_proxy", true);
         ctx.set("host", "127.0.0.1".to_string());
         ctx.set("porta", "8080".to_string());
         ctx.set("timeout", "30".to_string());

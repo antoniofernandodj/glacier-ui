@@ -33,7 +33,9 @@ export type Viewport = { width: number, height: number }
 -- o que veio do markup, de um widget ou de uma string escrita à mão volta
 -- texto. Daí `any`: o tipo depende de quem escreveu a chave.
 declare ctx: { [string]: any }
-declare value: string?
+-- O valor do evento: `boolean` de um checkbox/toggle, `number` de um
+-- slider/rating/spinbox/pagination, `string` do resto.
+declare value: any
 
 declare function viewport(): Viewport
 

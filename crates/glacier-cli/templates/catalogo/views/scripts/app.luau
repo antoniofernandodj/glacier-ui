@@ -12,7 +12,7 @@ require("handlers/dialogos")
 -- (ver AGENTS.md, "Como um widget lê os seus dados").
 function init(): ()
   ctx.view = "botoes"
-  ctx.menu = "true"  -- a gaveta da barra lateral começa aberta; o ☰ fecha/abre
+  ctx.menu = true  -- a gaveta da barra lateral começa aberta; o ☰ fecha/abre
 
   -- §2.1 Botões
   ctx.planos = json.encode(json.array({
@@ -21,7 +21,7 @@ function init(): ()
     { id = "ent", label = "Enterprise" },
   }))
   ctx.plano, ctx.plano2 = "mensal", "pro"
-  ctx.cb_cache, ctx.cb_tri, ctx.tg_escuro = "true", "mixed", "false"
+  ctx.cb_cache, ctx.cb_tri, ctx.tg_escuro = true, "mixed", false
 
   -- §2.2 Texto
   ctx.ti_nome, ctx.ti_senha, ctx.ta_notas = "", "", ""
@@ -97,14 +97,14 @@ function init(): ()
   ctx.di_qr = "https://glacier-ui.dev"
 
   -- §2.7 Containers
-  ctx.ct_proxy, ctx.ct_split = "false", "240 fill"
+  ctx.ct_proxy, ctx.ct_split = false, "240 fill"
   -- accordion: VÁRIAS abertas — a chave guarda o conjunto de ids (vírgula separa);
   -- toolbox: só UMA, a chave guarda um id.
   ctx.ct_ferramenta, ctx.ct_abertas = "medidas", "rede,disco"
   ctx.ct_ed_x, ctx.ct_ed_y, ctx.ct_ed_w, ctx.ct_ed_h = "12", "12", "220", "120"
   ctx.ct_co_x, ctx.ct_co_y, ctx.ct_co_w, ctx.ct_co_h = "150", "70", "200", "110"
   ctx.ct_mode, ctx.ct_size, ctx.ct_fx, ctx.ct_fy = "left", "180", "40", "40"
-  ctx.ct_revela = false  -- reveal(open = @ct_revela); o markup lê "false"
+  ctx.ct_revela = false  -- reveal(open = @ct_revela)
 
   -- §2.8 Navegação
   ctx.nv_aba, ctx.nv_aba2 = "geral", "geral"
@@ -114,14 +114,14 @@ function init(): ()
     { id = "avancado", label = "Avançado" },
   }))
   ctx.nv_painel, ctx.nv_passo, ctx.nv_passo_valido = "resumo", "plano", "1"
-  ctx.nv_pagina, ctx.nv_gaveta = "0", "false"
+  ctx.nv_pagina, ctx.nv_gaveta = "0", false
   ctx.nv_wn, ctx.nv_wn_valido = "dados", "1"  -- wizardnav avulso
 
   -- §2.9 Barras
   ctx.bar_status = "ocioso"
 
   -- §2.12 Overlays
-  ctx.ov_menu, ctx.ov_pop, ctx.ov_marcados = "false", "false", ""
+  ctx.ov_menu, ctx.ov_pop, ctx.ov_marcados = false, false, ""
   ctx.ov_notif = true
   ctx.ov_splash = false  -- splashscreen(show = @ov_splash) começa escondida
   ctx.ov_caixas = json.encode(json.array({

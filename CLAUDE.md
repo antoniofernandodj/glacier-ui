@@ -118,7 +118,8 @@ repetido em cinco regras.
   aridade e tipo contra o `--!strict` do `.luau`.
 - **Tipos de verdade**: `ctx.x = true` é lido como bool pelo template (`if @x`,
   `@n > 3`, `@lista is empty`) — não escreva `@x == "true"` nem `json.encode`
-  para falar com a view. `app(truthy = typed)` é a regra nova de verdade.
+  para falar com a view. A verdade vem do tipo (0.172): texto só é falso quando
+  `""` — `ctx.x = "false"` **liga** o `if`; grave o bool.
 - **`state { … }`** declara o estado local de um `component`; `@app.x` é o global
   dito com todas as letras. Um componente usado num arquivo precisa de `link(rel =
   import, …)` naquele arquivo.

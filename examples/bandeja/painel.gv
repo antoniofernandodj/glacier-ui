@@ -1,5 +1,5 @@
 app(
-  truthy = typed,id = bandeja, size = [460, 300]) {
+  id = bandeja, size = [460, 300]) {
   resources {
     tray(icon = "examples/bandeja/icon.png", tooltip = "Glacier — exemplo de bandeja") {
       item(label = Abrir, on_click = tray.open())

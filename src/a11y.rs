@@ -170,7 +170,8 @@ pub fn descreve(no: &UiNode, ler: &dyn Fn(&str) -> Option<String>) -> Descricao 
         oculto: no.aria_hidden(),
         ..Default::default()
     };
-    let verdadeiro = |k: &str| ler(k).is_some_and(|v| crate::widget::is_truthy(&v));
+    // `ler` só entrega texto: aqui vale a forma em que um bool é gravado.
+    let verdadeiro = |k: &str| ler(k).is_some_and(|v| crate::ctx_types::literal_verdadeiro(&v));
     match &no.kind {
         N::Text { content, .. } => d.nome = Some(content.clone()),
         N::Markdown { content, .. } => {

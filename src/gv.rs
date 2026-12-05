@@ -1304,7 +1304,7 @@ impl Parser {
                 self.avisos.push((
                     a.line,
                     "bool-como-texto",
-                    "`@x == \"true\"` testa texto: com `app(truthy = typed)` o teste é `@x` (e o contrário, `!@x`)",
+                    "`@x == \"true\"` testa texto: o valor tem tipo, e o teste é `@x` (o contrário, `!@x`)",
                 ));
             }
         }
@@ -2869,7 +2869,7 @@ mod tests {
     }
 
     #[test]
-    fn bool_como_texto_e_verdade_tipada_avisadas() {
+    fn bool_como_texto_e_avisado() {
         for (src, forma) in [
             (r#"text("a", if = @x == "true")"#, "bool-como-texto"),
             (r#"text("a", if = "{x|nenhum}")"#, "padrao-barra"),

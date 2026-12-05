@@ -127,8 +127,8 @@ impl Component for Onda5 {
         // e o `slider` só LEEM estas chaves; quem as escreve é o braço
         // genérico do `update` abaixo, porque os dois são primitivas da Onda 1
         // (disparam a ação, não gravam).
-        ctx.set("so_no_ar", "true".to_string());
-        ctx.set("arquivados", "false".to_string());
+        ctx.set_bool("so_no_ar", true);
+        ctx.set_bool("arquivados", false);
         ctx.set("uso_max", "80".to_string());
 
         // O `autocomplete`: a lista inteira numa chave, o texto noutra. Quem

@@ -44,7 +44,7 @@ views/
 - **Sem escada de `if`.** `app.gv` guarda a categoria atual em `{view}` e o
   roteador é uma linha por tela: `Botoes(if = @view, equals = botoes)`.
 - **A barra lateral é um `drawer`.** Ele empurra o conteúdo (não cobre); o
-  botão `☰` faz `drawer::toggle:menu`, e `init()` semeia `menu = "true"` para
+  botão `☰` faz `drawer::toggle:menu`, e `init()` semeia `menu = true` para
   ela começar aberta.
 - **Todo widget grava numa chave.** O nome dela está no `value`/`checked`/
   `group`/`start`/`open` — nunca `{interpolado}`. `app.luau::init()` semeia

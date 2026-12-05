@@ -68,6 +68,20 @@ impl Value {
         })
     }
 
+    /// A verdade do valor — a mesma do `if` do markup: falso é `Null`, o bool
+    /// `false`, o número `0`, o texto `""` e a lista ou o objeto vazio. Todo outro
+    /// texto é verdadeiro, inclusive `"0"` e `"false"`.
+    pub fn is_truthy(&self) -> bool {
+        match self {
+            Value::Null => false,
+            Value::Bool(b) => *b,
+            Value::Number(n) => *n != 0.0,
+            Value::String(s) => !s.is_empty(),
+            Value::List(l) => !l.is_empty(),
+            Value::Object(o) => !o.is_empty(),
+        }
+    }
+
     /// O texto de exibição (`""` para `Null` e para um número sem texto).
     pub fn to_text(&self) -> String {
         self.para_entrada().map(|(t, _)| t).unwrap_or_default()
@@ -212,6 +226,21 @@ impl ContextMap {
     {
         let e = self.m.get(k)?;
         Some(Value::de_entrada(&e.texto, e.tag))
+    }
+
+    /// A verdade de `k` pelo tipo com que foi gravado ([`Value::is_truthy`]);
+    /// chave ausente é falsa.
+    pub fn is_truthy<Q>(&self, k: &Q) -> bool
+    where
+        String: Borrow<Q>,
+        Q: Hash + Eq + ?Sized,
+    {
+        match self.m.get(k) {
+            None => false,
+            // O caso comum, sem montar o `Value`: texto só é falso quando vazio.
+            Some(e) if e.tag.is_none() => !e.texto.is_empty(),
+            Some(e) => Value::de_entrada(&e.texto, e.tag).is_truthy(),
+        }
     }
 
     pub fn contains_key<Q>(&self, k: &Q) -> bool
@@ -430,6 +459,36 @@ impl<'de> serde::Deserialize<'de> for ContextMap {
         let h: HashMap<String, String> = HashMap::deserialize(d)?;
         Ok(h.into_iter().collect())
     }
+}
+
+/// O tipo de um **literal escrito no markup** (`ativo = false`, o `default` de um
+/// prop, o `|0` de um padrão). No XML do `.gv` o `false` com e sem aspas é a mesma
+/// coisa, então `true`/`false` é booleano e um número na forma canônica é número.
+/// Texto vindo do `ctx` não passa por aqui: lá o tipo é o que foi gravado.
+pub(crate) fn tag_do_literal(texto: &str) -> Option<Tag> {
+    match texto {
+        "true" | "false" => Some(Tag::Bool),
+        _ => (texto_para_numero(texto)
+            .and_then(numero_para_texto)
+            .as_deref()
+            == Some(texto))
+        .then_some(Tag::Number),
+    }
+}
+
+/// A verdade de um literal do markup (ver [`tag_do_literal`]), para quem só tem o
+/// texto já resolvido em mãos: falso é `""`, `false` e `0`.
+pub(crate) fn literal_verdadeiro(texto: &str) -> bool {
+    let t = texto.trim();
+    !(t.is_empty() || t == "false" || t == "0")
+}
+
+/// `true` quando um texto **sem tipo** se escreve igual a um valor falso (`"0"`,
+/// `"false"`, `"[]"`…): é o caso em que o cache de avaliação precisa distinguir os
+/// dois, porque o texto é o mesmo e a verdade não.
+pub(crate) fn texto_ambiguo(texto: &str) -> bool {
+    matches!(texto, "false" | "null" | "[]" | "{}")
+        || (texto.starts_with(['0', '-']) && texto.parse::<f64>() == Ok(0.0))
 }
 
 /// O texto canônico de um número, ou `None` para `NaN`/`±inf`.

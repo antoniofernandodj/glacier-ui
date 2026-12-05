@@ -89,8 +89,8 @@ function init()
     -- O conteúdo do painel de filtros. Semeá-las é o que faz a tela abrir
     -- coerente com o que o app considera o estado inicial — o widget só LÊ
     -- estas chaves; quem as escreve são as três funções lá embaixo.
-    ctx.so_no_ar = "true"
-    ctx.arquivados = "false"
+    ctx.so_no_ar = true
+    ctx.arquivados = false
     ctx.uso_max = "80"
 
     -- O `autocomplete`: a lista inteira numa chave, o texto noutra. Quem

@@ -37,7 +37,7 @@
 
 use crate::ContextMap;
 use crate::parser::{NodeType, UiNode};
-use crate::widget::{EngineMessage, InputFlavor, is_truthy};
+use crate::widget::{EngineMessage, InputFlavor};
 use iced::widget::{Space, button, column, container, mouse_area, row, rule, text};
 use iced::{Alignment, Background, Border, Color, Element, Length, Padding, Shadow};
 use std::sync::Arc;
@@ -228,8 +228,8 @@ pub fn build_tree(
             } => {
                 let checked = checked_var
                     .as_ref()
-                    .and_then(|k| context.get(k))
-                    .map(|v| is_truthy(v));
+                    .filter(|k| context.contains_key(k.as_str()))
+                    .map(|k| context.is_truthy(k.as_str()));
                 out.push(MenuNode {
                     label: label.clone(),
                     icon: icon.clone(),
