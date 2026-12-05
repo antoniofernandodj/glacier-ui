@@ -809,7 +809,7 @@ fn carregar(
 ) -> crate::Result<Carregada> {
     use crate::{GlacierError, GlacierUI, parser};
 
-    let content = crate::asset_source::read_markup(&DiskAssets, path)
+    let content = crate::asset_source::read_markup(&crate::asset_source::arc_disk(), path)
         .map_err(|e| GlacierError::io("template", path, e))?;
     let is_app = parser::UiNode::parse_app_xml(&content, Some(path))?.is_some();
 
@@ -1167,7 +1167,7 @@ fn missing_keys(path: &str, data: &ContextMap) -> crate::Result<Vec<String>> {
     // A tela inicial que mora em outro arquivo também liga chaves.
     let mut ligadas = ligadas;
     if let Some((_, arquivo)) = tela_inicial_em_arquivo(path) {
-        let fonte = crate::asset_source::read_markup(&DiskAssets, &arquivo)
+        let fonte = crate::asset_source::read_markup(&crate::asset_source::arc_disk(), &arquivo)
             .map_err(|e| GlacierError::io("template", arquivo.as_str(), e))?;
         ligadas.extend(parser::binding_keys(&fonte, None).map_err(|e| {
             GlacierError::io("template", arquivo.as_str(), std::io::Error::other(e))
@@ -1217,7 +1217,7 @@ fn guardar(data: &mut ContextMap, chave: String, texto: String, tag: Option<Tag>
 /// um arquivo ilegível ou quebrado também, e quem o carrega relata o erro.
 fn tela_inicial_em_arquivo(path: &str) -> Option<(Option<String>, String)> {
     use crate::parser;
-    let content = crate::asset_source::read_markup(&DiskAssets, path).ok()?;
+    let content = crate::asset_source::read_markup(&crate::asset_source::arc_disk(), path).ok()?;
     let manifest = parser::UiNode::parse_app_xml(&content, Some(path)).ok()??;
     let inicial = manifest
         .screens

@@ -1,0 +1,301 @@
+//! O ViewModel por componente: a fronteira entre o `.gv` e o `.vm.luau`.
+//!
+//! Existe por um motivo estreito. O `desugar` é texto-a-texto e não lê arquivo
+//! nenhum, mas é ali que `::value = @domain` vira `__estado.{__inst}.domain` — e os
+//! nomes desse estado moram no `.vm.luau`. Então este módulo lê o módulo pela
+//! [`AssetSource`] e o avalia numa VM descartável só para devolver **nomes, padrões
+//! e tipos**, e é com isso que [`crate::gv`] **materializa** o estado do ViewModel
+//! como `prop(nome, default = …, type = …, estado)` no contrato do componente — o
+//! mesmo formato que um `state { }` escrito no `.gv` produz.
+//!
+//! Materializar, e não dar ao ViewModel uma máquina de estado própria, é o que faz
+//! a instância (`Comp@@<id>`), a camada de props, a assinatura do cache e o vínculo
+//! do widget continuarem pelo caminho de sempre: o `eval` nunca vê a palavra
+//! "viewmodel", vê `estado`. Ver `docs/PLANO_VIEWMODEL.md`, seção 0.1.
+//!
+//! O que este módulo **não** faz: executar comando nenhum. Carregar o módulo na VM
+//! da tela e chamar o comando é do [`crate::luau`].
+
+use crate::asset_source::AssetSource;
+use crate::luau::LuauComponent;
+use std::path::{Path, PathBuf};
+use std::sync::Arc;
+
+/// Um campo do `state` do ViewModel: nome, padrão como texto e o nome do tipo — as
+/// mesmas palavras (`string`|`number`|`bool`|`list`|`object`) que `tipo_do_valor`,
+/// em [`crate::gv`], deduz de um `state { }` escrito no `.gv`.
+#[derive(Debug, Clone)]
+pub(crate) struct Campo {
+    pub nome: String,
+    pub default: String,
+    pub tipo: String,
+}
+
+/// O que um `.vm.luau` declara, na parte que o motor precisa antes de haver Lua na
+/// jogada: os nomes (para o dessugar materializar e para o `check` conferir) e o
+/// caminho do módulo (para a VM da tela carregá-lo).
+#[derive(Debug, Clone)]
+pub(crate) struct Declaracao {
+    /// O `.vm.luau` já resolvido contra o arquivo que o declarou, na forma de
+    /// chave do `AssetSource`.
+    pub arquivo: String,
+    /// O texto do módulo. Guarda-lo aqui é o que deixa a VM da tela carregar o
+    /// ViewModel sem o `LuauComponent` conhecer o `AssetSource` — e o chunk é nomeado
+    /// por este arquivo, que é o que faz um `require` relativo dele resolver no
+    /// diretório certo.
+    pub fonte: Arc<str>,
+    pub estado: Vec<Campo>,
+    pub derivados: Vec<String>,
+    pub validadores: Vec<String>,
+    pub comandos: Vec<String>,
+    /// Nomes de prop que, mudando, devolvem o estado ao padrão.
+    pub reset_on: Vec<String>,
+    pub tem_init: bool,
+}
+
+impl Declaracao {
+    pub fn e_comando(&self, nome: &str) -> bool {
+        self.comandos.iter().any(|c| c == nome)
+    }
+
+    pub fn e_derivado(&self, nome: &str) -> bool {
+        self.derivados.iter().any(|d| d == nome)
+    }
+}
+
+/// Quem consegue ler um `.vm.luau` a partir do `src` escrito num `resources`. É o
+/// furo que o `desugar` (puro texto) abre para os arquivos sem o parser importar
+/// [`AssetSource`]: [`crate::asset_source::read_markup`] passa [`ComAssets`], e um
+/// template embutido em Rust passa [`SemLeitura`] — caso em que declarar um
+/// `viewmodel` é erro, e não estado vazio.
+pub(crate) trait Leitura {
+    /// `Ok(None)` = não há onde ler o `src`. `Err` = há, mas o módulo é inválido.
+    fn ler(&self, src: &str) -> std::result::Result<Option<Arc<Declaracao>>, String>;
+}
+
+/// Nenhum lugar de onde ler: o `.gv` não veio de um arquivo.
+pub(crate) struct SemLeitura;
+
+impl Leitura for SemLeitura {
+    fn ler(&self, _src: &str) -> std::result::Result<Option<Arc<Declaracao>>, String> {
+        Ok(None)
+    }
+}
+
+/// Lê por um [`AssetSource`], resolvendo `src` relativo ao `.gv` que o escreveu —
+/// a mesma regra do `link(rel = import, href = …)`, para o caminho se escrever
+/// como se escreve num `link`.
+pub(crate) struct ComAssets {
+    pub assets: Arc<dyn AssetSource>,
+    pub caminho: PathBuf,
+}
+
+impl Leitura for ComAssets {
+    fn ler(&self, src: &str) -> std::result::Result<Option<Arc<Declaracao>>, String> {
+        Ok(Some(ler_por_arquivo(
+            &self.assets,
+            &resolver(&self.caminho, src),
+        )?))
+    }
+}
+
+/// `src` de um `viewmodel` resolve como href de um `link`: relativo ao arquivo que
+/// o escreve, ou absoluto do `/` desde a raiz dos assets.
+pub(crate) fn resolver(caminho_do_gv: &Path, src: &str) -> String {
+    if src.starts_with('/') {
+        return src.to_string();
+    }
+    let dir = caminho_do_gv
+        .parent()
+        .filter(|p| !p.as_os_str().is_empty())
+        .unwrap_or(Path::new(""));
+    crate::asset_source::normalize_key(&dir.join(src))
+}
+
+/// Cache por `(arquivo, mtime)`. O mesmo módulo é lido pelo dessugar e, depois, pelo
+/// registro — e montar uma VM por leitura não é barato. O mtime é o que faz o hot
+/// reload ver o arquivo novo; fonte embutida devolve `None` e é imutável de
+/// propósito, então o cache dela vale para sempre.
+type Chave = (String, Option<std::time::SystemTime>);
+
+thread_local! {
+    static CACHE: std::cell::RefCell<std::collections::HashMap<Chave, Arc<Declaracao>>> =
+        std::cell::RefCell::new(std::collections::HashMap::new());
+}
+
+/// O `src` do ViewModel de um template já parseado — a declaração que o dessugar
+/// materializou e reescreveu para o caminho resolvido. Uma por arquivo (o parser
+/// recusa mais de uma), então a primeira achada é a resposta.
+pub(crate) fn do_ast(ast: &crate::parser::UiNode) -> Option<String> {
+    fn anda(n: &crate::parser::UiNode) -> Option<String> {
+        if let crate::parser::NodeType::ViewModel { src } = &n.kind
+            && !src.is_empty()
+        {
+            return Some(src.clone());
+        }
+        for c in n.children.iter() {
+            if let Some(s) = anda(c) {
+                return Some(s);
+            }
+        }
+        None
+    }
+    anda(ast)
+}
+
+/// O leitura com o caminho já resolvido. Chamado pelo `desugar` (via [`ComAssets`]),
+/// pelo registro e pelo hot reload — os três pelo mesmo cache, então a VM se monta
+/// uma vez por arquivo por rodada de edição.
+pub(crate) fn ler_por_arquivo(
+    assets: &Arc<dyn AssetSource>,
+    arquivo: &str,
+) -> std::result::Result<Arc<Declaracao>, String> {
+    let chave = (arquivo.to_string(), assets.modified(arquivo));
+    if let Some(hit) = CACHE.with(|c| c.borrow().get(&chave).cloned()) {
+        return Ok(hit);
+    }
+    let fonte = assets
+        .read_to_string(arquivo)
+        .map_err(|e| format!("{arquivo}: {e}"))?;
+    let declaracao = Arc::new(declaracoes(assets, arquivo, &fonte)?);
+    CACHE.with(|c| c.borrow_mut().insert(chave, declaracao.clone()));
+    Ok(declaracao)
+}
+
+/// Descarta o cache de um arquivo. O hot reload chama quando o `.vm.luau` mudou:
+/// sem isto o `desugar` reaproveitaria os nomes velhos para sempre.
+pub(crate) fn invalida(arquivo: &str) {
+    CACHE.with(|c| c.borrow_mut().retain(|(a, _), _| a != arquivo));
+}
+
+/// A VM descartável e a extração das chaves.
+///
+/// A VM é a de um `LuauComponent` com script vazio — o que dá, de graça e por
+/// construção, o mesmo ambiente da tela: prelúdio, `require` relativo ao arquivo e
+/// `json`. Um `.vm.luau` cujo topo faz mais que `require` e tabela (lê `ctx`, pede
+/// rede) falha aqui com a linha do arquivo, que é o erro certo: o topo é puro por
+/// contrato. As chaves que `viewmodel{}` aceita são validadas no prelúdio, onde a
+/// linha do autor ainda existe.
+fn declaracoes(
+    assets: &Arc<dyn AssetSource>,
+    arquivo: &str,
+    fonte: &str,
+) -> std::result::Result<Declaracao, String> {
+    use mlua::Value;
+    let maquina = LuauComponent::from_source_with("", arquivo, arquivo, Arc::clone(assets))
+        .map_err(|e| format!("{e}"))?;
+    let lua = maquina.lua();
+    let valor: Value = lua
+        .load(fonte)
+        .set_name(format!("@{arquivo}"))
+        .eval()
+        .map_err(|e| format!("{e}"))?;
+    let Value::Table(modulo) = valor else {
+        return Err(format!(
+            "{arquivo}: o módulo precisa terminar em `return viewmodel{{…}}`, devolveu {}",
+            valor.type_name()
+        ));
+    };
+
+    let mut d = Declaracao {
+        arquivo: arquivo.to_string(),
+        fonte: Arc::from(fonte),
+        estado: Vec::new(),
+        derivados: Vec::new(),
+        validadores: Vec::new(),
+        comandos: Vec::new(),
+        reset_on: Vec::new(),
+        tem_init: false,
+    };
+    for par in pares(&modulo, "state", arquivo)? {
+        let (nome, valor) = par?;
+        let (default, tipo) = padrao_do_valor(lua, &valor).ok_or_else(|| {
+            format!("{arquivo}: state.{nome} não é um valor de estado (só o que é dado)")
+        })?;
+        d.estado.push(Campo {
+            nome,
+            default,
+            tipo: tipo.to_string(),
+        });
+    }
+    nomes(&mut d.derivados, &modulo, "computed", arquivo)?;
+    nomes(&mut d.validadores, &modulo, "validate", arquivo)?;
+    nomes(&mut d.comandos, &modulo, "commands", arquivo)?;
+    for par in pares(&modulo, "reset_on", arquivo)? {
+        d.reset_on.push(par?.0);
+    }
+    d.tem_init = matches!(
+        modulo.get::<Value>("init").unwrap_or(Value::Nil),
+        Value::Function(_)
+    );
+    // `pairs` do Luau não tem ordem. O contrato do componente não liga para ela, mas
+    // a chave do cache e a mensagem do `check` ligam: ordenar faz a materialização
+    // sair igual entre duas rodadas do mesmo arquivo.
+    d.estado.sort_by(|a, b| a.nome.cmp(&b.nome));
+    d.derivados.sort();
+    d.validadores.sort();
+    d.comandos.sort();
+    d.reset_on.sort();
+    Ok(d)
+}
+
+/// Os pares `nome → valor` de um campo da tabela que `viewmodel{}` devolve. Um
+/// campo ausente não é erro aqui (quase tudo é opcional); um campo que não é
+/// Um par `nome → valor` do `.vm.luau`, já com o erro convertido para mensagem com
+/// caminho. A forma aninhada dos `Result` é o que clippy chama de tipo complexo.
+type Par = std::result::Result<(String, mlua::Value), String>;
+
+/// tabela já foi barrado pelo prelúdio, na linha do autor.
+fn pares(
+    modulo: &mlua::Table,
+    campo: &str,
+    arquivo: &str,
+) -> std::result::Result<Vec<Par>, String> {
+    use mlua::Value;
+    let Ok(Value::Table(t)) = modulo.get::<Value>(campo) else {
+        return Ok(Vec::new());
+    };
+    let t = t.clone();
+    Ok(t.pairs::<String, Value>()
+        .map(|par| par.map_err(|e| format!("{arquivo}: {campo}: {e}")))
+        .collect())
+}
+
+fn nomes(
+    saida: &mut Vec<String>,
+    modulo: &mlua::Table,
+    campo: &str,
+    arquivo: &str,
+) -> std::result::Result<(), String> {
+    for par in pares(modulo, campo, arquivo)? {
+        let (nome, _) = par?;
+        saida.push(nome);
+    }
+    Ok(())
+}
+
+/// O padrão de um campo de estado como texto + o nome do tipo, nas mesmas palavras
+/// de `tipo_do_valor`. `None` para o que não é dado (`function`, `nil`, userdata):
+/// o `state` do ViewModel é o mesmo contrato de um `state { }` escrito no `.gv`.
+///
+/// Lista e objeto viram o JSON compacto — que é a forma que `pelo_contrato` lê para
+/// `type = list|object`.
+fn padrao_do_valor(lua: &mlua::Lua, v: &mlua::Value) -> Option<(String, &'static str)> {
+    use mlua::Value;
+    Some(match v {
+        Value::Boolean(b) => (b.to_string(), "bool"),
+        Value::Integer(n) => (crate::ctx_types::numero_para_texto(*n as f64)?, "number"),
+        Value::Number(n) => (crate::ctx_types::numero_para_texto(*n)?, "number"),
+        Value::String(s) => (s.to_string_lossy(), "string"),
+        Value::Table(t) => {
+            let json = crate::luau::json_de_tabela(lua, t)?;
+            let tipo = if json.trim_start().starts_with('[') {
+                "list"
+            } else {
+                "object"
+            };
+            (json, tipo)
+        }
+        _ => return None,
+    })
+}

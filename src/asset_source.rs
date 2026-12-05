@@ -22,6 +22,13 @@
 
 use iced::time::SystemTime;
 use std::borrow::Cow;
+use std::sync::Arc;
+
+/// [`DiskAssets`] compartilhado: o que [`read_markup`] exige de quem só tinha a
+/// unidade (o runner de testes, que lê sempre do disco).
+pub(crate) fn arc_disk() -> Arc<dyn AssetSource> {
+    Arc::new(DiskAssets)
+}
 
 /// Lê um **template** pela fonte de assets, entregando o XML interno que o
 /// parser consome.
@@ -31,15 +38,25 @@ use std::borrow::Cow;
 /// parser) nunca precisa saber a sintaxe em que o autor escreveu. Preserva a
 /// contagem de linhas, então o `line` de um erro continua sendo o do `.gv`; só
 /// o trecho citado é o do XML gerado. Qualquer outra extensão passa intacta.
+///
+/// É também aqui que um `viewmodel(src = …)` é lido: o `desugar` é texto-a-texto
+/// e não abre arquivo nenhum, mas este sim tem a fonte — e o `src` de um
+/// ViewModel é relativo ao `.gv`, como o `href` de um `link`. Por isso a
+/// assinatura leva o `Arc` (e não o `&dyn`): montar a VM que lê o módulo precisa
+/// de uma fonte compartilhável. Ver `docs/PLANO_VIEWMODEL.md`.
 pub(crate) fn read_markup(
-    assets: &dyn AssetSource,
+    assets: &Arc<dyn AssetSource>,
     path: &str,
 ) -> std::io::Result<Cow<'static, str>> {
     let content = assets.read_to_string(path)?;
     if !crate::gv::eh_gv(path) {
         return Ok(content);
     }
-    crate::gv::desugar_em(&content, path)
+    let leitura = std::sync::Arc::new(crate::viewmodel::ComAssets {
+        assets: Arc::clone(assets),
+        caminho: std::path::PathBuf::from(path),
+    });
+    crate::gv::desugar_em_lendo(&content, path, leitura)
         .map(Cow::Owned)
         .map_err(|d| {
             std::io::Error::new(

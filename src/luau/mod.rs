@@ -149,6 +149,12 @@ pub struct LuauComponent {
     /// de uma suspensão (`fetch`, `confirm`), quando a retomada não sabe mais
     /// quem disparou.
     instancias: RefCell<Vec<(Thread, String)>>,
+    /// Os módulos de ViewModel já carregados NESTA VM, por arquivo. É a VM da tela
+    /// (a mesma dos handlers) que carrega o `.vm.luau`, de propósito: um
+    /// `require("../scripts/models/service_spec")` do ViewModel tem de devolver a
+    /// MESMA tabela que o handler antigo exige, senão o estado dividido entre os dois
+    /// passa a existir em duas cópias. Ver `docs/PLANO_VIEWMODEL.md`.
+    vm_modulos: RefCell<HashMap<String, mlua::RegistryKey>>,
     /// O `after` pedido por uma corrotina de instância: o disparo herda a
     /// instância (e um `every`, que se reagenda por `after`, também).
     timer_instancia: RefCell<HashMap<u64, String>>,
@@ -267,7 +273,7 @@ impl LuauComponent {
         name: &str,
         assets: &Arc<dyn AssetSource>,
     ) -> std::result::Result<Self, String> {
-        let content = crate::asset_source::read_markup(assets.as_ref(), path)
+        let content = crate::asset_source::read_markup(assets, path)
             .map_err(|e| format!("Falha ao ler template Luau em '{}': {}", path, e))?;
         Self::from_content_inner(&content, path, name, assets)
     }
@@ -431,6 +437,7 @@ impl LuauComponent {
             ocupados: RefCell::new(Vec::new()),
             estado: RefCell::new(Vec::new()),
             instancias: RefCell::new(Vec::new()),
+            vm_modulos: RefCell::new(HashMap::default()),
             timer_instancia: RefCell::new(HashMap::default()),
             stream_instancia: RefCell::new(HashMap::default()),
             streams: RefCell::new(HashMap::default()),
@@ -703,6 +710,24 @@ impl LuauComponent {
         // match, devolve `Ok(false)` — o fallback (`inner` Rust, ou o binding
         // legado sem `inner`) é decidido por [`Self::dispatch`].
         let globals = self.luau.globals();
+        // Comando de ViewModel: a ação veio de um componente com `viewmodel` e o nome
+        // é um comando dele → roda o comando, não o handler global. A checagem do nome
+        // é dentro porque `route_to_owner` já aceita prefixo de componente sem script:
+        // um nome que NÃO é comando tem de cair no handler da tela, como caía antes.
+        if let Some(chamada) = ctx.vm.clone() {
+            let nome = crate::eval::nome_do_handler(func);
+            if chamada.declaracao.e_comando(nome) {
+                let mut itens: Vec<Value> = Vec::new();
+                if let Some((_, args)) = acao_com_argumentos(func) {
+                    for a in &args {
+                        itens.push(self.luau.to_value(a)?);
+                    }
+                }
+                if self.roda_comando_vm(&chamada, nome, itens, value.clone(), ctx)? {
+                    return Ok(true);
+                }
+            }
+        }
         // `nome([…])` — a ação com argumentos do `.gv` (`salvar(@id, true)`): o
         // array JSON vira os argumentos, separados e com o tipo do JSON, antes do
         // `value` de um on_change. Testado antes do `nome:sufixo`, porque um texto
@@ -1022,6 +1047,115 @@ impl LuauComponent {
     /// As chaves de `state` do template — o motor as passa ao registrar.
     pub(crate) fn set_estado(&self, decls: Vec<EstadoDecl>) {
         *self.estado.borrow_mut() = decls;
+    }
+
+    /// O interpretador deste componente. É o que permite a
+    /// [`crate::viewmodel`] montar uma VM descartável com o prelúdio e o `require`
+    /// já instalados — construir isso à mão no outro módulo duplicaria a lista de
+    /// globais do motor, que é justamente o que tem de bater com a VM da tela.
+    pub(crate) fn lua(&self) -> &Lua {
+        &self.luau
+    }
+
+    /// O módulo de um ViewModel, carregado NESTA VM e memoizado por arquivo.
+    ///
+    /// É a VM da tela que o carrega — nunca uma VM por ViewModel — para que os
+    /// `require` do módulo sejam os MESMOS objetos que os handlers da tela já usam:
+    /// dois espelhos da sessão da API é exatamente o tipo de estado dividido que
+    /// ninguém diagnostica. Nomear o chunk pelo arquivo é o que faz um
+    /// `require("../scripts/models/service_spec")` ser relativo ao `.vm.luau`, e não
+    /// ao script da tela.
+    fn modulo_vm(&self, d: &crate::viewmodel::Declaracao) -> mlua::Result<Table> {
+        if let Some(key) = self.vm_modulos.borrow().get(&d.arquivo) {
+            return self.luau.registry_value(key);
+        }
+        let tabela: Value = self
+            .luau
+            .load(d.fonte.as_ref())
+            .set_name(format!("@{}", d.arquivo))
+            .eval()?;
+        let Value::Table(t) = tabela else {
+            return Err(mlua::Error::runtime(format!(
+                "{}: o módulo precisa terminar em `return viewmodel{{…}}`",
+                d.arquivo
+            )));
+        };
+        let key = self.luau.create_registry_value(t.clone())?;
+        self.vm_modulos.borrow_mut().insert(d.arquivo.clone(), key);
+        Ok(t)
+    }
+
+    /// As props de uma instância como tabela Lua, cada uma com o tipo que a view
+    /// passou — um `false` de prop tem de chegar booleano, senão o `if` do comando
+    /// lê o texto `"false"`, que é verdadeiro (a regra de verdade do motor).
+    fn props_para_luau(&self, props: &[(String, String, Option<Tag>)]) -> mlua::Result<Table> {
+        let t = self.luau.create_table()?;
+        for (nome, texto, tag) in props {
+            let v = match tag {
+                Some(Tag::Bool) => Value::Boolean(texto == "true"),
+                Some(Tag::Number) => match crate::ctx_types::texto_para_numero(texto) {
+                    Some(n) => Value::Number(n),
+                    None => Value::String(self.luau.create_string(texto)?),
+                },
+                Some(Tag::Json) => match json_to_table(&self.luau, texto) {
+                    Some(tab) => Value::Table(tab),
+                    None => Value::String(self.luau.create_string(texto)?),
+                },
+                None => Value::String(self.luau.create_string(texto)?),
+            };
+            t.set(nome.as_str(), v)?;
+        }
+        Ok(t)
+    }
+
+    /// Roda um comando do ViewModel como corrotina, com o `vm` desta instância no
+    /// primeiro argumento e os argumentos da ação depois (o `value` do widget por
+    /// último, como num handler comum).
+    ///
+    /// `Ok(false)` = o nome não é comando da componente dona da ação: o chamador
+    /// segue para o handler global da tela, que é o que deixa migrar uma tela por vez.
+    ///
+    /// Não prende a corrotina à instância: o proxy `vm` já carrega o caminho
+    /// completo `__estado.<inst>.<nome>`, então não precisa da troca de chaves que
+    /// [`Self::drive`] faz para o `state { }` — e prendê-la faria o `drive` remapear
+    /// as chaves de estado DA TELA para a instância de OUTRO componente.
+    fn roda_comando_vm(
+        &self,
+        chamada: &crate::component::VmChamada,
+        nome: &str,
+        args: Vec<Value>,
+        value: Option<Value>,
+        ctx: &mut Context,
+    ) -> mlua::Result<bool> {
+        let modulo = self.modulo_vm(&chamada.declaracao)?;
+        let Ok(comandos) = modulo.get::<Table>("commands") else {
+            return Ok(false);
+        };
+        let func = match comandos.get::<Value>(nome)? {
+            Value::Function(f) => f,
+            Value::Table(c) => match c.get::<Value>("run")? {
+                Value::Function(f) => f,
+                _ => {
+                    return Err(mlua::Error::runtime(format!(
+                        "{}: o comando '{nome}' não tem run",
+                        chamada.componente
+                    )));
+                }
+            },
+            _ => return Ok(false),
+        };
+        let props = self.props_para_luau(&chamada.props)?;
+        let montar: Function = self.luau.globals().get("__glacier_vm")?;
+        let vm: Table = montar.call((modulo, chamada.instancia.as_str(), props))?;
+        let mut itens: Vec<Value> = Vec::with_capacity(args.len() + 2);
+        itens.push(Value::Table(vm));
+        itens.extend(args);
+        if let Some(v) = value {
+            itens.push(v);
+        }
+        let thread = self.luau.create_thread(func)?;
+        self.roda_ocupando(thread, MultiValue::from_iter(itens), nome, ctx)?;
+        Ok(true)
     }
 
     /// Prende a corrotina à instância que disparou a ação (`ctx.instancia`).
@@ -1861,6 +1995,12 @@ impl Component for LuauComponent {
         }
     }
 
+    fn esquece_viewmodel(&mut self, arquivo: &str) {
+        // Só a entrada deste arquivo: os ViewModels das outras componentes desta tela
+        // não mudaram e reavaliá-los seria recarregar módulos à toa.
+        self.vm_modulos.borrow_mut().remove(arquivo);
+    }
+
     /// Delega ao `inner` (Rust) embrulhado, se houver — o `script` em si
     /// não tem subscriptions próprias fora do que `sse`/`websocket`/`after`
     /// já cobrem via `Context` (drenados pelo motor, não por este método).
@@ -2590,6 +2730,13 @@ const OBJECT_MT: &str = "glacier.json_object";
 fn tem_marca(t: &Table, marca: &Table) -> bool {
     t.metatable()
         .is_some_and(|m| m.to_pointer() == marca.to_pointer())
+}
+
+/// [`table_to_json`] exposta para dentro do crate: é como [`crate::viewmodel`] lê um
+/// padrão de lista/objeto do `.vm.luau` — pelo mesmo caminho (e com as mesmas regras
+/// de "tabela vazia é `[]`") que o `ctx` usa.
+pub(crate) fn json_de_tabela(lua: &Lua, t: &Table) -> Option<String> {
+    table_to_json(lua, t)
 }
 
 /// O JSON compacto de uma tabela do `ctx`, ou `None` se ela tem função/thread/

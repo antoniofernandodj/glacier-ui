@@ -139,6 +139,7 @@ mod timer;
 pub mod toasts;
 mod transition;
 pub mod tray;
+mod viewmodel;
 pub mod widget;
 pub mod wizard;
 
@@ -460,6 +461,27 @@ pub struct GlacierUI {
     /// reconstruir aqui fora, então fica de fora deste conjunto e o
     /// hot-reload dele continua só no markup, como já era.
     script_only_components: std::collections::HashSet<String>,
+    /// Os ViewModels por componente: `nome → declaração lida do `.vm.luau`` que o
+    /// arquivo declarou em `resources { viewmodel(src = …) }`. É o que
+    /// [`GlacierUI::route_to_owner`] consulta para decidir se uma ação
+    /// `Comp@@<inst>::adicionar` é um COMANDO do ViewModel (e então o `Context` leva
+    /// a componente e a instância, para a VM da tela montar o `vm` daquela instância)
+    /// ou um handler global da tela, como sempre foi. Ver `docs/PLANO_VIEWMODEL.md`.
+    viewmodels: HashMap<String, std::sync::Arc<crate::viewmodel::Declaracao>>,
+    /// As instâncias montadas pela última avaliação, por dono (`Comp@@<inst>`): as
+    /// props resolvidas com tipo de cada uma. É o que dá `vm.props.x` o valor e o tipo
+    /// que a view passou — e, na G2, o que `reset_on` compara e o que decide quem
+    /// ainda está montado para receber `init` e os derivados.
+    instancias_montadas: HashMap<String, Vec<(String, String, Option<crate::ctx_types::Tag>)>>,
+    /// Os donos que cada template reportou na última vez em que foi AVALIADO — o que
+    /// permite trocar as instâncias de um deles sem tocar nas dos outros (um template
+    /// pulado pelo cache de dependências conserva as suas). Ver
+    /// [`GlacierUI::instancias_montadas`].
+    instancias_por_template: HashMap<String, Vec<String>>,
+    /// O `mtime` visto por [`GlacierUI::check_reload`] em cada `.vm.luau` em uso. É o
+    /// que faz editar o módulo de um ViewModel recarregar a componente dele — o
+    /// arquivo `.gv` em si não mudou, e sem esta tabela nada perceberia.
+    vm_mod_times: HashMap<String, std::time::SystemTime>,
     /// Nomes registrados por uma **declaração local** — o
     /// `component(name = X)` de um `resources` (ver
     /// [`crate::parser::NodeType::Define`]).
@@ -779,6 +801,10 @@ impl GlacierUI {
             imports_locais: false,
             aliases_do_app: HashMap::new(),
             script_only_components: std::collections::HashSet::new(),
+            viewmodels: HashMap::default(),
+            instancias_montadas: HashMap::default(),
+            instancias_por_template: HashMap::default(),
+            vm_mod_times: HashMap::default(),
             defined_components: std::collections::HashSet::new(),
             dialog_defs: HashMap::new(),
             engine_id: NEXT_ENGINE_ID.fetch_add(1, std::sync::atomic::Ordering::Relaxed),
@@ -1400,7 +1426,7 @@ impl GlacierUI {
     /// registro a uma tela (ver [`GlacierUI::register_app_screen`]); devolve se
     /// ela é uma tela sem corpo.
     fn load_app(&mut self, path: &str, primeira: bool, so: Option<&str>) -> Result<bool> {
-        let content = asset_source::read_markup(self.assets.as_ref(), path)
+        let content = asset_source::read_markup(&self.assets, path)
             .map_err(|e| GlacierError::io("template", path, e))?;
         let manifest = parser::UiNode::parse_app_xml(&content, Some(path))?.ok_or_else(|| {
             GlacierError::Link {
@@ -1663,8 +1689,7 @@ impl GlacierUI {
 
     /// Se o arquivo `path` tem raiz `app(...)` (é um manifesto, não uma tela).
     pub fn is_app_file(&self, path: &str) -> bool {
-        asset_source::read_markup(self.assets.as_ref(), path)
-            .is_ok_and(|c| parser::first_tag_is_app(&c))
+        asset_source::read_markup(&self.assets, path).is_ok_and(|c| parser::first_tag_is_app(&c))
     }
 
     /// Se `name` é uma tela declarada pelo manifesto do app.
@@ -1714,7 +1739,7 @@ impl GlacierUI {
         //     pipeline. `File` templates keep hot-reload support.
         let (markup, path) = match comp.template() {
             Template::File(path) => {
-                let content = asset_source::read_markup(self.assets.as_ref(), &path)
+                let content = asset_source::read_markup(&self.assets, &path)
                     .map_err(|e| GlacierError::io("template", &path, e))?
                     .into_owned();
                 let mod_time = self.assets.modified(&path).unwrap_or_else(SystemTime::now);
@@ -3338,8 +3363,44 @@ impl GlacierUI {
         // ao componente como `salvar`, o nome que um `update` Rust casa e que o
         // despacho Luau chama sem argumento nenhum (nem um `""`).
         let bare_action = sem_parenteses_vazios(&bare_action).to_string();
+        // Um COMANDO de ViewModel: o prefixo da ação (`Cartao@@3f2a::bater`) é um
+        // componente com `viewmodel` e o nome é um comando dele. Quem recebe é
+        // decidido acima como sempre — com script, o próprio componente; sem, a tela
+        // atual — e o que muda é que o `Context` leva também a componente: é o módulo
+        // DELA que a VM tem de carregar, e o nome não é um handler global. Não sendo
+        // comando, nada aqui: a ação cai no handler da tela, que é o que permite
+        // migrar uma tela por vez. Ver `docs/PLANO_VIEWMODEL.md`.
+        let vm_chamada = (|| {
+            let (prefixo, _) = action.split_once("::")?;
+            let comp = prefixo.split_once("@@").map_or(prefixo, |(c, _)| c);
+            let inst = instancia.as_deref()?;
+            let declaracao = self.viewmodels.get(comp)?.clone();
+            let nome = crate::eval::nome_do_handler(&bare_action);
+            if nome.is_empty() || !declaracao.e_comando(nome) {
+                return None;
+            }
+            let props = self
+                .instancias_montadas
+                .get(&format!("{comp}@@{inst}"))
+                .cloned()
+                .unwrap_or_default();
+            Some(component::VmChamada {
+                componente: comp.to_string(),
+                instancia: inst.to_string(),
+                declaracao,
+                props,
+            })
+        })();
+        // O comando é de um ViewModel, mas quem recebe precisa ter uma VM: o módulo é
+        // carregado na VM da TELA dona (a mesma do `script`), para os `require` do
+        // ViewModel serem os mesmos objetos que os handlers da tela já usam. Uma tela
+        // sem `script` não tem VM nenhuma — e o clique não faria nada em silêncio.
+        if vm_chamada.is_some() && !self.components.contains_key(&owner) {
+            avisa_viewmodel_sem_maquina(&owner);
+        }
         self.run_on_owner(&owner, false, move |comp, ctx| {
             ctx.instancia = instancia;
+            ctx.vm = vm_chamada;
             route(comp, &bare_action, ctx)
         })
     }
@@ -3808,7 +3869,7 @@ impl GlacierUI {
 
     /// Parses and stores a component plus its imports, without re-evaluating.
     fn register_component_inner(&mut self, name: &str, path: &str) -> Result<()> {
-        let content = asset_source::read_markup(self.assets.as_ref(), path)
+        let content = asset_source::read_markup(&self.assets, path)
             .map_err(|e| GlacierError::io("template", path, e))?;
 
         let (mut ast, _script) =
@@ -3833,6 +3894,27 @@ impl GlacierUI {
         self.process_links(name, &ast)?;
         // Metadados de janela do `screen`, se o template tiver cabeçalho.
         self.record_screen_meta(name, &ast);
+        // O ViewModel do arquivo, se ele declarou um. É a segunda leitura do
+        // `.vm.luau` (a primeira foi do `desugar`, para materializar o estado), mas
+        // sai do mesmo cache por `(arquivo, mtime)` — nenhuma VM se monta de novo.
+        // Registrar SEMPRE (inclusive apagando) é o que faz o hot reload de um
+        // `.gv` que deixou de ter `viewmodel` não deixar a declaração velha viva.
+        match crate::viewmodel::do_ast(&ast) {
+            Some(src) => match crate::viewmodel::ler_por_arquivo(&self.assets, &src) {
+                Ok(d) => {
+                    self.viewmodels.insert(name.to_string(), d);
+                }
+                Err(e) => {
+                    return Err(GlacierError::Link {
+                        component: name.to_string(),
+                        message: e,
+                    });
+                }
+            },
+            None => {
+                self.viewmodels.remove(name);
+            }
+        }
 
         // Um `script` é Luau (só existe essa linguagem; um `lang` desconhecido
         // é recusado na carga). Sem `script` nenhum, o componente fica UI-only
@@ -4891,7 +4973,7 @@ impl GlacierUI {
     /// demanda) passam os dois por aqui.
     fn evaluate_into_cache(&mut self, name: &str) -> Result<()> {
         self.sync_eval_cache();
-        let (evaluated, deps) = {
+        let (resultado, montadas) = eval::coletando_instancias(|| {
             let ast = self
                 .inputs
                 .template(name)
@@ -4921,8 +5003,25 @@ impl GlacierUI {
                 &styles,
                 Some(name),
                 &mut self.eval_cache,
-            )?
-        };
+            )
+        });
+        let (evaluated, deps) = resultado?;
+        // As instâncias de ViewModel desta árvore: o que a rodada anterior reportou
+        // para o MESMO template sai, e entra o que ele montou agora. Assim uma aba
+        // que fechou não deixa um dono vivo, e um template pulado pelo cache de
+        // dependências (`deps_hold` acima) conserva as suas.
+        let donos: Vec<String> = montadas.iter().map(|m| m.dono.clone()).collect();
+        for dono in self
+            .instancias_por_template
+            .insert(name.to_string(), donos)
+            .unwrap_or_default()
+        {
+            self.instancias_montadas.remove(&dono);
+        }
+        for m in &montadas {
+            self.instancias_montadas
+                .insert(m.dono.clone(), m.props.clone());
+        }
         let mut bindings = TreeBindings::default();
         collect_tree_bindings(&evaluated, &mut bindings, self.input_context_menu);
         self.tree_bindings.insert(name.to_string(), bindings);
@@ -5122,6 +5221,38 @@ impl GlacierUI {
         let mut reloaded = Vec::new();
         let mut updates = Vec::new();
 
+        // Um `.vm.luau` mudou: a declaração é relida (é o dessugar que materializa os
+        // nomes no contrato, e outros nomes podem ter aparecido) e o módulo cai do
+        // cache de toda VM que o carregou. O gatilho é marcar a componente como velha:
+        // o laço de templates logo abaixo re-registra pelo caminho de sempre, e o
+        // estado das chaves que continuam no arquivo não é tocado — vive no contexto,
+        // keyed por instância, que nada aqui limpa.
+        let mut vm_mudou: Vec<String> = Vec::new();
+        for d in self.viewmodels.values() {
+            if let Some(modified) = self.assets.modified(&d.arquivo)
+                && self
+                    .vm_mod_times
+                    .get(&d.arquivo)
+                    .is_none_or(|&last| modified > last)
+            {
+                self.vm_mod_times.insert(d.arquivo.clone(), modified);
+                vm_mudou.push(d.arquivo.clone());
+            }
+        }
+        if !vm_mudou.is_empty() {
+            for arquivo in &vm_mudou {
+                crate::viewmodel::invalida(arquivo);
+                for comp in self.components.values_mut() {
+                    comp.esquece_viewmodel(arquivo);
+                }
+            }
+            for (nome, d) in &self.viewmodels {
+                if vm_mudou.contains(&d.arquivo) {
+                    self.file_mod_times.remove(nome);
+                }
+            }
+        }
+
         for (name, path) in &self.registered_components {
             // `modified` é `None` numa fonte embutida → hot-reload desligado.
             if let Some(modified) = self.assets.modified(path) {
@@ -5130,7 +5261,7 @@ impl GlacierUI {
                     // File changed, reload it (XML). `content` completo (não só o
                     // markup) segue adiante — é dele que o `script` sai, mais
                     // abaixo, para recompilar o Luau do componente.
-                    if let Ok(content) = asset_source::read_markup(self.assets.as_ref(), path)
+                    if let Ok(content) = asset_source::read_markup(&self.assets, path)
                         && let Ok((new_ast, _script)) = parse_markup(Some(path.as_str()), &content)
                     {
                         updates.push((
@@ -6971,6 +7102,27 @@ fn avisa_dono_desconhecido(dono: &str, acao: &str) {
         eprintln!(
             "glacier-ui: a ação `{dono}::{acao}` tem um dono que não é componente, tela nem `app` — \
              foi para a tela atual; confira o nome antes do `::`"
+        );
+    }
+}
+
+/// Um comando de ViewModel caiu numa tela sem `script` — logo sem VM, que é onde o
+/// módulo do ViewModel é carregado. Um aviso por tela, uma vez: o clique não faz nada,
+/// e sem isto ele não faz nada em silêncio (ver [`GlacierUI::route_to_owner`]).
+fn avisa_viewmodel_sem_maquina(tela: &str) {
+    use std::sync::{Mutex, OnceLock};
+    static VISTAS: OnceLock<Mutex<std::collections::HashSet<String>>> = OnceLock::new();
+    let novo = VISTAS
+        .get_or_init(Default::default)
+        .lock()
+        .map(|mut v| v.insert(tela.to_string()))
+        .unwrap_or(false);
+    if novo {
+        eprintln!(
+            "glacier-ui: a tela '{tela}' recebeu um comando de ViewModel mas não tem `script`: \
+             é na VM da tela dona que o módulo do `.vm.luau` é carregado, então nada rodou. \
+             Acrescente um `script` à tela (pode ser vazio) ou chame o comando de dentro de \
+             uma tela que tenha um."
         );
     }
 }

@@ -7370,13 +7370,15 @@ pub fn render_node<'a>(
         | NodeType::DialogDef(_)
         | NodeType::Resources
         | NodeType::Props(_)
+        | NodeType::ViewModel { .. }
         | NodeType::Computed { .. }
         | NodeType::Prop => {
             // O cabeçalho (`screen`/`resources`) é declaração: o daemon lê os
             // metadados, a avaliação strip a; aqui não há o que desenhar. O
             // `component(name = "…")` entra aqui pela mesma razão — quem o lê é
             // o `load_defines` do registro, e o corpo dele só desenha através
-            // da tag que ele publica.
+            // da tag que ele publica. O `viewmodel(src = …)` também: quem o lê
+            // é o registro, para saber qual módulo carregar na VM da tela.
             column![].into()
         }
         NodeType::If { .. } | NodeType::Else | NodeType::ElseIf { .. } => {

@@ -1834,3 +1834,186 @@ end
 function i18n.date(valor: any): string
     return __i18n_date(i18n.locale(), tostring(valor)) or tostring(valor)
 end
+
+-- ── ViewModel ─────────────────────────────────────────────────────────────
+-- A fronteira do componente: um `.vm.luau` declara `state`, `computed`,
+-- `validate` e `commands`, e o motor monta um objeto POR INSTÂNCIA. Quem lê o
+-- módulo duas vezes: `src/viewmodel.rs` (só os nomes e os padrões, numa VM
+-- descartável, para o dessugar materializar o estado) e a VM da tela (o comando,
+-- em execução) — as duas com este prelúdio, para o `require` do topo resolver
+-- igual nos dois lados.
+
+local __vm_campos = { state = true, reset_on = true, init = true, computed = true, validate = true, commands = true }
+local __vm_de_tabela = { state = true, reset_on = true, computed = true, validate = true, commands = true }
+
+-- `return viewmodel { state = { … }, commands = { … } }`. Valida a forma e devolve
+-- a tabela como veio: quem monta o `vm` é o motor, porque o id da instância só
+-- existe em execução. Erro com `level = 2` → a posição reportada é a linha do
+-- autor no `.vm.luau`, não a deste arquivo.
+function viewmodel(decl)
+    if type(decl) ~= "table" then
+        error("viewmodel{} espera uma tabela", 2)
+    end
+    for campo in pairs(decl) do
+        if type(campo) ~= "string" or __vm_campos[campo] == nil then
+            error(("viewmodel: campo '%s' não existe (só state, reset_on, init, computed, validate, commands)"):format(tostring(campo)), 2)
+        end
+    end
+    if decl.state == nil and decl.commands == nil then
+        error("viewmodel{} precisa de `state` ou de `commands`", 2)
+    end
+    for campo in pairs(__vm_de_tabela) do
+        if decl[campo] ~= nil and type(decl[campo]) ~= "table" then
+            error(("viewmodel: '%s' tem de ser uma tabela"):format(campo), 2)
+        end
+    end
+    if decl.init ~= nil and type(decl.init) ~= "function" then
+        error("viewmodel: 'init' tem de ser uma função", 2)
+    end
+    if decl.commands ~= nil then
+        for nome, comando in pairs(decl.commands) do
+            if type(comando) ~= "function" and type(comando) ~= "table" then
+                error(("viewmodel: o comando '%s' tem de ser função ou tabela { run, can, validate }"):format(tostring(nome)), 2)
+            end
+        end
+    end
+    return decl
+end
+
+-- Levenshtein, para a sugestão de um nome digitado errado (`vm.domian` → `domain`).
+-- O `ctx` global já tem o mesmo cuidado em Rust (`handlers::sugerir`), mas aqui as
+-- chaves só existem nesta VM, e chamar Rust por erro não vale o atravancamento.
+local function __vm_distancia(a: string, b: string): number
+    local linha: { number } = {}
+    for j = 0, #b do
+        linha[j + 1] = j
+    end
+    for i = 1, #a do
+        local anterior = linha[1]
+        linha[1] = i
+        for j = 1, #b do
+            local custo = if a:sub(i, i) == b:sub(j, j) then 0 else 1
+            local acima = linha[j + 1]
+            linha[j + 1] = math.min(acima + 1, linha[j] + 1, anterior + custo)
+            anterior = acima
+        end
+    end
+    return linha[#b + 1]
+end
+
+-- O nome de estado mais próximo, ou nil. O teto é o de `handlers::sugerir`: um
+-- terço do comprimento, mínimo 1 — `domian`→`domain` passa, `xyz`→nada passa.
+local function __vm_mais_proximo(nome: string, nomes: { string }): string?
+    local teto = math.max(1, math.floor(#nome / 3))
+    local melhor: string? = nil
+    local medida: number? = nil
+    for _, candidato in ipairs(nomes) do
+        local d = __vm_distancia(nome, candidato)
+        if d <= teto and (medida == nil or d < medida) then
+            melhor, medida = candidato, d
+        end
+    end
+    return melhor
+end
+
+-- Monta o `vm` de UMA instância. Chamado pelo motor (`src/luau/mod.rs`) antes de
+-- cada comando — nunca por código de app: `vm` é a fronteira do componente.
+--
+-- O estado mora na chave COMPLETA do contexto, `__estado.<inst>.<nome>` — a mesma
+-- que o `state {}` do `.gv` usa e que o `eval` recoloca na camada para a view ler
+-- por `@nome`. Por isso o proxy não precisa da troca de chaves que `drive` faz: o
+-- caminho já carrega a instância, e sobrevive a `fetch`, `confirm` ou diálogo no
+-- meio do comando — a tabela `ctx` é o mesmo objeto entre turnos.
+--
+-- Ler campo ausente devolve o padrão declarado, então o motor não semeia nada na
+-- montagem, e `vm:reset()` é apagar as gravações (não escrever padrões).
+function __glacier_vm(decl, inst, props)
+    local prefixo = "__estado." .. tostring(inst) .. "."
+    local padrao = decl.state or {}
+    local nomes: { string } = {}
+    for nome in pairs(padrao) do
+        table.insert(nomes, nome)
+    end
+    table.sort(nomes)
+    local derivados: { [string]: boolean } = {}
+    for nome in pairs(decl.computed or {}) do
+        derivados[nome] = true
+    end
+    local validadores = decl.validate
+
+    -- `props` só leitura: escrever é erro, não uma cópia que ninguém lê de volta.
+    if props then
+        setmetatable(props, {
+            __newindex = function(_, nome)
+                error(("vm.props.%s é só leitura (prop vem de quem usa o componente)"):format(tostring(nome)), 2)
+            end,
+        })
+    end
+
+    local function escrever_velho(nome: string, valor)
+        ctx[prefixo .. nome] = valor
+    end
+
+    local metodos = {}
+
+    function metodos.reset(vm)
+        for nome in pairs(padrao) do
+            ctx[prefixo .. nome] = nil
+        end
+        ctx[prefixo .. "__tentou"] = nil
+    end
+
+    -- Os validadores sem marcar tentativa: serve ao comando que quer decidir, e não
+    -- ao erro que a view mostra (isso é `validate = true`, G3).
+    function metodos.valid(vm, ...)
+        local pedidos = { ... }
+        local alvos = if #pedidos > 0 then pedidos else nomes
+        for _, nome in ipairs(alvos) do
+            local f = validadores and validadores[nome]
+            if f ~= nil and f(vm) ~= nil then
+                return false
+            end
+        end
+        return true
+    end
+
+    local function nao_e_campo(acao, nome)
+        local p = __vm_mais_proximo(tostring(nome), nomes)
+        local sugestao = if p then (" (o mais próximo é '%s')"):format(p) else ""
+        error(("vm.%s não %s campo do estado%s"):format(tostring(nome), acao, sugestao), 3)
+    end
+
+    local vm = setmetatable({}, {
+        __index = function(_, nome)
+            local m = metodos[nome]
+            if m ~= nil then
+                return m
+            end
+            if nome == "props" then
+                return props or {}
+            end
+            if padrao[nome] ~= nil or derivados[nome] then
+                local gravado = ctx[prefixo .. nome]
+                if gravado ~= nil then
+                    return gravado
+                end
+                return padrao[nome]
+            end
+            return nao_e_campo("é", nome)
+        end,
+        __newindex = function(_, nome, valor)
+            if padrao[nome] ~= nil then
+                escrever_velho(tostring(nome), valor)
+                return
+            end
+            if derivados[nome] then
+                error(("vm.%s é derivado: um computed não se escreve"):format(tostring(nome)), 2)
+            end
+            nao_e_campo("é", nome)
+        end,
+        -- `pairs(vm)` seria o estado todo; hoje é vazio, e é melhor assim do que uma
+        -- iteração que mente sobre o que a instância guarda.
+        __len = function() return #nomes end,
+    })
+    return vm
+end

@@ -592,7 +592,7 @@ impl GlacierDaemon {
             // Qualquer outra coisa, o `.main` segue sendo dono da principal.
             (None, Some(_)) => {
                 let padrao = default_main_template(self.assets.as_ref());
-                crate::asset_source::read_markup(self.assets.as_ref(), &padrao)
+                crate::asset_source::read_markup(&self.assets, &padrao)
                     .is_ok_and(|c| crate::parser::first_tag_is_app(&c))
                     .then_some(padrao)
             }
@@ -613,12 +613,7 @@ impl GlacierDaemon {
         // arquivo, logo depois, o reporta com o nome do componente.
         let (app_meta, tray_meta, screen_title) = manifest_path
             .as_deref()
-            .and_then(|p| {
-                Some((
-                    p,
-                    crate::asset_source::read_markup(self.assets.as_ref(), p).ok()?,
-                ))
-            })
+            .and_then(|p| Some((p, crate::asset_source::read_markup(&self.assets, p).ok()?)))
             .and_then(|(p, conteudo)| crate::app_manifest(p, &conteudo).ok())
             .unwrap_or_default();
 

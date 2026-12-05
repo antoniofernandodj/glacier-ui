@@ -689,6 +689,16 @@ impl<'a> Layer<'a> {
         }
     }
 
+    /// O texto **e o tipo** de `key` na própria camada (sem descer): é o que a
+    /// coleta de instâncias de ViewModel grava, porque quer exatamente as props que
+    /// este componente recebeu — não as que uma camada de fora sombreia.
+    fn texto_local(&self, key: &str) -> Option<(String, Option<Tag>)> {
+        self.vars
+            .iter()
+            .find(|(k, _, _)| k == key)
+            .map(|(_, v, t)| (v.clone(), *t))
+    }
+
     /// O valor **com tipo** de `key` nas camadas, na mesma ordem de busca do
     /// [`Layer::get`].
     fn valor(&self, key: &str) -> Option<crate::expr::Valor> {
@@ -1358,6 +1368,45 @@ pub(crate) fn rastrear_ausentes<R>(
 thread_local! {
     /// Ligado só pelo runner de testes (ver [`manter_identidade`]).
     static MANTER_IDENTIDADE: std::cell::Cell<bool> = const { std::cell::Cell::new(false) };
+}
+
+/// Uma instância de componente com ViewModel, como a avaliação a montou.
+#[derive(Debug, Clone)]
+pub(crate) struct InstanciaMontada {
+    /// `Comp@@<inst>` — a mesma forma que o `namespace_action` escreve na ação e que
+    /// o `route_to_owner` relê: é a chave com que o despacho acha esta instância, e
+    /// ela já carrega a componente e o id — por isso não há campos separados aqui.
+    pub dono: String,
+    /// As props recebidas, `nome → (texto, tipo)`. São o que `vm.props.x` lê: o
+    /// valor e o tipo que a view passou a ESTA instância.
+    pub props: Vec<(String, String, Option<Tag>)>,
+}
+
+thread_local! {
+    /// As instâncias de ViewModel da avaliação em curso. `None` = ninguém coletando,
+    /// e aí o único custo é um `if` no ramo que já tinha um ViewModel para cuidar —
+    /// tela sem ViewModel não paga nada. Ver [`coletando_instancias`].
+    static MONTADAS: std::cell::RefCell<Option<Vec<InstanciaMontada>>> =
+        const { std::cell::RefCell::new(None) };
+}
+
+/// Roda `f` coletando as instâncias de ViewModel montadas por ela. Um `take` no fim,
+/// como [`rastrear_ausentes`]; aninhamento (uma avaliação dentro de outra) devolve o
+/// coletor de fora intacto, senão a avaliação interna esvaziaria a externa.
+pub(crate) fn coletando_instancias<R>(f: impl FnOnce() -> R) -> (R, Vec<InstanciaMontada>) {
+    let antes = MONTADAS.with(|m| m.borrow_mut().replace(Vec::new()));
+    let r = f();
+    let coletadas = MONTADAS.with(|m| m.borrow_mut().take()).unwrap_or_default();
+    MONTADAS.with(|m| *m.borrow_mut() = antes);
+    (r, coletadas)
+}
+
+fn registre_instancia(i: InstanciaMontada) {
+    MONTADAS.with(|m| {
+        if let Some(v) = &mut *m.borrow_mut() {
+            v.push(i);
+        }
+    });
 }
 
 /// Roda `f` com a avaliação **mantendo** `class` e `id` nos nós avaliados.
@@ -2108,6 +2157,7 @@ fn expand_children(
                 | NodeType::DialogDef(_)
                 | NodeType::Resources
                 | NodeType::Props(_)
+                | NodeType::ViewModel { .. }
                 | NodeType::Computed { .. }
                 | NodeType::Prop
                 | NodeType::App(_)
@@ -2331,6 +2381,7 @@ fn expand_children(
             | NodeType::DialogDef(_)
             | NodeType::Resources
             | NodeType::Props(_)
+            | NodeType::ViewModel { .. }
             | NodeType::Computed { .. }
             | NodeType::Prop
             | NodeType::App(_)
@@ -3336,7 +3387,17 @@ fn eval_no(
 
         // Frente 2: a identidade desta INSTÂNCIA — o item de cada `each` e cada
         // uso de componente de fora ([`EvalCtx::ident`]) mais o nó do uso.
-        let tem_estado = declaradas.is_some_and(|d| d.iter().any(|x| x.estado));
+        //
+        // Um componente com ViewModel SEMPRE tem instância, declare ou não campos de
+        // `state`: é o id dela que carrega o estado do comando e as props de
+        // `vm.props`. Normalmente ele já tem `estado` — o dessugar materializa o
+        // `state` do `.vm.luau` no contrato (ver `gv::materializar_viewmodel`) —, mas
+        // um ViewModel de só comandos não tem nada a materializar.
+        let tem_viewmodel = template_ast
+            .children
+            .iter()
+            .any(|c| matches!(c.kind, NodeType::ViewModel { .. }));
+        let tem_estado = tem_viewmodel || declaradas.is_some_and(|d| d.iter().any(|x| x.estado));
         let instancia = tem_estado.then(|| format!("{:x}", mix(context.ident, node.node_id)));
         let dono_da_instancia = instancia.as_ref().map(|i| format!("{name}@@{i}"));
         let mut assinatura_estado = 0u64;
@@ -3513,6 +3574,41 @@ fn eval_no(
                 .and_then(|p| p.tipo);
             let (valor, tag) = pelo_contrato(tipo, resolve_tipado(val_template, context));
             layer.set(key.clone(), valor, tag);
+        }
+
+        // Um componente com ViewModel é uma instância com contrato, e o despacho do
+        // comando precisa das props que ESTA recebeu (`vm.props.x`: o valor e o tipo
+        // que a view passou). Elas só existem aqui — a camada morre no fim da
+        // expansão. É esta a lista que a avaliação entrega ao `GlacierUI`.
+        if tem_viewmodel {
+            // `dono_da_instancia` existe exatamente quando a instância existe.
+            if let Some(dono) = &dono_da_instancia {
+                let mut resolvidas = Vec::new();
+                match declaradas {
+                    Some(declaradas) => {
+                        for decl in declaradas {
+                            if decl.estado {
+                                continue;
+                            }
+                            if let Some((texto, tag)) = layer.texto_local(&decl.name) {
+                                resolvidas.push((decl.name.clone(), texto, tag));
+                            }
+                        }
+                    }
+                    // Sem contrato não há lista de nomes: o que chegou é o que há.
+                    None => {
+                        for (key, _) in props {
+                            if let Some((texto, tag)) = layer.texto_local(key) {
+                                resolvidas.push((key.clone(), texto, tag));
+                            }
+                        }
+                    }
+                }
+                registre_instancia(InstanciaMontada {
+                    dono: dono.clone(),
+                    props: resolvidas,
+                });
+            }
         }
 
         // `prop(component, name = vazio)`: o valor é o NOME de um componente.
@@ -4922,6 +5018,7 @@ fn eval_no(
         | NodeType::DialogDef(_)
         | NodeType::Resources
         | NodeType::Props(_)
+        | NodeType::ViewModel { .. }
         | NodeType::Computed { .. }
         | NodeType::Prop
         | NodeType::App(_)

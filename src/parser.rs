@@ -601,6 +601,14 @@ const RESOURCE_TAGS: &[&str] = &[
     // escrita, e o que a faz aparecer é a ação `dialog:X`. Ver
     // [`NodeType::DialogDef`].
     "dialog",
+    // A declaração do **ViewModel** do componente (Frente `PLANO_VIEWMODEL.md`):
+    // `viewmodel(src = "domains.vm.luau")`. Declaração como o `component(name = …)`
+    // e o `dialog(name = …)` — nada desenha no lugar onde está escrita; o que ela
+    // faz é materializar o `state` do `.vm.luau` em `prop(…, estado)` no contrato do
+    // componente, no dessugar, e dizer ao registro qual módulo carregar na VM da
+    // tela. O `src` que chega aqui já é o caminho resolvido: foi o dessugar que o
+    // resolveu, contra o arquivo `.gv`.
+    "viewmodel",
     // O que é do **aplicativo**, lido pelo daemon antes do boot: `app` e
     // `tray`. Só valem no `screen` principal — ver [`AppMeta`]/[`TrayMeta`].
     "app",
@@ -2200,6 +2208,17 @@ pub enum NodeType {
     /// descartada na avaliação; quem a consome é o inline de componente, em
     /// `eval.rs`. Ver [`PropDecl`].
     Props(Vec<PropDecl>),
+    /// Um `viewmodel(src = "…")` declarado no `resources` do componente que É o
+    /// arquivo: o módulo que dá a ele estado, derivados, validadores e comandos.
+    ///
+    /// É declaração, não widget: viaja pendurada na raiz e é descartada na
+    /// avaliação, como `Screen`/`Props`/`Import`. O que ela faz por onde passa é o
+    /// dessugar ter materializado o `state` dela em [`PropDecl::estado`] — este nó é
+    /// o que sobra dela para o registro, que carrega o módulo na VM da tela quando
+    /// um comando é chamado. O `src` já está resolvido contra o arquivo.
+    ViewModel {
+        src: String,
+    },
     /// `computed { nome = expr }`: o estado derivado de um bloco, como pares
     /// `(nome, "{expr}")`. `raiz` marca o do cabeçalho (`component`/`screen`),
     /// que também vale para os atributos da raiz. Não desenha nada.
@@ -3800,6 +3819,7 @@ impl NodeType {
             | NodeType::Define { .. }
             | NodeType::Resources
             | NodeType::Props(_)
+            | NodeType::ViewModel { .. }
             | NodeType::Computed { .. }
             | NodeType::Prop
             | NodeType::Slot { .. }
@@ -6521,6 +6541,11 @@ impl UiNode {
                 None => NodeType::ComponentRoot,
             },
             "resources" => NodeType::Resources,
+            // O `src` já veio resolvido do dessugar (ver `gv::materializar_viewmodel`):
+            // é a chave do `AssetSource`, não o caminho escrito no arquivo.
+            "viewmodel" => NodeType::ViewModel {
+                src: Self::get_attr(&node, &["src", "href"]).unwrap_or_default(),
+            },
             "computed" => NodeType::Computed {
                 decls: node
                     .children()
@@ -7001,7 +7026,8 @@ impl UiNode {
                     NodeType::Import { .. }
                     | NodeType::Link { .. }
                     | NodeType::Style { .. }
-                    | NodeType::Props(_) => decls.push(child),
+                    | NodeType::Props(_)
+                    | NodeType::ViewModel { .. } => decls.push(child),
                     NodeType::Computed { decls: d, .. } => decls.push(empty_node(
                         NodeType::Computed {
                             decls: d,
@@ -7535,7 +7561,8 @@ pub(crate) fn corpo_de_componente(filhos: Vec<UiNode>) -> UiNode {
             NodeType::Import { .. }
             | NodeType::Link { .. }
             | NodeType::Style { .. }
-            | NodeType::Props(_) => decls.push(filho),
+            | NodeType::Props(_)
+            | NodeType::ViewModel { .. } => decls.push(filho),
             NodeType::Computed { decls: d, .. } => decls.push(empty_node(
                 NodeType::Computed {
                     decls: d,

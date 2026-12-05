@@ -21,6 +21,7 @@
 use crate::error::{Diagnostic, GlacierError, Result};
 use crate::eval;
 use crate::parser::UiNode;
+use std::sync::Arc;
 
 /// A extensão do markup de blocos.
 pub const EXTENSAO: &str = "gv";
@@ -117,7 +118,20 @@ pub fn desugar_literal(src: &str) -> std::result::Result<String, Diagnostic> {
 /// usa avisadas no `stderr` — uma linha por forma, com a primeira ocorrência e
 /// quantas mais há no arquivo (o `glacier fmt --migrate` reescreve todas).
 pub fn desugar_em(src: &str, file: &str) -> std::result::Result<String, Diagnostic> {
-    desugar_em_com(src, file, formas_antigas_erro())
+    desugar_em_com(src, file, formas_antigas_erro(), None)
+}
+
+/// [`desugar_em`] com a fonte de onde ler um `.vm.luau`. É o caminho de
+/// [`crate::asset_source::read_markup`] — o único lugar em que um `.gv` tem arquivo
+/// ao lado dele, e portanto o único onde um `viewmodel(src = …)` pode ser lido.
+/// Sem isto, a declaração é erro (ver [`crate::viewmodel::SemLeitura`]).
+#[allow(clippy::result_large_err)] // ver `desugar`
+pub(crate) fn desugar_em_lendo(
+    src: &str,
+    file: &str,
+    leitura: Arc<dyn crate::viewmodel::Leitura>,
+) -> std::result::Result<String, Diagnostic> {
+    desugar_em_com(src, file, formas_antigas_erro(), Some(leitura))
 }
 
 /// [`desugar_em`] com a decisão sobre as formas antigas explícita (os testes não
@@ -127,8 +141,12 @@ fn desugar_em_com(
     src: &str,
     file: &str,
     antigas_sao_erro: bool,
+    leitura: Option<Arc<dyn crate::viewmodel::Leitura>>,
 ) -> std::result::Result<String, Diagnostic> {
-    let mut p = Parser::new(src);
+    let mut p = match leitura {
+        Some(l) => Parser::new(src).com_leitura(l),
+        None => Parser::new(src),
+    };
     let nodes = p.file().map_err(|e| e.into_diagnostic())?;
     // Frente 10, a `feat!`: num arquivo `.gv`, a forma antiga é erro de parse.
     if antigas_sao_erro
@@ -453,6 +471,12 @@ struct Parser {
     /// (`:disabled = @a && @b`, Frente 10): são escolha de quem escreveu, e o
     /// `check_bindings` não pode pedir o `:` de ligação neles.
     uma_via: Vec<String>,
+    /// De onde se lê um `.vm.luau` quando o arquivo declara um ViewModel. Padrão
+    /// [`crate::viewmodel::SemLeitura`]: um `viewmodel` num `.gv` que não veio de
+    /// arquivo é erro, e não estado vazio. É campo (e não parâmetro de `file()`)
+    /// porque o desenho do ViewModel não mudou nada do resto da gramática — só
+    /// precisou de uma janela para o mundo dos arquivos, que o `desugar` não tinha.
+    leitura: Arc<dyn crate::viewmodel::Leitura>,
     /// `(linha, atributo)` das ações escritas na forma de chamada — o aviso de
     /// ação nua olha o valor interno, que num embutido perde os parênteses.
     chamadas: Vec<(u32, String)>,
@@ -476,7 +500,14 @@ impl Parser {
             chamadas: Vec::new(),
             for_each_gerado: Vec::new(),
             uma_via: Vec::new(),
+            leitura: Arc::new(crate::viewmodel::SemLeitura),
         }
+    }
+
+    /// O parser de um `.gv` que VEIO de arquivo: é o que dá a ele um ViewModel.
+    fn com_leitura(mut self, leitura: Arc<dyn crate::viewmodel::Leitura>) -> Self {
+        self.leitura = leitura;
+        self
     }
 
     fn interpola(&self, raw: &str) -> String {
@@ -597,8 +628,13 @@ impl Parser {
             self.skip_ws()?;
             match self.peek() {
                 None => {
+                    // O ViewModel antes de tudo que lê o contrato: é ele que põe os
+                    // nomes de `state` no `props`, e `fundir_estado`/`vincular_estado`
+                    // passam a tratá-los como qualquer estado do arquivo.
+                    let vm = materializar_viewmodel(&mut out, &*self.leitura)?;
                     fundir_estado(&mut out);
                     vincular_estado(&mut out);
+                    conferir_vinculo_de_derivado(&out, &vm.derivados)?;
                     chave_do_each_curto(&mut out);
                     conferir_computed(&out, &mut Vec::new())?;
                     check_else_positions(&out)?;
@@ -2329,6 +2365,315 @@ fn estado_decl(nome: &str, valor: &str, line: u32) -> Node {
     }
 }
 
+// — ViewModel —
+
+/// O resultado de materializar um ViewModel, para os passes seguintes do dessugar.
+pub(crate) struct VmDessugado {
+    /// Os nomes de `computed`: ler `@nome` vale, vincular um widget a ele (`::value
+    /// = @nome`) não — é o que [`conferir_vinculo_de_derivado`] barraria.
+    pub derivados: Vec<String>,
+}
+
+/// Onde um `viewmodel` foi encontrado,决定了 se ele é declaração legal. A posição
+/// vale porque o `viewmodel` descreve o componente que É o arquivo: um declarado
+/// inline (`component(name = SemX)` no `resources` de outro) não tem arquivo nenhum
+/// de que o `src` seja relativo.
+#[derive(Clone, Copy, PartialEq)]
+enum OndeVm {
+    /// Filho direto da casca `component` do arquivo.
+    Casca,
+    /// Filho do `resources` dessa casca.
+    ResourcesDaCasca,
+    /// Qualquer outro lugar.
+    Outro,
+}
+
+/// Acha os `viewmodel` do arquivo e confere a forma e o lugar. Erro de parse com a
+/// linha do autor, como todo o resto do dessugar.
+fn procurar_viewmodel(nodes: &[Node], onde: OndeVm) -> Res<Vec<(u32, String)>> {
+    let mut out = Vec::new();
+    for n in nodes {
+        let filho = match n.tag.as_str() {
+            "viewmodel" => {
+                if onde != OndeVm::ResourcesDaCasca {
+                    return Err(Error {
+                        line: n.line,
+                        col: 1,
+                        msg: "viewmodel não é declaração deste lugar".into(),
+                        hint: Some(
+                            "viewmodel(src = …) só vale no resources do component que É o arquivo \
+                             — um componente declarado inline não tem arquivo de que o src seja relativo",
+                        ),
+                    });
+                }
+                if !out.is_empty() {
+                    return Err(Error {
+                        line: n.line,
+                        col: 1,
+                        msg: "mais de um viewmodel no mesmo componente".into(),
+                        hint: Some("um ViewModel por componente; o segundo já não é o estado dele"),
+                    });
+                }
+                let Some(src) = attr_de(n, "src") else {
+                    return Err(Error {
+                        line: n.line,
+                        col: 1,
+                        msg: "viewmodel precisa de src".into(),
+                        hint: Some("viewmodel(src = \"domains.vm.luau\")"),
+                    });
+                };
+                if let Some(a) = n.attrs.iter().find(|a| a.name != "src") {
+                    return Err(Error {
+                        line: a.line,
+                        col: 1,
+                        msg: format!("atributo '{}' desconhecido no viewmodel", a.name),
+                        hint: Some("o viewmodel só leva src"),
+                    });
+                }
+                if !n.children.is_empty() {
+                    return Err(Error {
+                        line: n.line,
+                        col: 1,
+                        msg: "viewmodel não tem corpo".into(),
+                        hint: Some("o corpo do ViewModel é o arquivo .vm.luau"),
+                    });
+                }
+                out.push((n.line, src.to_string()));
+                continue;
+            }
+            // A casca do arquivo: `component` sem `name` na raiz do arquivo. Com
+            // `name` é declaração inline → o `resources` dela não é o da casca.
+            "component" if attr_de(n, "name").is_none() && onde == OndeVm::Outro => OndeVm::Casca,
+            "resources" if onde == OndeVm::Casca => OndeVm::ResourcesDaCasca,
+            _ => onde,
+        };
+        out.extend(procurar_viewmodel(&n.children, filho)?);
+    }
+    Ok(out)
+}
+
+/// Materializa o estado do ViewModel: cada campo de `state` do `.vm.luau` vira um
+/// `prop(nome, default = …, type = …, estado)` no contrato do componente — o mesmo
+/// que [`estado_decl`] produz para um `state { }` escrito no `.gv`.
+///
+/// Fazer isto AQUI, e não no `eval`, é o que dá ao ViewModel a máquina de estado que
+/// o motor já tem para o `state {}`: `tem_estado` vale, `vincular_estado` redireciona
+/// o `::value = @nome` sem nunca ouvir falar de viewmodel, o valor entra na
+/// `assinatura_estado` que vai na chave do cache, e o dono das ações sai
+/// `Comp@@<inst>::acao` — que é como o `route_to_owner` acha a instância. Roda antes
+/// de [`fundir_estado`] e de [`vincular_estado`] por esse motivo.
+///
+/// O `src` é reescrito para o caminho resolvido (a chave do `AssetSource`): assim o
+/// registro, adiante, carrega o módulo na VM da tela sem refazer a conta. Ver
+/// `docs/PLANO_VIEWMODEL.md`, seção 0.1.
+fn materializar_viewmodel(
+    nodes: &mut [Node],
+    leitura: &dyn crate::viewmodel::Leitura,
+) -> Res<VmDessugado> {
+    let achados = procurar_viewmodel(nodes, OndeVm::Outro)?;
+    let Some((linha, src)) = achados.first() else {
+        return Ok(VmDessugado {
+            derivados: Vec::new(),
+        });
+    };
+    let declaracao = leitura
+        .ler(src)
+        .map_err(|m| Error {
+            line: *linha,
+            col: 1,
+            msg: m,
+            hint: None,
+        })?
+        .ok_or_else(|| Error {
+        line: *linha,
+        col: 1,
+        msg: "viewmodel num template que não veio de arquivo".into(),
+        hint: Some(
+            "um ViewModel é um arquivo `.vm.luau` ao lado do `.gv`; um template embutido em Rust não tem onde lê-lo",
+        ),
+    })?;
+    let casca = nodes
+        .iter_mut()
+        .find(|n| n.tag == "component" && attr_de(n, "name").is_none())
+        .expect("procurar_viewmodel só devolve achado com casca");
+
+    // O `state { }` do `.gv` e o `state` do ViewModel são a mesma máquina escrita em
+    // dois lugares — os nomes colidiriam sem explicação. Um por arquivo.
+    //
+    // Olha as DUAS formas de estado do contrato: o bloco `state` ainda cru (esta
+    // função roda antes de `fundir_estado`, que é quem o converte em `prop(…,
+    // estado)`) e o `prop` já marcado — que é o que um arquivo escrito na forma
+    // explícita (`props { prop(nome, default, estado) }`) produz.
+    let tem_estado_do_arquivo = casca.children.iter().any(|c| {
+        c.tag == "state"
+            || (c.tag == "props"
+                && c.children
+                    .iter()
+                    .any(|p| p.attrs.iter().any(|a| a.name == "estado")))
+    });
+    if tem_estado_do_arquivo {
+        return Err(Error {
+            line: *linha,
+            col: 1,
+            msg: "componente com viewmodel não leva state { }".into(),
+            hint: Some("o estado do componente é o `state` do .vm.luau"),
+        });
+    }
+    let proprias: Vec<&String> = casca
+        .children
+        .iter()
+        .filter(|c| c.tag == "props")
+        .flat_map(|p| p.children.iter())
+        .filter(|p| !p.attrs.iter().any(|a| a.name == "estado"))
+        .filter_map(|p| p.attrs.iter().find(|a| a.name == "name").map(|a| &a.value))
+        .collect();
+    let linha = *linha;
+    for campo in &declaracao.estado {
+        if campo.nome == "props"
+            || campo.nome == "errors"
+            || campo.nome == "can"
+            || campo.nome == "busy"
+        {
+            return Err(Error {
+                line: linha,
+                col: 1,
+                msg: format!("'{}' é nome reservado do estado do componente", campo.nome),
+                hint: Some("props, errors, can e busy são as pastas que o motor monta"),
+            });
+        }
+        if declaracao.e_derivado(&campo.nome) {
+            return Err(Error {
+                line: linha,
+                col: 1,
+                msg: format!("'{}' é state e computed ao mesmo tempo", campo.nome),
+                hint: Some("um nome, um papel: ou é gravado, ou é derivado"),
+            });
+        }
+        if proprias.iter().any(|p| **p == campo.nome) {
+            return Err(Error {
+                line: linha,
+                col: 1,
+                msg: format!("'{}' é prop e state do mesmo componente", campo.nome),
+                hint: Some("prop vem de quem usa; state é do componente"),
+            });
+        }
+    }
+
+    // Injeta os `prop(…, estado)` no `props` da casca, criando o bloco se o arquivo
+    // não escreveu nenhum. A linha reportada é a do `viewmodel`, não a do `.vm.luau`:
+    // quem conserta o `.gv` precisa saber onde ele olha.
+    //
+    // O tipo vem do que o Lua DECLAROU, não de `tipo_do_valor(default)`: re-derivá-lo
+    // do texto trocaria `version = "1.5"` por `number`, que é exatamente o tipo de
+    // engano que o contrato existe para fechar.
+    let novos: Vec<Node> = declaracao
+        .estado
+        .iter()
+        .map(|c| {
+            let mut attrs = vec![
+                Attr {
+                    name: "name".into(),
+                    value: c.nome.clone(),
+                    line: linha,
+                },
+                Attr {
+                    name: "type".into(),
+                    value: c.tipo.clone(),
+                    line: linha,
+                },
+                Attr {
+                    name: "estado".into(),
+                    value: String::new(),
+                    line: linha,
+                },
+            ];
+            // `{…}` num default é interpolado como template (`resolve_tipado`), e um
+            // JSON de objeto tem chaves: nesses casos o padrão não vai no contrato —
+            // quem o serve é o proxy `vm`, que lê o `.vm.luau` de verdade.
+            if !c.default.contains('{') {
+                attrs.insert(
+                    1,
+                    Attr {
+                        name: "default".into(),
+                        value: c.default.clone(),
+                        line: linha,
+                    },
+                );
+            }
+            Node {
+                tag: "prop".into(),
+                attrs,
+                text: None,
+                children: Vec::new(),
+                line: linha,
+                end_line: linha,
+            }
+        })
+        .collect();
+    match casca.children.iter_mut().find(|c| c.tag == "props") {
+        Some(p) => p.children.extend(novos),
+        None => casca.children.insert(0, props_block(novos, linha)),
+    }
+
+    // O caminho resolvido no lugar do escrito: é a chave com que o módulo é lido e
+    // carregado, e gravá-la aqui evita refazer a resolução no registro.
+    for res in casca.children.iter_mut().filter(|c| c.tag == "resources") {
+        for v in res.children.iter_mut().filter(|c| c.tag == "viewmodel") {
+            if let Some(a) = v.attrs.iter_mut().find(|a| a.name == "src") {
+                a.value = declaracao.arquivo.clone();
+            }
+        }
+    }
+    Ok(VmDessugado {
+        derivados: declaracao.derivados.clone(),
+    })
+}
+
+/// Um bloco `props` com estas declarações — a mesma forma que `fundir_estado` usa
+/// quando o arquivo escreveu só `state { }`.
+fn props_block(decls: Vec<Node>, line: u32) -> Node {
+    Node {
+        tag: "props".into(),
+        attrs: Vec::new(),
+        text: None,
+        children: decls,
+        line,
+        end_line: line,
+    }
+}
+
+/// Um vínculo de widget a um nome DERIVADO (`::value = @summary`) escreveria na chave
+/// que o motor recalcula, e o valor voltaria no turno seguinte como se nada tivesse
+/// acontecido. Ler `@summary` vale; vincular, não. Mesmo espírito de
+/// [`conferir_computed`], que já barra isso para um `computed { }` do arquivo.
+fn conferir_vinculo_de_derivado(nodes: &[Node], derivados: &[String]) -> Res<()> {
+    if derivados.is_empty() {
+        return Ok(());
+    }
+    for n in nodes {
+        if n.tag == "component" {
+            // Um componente aninhado tem o seu próprio estado e os seus derivados.
+            continue;
+        }
+        for a in &n.attrs {
+            if a.name.starts_with(':')
+                && a.name != ":for_each"
+                && !a.name.starts_with(":class")
+                && derivados.iter().any(|d| d == &a.value)
+            {
+                return Err(Error {
+                    line: a.line,
+                    col: 1,
+                    msg: format!("`{}` é derivado do ViewModel", a.value),
+                    hint: Some("um computed é recalculado: vincule um campo de state, não ele"),
+                });
+            }
+        }
+        conferir_vinculo_de_derivado(&n.children, derivados)?;
+    }
+    Ok(())
+}
+
 /// Junta o `state { … }` de um componente ao `props` dele — estado local e prop
 /// compartilham o mesmo contrato no parser, e o que muda é só quem escreve: a
 /// prop vem de quem usa, o estado é do componente (Frente 2 do `TODO.md`).
@@ -3005,9 +3350,9 @@ mod tests {
     #[test]
     fn style_em_string_e_forma_antiga() {
         let src = "screen {\n  style \"\"\" .a { padding: 4; } \"\"\"\n  text(\"x\")\n}\n";
-        let e = desugar_em_com(src, "a.gv", true).unwrap_err();
+        let e = desugar_em_com(src, "a.gv", true, None).unwrap_err();
         assert_eq!(e.line, 2);
-        assert!(desugar_em_com(src, "a.gv", false).is_ok());
+        assert!(desugar_em_com(src, "a.gv", false, None).is_ok());
     }
 
     fn d(src: &str) -> String {
@@ -3250,7 +3595,7 @@ mod tests {
             ("text(\"a {x|nada}\")", "??"),
             ("button(\"S\", disabled = @a && @b)", ":"),
         ] {
-            let e = desugar_em_com(src, "t.gv", true).unwrap_err();
+            let e = desugar_em_com(src, "t.gv", true, None).unwrap_err();
             assert!(
                 e.message.contains("não é mais aceito"),
                 "{src}: {}",
@@ -3263,7 +3608,7 @@ mod tests {
                     .is_some_and(|h| h.contains("fmt --migrate"))
             );
             // A válvula: com o aviso, carrega como antes.
-            assert!(desugar_em_com(src, "t.gv", false).is_ok(), "{src}");
+            assert!(desugar_em_com(src, "t.gv", false, None).is_ok(), "{src}");
         }
         // Só avisadas: o bool como texto e o embutido do motor com alvo.
         for src in [
@@ -3271,11 +3616,11 @@ mod tests {
             "button(\"T\", on_click = \"audio:play:curto\")",
             "prop(name = itens, type = list, default = [])",
         ] {
-            assert!(desugar_em_com(src, "t.gv", true).is_ok(), "{src}");
+            assert!(desugar_em_com(src, "t.gv", true, None).is_ok(), "{src}");
         }
         // A forma nova passa.
         let ok = "textinput(::value = @nome, on_change = salvar())";
-        assert!(desugar_em_com(ok, "t.gv", true).is_ok());
+        assert!(desugar_em_com(ok, "t.gv", true, None).is_ok());
     }
 
     #[test]

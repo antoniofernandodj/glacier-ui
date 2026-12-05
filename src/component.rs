@@ -750,6 +750,27 @@ pub struct Context<'a> {
     /// `TODO.md`): o motor a tira do dono `Comp@@<inst>::acao`, e o runtime Luau
     /// liga o `ctx.<chave de state>` dela à chave `__estado.<inst>.<chave>`.
     pub(crate) instancia: Option<String>,
+    /// A chamada de um **comando de ViewModel**: o componente dono, a instância, a
+    /// declaração (o módulo e os nomes) e as props resolvidas daquela instância.
+    ///
+    /// `Some` só quando o prefixo da ação (`Comp@@<inst>::adicionar`) é um
+    /// componente com `viewmodel` e o nome é um comando dele — o caso em que o dono
+    /// continua sendo a TELA (é na VM dela que o módulo é carregado, para os
+    /// `require` do ViewModel serem os mesmos dos handlers antigos), mas o que roda
+    /// não é um handler global: é o comando, com um `vm` montado para esta instância.
+    /// Ver `docs/PLANO_VIEWMODEL.md`.
+    pub(crate) vm: Option<VmChamada>,
+}
+
+/// Uma ação que é comando do ViewModel de um componente. Ver [`Context::vm`].
+#[derive(Debug, Clone)]
+pub(crate) struct VmChamada {
+    pub componente: String,
+    pub instancia: String,
+    pub declaracao: std::sync::Arc<crate::viewmodel::Declaracao>,
+    /// As props da instância, como a última avaliação as resolveu (`nome`, `valor`,
+    /// `tipo`) — `vm.props.x` lê daqui, e só leitura.
+    pub props: Vec<(String, String, Option<crate::ctx_types::Tag>)>,
 }
 
 /// Uma notificação **nativa do sistema operacional**, pedida via
@@ -819,6 +840,7 @@ impl<'a> Context<'a> {
             style: None,
             viewport: (0.0, 0.0),
             instancia: None,
+            vm: None,
         }
     }
 
@@ -1305,6 +1327,12 @@ pub trait Component {
     /// [`crate::luau::LuauComponent`] usa isto para chamar o handler Lua
     /// registrado, exatamente como um evento de stream.
     fn resume_timer(&mut self, _id: u64, _ctx: &mut Context) {}
+
+    /// Descarta o módulo de ViewModel carregado de `arquivo`. Chamado pelo hot reload
+    /// quando um `.vm.luau` muda: a VM da tela memoiza os módulos por arquivo, e sem
+    /// isto a tela continuaria rodando o comando do módulo antigo para sempre. Só a
+    /// [`crate::luau::LuauComponent`] tem o que fazer; os demais são no-op.
+    fn esquece_viewmodel(&mut self, _arquivo: &str) {}
 
     /// Recebe uma mensagem enviada por **outra** janela via [`Context::broadcast`]
     /// (`broadcast(event, payload)` na camada Lua). `event` roteia o tratamento;

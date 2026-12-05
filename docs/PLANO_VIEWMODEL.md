@@ -227,24 +227,74 @@ Arquivos de partida: `src/gv.rs` (reescrita do vínculo ao estado, ~2375–2460)
 `src/eval.rs` (instância e camada de props/estado, ~3320–3450 e ~3680), `src/luau/mod.rs` (`run_inner` ~680–750,
 `drive`/`instancias` ~1022–1092), `src/component.rs` (`Context`, campo `instancia` ~752).
 
-- [ ] Novo módulo `src/viewmodel.rs` com as declarações (`ViewModelDecl`: estado com padrão e tipo, `reset_on`, nomes de
+- [x] Novo módulo `src/viewmodel.rs` com as declarações (`ViewModelDecl`: estado com padrão e tipo, `reset_on`, nomes de
       derivados, validadores e comandos) e a função que as lê avaliando o `.vm.luau` numa VM descartável, via
       `AssetSource` (tem de funcionar com assets embutidos e `require` relativo).
-- [ ] Parser: `viewmodel(src = …)` em `resources`; erros listados em 3.2.
-- [ ] A reescrita `::value = @nome` → `__estado.{__inst}.nome` hoje usa os nomes do `state {}` no desaçucar. Separe-a
+- [x] Parser: `viewmodel(src = …)` em `resources`; erros listados em 3.2.
+- [x] A reescrita `::value = @nome` → `__estado.{__inst}.nome` hoje usa os nomes do `state {}` no desaçucar. Separe-a
       numa função sobre a árvore para aplicá-la também com os nomes do ViewModel, depois de lê-lo.
-- [ ] `eval.rs`: componente com ViewModel sempre tem instância (como `tem_estado`); o estado entra na camada e na
+- [x] `eval.rs`: componente com ViewModel sempre tem instância (como `tem_estado`); o estado entra na camada e na
       assinatura do cache; a avaliação devolve a lista de **instâncias montadas**
       (`inst`, componente, props resolvidas com tipo). A avaliação continua pura: nada de Luau ali.
-- [ ] `lib.rs`: guarde as instâncias montadas da última avaliação. Em `route_to_owner`, **antes** do ramo que descarta o
+- [x] `lib.rs`: guarde as instâncias montadas da última avaliação. Em `route_to_owner`, **antes** do ramo que descarta o
       prefixo de componente sem script: se o prefixo (sem `@@inst`) tem ViewModel e a ação é um comando dele, o dono é
       a tela atual e o `Context` leva componente + instância.
-- [ ] Luau: prelúdio com `viewmodel{}` e o objeto `vm`, um proxy (metatable) sobre `ctx["__estado.<inst>.<nome>"]`,
+- [x] Luau: prelúdio com `viewmodel{}` e o objeto `vm`, um proxy (metatable) sobre `ctx["__estado.<inst>.<nome>"]`,
       com `props`, `reset`, `valid`. Como o proxy usa a chave completa, **não** precisa da troca de chaves que o
       `drive` faz para o `state`.
-- [ ] `run_inner`: com ViewModel no `Context`, carregue o módulo na VM da tela (cache por componente) e rode o comando
+- [x] `run_inner`: com ViewModel no `Context`, carregue o módulo na VM da tela (cache por componente) e rode o comando
       como corrotina com `vm` no primeiro argumento. `after`/`every`/`sse`/`websocket` abertos pelo comando herdam a
       instância (`timer_instancia`, `stream_instancia`).
+
+### 1.1 O que a G1 achou no caminho (2026-12-05)
+
+Feita como descrito, com três diferenças que quem lê isto precisa saber — nenhuma muda
+o desenho da seção 3, todas são do território:
+
+1. **Materializar, não duplicar** (previsto em 0.1, confirmado): `gv::materializar_viewmodel`
+   injeta cada campo de `state` do `.vm.luau` como `prop(nome, default, type, estado)` na
+   casca, ANTES de `fundir_estado`/`vincular_estado`. Nenhuma linha de `eval` foi escrita para
+   o estado do ViewModel — `::value = @dominio`, a camada, a `assinatura_estado` e o dono
+   `Comp@@<inst>::acao` são os do `state { }`. O `eval` ganhou só duas coisas: `tem_estado`
+   vale também para componente com ViewModel (um de apenas comandos não tem o que
+   materializar) e a coleta das instâncias montadas.
+2. **A tela dona precisa de `script`.** O plano diz "carregue o módulo na VM da tela", e é o
+   que se faz — mas uma tela sem `script` não tem VM nenhuma, e o clique não fazia nada em
+   silêncio. Agora avisa (`lib.rs::avisa_viewmodel_sem_maquina`, uma linha por tela). Não é
+   limitação do ViewModel: é o que "a mesma VM dos handlers" significa, e é o que mantém os
+   `require` do ViewModel apontando para os mesmos módulos que os handlers da tela usam.
+3. **Dois cantos que a materialização não pode tocar**:
+   - um default que contenha `{` (`{ "a": 1 }`) **não vai** no contrato: `resolve_tipado`
+     interpola `{…}` como buraco de template, então o JSON seria mutilado. Nesses casos o
+     padrão é servido pelo proxy `vm` (que lê o `.vm.luau` de verdade) — e é o mesmo motivo
+     pelo qual um `state { cfg = {} }` escrito no `.gv` já não funciona hoje.
+   - o tipo materializado é o que o Lua **declarou**, não `tipo_do_valor(texto)`: re-derivá-lo
+     do texto trocaria `version = "1.5"` por `number`.
+
+Detalhes menores: o erro de chave desconhecida aponta o arquivo e a **linha da chamada**
+`viewmodel{` (Luau não conhece a linha de um campo de tabela passada por referência) — basta
+para localizar; e a leitura do módulo passa por um cache thread-local por `(arquivo, mtime)`,
+que é o que faz o dessugar e o registro compartilharem uma VM só, e o hot reload ver o
+arquivo novo (`viewmodel::invalida`, chamado por `check_reload`, que também despeja o módulo
+das VMs via `Component::esquece_viewmodel`).
+
+Endereços de quem for continuar: `src/viewmodel.rs` (declaração + cache), `src/gv.rs`
+(`materializar_viewmodel`, `procurar_viewmodel`, `conferir_vinculo_de_derivado`, chamados em
+`file()`), `src/asset_source.rs::read_markup` (única entrada com `Arc<dyn AssetSource>`,
+assinatura mudada por isso — 11 chamadores), `src/luau/prelude.luau` (`viewmodel{}`,
+`__glacier_vm`), `src/luau/mod.rs` (`modulo_vm`, `props_para_luau`, `roda_comando_vm`, o ramo
+em `run_inner`), `src/lib.rs` (`viewmodels`, `instancias_montadas`, `vm_chamada` em
+`route_to_owner`, o bloco de `.vm.luau` em `check_reload`), `src/eval.rs`
+(`InstanciaMontada`, `coletando_instancias`, `tem_viewmodel`).
+
+Testes: `tests/linguagem_viewmodel.rs`, 17, um por item da semântica da G1 mais os erros de
+parser. A bateria restante do repositório não foi rodada aqui (regra 2): o que se verificou
+nesta máquina foi `--test linguagem_viewmodel`, os alvos de linguagem afetados
+(`gv_sintaxe`, `linguagem_props`, `linguagem_fase0`, `linguagem_formas`,
+`linguagem_chave_match_computed`, `linguagem_expressoes`, `linguagem_verdade`,
+`linguagem_estrito`, `linguagem_layout`, `props`, `engine_tests`) e `cargo test --lib`
+(587). `cargo clippy --all-targets -- -D warnings` e `cargo fmt --check` limpos.
+
 - [ ] Hot reload: mudar o `.vm.luau` recarrega declarações e módulo sem perder o estado de chaves que continuam.
 
 Testes (`tests/linguagem_viewmodel.rs`): duas instâncias não se veem; `::value` grava na instância; comando com
