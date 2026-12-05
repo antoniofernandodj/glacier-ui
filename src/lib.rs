@@ -472,7 +472,7 @@ pub struct GlacierUI {
     /// props resolvidas com tipo de cada uma. É o que dá `vm.props.x` o valor e o tipo
     /// que a view passou — e, na G2, o que `reset_on` compara e o que decide quem
     /// ainda está montado para receber `init` e os derivados.
-    instancias_montadas: HashMap<String, Vec<(String, String, Option<crate::ctx_types::Tag>)>>,
+    instancias_montadas: HashMap<String, component::PropsMontadas>,
     /// Os donos que cada template reportou na última vez em que foi AVALIADO — o que
     /// permite trocar as instâncias de um deles sem tocar nas dos outros (um template
     /// pulado pelo cache de dependências conserva as suas). Ver
@@ -482,6 +482,14 @@ pub struct GlacierUI {
     /// que faz editar o módulo de um ViewModel recarregar a componente dele — o
     /// arquivo `.gv` em si não mudou, e sem esta tabela nada perceberia.
     vm_mod_times: HashMap<String, std::time::SystemTime>,
+    /// O estado da montagem de cada instância de ViewModel: as props da última passada (é
+    /// o que `reset_on` compara) e se o `init` dela já rodou. Uma por dono (`Comp@@inst`).
+    /// Desmontar não apaga daqui — o id de instância é um hash do nó, e a memória de mais
+    /// de mil reordenações de lista é o preço de não ter de varrer a árvore para limpar.
+    vm_montagem: HashMap<String, VmMontagem>,
+    /// Ligado durante a passada: a própria passada reavalia (para os efeitos do `init`
+    /// terem para onde ir), e sem isto a reavaliação recursaria na estabilização.
+    vm_estabilizando: std::cell::Cell<bool>,
     /// Nomes registrados por uma **declaração local** — o
     /// `component(name = X)` de um `resources` (ver
     /// [`crate::parser::NodeType::Define`]).
@@ -543,6 +551,14 @@ pub struct GlacierUI {
     /// [`GlacierDaemon::assets`] para um binário standalone. Ver
     /// [`asset_source`].
     assets: Arc<dyn AssetSource>,
+}
+
+/// O que o motor lembra de cada instância de ViewModel montada: as props da última
+/// passada — é o que `reset_on` compara, e a presença da chave já diz que o `init` dela
+/// rodou. Ver [`GlacierUI::vm_montagem`].
+#[derive(Debug, Clone)]
+struct VmMontagem {
+    props: component::PropsMontadas,
 }
 
 /// Intervalo mínimo entre reavaliações disparadas por mensagens de stream
@@ -805,6 +821,8 @@ impl GlacierUI {
             instancias_montadas: HashMap::default(),
             instancias_por_template: HashMap::default(),
             vm_mod_times: HashMap::default(),
+            vm_montagem: HashMap::default(),
+            vm_estabilizando: const { std::cell::Cell::new(false) },
             defined_components: std::collections::HashSet::new(),
             dialog_defs: HashMap::new(),
             engine_id: NEXT_ENGINE_ID.fetch_add(1, std::sync::atomic::Ordering::Relaxed),
@@ -3389,6 +3407,8 @@ impl GlacierUI {
                 instancia: inst.to_string(),
                 declaracao,
                 props,
+                // Um comando nunca reinicia a instância: reiniciar é da passada.
+                reinicia: false,
             })
         })();
         // O comando é de um ViewModel, mas quem recebe precisa ter uma VM: o módulo é
@@ -4756,7 +4776,146 @@ impl GlacierUI {
     /// signifique, sem ambiguidade, "avaliado contra o contexto de agora" — um
     /// cache que guarda árvores velhas é um render silenciosamente desatualizado
     /// esperando para acontecer.
+    /// Estabiliza os ViewModels depois de avaliar: `init` das instâncias novas ou cujo
+    /// `reset_on` mudou, e os derivados de todas. Algo mudou → reavalia → outra passada,
+    /// com teto de 8. O laço é o que faz uma instância aninhada que só apareceu porque o
+    /// `init` do pai escreveu poder ser montada na passada seguinte, e um derivado ler o
+    /// estado que um comando do mesmo turno gravou. Ver `docs/PLANO_VIEWMODEL.md`, G2.
+    fn estabiliza_viewmodels(&mut self) -> Result<()> {
+        // A passada reavalia (os efeitos do `init` precisam de árvore nova para onde
+        // ir), e sem esta trava a reavaliação recursaria aqui.
+        if self.vm_estabilizando.get() || self.viewmodels.is_empty() {
+            return Ok(());
+        }
+        self.vm_estabilizando.set(true);
+        let r = self.estabiliza_interna();
+        self.vm_estabilizando.set(false);
+        r
+    }
+
+    fn estabiliza_interna(&mut self) -> Result<()> {
+        // Não é um bug de dependência, é a forma curta de dizer que o ciclo não fecha:
+        // o mais comum é um `init` escrevendo o estado de que um `computed` depende.
+        const LIMITE: usize = 8;
+        let mut passadas = 0usize;
+        loop {
+            let mudou = self.passada_de_montagem()?;
+            if !mudou {
+                return Ok(());
+            }
+            passadas += 1;
+            if passadas >= LIMITE {
+                eprintln!(
+                    "glacier-ui: os ViewModels não estabilizaram em {LIMITE} passadas — \
+                     um `init` provavelmente escreve no estado de que um computed depende"
+                );
+                return Ok(());
+            }
+            self.avalia_telas()?;
+        }
+    }
+
+    /// Uma passada de montagem. Para cada instância de ViewModel que a última avaliação
+    /// montou: reinicia (apaga o estado e roda o `init`) se ela é nova ou se uma prop de
+    /// `reset_on` mudou de valor, e recalcula os derivados sempre. Roda na VM da tela
+    /// dona — o mesmo lugar para onde um comando dela vai — e empurra os efeitos do
+    /// `init` pela fila de [`GlacierUI::take_init_tasks`], o caminho que uma `init` de
+    /// template já tem para um `fetch` virar tarefa.
+    fn passada_de_montagem(&mut self) -> Result<bool> {
+        let mut por_dono: HashMap<String, Vec<component::VmChamada>> = HashMap::new();
+        let mut recados: Vec<(String, component::PropsMontadas)> = Vec::new();
+        for (dono, props) in &self.instancias_montadas {
+            let Some((comp, inst)) = dono.split_once("@@") else {
+                continue;
+            };
+            let Some(declaracao) = self.viewmodels.get(comp).cloned() else {
+                continue;
+            };
+            let anterior = self.vm_montagem.get(dono);
+            let nova = anterior.is_none();
+            // `reset_on`: prop que mudou de valor. Comparado como texto com tipo, que é
+            // a forma canônica do valor no contexto — `true` e `"true"` são o mesmo.
+            let reinicia_por_prop = anterior.is_some_and(|a| {
+                declaracao.reset_on.iter().any(|nome| {
+                    let antes = a.props.iter().find(|(k, _, _)| k == nome);
+                    let agora = props.iter().find(|(k, _, _)| k == nome);
+                    antes.map(|(_, v, _)| v.as_str()) != agora.map(|(_, v, _)| v.as_str())
+                })
+            });
+            if !nova && !reinicia_por_prop && declaracao.derivados.is_empty() {
+                // Nada a fazer: sem derivado e sem reinício, a instância já está certa.
+                continue;
+            }
+            let owner = match self.dono_de_viewmodel(comp) {
+                Some(o) => o,
+                None => continue,
+            };
+            por_dono
+                .entry(owner)
+                .or_default()
+                .push(component::VmChamada {
+                    componente: comp.to_string(),
+                    instancia: inst.to_string(),
+                    declaracao,
+                    props: props.clone(),
+                    reinicia: nova || reinicia_por_prop,
+                });
+            recados.push((dono.clone(), props.clone()));
+        }
+        let mut mudou = false;
+        for (owner, chamadas) in por_dono {
+            if let Some(comp) = self.components.get_mut(&owner) {
+                let mut ctx = component::Context::new(&mut self.context_data);
+                ctx.set_viewport(self.inputs.viewport());
+                let r = comp.as_mut().roda_viewmodels(&chamadas, &mut ctx);
+                mudou |= r.mudou;
+                // Efeitos do `init`: mesma fila que a `init` de um template usa, para o
+                // `fetch` de um ViewModel virar tarefa do mesmo jeito que o de um script.
+                if !ctx.fetches.is_empty() || !ctx.timers.is_empty() || !ctx.effects.is_empty() {
+                    self.init_pendente
+                        .push((owner.clone(), ctx.fetches, ctx.timers, ctx.effects));
+                }
+                for req in ctx.streams.drain(..) {
+                    self.active_streams.insert((owner.clone(), req.id), req);
+                }
+                if let Some(nome) = ctx.style.take() {
+                    self.install_style_by_name(&nome);
+                }
+            }
+        }
+        for (dono, props) in recados {
+            self.vm_montagem.insert(dono, VmMontagem { props });
+        }
+        Ok(mudou)
+    }
+
+    /// A VM que carrega o módulo de um ViewModel: o próprio componente, quando ele tem
+    /// script; senão a tela atual, que é a dona dele. Sem nenhuma das duas não há VM —
+    /// é o caso de que `avisa_viewmodel_sem_maquina` trata.
+    fn dono_de_viewmodel(&self, componente: &str) -> Option<String> {
+        if self.components.contains_key(componente) {
+            return Some(componente.to_string());
+        }
+        self.current_screen.clone()
+    }
+
+    /// Reavalia as telas em uso e depois **estabiliza os ViewModels** delas: `init` das
+    /// instâncias novas, `reset_on` das props que mudaram e os derivados recalculados.
+    /// Qualquer valor que a passada escrever reavalia a árvore outra vez, num laço curto —
+    /// é o que faz um derivado ler o estado que o `init` do pai acabou de gravar. Ver
+    /// [`GlacierUI::estabiliza_viewmodels`] e `docs/PLANO_VIEWMODEL.md`.
     pub fn reevaluate_all(&mut self) -> Result<()> {
+        self.avalia_telas()?;
+        if !self.viewmodels.is_empty() {
+            self.estabiliza_viewmodels()?;
+        }
+        Ok(())
+    }
+
+    /// Reavalia as telas em uso, sem mexer nos ViewModels. É o corpo de
+    /// [`GlacierUI::reevaluate_all`]; chamar isto direto é o que evita o laço de
+    /// estabilizar recursar a si mesmo.
+    fn avalia_telas(&mut self) -> Result<()> {
         // Uma tela do app só é registrada quando vira a ativa.
         if let Some(atual) = self.current_screen.clone() {
             self.ensure_app_screen(&atual);

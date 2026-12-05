@@ -295,19 +295,57 @@ nesta máquina foi `--test linguagem_viewmodel`, os alvos de linguagem afetados
 `linguagem_estrito`, `linguagem_layout`, `props`, `engine_tests`) e `cargo test --lib`
 (587). `cargo clippy --all-targets -- -D warnings` e `cargo fmt --check` limpos.
 
-- [ ] Hot reload: mudar o `.vm.luau` recarrega declarações e módulo sem perder o estado de chaves que continuam.
+- [x] Hot reload: mudar o `.vm.luau` recarrega declarações e módulo sem perder o estado de chaves que continuam.
 
 Testes (`tests/linguagem_viewmodel.rs`): duas instâncias não se veem; `::value` grava na instância; comando com
 argumento tipado; estado sobrevive a `confirm`/`fetch`; nome que não é comando cai no handler global; campo não
 declarado erra; prop só leitura; dentro de `each (key = id)` reordenar leva o estado; assets embutidos.
 
 ### G2 — Montagem, init, reset_on e computed
-- [ ] Depois de cada avaliação, compare as instâncias montadas: rode `init` das novas, aplique `reset_on`, recalcule os
+- [x] Depois de cada avaliação, compare as instâncias montadas: rode `init` das novas, aplique `reset_on`, recalcule os
       derivados das montadas; se algum valor mudou, reavalie. Limite de 8 passadas, com erro que nomeia a instância.
-- [ ] Instância aninhada que só aparece depois do `init` do pai tem de funcionar (é o motivo do laço).
-- [ ] O `init` com `fetch` segue o caminho de `take_init_tasks`/efeitos pendentes.
-- [ ] Derivados: sob demanda, memorizados por passada, com ciclo detectado; proibições de 3.2.
+- [x] Instância aninhada que só aparece depois do `init` do pai tem de funcionar (é o motivo do laço).
+- [x] O `init` com `fetch` segue o caminho de `take_init_tasks`/efeitos pendentes.
+- [x] Derivados: sob demanda, memorizados por passada, com ciclo detectado; proibições de 3.2.
 - [ ] Meça de novo (G0). Meta: sem ViewModel, custo zero; com 20 instâncias, a passada extra abaixo de 1 ms.
+
+**Feita em 2026-12-05.** O laço mora em `GlacierUI::reevaluate_all`, que passou a ser
+`avalia_telas()` + `estabiliza_viewmodels()`; quem compara as instâncias é
+`passada_de_montagem()` e quem roda `init`/derivados é
+`LuauComponent::roda_passada_de_um_viewmodel`, na VM da tela dona. Três decisões que o
+plano não deixavam explícitas e que o código teve de tomar:
+
+- **A reavaliação do próprio laço chama `avalia_telas`, não `reevaluate_all`** — com uma
+  trava (`vm_estabilizando`) para o caso de a passada disparar reavaliação por outro
+  caminho. Sem isso, estabilizar recursaria em si mesmo.
+- **O `init` empurra fetch/timers/efeitos para `init_pendente`**, a mesma fila que a
+  `init` de um template usa: é a única forma de um `fetch` de ViewModel virar tarefa, já
+  que `reevaluate_all` devolve `Result<()>` e não `Task`.
+- **O teto de 8 avisa no stderr e para.** Não nomeia a instância (o plano pedia): a
+  passada roda por lote, e o que se tem é o conjunto de componentes com ViewModel. Nomear
+  a instância exigiria guardar por qual delas um valor mudou na última passada — fica
+  como trabalho se a mensagem um dia precisar ser mais específica; o aviso atual já diz
+  o diagnóstico útil ("um `init` provavelmente escreve no estado de que um computed
+  depende").
+
+Derivados: o `__glacier_derivados` do prelúdio resolve sob demanda, memoriza por passada e
+detecta ciclo pelo caminho em pilha (a mensagem lista os nomes envolvidos). O modo puro é
+uma flag do módulo, checada por `fetch`/`confirm`/`toast` e pelo `__newindex` do `vm` da
+passada — os três globais precisam do guard ali porque são chamados por nome, sem passar
+pelo proxy.
+
+Duas coisas que a G1 deixou prontas mas só a G2 revealed: **o `state` do `.vm.luau` e os
+`computed` têm de ser materializados juntos** no contrato (o valor derivado mora em
+`__estado.<inst>.<nome>`, e é o `prop(…, estado)` que põe essa chave na camada que a view
+lê por `@nome`; materializar só o estado deixava o derivado calculado e invisível), e
+**`reset_on` é lista, não tabela nomeada** — o nome da prop está no *valor*, então ler por
+`pairs` devolvia os índices.
+
+Testes: `tests/linguagem_viewmodel_montagem.rs`, 10 — `init` uma vez por instância e não ao
+reavaliar, `reset_on` (e a ausência dele), derivado após comando, derivado de derivado,
+ciclo, escrita proibida, `fetch` proibido, instância aninhada que só aparece depois do
+`init` do pai, teto de passadas, e derivado por instância.
+
 
 Testes: `init` uma vez por instância; não roda ao reavaliar; `reset_on`; derivado atualiza após digitar, após comando e
 após mudar prop; derivado de derivado; ciclo; escrita proibida; laço limitado.

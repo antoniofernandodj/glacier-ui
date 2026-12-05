@@ -221,8 +221,14 @@ fn declaracoes(
     nomes(&mut d.derivados, &modulo, "computed", arquivo)?;
     nomes(&mut d.validadores, &modulo, "validate", arquivo)?;
     nomes(&mut d.comandos, &modulo, "commands", arquivo)?;
-    for par in pares(&modulo, "reset_on", arquivo)? {
-        d.reset_on.push(par?.0);
+    // `reset_on = { "id", "servico" }` é uma LISTA: o nome da prop está no valor, não
+    // na chave. Ler como `pairs` daria os índices (`1`, `2`) como nomes, e a lista de
+    // reset não casaria com prop nenhuma — em silêncio.
+    if let Ok(t) = modulo.get::<mlua::Table>("reset_on") {
+        for item in t.sequence_values::<String>() {
+            d.reset_on
+                .push(item.map_err(|e| format!("{arquivo}: reset_on: {e}"))?);
+        }
     }
     d.tem_init = matches!(
         modulo.get::<Value>("init").unwrap_or(Value::Nil),

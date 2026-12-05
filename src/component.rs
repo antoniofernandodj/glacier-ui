@@ -764,13 +764,33 @@ pub struct Context<'a> {
 
 /// Uma ação que é comando do ViewModel de um componente. Ver [`Context::vm`].
 #[derive(Debug, Clone)]
-pub(crate) struct VmChamada {
-    pub componente: String,
-    pub instancia: String,
-    pub declaracao: std::sync::Arc<crate::viewmodel::Declaracao>,
+#[doc(hidden)]
+pub struct VmChamada {
+    pub(crate) componente: String,
+    pub(crate) instancia: String,
+    pub(crate) declaracao: std::sync::Arc<crate::viewmodel::Declaracao>,
     /// As props da instância, como a última avaliação as resolveu (`nome`, `valor`,
     /// `tipo`) — `vm.props.x` lê daqui, e só leitura.
-    pub props: Vec<(String, String, Option<crate::ctx_types::Tag>)>,
+    pub(crate) props: PropsMontadas,
+    /// A primeira montagem desta instância, ou uma prop de `reset_on` que mudou desde a
+    /// passada anterior: manda apagar o estado e rodar o `init` de novo. Só a passada de
+    /// montagem usa — o despacho de um comando nunca reinicia nada.
+    pub(crate) reinicia: bool,
+}
+
+/// Uma prop de instância como a última avaliação a resolveu: nome, texto canônico no
+/// contexto e tipo. É o que `vm.props.x` lê e o que `reset_on` compara.
+pub(crate) type PropMontada = (String, String, Option<crate::ctx_types::Tag>);
+
+/// As props de uma instância montada, na ordem do contrato.
+pub(crate) type PropsMontadas = Vec<PropMontada>;
+
+/// O que uma passada de montagem de ViewModels devolve ao motor.
+#[doc(hidden)]
+#[derive(Debug, Default)]
+pub struct ResultadoDaPassada {
+    /// Algum valor de estado ou de derivado mudou: o motor reavalia a árvore quando há.
+    pub(crate) mudou: bool,
 }
 
 /// Uma notificação **nativa do sistema operacional**, pedida via
@@ -1333,6 +1353,23 @@ pub trait Component {
     /// isto a tela continuaria rodando o comando do módulo antigo para sempre. Só a
     /// [`crate::luau::LuauComponent`] tem o que fazer; os demais são no-op.
     fn esquece_viewmodel(&mut self, _arquivo: &str) {}
+
+    /// A passada de MONTAGEM dos ViewModels desta tela: para cada instância montada pela
+    /// última avaliação, apaga o estado e roda o `init` se a instância é nova ou uma prop
+    /// de `reset_on` mudou, e recalcula os derivados. Devolve o que o motor precisa saber
+    /// (mudou alguma coisa → reavaliar) — o laço que estabiliza é do motor, não daqui.
+    ///
+    /// Existe como hook do trait porque é a VM da TELA que carrega o módulo (para os
+    /// `require` do ViewModel serem os mesmos objetos que os handlers da tela já usam), e
+    /// só [`crate::luau::LuauComponent`] tem uma. Componente sem script não roda nada: o
+    /// motor avisa uma vez por tela.
+    fn roda_viewmodels(
+        &mut self,
+        _chamadas: &[VmChamada],
+        _ctx: &mut Context,
+    ) -> ResultadoDaPassada {
+        ResultadoDaPassada::default()
+    }
 
     /// Recebe uma mensagem enviada por **outra** janela via [`Context::broadcast`]
     /// (`broadcast(event, payload)` na camada Lua). `event` roteia o tratamento;

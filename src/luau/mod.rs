@@ -1158,6 +1158,64 @@ impl LuauComponent {
         Ok(true)
     }
 
+    /// Uma passada de montagem de UMA instância: apaga o estado e roda o `init` quando a
+    /// passada mandou reiniciar, e recalcula os derivados sempre. `true` se algo mudou.
+    ///
+    /// O `init` é corrotina (pode `fetch`, e a retomada é a máquina de sempre); os
+    /// derivados são chamada direta, porque suspender ali dentro é justamente o ciclo que
+    /// o modo puro do prelúdio barra.
+    ///
+    /// Apagar uma chave tem de ser nos DOIS lados do espelho: a tabela `ctx` é a verdade
+    /// no fim do turno (`sync_from_luau` escreve o que ela tem), então tirar só do
+    /// `context_data` faria o valor voltar no turno seguinte.
+    fn roda_passada_de_um_viewmodel(
+        &self,
+        chamada: &crate::component::VmChamada,
+        ctx: &mut Context,
+    ) -> mlua::Result<bool> {
+        let modulo = self.modulo_vm(&chamada.declaracao)?;
+        self.sync_to_luau(ctx)?;
+        let prefixo = format!("__estado.{}.", chamada.instancia);
+        let mut mudou = false;
+        if chamada.reinicia {
+            let mut chaves: Vec<String> = chamada
+                .declaracao
+                .estado
+                .iter()
+                .map(|campo| format!("{prefixo}{}", campo.nome))
+                .collect();
+            chaves.extend(
+                chamada
+                    .declaracao
+                    .derivados
+                    .iter()
+                    .map(|nome| format!("{prefixo}{nome}")),
+            );
+            chaves.push(format!("{prefixo}__tentou"));
+            for chave in &chaves {
+                self.ctx_table.set(chave.as_str(), Value::Nil).ok();
+                ctx.data.remove(chave);
+            }
+            mudou = true;
+            if chamada.declaracao.tem_init {
+                let init: Function = modulo.get("init")?;
+                let props = self.props_para_luau(&chamada.props)?;
+                let montar: Function = self.luau.globals().get("__glacier_vm")?;
+                let vm: Table = montar.call((modulo.clone(), chamada.instancia.as_str(), props))?;
+                let thread = self.luau.create_thread(init)?;
+                self.drive(thread, MultiValue::from_iter(vec![Value::Table(vm)]), ctx)?;
+            }
+        }
+        if !chamada.declaracao.derivados.is_empty() {
+            let calcular: Function = self.luau.globals().get("__glacier_derivados")?;
+            let props = self.props_para_luau(&chamada.props)?;
+            let n: i64 = calcular.call((modulo, chamada.instancia.as_str(), props))?;
+            mudou |= n > 0;
+        }
+        self.sync_from_luau(ctx)?;
+        Ok(mudou)
+    }
+
     /// Prende a corrotina à instância que disparou a ação (`ctx.instancia`).
     fn prende_instancia(&self, thread: &Thread, ctx: &Context) {
         if let Some(i) = &ctx.instancia
@@ -1999,6 +2057,26 @@ impl Component for LuauComponent {
         // Só a entrada deste arquivo: os ViewModels das outras componentes desta tela
         // não mudaram e reavaliá-los seria recarregar módulos à toa.
         self.vm_modulos.borrow_mut().remove(arquivo);
+    }
+
+    fn roda_viewmodels(
+        &mut self,
+        chamadas: &[crate::component::VmChamada],
+        ctx: &mut Context,
+    ) -> crate::component::ResultadoDaPassada {
+        let mut saida = crate::component::ResultadoDaPassada::default();
+        for chamada in chamadas {
+            match self.roda_passada_de_um_viewmodel(chamada, ctx) {
+                Ok(mudou) => saida.mudou |= mudou,
+                // O erro de um `init` ou de um derivado é erro de script como qualquer
+                // outro: `on_error`, senão toast, citando a componente.
+                Err(e) => {
+                    let o_que = if chamada.reinicia { "init" } else { "computed" };
+                    self.report_error(&format!("{}.{}", chamada.componente, o_que), e, ctx);
+                }
+            }
+        }
+        saida
     }
 
     /// Delega ao `inner` (Rust) embrulhado, se houver — o `script` em si

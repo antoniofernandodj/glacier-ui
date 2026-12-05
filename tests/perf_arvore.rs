@@ -191,3 +191,90 @@ fn rodada(n: usize) {
         format!("{manual:?}"),
     );
 }
+
+/// O que a passada de montagem de ViewModel acrescenta por reavaliação, com 20
+/// instâncias na tela. Duas versões do MESMO layout: uma com `state` só (a passada
+/// existe, não tem derivado a calcular) e outra com três derivados por linha. A
+/// diferença entre as duas é o custo do que a G2 acrescentou; a primeira, contra a
+/// linha de base do `roda` acima com um `state { }` comum, é o que "sem ViewModel,
+/// custo zero" queria dizer.
+#[test]
+#[ignore = "mede tempo; rode `cargo test --release --test perf_arvore -- --ignored --nocapture`"]
+fn passada_de_viewmodel() {
+    const LINHAS: usize = 20;
+    for derivados in [0usize, 3] {
+        let d = std::env::temp_dir().join(format!("glacier_perf_vm_{derivados}"));
+        std::fs::remove_dir_all(&d).ok();
+        std::fs::create_dir_all(&d).unwrap();
+        let calc = (0..derivados)
+            .map(|i| {
+                format!(
+                    "        c{i} = function(vm) return tostring(vm.qtd * {i} + vm.preco) end,\n"
+                )
+            })
+            .collect::<String>();
+        let lidos = (0..derivados)
+            .map(|i| format!("    text(\"@c{i}\")\n"))
+            .collect::<String>();
+        std::fs::write(
+            d.join("linha.vm.luau"),
+            format!(
+                "return viewmodel {{\n    state = {{ qtd = 2, preco = 3 }},\n{}\n}}\n",
+                if derivados == 0 {
+                    "    commands = {{}}".to_string()
+                } else {
+                    format!("    computed = {{\n{calc}    }},")
+                }
+            ),
+        )
+        .unwrap();
+        std::fs::write(
+            d.join("linha.component.gv"),
+            format!(
+                "component {{\n  resources {{\n    viewmodel(src = \"linha.vm.luau\")\n  }}\n  props {{\n    prop(name = id, type = string)\n  }}\n  row {{\n    text(\"@id\")\n    text(\"[@qtd]\")\n{lidos}  }}\n}}\n"
+            ),
+        )
+        .unwrap();
+        std::fs::write(
+            d.join("tela.luau"),
+            "-- só a VM da tela, que é onde o módulo carrega\n",
+        )
+        .unwrap();
+        std::fs::write(
+            d.join("tela.gv"),
+            r#"component {
+  resources {
+    link(rel = import, href = "linha.component.gv", as = Linha)
+    script(src = "tela.luau")
+  }
+  column {
+    each @linhas as l (key = l.id) {
+      Linha(id = "@l.id")
+    }
+  }
+}
+"#,
+        )
+        .unwrap();
+
+        let mut m = GlacierUI::new();
+        m.register_component("TelaVm", d.join("tela.gv").to_str().unwrap())
+            .unwrap();
+        m.define_data("linhas", &linhas(LINHAS, "a"));
+        m.navigate_to("TelaVm");
+        m.reevaluate_all().unwrap();
+
+        // Mudança que NÃO toca a lista: é a passada de montagem que roda a cada
+        // reavaliação, e é o tempo dela que se quer aqui.
+        const MUD: u32 = 50;
+        let t = Instant::now();
+        for i in 0..MUD {
+            m.define_data("gira", &i.to_string());
+            m.reevaluate_all().unwrap();
+        }
+        let por_mudanca = t.elapsed() / MUD;
+        println!(
+            "  {LINHAS} instâncias, {derivados} derivados por linha: {por_mudanca:?} por mudança"
+        );
+    }
+}

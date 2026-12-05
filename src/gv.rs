@@ -2566,19 +2566,30 @@ fn materializar_viewmodel(
     // O tipo vem do que o Lua DECLAROU, não de `tipo_do_valor(default)`: re-derivá-lo
     // do texto trocaria `version = "1.5"` por `number`, que é exatamente o tipo de
     // engano que o contrato existe para fechar.
-    let novos: Vec<Node> = declaracao
+    // Estado e derivados materializam juntos. Um derivado é gravado na MESMA chave
+    // (`__estado.<inst>.<nome>`), e é o `prop(…, estado)` que põe a camada do contrato
+    // essa chave na mão da view: sem ele, `@linha` leria uma chave global inexistente e
+    // o valor calculado não apareceria em lugar nenhum. O padrão de um derivado é o
+    // texto vazio (o tipo é o que a função devolver), e o default vai mesmo assim:
+    // quem escreve `{…}` num computed é o `vm`, não o contrato.
+    let nomes_materializados: Vec<(String, String, String)> = declaracao
         .estado
         .iter()
-        .map(|c| {
+        .map(|c| (c.nome.clone(), c.default.clone(), c.tipo.clone()))
+        .chain(
+            declaracao
+                .derivados
+                .iter()
+                .map(|n| (n.clone(), String::new(), String::new())),
+        )
+        .collect();
+    let novos: Vec<Node> = nomes_materializados
+        .iter()
+        .map(|(nome, default, tipo)| {
             let mut attrs = vec![
                 Attr {
                     name: "name".into(),
-                    value: c.nome.clone(),
-                    line: linha,
-                },
-                Attr {
-                    name: "type".into(),
-                    value: c.tipo.clone(),
+                    value: nome.clone(),
                     line: linha,
                 },
                 Attr {
@@ -2587,18 +2598,26 @@ fn materializar_viewmodel(
                     line: linha,
                 },
             ];
-            // `{…}` num default é interpolado como template (`resolve_tipado`), e um
-            // JSON de objeto tem chaves: nesses casos o padrão não vai no contrato —
-            // quem o serve é o proxy `vm`, que lê o `.vm.luau` de verdade.
-            if !c.default.contains('{') {
+            // Um derivado não declara tipo: o que ele devolve manda.
+            if !tipo.is_empty() {
                 attrs.insert(
                     1,
                     Attr {
-                        name: "default".into(),
-                        value: c.default.clone(),
+                        name: "type".into(),
+                        value: tipo.clone(),
                         line: linha,
                     },
                 );
+            }
+            // `{…}` num default é interpolado como template (`resolve_tipado`), e um
+            // JSON de objeto tem chaves: nesses casos o padrão não vai no contrato —
+            // quem o serve é o proxy `vm`, que lê o `.vm.luau` de verdade.
+            if !default.contains('{') {
+                attrs.push(Attr {
+                    name: "default".into(),
+                    value: default.clone(),
+                    line: linha,
+                });
             }
             Node {
                 tag: "prop".into(),

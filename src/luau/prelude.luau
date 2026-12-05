@@ -2,6 +2,7 @@
 _G.__logs = {}
 
 function fetch(url, opts)
+    __vm_puro_erro("fetch")
     return coroutine.yield({
         __glacier_fetch = true,
         url = url,
@@ -57,6 +58,7 @@ end
 -- (mensagem, kind "info") ou tabela `{ message, kind?, title? }` — kind é
 -- "info"|"success"|"warning"|"error".
 function toast(opts)
+    __vm_puro_erro("toast")
     if type(opts) == "string" then
         opts = { message = opts }
     end
@@ -123,6 +125,7 @@ end
 --   end
 -- `opts = { title, message, confirm_label?, cancel_label?, destructive? }`.
 function confirm(opts)
+    __vm_puro_erro("confirm")
     return coroutine.yield({
         __glacier_dialog = true,
         title = opts.title,
@@ -2016,4 +2019,110 @@ function __glacier_vm(decl, inst, props)
         __len = function() return #nomes end,
     })
     return vm
+end
+
+-- O modo puro de um derivado. Um `computed` é uma função do estado: escrever, pedir
+-- rede, abrir diálogo ou mostrar toast ali dentro criaria o ciclo que o `init` tem de
+-- usar para existir — o derivado mudaria o estado de que depende. A flag é do módulo
+-- (não do `vm`) porque `fetch`/`confirm`/`toast` são globais: quem os chama não passa
+-- pelo proxy, e só o guard neles enxerga o modo.
+local __vm_puro = false
+
+-- Guard chamado por `fetch`, `confirm` e `toast`. Uma linha em cada; o erro sai com a
+-- linha do autor (`level = 3`: guard → função do autor).
+function __vm_puro_erro(nome)
+    if __vm_puro then
+        error(("'%s' não pode ser usado dentro de um computed: um derivado é função pura do estado"):format(nome), 3)
+    end
+end
+
+-- Recalcula os derivados de UMA instância e grava cada resultado na chave
+-- `__estado.<inst>.<nome>` — a mesma em que o estado mora, porque a view lê os dois por
+-- `@nome` e não tem de saber qual é qual. Devolve quantos valores mudaram: é o que diz
+-- ao motor se vale a pena reavaliar a árvore.
+--
+-- Resolução sob demanda (um derivado lê outro), memorizada por passada, com ciclo
+-- detectado no ponto do ciclo — não no do primeiro leitor, que é onde a mensagem seria
+-- inútil. A ordem é a dos nomes ordenados, para o resultado não depender de por onde a
+-- resolução começou.
+function __glacier_derivados(decl, inst, props)
+    local computados = decl.computed
+    if computados == nil then
+        return 0
+    end
+    local prefixo = "__estado." .. tostring(inst) .. "."
+    local nomes = {}
+    for nome in pairs(computados) do
+        table.insert(nomes, nome)
+    end
+    table.sort(nomes)
+    local valor = {}
+    local resolvendo = {}
+    local padrao = decl.state or {}
+    local vm
+
+    -- Resolve (e memoriza) um derivado. O modo puro fica ligado durante a chamada, o
+    -- que é o que faz escrever estado, pedir rede ou abrir diálogo dentro de um
+    -- computed virar erro em vez de um ciclo silencioso.
+    local function derivado(nome)
+        if valor[nome] ~= nil then
+            return valor[nome]
+        end
+        if resolvendo[nome] then
+            local ciclo = {}
+            for _, n in ipairs(nomes) do
+                if resolvendo[n] then
+                    table.insert(ciclo, n)
+                end
+            end
+            error("computed em ciclo: " .. table.concat(ciclo, " -> "), 0)
+        end
+        resolvendo[nome] = true
+        __vm_puro = true
+        local ok, r = pcall(computados[nome], vm)
+        __vm_puro = false
+        resolvendo[nome] = nil
+        if not ok then
+            error(r, 0)
+        end
+        valor[nome] = r
+        return r
+    end
+
+    -- O `vm` desta passada: lê gravado, senão o padrão declarado; um nome de computed
+    -- resolve sob demanda. Escrever não é permitido aqui em hipótese alguma.
+    vm = setmetatable({}, {
+        __index = function(_, nome)
+            if nome == "props" then
+                return props or {}
+            end
+            if computados[nome] ~= nil then
+                return derivado(nome)
+            end
+            local gravado = ctx[prefixo .. nome]
+            if gravado ~= nil then
+                return gravado
+            end
+            if padrao[nome] ~= nil then
+                return padrao[nome]
+            end
+            error(("vm.%s não é campo do estado nem computed"):format(tostring(nome)), 2)
+        end,
+        __newindex = function(_, nome)
+            error(("vm.%s: um computed não escreve estado"):format(tostring(nome)), 2)
+        end,
+    })
+
+    local mudados = 0
+    for _, nome in ipairs(nomes) do
+        local novo = derivado(nome)
+        local chave = prefixo .. nome
+        -- Compara com o que já está gravado: reescrever o mesmo valor não reavalia
+        -- nada, e é o caso comum de um derivado que não depende do que mudou.
+        if ctx[chave] ~= novo then
+            ctx[chave] = novo
+            mudados = mudados + 1
+        end
+    end
+    return mudados
 end
