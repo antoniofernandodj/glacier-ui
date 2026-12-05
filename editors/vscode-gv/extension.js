@@ -1492,6 +1492,69 @@ function gssSelectors(gssText) {
   return out;
 }
 
+const VAR_USE_RE = /var\(\s*(--[A-Za-z0-9_-]+)/g;
+
+/** Cada `var(--nome)` de `text` fora de comentário: `{ name, start, end }`, só o nome. */
+function varUses(text) {
+  const masked = maskGssComments(text);
+  const comments = commentRanges(text);
+  const out = [];
+  VAR_USE_RE.lastIndex = 0;
+  let m;
+  while ((m = VAR_USE_RE.exec(masked)) !== null) {
+    if (inRanges(comments, m.index)) continue;
+    const start = m.index + m[0].length - m[1].length;
+    out.push({ name: m[1], start, end: start + m[1].length });
+  }
+  return out;
+}
+
+/**
+ * Cada declaração `--nome: valor` de um `.gss`: `{ name, offset, root }`, `root`
+ * quando o bloco que a contém é um `:root`.
+ */
+function gssVarDecls(gssText) {
+  const masked = maskGssComments(gssText);
+  const re = /(^|[\s{;])(--[A-Za-z0-9_-]+)\s*:/g;
+  const out = [];
+  let m;
+  while ((m = re.exec(masked)) !== null) {
+    const offset = m.index + m[1].length;
+    const abre = masked.lastIndexOf("{", offset);
+    const seletor = abre < 0 ? "" : masked.slice(masked.lastIndexOf("}", abre) + 1, abre);
+    out.push({ name: m[2], offset, root: /:root\s*$/.test(seletor) });
+  }
+  return out;
+}
+
+/** As declarações de `name` entre `sources` (ver `styleSources`), na ordem delas. */
+function localVarDecls(sources, name) {
+  const out = [];
+  for (const src of sources) {
+    for (const d of gssVarDecls(src.text)) {
+      if (d.name !== name) continue;
+      out.push({ uri: src.uri, position: offsetToPosition(src.full, src.bodyStart + d.offset), root: d.root });
+    }
+  }
+  return out;
+}
+
+/**
+ * Para onde `var(--nome)` leva, como `{ uri, position }`: o `:root` que o
+ * documento alcança; senão um `:root` do workspace (o motor junta as folhas, e é
+ * no `app.gss` que a paleta costuma morar); senão qualquer declaração.
+ */
+async function resolveCssVar(documentUri, sources, name) {
+  const aqui = localVarDecls(sources, name);
+  const raiz = aqui.find((d) => d.root);
+  if (raiz) return raiz;
+  const hits = (await workspaceIndex()).cssVars.get(name) || [];
+  const roots = hits.filter((h) => h.root);
+  const hit = nearestHit(roots.length ? roots : aqui.length ? [] : hits, documentUri);
+  if (hit) return { uri: vscode.Uri.file(hit.fsPath), position: hit.position };
+  return aqui[0] || null;
+}
+
 /**
  * All the `.gss` a document can reach: every inline `style` body (scoped or
  * global — both style somewhere in this document's tree) and every external
@@ -1868,6 +1931,8 @@ async function buildWorkspaceIndex() {
   // globally in the engine, so a class used by a component that carries no
   // `link` of its own (the common case: only the app's root screen links
   // one) still needs to resolve somewhere.
+  // `--nome: valor` declarado em qualquer `.gss` ou `style` do workspace.
+  const cssVars = new Map();
   const gssRules = new Map(); // ".name" | "#name" -> [{ fsPath, offset, position }]
 
   const templates = await vscode.workspace.findFiles(TEMPLATE_GLOB, EXCLUDE_GLOB, 2000);
@@ -1932,6 +1997,13 @@ async function buildWorkspaceIndex() {
           position: offsetToPosition(text, bodyStart + sel.start),
         });
       }
+      for (const d of gssVarDecls(st[1])) {
+        indexAdd(cssVars, d.name, {
+          fsPath: uri.fsPath,
+          position: offsetToPosition(text, bodyStart + d.offset),
+          root: d.root,
+        });
+      }
     }
   }
 
@@ -1945,6 +2017,9 @@ async function buildWorkspaceIndex() {
         offset: sel.start,
         position: offsetToPosition(text, sel.start),
       });
+    }
+    for (const d of gssVarDecls(text)) {
+      indexAdd(cssVars, d.name, { fsPath: uri.fsPath, position: offsetToPosition(text, d.offset), root: d.root });
     }
   }
 
@@ -2018,7 +2093,7 @@ async function buildWorkspaceIndex() {
       }
     }
   }
-  return { components, componentNames, handlers, luaKeys, luaFunctions, formControls, errorPrefixes, rustByTemplate, rustByDir, gssRules };
+  return { components, componentNames, handlers, luaKeys, luaFunctions, formControls, errorPrefixes, rustByTemplate, rustByDir, gssRules, cssVars };
 }
 
 /** The `.rs` files that back `documentUri` — its renderer, or its neighbours. */
@@ -2785,6 +2860,15 @@ async function provideDocumentLinks(document) {
     }
   }
 
+  // `var(--nome)` → a declaração `--nome:`.
+  for (const use of varUses(text)) {
+    const decl = await resolveCssVar(document.uri, styles, use.name);
+    if (!decl) continue;
+    const link = new vscode.DocumentLink(range(use.start, use.end), uriAt(decl.uri, decl.position));
+    link.tooltip = `Go to ${use.name}`;
+    links.push(link);
+  }
+
   return links.filter((link) => link.target);
 }
 
@@ -2795,11 +2879,15 @@ async function provideDocumentLinks(document) {
  *   { kind: "path", value }          — a path attribute's value
  *   { kind: "tag", name, canonical } — a tag name
  *   { kind: "class"|"styleId", name } — a token in class="…" / id="…"
+ *   { kind: "cssVar", name }         — o `--nome` de um `var(--nome)`
  * or null.
  */
 function classify(document, position) {
   const text = document.getText();
   const offset = document.offsetAt(position);
+
+  const cssVar = varUses(text).find((u) => offset >= u.start && offset <= u.end);
+  if (cssVar) return { kind: "cssVar", name: cssVar.name };
 
   // `{chave}` wins wherever it sits — attribute value or loose text.
   const skip = commentRanges(text).concat(embeddedRanges(text));
@@ -2896,6 +2984,11 @@ async function resolveDefinition(document, position) {
   const hit = classify(document, position);
   if (!hit) return undefined;
   const text = document.getText();
+
+  if (hit.kind === "cssVar") {
+    const decl = await resolveCssVar(document.uri, styleSources(document.uri, text), hit.name);
+    return decl ? [new vscode.Location(decl.uri, decl.position)] : undefined;
+  }
 
   if (hit.kind === "action") {
     const sources = scriptSources(document.uri, text);

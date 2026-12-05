@@ -8,7 +8,13 @@ incompatíveis. Toda quebra vem listada em **Quebras** com o que fazer para migr
 
 ---
 
-## Extensão glacier-view 0.35.1 — 2026-12-05 (ainda não embutida na CLI publicada)
+## glacier-cli 0.30.7 / extensão glacier-view 0.36.0 — 2026-12-05
+
+(O motor não muda: segue o 0.173.0.)
+
+`var(--nome)` num `.gv` virou link: Ctrl+clique, F12 e o hover levam à declaração
+`--nome:` — o `:root` que o arquivo alcança ou, sem ele, um `:root` do
+workspace (normalmente o `app.gss`).
 
 O CSS de um `style { … }` deixa de ser marcado como a linguagem `gss`: as chaves
 dos seletores passam a usar os colchetes do próprio `.gv`, sem depender de o VS

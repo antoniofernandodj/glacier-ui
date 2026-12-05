@@ -46,6 +46,7 @@ auto-closing are gone with the XML spelling they served.
   | `dialog(buttons = "Salvar:salvar:accept\\|Voltar:dialog:editar:neutral")` | each button's action token — the `function`, or the chained `dialog` (the label and role keyword aren't linked) |
   | `link(rel = stylesheet, href = "app.gss")`, `style(href = …)` | the GSS sheet |
   | `class = "cartao destaque"` | each class's `.cartao`/`.destaque` rule — in a linked sheet, an inline `style`, or (falling back) any other `.gss`/`style` in the workspace |
+  | `var(--text)` | the `--text:` declaration — the `:root` this document reaches, else a `:root` anywhere in the workspace (usually `app.gss`) |
   | `id = "unico"` | the matching `#unico` rule, same search order |
   | `link(rel = import, href = …)`, `import(from = …)`, `include(src = …)` | the imported template |
   | `link(rel = theme)` / `link(rel = data)` | the JSON file |
