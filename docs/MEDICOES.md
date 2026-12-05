@@ -66,6 +66,31 @@ painel completo (lista, formulário, gráfico vindo do `fetch`, "ok (200)"). A d
 pequena (+3 MiB de PSS, +10 ms), mas a primeira medição não valia como medição do painel
 descrito.
 
+## Linha de base para o ViewModel com escopo (`PLANO_VIEWMODEL.md`, G0)
+
+Medida em 2026-12-05, na árvore limpa da 0.174.0 (commit `24e638a`), antes de qualquer
+mudança do plano. Aparelho: `tests/perf_arvore.rs`, `--release`, a mesma máquina de
+acima, `CARGO_TARGET_DIR` separado para não contaminar o `target/` de debug.
+
+```
+cargo test --release --features suite-completa --test perf_arvore -- --ignored --nocapture
+```
+
+| N linhas | nós | árvore | processo | render | reaval. completa | c/ cache | iced à mão |
+|---|---|---|---|---|---|---|---|
+| 25 | 179 | 198 KB | 4432 KB | 72,46 µs | 849,885 µs | 55,696 µs | 21,794 µs |
+| 100 | 704 | 778 KB | 772 KB | 346,42 µs | 3,232,771 µs | 150,595 µs | 99,174 µs |
+| 500 | 3504 | 3799 KB | 4228 KB | 2,573,65 ms | 16,79787 ms | 1,334918 ms | 643,354 µs |
+| 2000 | 14004 | 15185 KB | 15388 KB | 11,45140 ms | 68,33905 ms | 6,178428 ms | 3,708145 ms |
+
+`size_of::<UiNode>()` = 592 B, `size_of::<NodeType>()` = 280 B.
+
+O que a G2 compara com isto: a coluna **reaval.** (a passada extra do ViewModel tem de
+caber aí — a meta do plano é abaixo de 1 ms com 20 instâncias, contra os 850 µs da tela
+de 25 linhas que já é o piso) e a coluna **c/ cache** (uma tela sem ViewModel não pode
+mexer nela). A coluna **processo** de 25 linhas é ruído do allocator: o processo já tinha
+as primeiras telas; o que vale é a coluna **árvore**.
+
 ## O que estas medições NÃO dizem
 
 - **Não é um benchmark de aplicação real.** É um painel pequeno. Uma página com
