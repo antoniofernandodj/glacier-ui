@@ -1322,7 +1322,7 @@ mod tests {
         std::fs::create_dir_all(&dir).unwrap();
         std::fs::write(
             dir.join("app.gv"),
-            "app {\n  screen(name = home, initial = true, src = \"home.screen.gv\")\n}\n",
+            "app(id = t) {\n  screen(name = home, initial = true, src = \"home.screen.gv\")\n}\n",
         )
         .unwrap();
         std::fs::write(
