@@ -55,7 +55,7 @@ dono usa), então não há período de transição nem compatibilidade com a reg
       (`verificar_verdade`, o passo que liga `truthy = typed` no `app`).
 - [x] Limpar `docs/LINGUAGEM.md`, README, templates do `glacier new`, presets, exemplos,
       extensão do editor e testes que citam `truthy`.
-- [ ] No rustploy-gui: apagar `truthy = typed` (e o comentário dele) de `views/app.gv` e
+- [x] No rustploy-gui: apagar `truthy = typed` (e o comentário dele) de `views/app.gv` e
       ajustar o `AGENTS.md`, junto do bump que trouxer a mudança.
 
 ### No motor
@@ -80,17 +80,11 @@ dono usa), então não há período de transição nem compatibilidade com a reg
 
 ### Depois: adaptar o rustploy-gui
 
-- [ ] Trocar as flags que ainda são texto `"true"`/`"false"` no Luau por booleanos (ex.:
-      `data_loading`, `data_backup_running`, `has_warm`, o `flag()` de
-      `format/state_git.luau`). Em 2026-12-03 há cerca de 280 linhas com esses literais em
-      `views/scripts` e 190 em `tests/` (nem todas são flags). **Sem isso, `"false"` passa a
-      acender a tela, sem erro nenhum.**
-- [ ] Rever quem lê no Luau: `Helpers.is_true` / `Helpers.is_false`.
-- [ ] As flags `"1"`/`"0"` e os contadores já foram tipados no app 0.1.101
-      (`docs/plano-flags-e-contadores-tipados.md` no agregador do rustploy).
-- [ ] Ordem: primeiro as flags do app (booleanos funcionam nas duas regras), depois o motor,
-      e por fim o bump no app, que no mesmo commit tira o `truthy = typed` (o atributo deixa de
-      existir).
+Feito em 2026-12-05 (app 0.1.103, release v0.1.112; `docs/plano-glacier-0.172.md` no agregador).
+
+- [x] Flags que eram texto `"true"`/`"false"` no Luau viraram booleanos, nos scripts e nos testes.
+- [x] Quem lia no Luau (`Helpers.is_true` / `Helpers.is_false`) revisto.
+- [x] `truthy = typed` fora do `views/app.gv`, no mesmo commit do bump.
 
 ## Por que isto existe: o que o rustploy mostra
 
