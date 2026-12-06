@@ -265,6 +265,7 @@ const NATIVE_TAGS = {
   Props: ["props"],
   Prop: ["prop"],
   Computed: ["computed"],
+  ViewModel: ["viewmodel"],
 };
 
 // Lowercased spelling -> canonical name.
@@ -277,6 +278,7 @@ for (const [canon, variants] of Object.entries(NATIVE_TAGS)) {
 // Canonical tag -> attributes whose value is a path to another file, in the
 // order src/parser.rs reads them (`get_attr` takes the first one present).
 const PATH_ATTRS = {
+  ViewModel: ["src", "href"],
   Script: ["src", "from"],
   Link: ["href", "src", "from"],
   Style: ["href", "src", "from"],
@@ -1673,6 +1675,35 @@ function computedDecl(text, name) {
   return -1;
 }
 
+/**
+ * Onde o `.vm.luau` do documento declara `name` (campo do `state`, `computed`,
+ * validador ou comando), como `{ fsPath, text, offset }`, ou `null`.
+ */
+function viewModelMember(documentUri, text, name) {
+  const decl = /<viewmodel\b[^>]*?\b(?:src|href)\s*=\s*"([^"]+)"/i.exec(text);
+  if (!decl) return null;
+  const fsPath = resolveAssetPath(documentUri, decl[1]);
+  if (!fsPath) return null;
+  let source;
+  try {
+    source = fs.readFileSync(fsPath, "utf8");
+  } catch (_) {
+    return null;
+  }
+  const raiz = name.split("(")[0].split(".")[0].replace(/[^A-Za-z0-9_]/g, "");
+  if (!raiz) return null;
+  const m = new RegExp(`(^[ \\t]*|[{,][ \\t]*)(${raiz})\\s*=(?!=)`, "m").exec(source);
+  if (!m) return null;
+  return { fsPath, text: source, offset: m.index + m[1].length };
+}
+
+function viewModelLocation(member) {
+  return new vscode.Location(
+    vscode.Uri.file(member.fsPath),
+    offsetToPosition(member.text, member.offset)
+  );
+}
+
 const PROPS_BLOCK_RE = /<props\s*>([\s\S]*?)<\/props\s*>/i;
 
 /**
@@ -3001,6 +3032,11 @@ async function resolveDefinition(document, position) {
     return decl ? [new vscode.Location(decl.uri, decl.position)] : undefined;
   }
 
+  if (hit.kind === "action" || hit.kind === "key") {
+    const member = viewModelMember(document.uri, text, hit.name);
+    if (member) return [viewModelLocation(member)];
+  }
+
   if (hit.kind === "action") {
     const sources = scriptSources(document.uri, text);
 
@@ -3415,10 +3451,36 @@ async function propsMarkdown(document, position) {
   return `**Props** de \`${hit.name}\`\n\n${linhas.join("\n")}`;
 }
 
+/**
+ * O `@nome` sob o cursor num `.gv` que a leitura em XML não reconheceu como
+ * chave: o conteúdo posicional (`text(@x)`) e a condição (`if @x`).
+ */
+async function resolveAtName(document, position) {
+  if (document.languageId !== "glacier-view") return undefined;
+  const range = document.getWordRangeAtPosition(position, /@[A-Za-z_][\w]*(\.[\w]+)*/);
+  if (!range) return undefined;
+  const name = document.getText(range).slice(1);
+  const xml = adaptDocument(document).getText();
+  const member = viewModelMember(document.uri, xml, name);
+  if (member) return [viewModelLocation(member)];
+  const derivado = computedDecl(xml, name);
+  if (derivado >= 0) return [new vscode.Location(document.uri, offsetToPosition(xml, derivado))];
+  const lua = resolveContextKeyInLua(scriptSources(document.uri, xml), name);
+  if (lua) return [lua];
+  const index = await workspaceIndex();
+  const found = resolveContextKeyInWorkspaceLua(index, document.uri, name);
+  return found ? [found] : undefined;
+}
+
+async function resolveEverything(document, position) {
+  const found = await resolveDefinition(adaptDocument(document), position);
+  return found && found.length ? found : resolveAtName(document, position);
+}
+
 async function provideHover(document, position) {
   let locs;
   try {
-    locs = await resolveDefinition(adaptDocument(document), position);
+    locs = await resolveEverything(document, position);
   } catch (_) {
     locs = undefined;
   }
@@ -3542,7 +3604,7 @@ function activate(context) {
 
   extensionPath = context.extensionPath;
   const definitionProvider = {
-    provideDefinition: (document, position) => resolveDefinition(adaptDocument(document), position),
+    provideDefinition: resolveEverything,
   };
 
   const watcher = vscode.workspace.createFileSystemWatcher("**/*.{gv,xml,rs,lua,luau,gss}");
