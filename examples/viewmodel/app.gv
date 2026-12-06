@@ -1,0 +1,8 @@
+// Dois formulários iguais, cada um com o seu estado.
+app(id = viewmodel, size = [620, 620], busy_buttons = true) {
+  resources {
+    link(rel = stylesheet, href = "examples/viewmodel/app.gss")
+  }
+
+  screen(name = principal, initial = true, title = "ViewModel", src = "principal.screen.gv")
+}

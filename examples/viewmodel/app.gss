@@ -1,0 +1,8 @@
+.tela { padding: 16; spacing: 16; }
+.cartao { spacing: 8; padding: 12; border_width: 1; border_color: #888888; }
+.titulo { font_weight: bold; }
+.linha { spacing: 8; }
+.linha__nome { width: fill; }
+.barra { spacing: 8; }
+.erro { color: #c0392b; }
+.nota { color: #888888; }

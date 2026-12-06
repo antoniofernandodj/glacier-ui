@@ -36,6 +36,8 @@
 //! diálogo (`confirm`, `prompt`, `open_dialog`) também para o handler, mas dá para
 //! respondê-lo com `:answer(valor)`.
 
+use crate::component::{PropsMontadas, VmChamada};
+use mlua::{AnyUserData, LuaSerdeExt, MultiValue, ObjectLike};
 use std::cell::{Cell, RefCell};
 use std::path::{Path, PathBuf};
 use std::rc::Rc;
@@ -526,6 +528,11 @@ struct TestComponent {
     /// O id da corrotina suspensa num diálogo (`confirm`, `prompt`, `open_dialog`),
     /// à espera de um `:answer(valor)`.
     pending_dialog: Cell<Option<u64>>,
+    /// As instâncias de ViewModel já montadas aqui, com as props da última passada.
+    montadas: RefCell<std::collections::HashMap<String, PropsMontadas>>,
+    /// A tela carregada, uma vez por componente: a identidade de uma instância vem
+    /// do nó analisado, e recarregar daria outra a cada `:render()`.
+    tela: RefCell<Option<Carregada>>,
 }
 
 impl TestComponent {
@@ -546,12 +553,22 @@ impl TestComponent {
         }
     }
 
-    /// Carrega, avalia contra o contexto de agora e entrega a árvore a `f`.
+    /// Avalia a tela contra o contexto de agora e entrega a árvore a `f`.
     fn arvore<R>(
         &self,
         f: impl FnOnce(&crate::parser::UiNode) -> mlua::Result<R>,
     ) -> mlua::Result<R> {
-        com_arvore(&self.path, &self.data.borrow(), self.viewport.get(), f)
+        self.montar_viewmodels()?;
+        self.com_tela(|c| {
+            verificar_layout(c, &self.path, self.viewport.get())?;
+            crate::eval::manter_identidade(|| c.ui.evaluate_into_cache(&c.name))
+                .map_err(|e| mlua::Error::runtime(e.to_string()))?;
+            let raiz =
+                c.ui.evaluated_templates
+                    .get(&c.name)
+                    .ok_or_else(|| mlua::Error::runtime("a tela não produziu árvore"))?;
+            f(raiz)
+        })
     }
 }
 
@@ -619,6 +636,17 @@ impl UserData for TestComponent {
             this.colhe(&mut ctx);
             Ok(())
         });
+        // `:vm(componente, indice?)`: a instância montada de um componente com
+        // ViewModel, na ordem em que a tela a avaliou (a partir de 1).
+        methods.add_function(
+            "vm",
+            |lua, (dono, nome, indice): (AnyUserData, String, Option<usize>)| {
+                let chamada = dono
+                    .borrow::<TestComponent>()?
+                    .instancia_montada(&nome, indice.unwrap_or(1))?;
+                TestVm::montar(lua, dono, chamada, false)
+            },
+        );
         methods.add_method("missing", |lua, this, ()| {
             let data = this.data.borrow();
             let keys = missing_keys(&this.path, &data)
@@ -737,12 +765,16 @@ impl UserData for TestComponent {
                         )));
                     }
                 };
-                let rt = |e: crate::GlacierError| mlua::Error::runtime(e.to_string());
-                let mut c =
-                    carregar(&this.path, &this.data.borrow(), this.viewport.get()).map_err(rt)?;
-                c.ui.set_initial_screen(&c.name);
-                let _ = c.ui.dispatch(&msg);
-                *this.data.borrow_mut() = c.ui.context_data.clone();
+                let (data, montadas) = this.com_tela(|c| {
+                    c.ja_montadas(&this.montadas.borrow());
+                    c.ui.set_initial_screen(&c.name);
+                    c.ui.avalia_telas()
+                        .map_err(|e| mlua::Error::runtime(e.to_string()))?;
+                    let _ = c.ui.dispatch(&msg);
+                    Ok((c.ui.context_data.clone(), c.montadas()))
+                })?;
+                *this.data.borrow_mut() = data;
+                this.montadas.borrow_mut().extend(montadas);
                 Ok(())
             },
         );
@@ -750,22 +782,7 @@ impl UserData for TestComponent {
         // ela foi gravada com tipo (e ainda vale), senão o texto. O `:get` devolve
         // sempre texto.
         methods.add_method("value", |lua, this, key: String| {
-            let data = this.data.borrow();
-            let Some(texto) = data.get(&key) else {
-                return Ok(Value::Nil);
-            };
-            match data.tag(&key) {
-                Some(Tag::Bool) => Ok(Value::Boolean(texto == "true")),
-                Some(Tag::Number) => match texto_para_numero(texto) {
-                    Some(n) => Ok(Value::Number(n)),
-                    None => lua.create_string(texto).map(Value::String),
-                },
-                Some(Tag::Json) => match super::json_to_table(lua, texto) {
-                    Some(t) => Ok(Value::Table(t)),
-                    None => lua.create_string(texto).map(Value::String),
-                },
-                None => lua.create_string(texto).map(Value::String),
-            }
+            valor_tipado(lua, &this.data.borrow(), &key)
         });
         methods.add_method("data", |lua, this, ()| {
             let t = lua.create_table()?;
@@ -787,6 +804,344 @@ impl UserData for TestComponent {
     }
 }
 
+/// O valor de `key` como o script o enxerga (`nil` se não existe).
+fn valor_tipado(lua: &Lua, data: &ContextMap, key: &str) -> mlua::Result<Value> {
+    let Some(texto) = data.get(key) else {
+        return Ok(Value::Nil);
+    };
+    valor_do_texto(lua, texto, data.tag(key))
+}
+
+fn valor_do_texto(lua: &Lua, texto: &str, tag: Option<Tag>) -> mlua::Result<Value> {
+    let tipado = match tag {
+        Some(Tag::Bool) => Some(Value::Boolean(texto == "true")),
+        Some(Tag::Number) => texto_para_numero(texto).map(Value::Number),
+        Some(Tag::Json) => super::json_to_table(lua, texto).map(Value::Table),
+        None => None,
+    };
+    match tipado {
+        Some(v) => Ok(v),
+        None => lua.create_string(texto).map(Value::String),
+    }
+}
+
+impl TestComponent {
+    fn novo(comp: LuauComponent, path: String, data: ContextMap) -> Self {
+        TestComponent {
+            comp,
+            path,
+            data: RefCell::new(data),
+            toasts: RefCell::new(Vec::new()),
+            viewport: Cell::new(None),
+            pending_dialog: Cell::new(None),
+            montadas: Default::default(),
+            tela: Default::default(),
+        }
+    }
+
+    /// A tela carregada, zerada e posta contra o contexto de agora.
+    fn com_tela<R>(&self, f: impl FnOnce(&mut Carregada) -> mlua::Result<R>) -> mlua::Result<R> {
+        let mut guardada = self.tela.borrow_mut();
+        if guardada.is_none() {
+            *guardada = Some(
+                carregar(&self.path, &self.data.borrow(), self.viewport.get())
+                    .map_err(|e| mlua::Error::runtime(e.to_string()))?,
+            );
+        }
+        let Some(c) = guardada.as_mut() else {
+            return Err(mlua::Error::runtime("a tela não carregou"));
+        };
+        c.reinicia(&self.data.borrow(), self.viewport.get());
+        f(c)
+    }
+
+    /// Roda a passada dos ViewModels de todas as instâncias que a tela monta, até o
+    /// contexto parar de mudar, e devolve-as na ordem da tela.
+    fn montar_viewmodels(&self) -> mlua::Result<Vec<VmChamada>> {
+        let retrato = || -> std::collections::BTreeMap<String, String> {
+            self.data
+                .borrow()
+                .iter()
+                .map(|(k, v)| (k.clone(), v.clone()))
+                .collect()
+        };
+        let mut chamadas = Vec::new();
+        for _ in 0..8 {
+            chamadas = self.com_tela(|c| {
+                if c.ui.viewmodels.is_empty() {
+                    return Ok(Vec::new());
+                }
+                c.ui.set_initial_screen(&c.name);
+                c.ui.avalia_telas()
+                    .map_err(|e| mlua::Error::runtime(e.to_string()))?;
+                Ok(c.instancias())
+            })?;
+            let antes = retrato();
+            for chamada in &chamadas {
+                self.estabiliza(chamada)?;
+            }
+            if antes == retrato() {
+                break;
+            }
+        }
+        Ok(chamadas)
+    }
+
+    /// A `indice`-ésima instância de `componente` na tela, contra o contexto de agora.
+    fn instancia_montada(&self, componente: &str, indice: usize) -> mlua::Result<VmChamada> {
+        self.montar_viewmodels()?
+            .into_iter()
+            .filter(|c| c.componente == componente)
+            .nth(indice.saturating_sub(1))
+            .ok_or_else(|| {
+                mlua::Error::runtime(format!(
+                    "vm: a tela não montou a instância {indice} de '{componente}'"
+                ))
+            })
+    }
+
+    /// A passada de montagem do motor para uma instância, na VM deste componente:
+    /// `init`/`reset_on` na primeira vez, derivados, `can` e `errors`.
+    fn estabiliza(&self, chamada: &VmChamada) -> mlua::Result<()> {
+        let mut chamada = chamada.clone();
+        let reinicia = match self.montadas.borrow().get(&chamada.instancia) {
+            None => true,
+            Some(antes) => chamada.declaracao.reset_on.iter().any(|nome| {
+                let valor = |p: &PropsMontadas| {
+                    p.iter()
+                        .find(|(k, _, _)| k == nome)
+                        .map(|(_, v, _)| v.clone())
+                };
+                valor(antes) != valor(&chamada.props)
+            }),
+        };
+        self.montadas
+            .borrow_mut()
+            .insert(chamada.instancia.clone(), chamada.props.clone());
+        chamada.reinicia = reinicia;
+        for _ in 0..8 {
+            let mut data = self.data.borrow_mut();
+            let mut ctx = Context::new(&mut data);
+            self.comp.sync_to_luau(&ctx)?;
+            let mudou = self.comp.roda_passada_de_um_viewmodel(&chamada, &mut ctx)?;
+            self.comp.sync_from_luau(&mut ctx)?;
+            self.colhe(&mut ctx);
+            chamada.reinicia = false;
+            if !mudou {
+                return Ok(());
+            }
+        }
+        Err(mlua::Error::runtime(format!(
+            "{}: o ViewModel não estabilizou em 8 passadas",
+            chamada.componente
+        )))
+    }
+}
+
+/// A instância de um ViewModel num teste: `viewmodel_test(...)` ou `tela:vm(...)`.
+struct TestVm {
+    dono: AnyUserData,
+    chamada: RefCell<VmChamada>,
+    /// Só o `viewmodel_test` escolhe as props; numa tela quem as dá é a tela.
+    props_livres: bool,
+}
+
+impl TestVm {
+    fn montar(
+        lua: &Lua,
+        dono: AnyUserData,
+        chamada: VmChamada,
+        props_livres: bool,
+    ) -> mlua::Result<AnyUserData> {
+        dono.borrow::<TestComponent>()?.estabiliza(&chamada)?;
+        lua.create_userdata(TestVm {
+            dono,
+            chamada: RefCell::new(chamada),
+            props_livres,
+        })
+    }
+
+    fn chave(&self, nome: &str) -> String {
+        format!(
+            "{}{}.{nome}",
+            crate::gv::PREFIXO_ESTADO,
+            self.chamada.borrow().instancia
+        )
+    }
+
+    fn estabiliza(&self) -> mlua::Result<()> {
+        let chamada = self.chamada.borrow().clone();
+        self.dono.borrow::<TestComponent>()?.estabiliza(&chamada)
+    }
+
+    fn objeto(&self, pasta: &str) -> mlua::Result<serde_json::Map<String, serde_json::Value>> {
+        let dono = self.dono.borrow::<TestComponent>()?;
+        let data = dono.data.borrow();
+        Ok(data
+            .get(&self.chave(pasta))
+            .and_then(|t| serde_json::from_str(t).ok())
+            .unwrap_or_default())
+    }
+
+    fn comando_existe(&self, nome: &str) -> mlua::Result<()> {
+        if self.chamada.borrow().declaracao.e_comando(nome) {
+            Ok(())
+        } else {
+            Err(mlua::Error::runtime(format!(
+                "o ViewModel não tem o comando '{nome}'"
+            )))
+        }
+    }
+}
+
+impl UserData for TestVm {
+    fn add_methods<M: UserDataMethods<Self>>(methods: &mut M) {
+        methods.add_method("get", |lua, this, nome: String| {
+            let dono = this.dono.borrow::<TestComponent>()?;
+            let chave = this.chave(&nome);
+            let data = dono.data.borrow();
+            if data.contains_key(&chave) {
+                return valor_tipado(lua, &data, &chave);
+            }
+            let chamada = this.chamada.borrow();
+            let Some(campo) = chamada.declaracao.estado.iter().find(|c| c.nome == nome) else {
+                return Err(mlua::Error::runtime(format!(
+                    "get: '{nome}' não é estado nem computed"
+                )));
+            };
+            let tag = match campo.tipo.as_str() {
+                "bool" => Some(Tag::Bool),
+                "number" => Some(Tag::Number),
+                "list" | "object" => Some(Tag::Json),
+                _ => None,
+            };
+            valor_do_texto(lua, &campo.default, tag)
+        });
+        methods.add_method("set", |lua, this, (nome, valor): (String, Value)| {
+            if !this
+                .chamada
+                .borrow()
+                .declaracao
+                .estado
+                .iter()
+                .any(|c| c.nome == nome)
+            {
+                return Err(mlua::Error::runtime(format!(
+                    "set: '{nome}' não é campo do estado"
+                )));
+            }
+            let chave = this.chave(&nome);
+            {
+                let dono = this.dono.borrow::<TestComponent>()?;
+                if matches!(valor, Value::Nil) {
+                    dono.data.borrow_mut().remove(&chave);
+                } else {
+                    let (texto, tag) = ctx_value(lua, &nome, &valor)?;
+                    guardar(&mut dono.data.borrow_mut(), chave, texto, tag);
+                }
+            }
+            this.estabiliza()
+        });
+        methods.add_method("set_prop", |lua, this, (nome, valor): (String, Value)| {
+            if !this.props_livres {
+                return Err(mlua::Error::runtime(
+                    "set_prop: numa tela a prop vem de quem usa; mude a chave e peça tela:vm de novo",
+                ));
+            }
+            {
+                let mut chamada = this.chamada.borrow_mut();
+                chamada.props.retain(|(k, _, _)| *k != nome);
+                if !matches!(valor, Value::Nil) {
+                    let (texto, tag) = ctx_value(lua, &nome, &valor)?;
+                    chamada.props.push((nome, texto, tag));
+                }
+            }
+            this.estabiliza()
+        });
+        methods.add_method("call", |lua, this, (nome, args): (String, MultiValue)| {
+            this.comando_existe(&nome)?;
+            let mut lista = Vec::with_capacity(args.len());
+            for a in args {
+                lista.push(lua.from_value::<serde_json::Value>(a)?);
+            }
+            let acao = format!("{nome}({})", serde_json::Value::Array(lista));
+            {
+                let dono = this.dono.borrow::<TestComponent>()?;
+                let mut data = dono.data.borrow_mut();
+                let mut ctx = Context::new(&mut data);
+                ctx.vm = Some(this.chamada.borrow().clone());
+                dono.comp
+                    .run_inner(&acao, None, &mut ctx)
+                    .map_err(|e| mlua::Error::runtime(format!("{nome}: {e}")))?;
+                dono.colhe(&mut ctx);
+            }
+            this.estabiliza()
+        });
+        methods.add_method("can", |_, this, nome: String| {
+            this.comando_existe(&nome)?;
+            let tem_can = this
+                .chamada
+                .borrow()
+                .declaracao
+                .comando(&nome)
+                .is_some_and(|c| c.tem_can);
+            if !tem_can {
+                return Ok(true);
+            }
+            Ok(this.objeto("can")?.get(&nome).and_then(|v| v.as_bool()) == Some(true))
+        });
+        methods.add_method("errors", |lua, this, ()| {
+            let t = lua.create_table()?;
+            for (campo, mensagem) in this.objeto("errors")? {
+                t.set(campo, mensagem.as_str().unwrap_or_default())?;
+            }
+            Ok(t)
+        });
+        methods.add_method("answer", |_, this, valor: Value| {
+            this.dono.call_method::<()>("answer", valor)?;
+            this.estabiliza()
+        });
+        methods.add_method("toasts", |_, this, ()| {
+            this.dono.call_method::<mlua::Table>("toasts", ())
+        });
+    }
+}
+
+/// `viewmodel_test(arquivo, props?)`: um `.vm.luau` testado sem tela.
+fn install_viewmodel_test(lua: &Lua) -> mlua::Result<()> {
+    let criar = lua.create_function(|lua, (path, props): (String, Option<mlua::Table>)| {
+        let assets = crate::asset_source::arc_disk();
+        let falha = |e: String| mlua::Error::runtime(format!("viewmodel_test: {e}"));
+        let declaracao = crate::viewmodel::ler_por_arquivo(&assets, &path).map_err(falha)?;
+        let comp = LuauComponent::from_source_with("", &path, &path, assets)
+            .map_err(|e| mlua::Error::runtime(format!("viewmodel_test: {e}")))?;
+        let mut lista = PropsMontadas::new();
+        if let Some(props) = props {
+            for par in props.pairs::<String, Value>() {
+                let (nome, valor) = par?;
+                let (texto, tag) = ctx_value(lua, &nome, &valor)?;
+                lista.push((nome, texto, tag));
+            }
+        }
+        lista.sort_by(|a, b| a.0.cmp(&b.0));
+        let dono =
+            lua.create_userdata(TestComponent::novo(comp, path.clone(), Default::default()))?;
+        TestVm::montar(
+            lua,
+            dono,
+            VmChamada {
+                componente: path,
+                instancia: "teste".into(),
+                declaracao,
+                props: lista,
+                reinicia: false,
+            },
+            true,
+        )
+    })?;
+    lua.globals().set("viewmodel_test", criar)
+}
+
 /// Uma tela carregada como o motor a carrega, pronta para ser avaliada contra
 /// um contexto: o que `:missing()`, `:render()` e `assert_renders` compartilham.
 struct Carregada {
@@ -794,6 +1149,65 @@ struct Carregada {
     name: String,
     is_app: bool,
     content: String,
+}
+
+impl Carregada {
+    /// Troca o contexto e o viewport e esquece o que foi avaliado com os anteriores.
+    fn reinicia(&mut self, data: &ContextMap, viewport: Option<(f32, f32)>) {
+        if let Some(v) = viewport {
+            self.ui.inputs.set_viewport(v);
+        }
+        self.ui.context_data = data.clone();
+        self.ui.evaluated_templates.clear();
+        self.ui.eval_deps.clear();
+        self.ui.tree_bindings.clear();
+        self.ui.eval_cache = Default::default();
+        self.ui.instancias_montadas.clear();
+        self.ui.instancias_por_template.clear();
+        self.ui.vm_montagem.clear();
+    }
+
+    /// As instâncias de ViewModel da última avaliação, na ordem da tela.
+    fn instancias(&self) -> Vec<VmChamada> {
+        self.ui
+            .instancias_por_template
+            .get(&self.name)
+            .into_iter()
+            .flatten()
+            .filter_map(|dono| {
+                let (componente, instancia) = dono.split_once("@@")?;
+                Some(VmChamada {
+                    componente: componente.to_string(),
+                    instancia: instancia.to_string(),
+                    declaracao: self.ui.viewmodels.get(componente)?.clone(),
+                    props: self.ui.instancias_montadas.get(dono)?.clone(),
+                    reinicia: false,
+                })
+            })
+            .collect()
+    }
+
+    /// Diz ao motor quais instâncias o teste já montou, para não rodar o `init` delas.
+    fn ja_montadas(&mut self, montadas: &std::collections::HashMap<String, PropsMontadas>) {
+        for componente in self.ui.viewmodels.keys() {
+            for (instancia, props) in montadas {
+                self.ui.vm_montagem.insert(
+                    format!("{componente}@@{instancia}"),
+                    crate::VmMontagem {
+                        props: props.clone(),
+                    },
+                );
+            }
+        }
+    }
+
+    fn montadas(&self) -> Vec<(String, PropsMontadas)> {
+        self.ui
+            .vm_montagem
+            .iter()
+            .filter_map(|(dono, m)| Some((dono.split_once("@@")?.1.to_string(), m.props.clone())))
+            .collect()
+    }
 }
 
 /// Carrega `path` (um `app(...)` com seus `import`s, ou uma tela solta), troca o
@@ -824,22 +1238,15 @@ fn carregar(
         "tela".to_string()
     };
 
-    if let Some(v) = viewport {
-        ui.inputs.set_viewport(v);
-    }
-    // O contexto do teste substitui o que o registro semeou, e o que foi
-    // avaliado com o outro sai do cache.
-    ui.context_data = data.clone();
-    ui.evaluated_templates.clear();
-    ui.eval_deps.clear();
-    ui.tree_bindings.clear();
-    ui.eval_cache = Default::default();
-    Ok(Carregada {
+    let mut carregada = Carregada {
         ui,
         name,
         is_app,
         content: content.to_string(),
-    })
+    };
+    // O contexto do teste substitui o que o registro semeou.
+    carregada.reinicia(data, viewport);
+    Ok(carregada)
 }
 
 /// `glacier test --layout`: a variável de ambiente com o tamanho da janela.
@@ -883,24 +1290,6 @@ fn verificar_layout(
 fn tamanho_de(spec: &str) -> Option<(f32, f32)> {
     let (l, a) = spec.split_once(['x', 'X', '×'])?;
     Some((l.trim().parse().ok()?, a.trim().parse().ok()?))
-}
-
-/// Carrega, avalia e entrega a árvore avaliada a `f`.
-fn com_arvore<R>(
-    path: &str,
-    data: &ContextMap,
-    viewport: Option<(f32, f32)>,
-    f: impl FnOnce(&crate::parser::UiNode) -> mlua::Result<R>,
-) -> mlua::Result<R> {
-    let rt = |e: crate::GlacierError| mlua::Error::runtime(e.to_string());
-    let mut c = carregar(path, data, viewport).map_err(rt)?;
-    verificar_layout(&mut c, path, viewport)?;
-    crate::eval::manter_identidade(|| c.ui.evaluate_into_cache(&c.name)).map_err(rt)?;
-    let raiz =
-        c.ui.evaluated_templates
-            .get(&c.name)
-            .ok_or_else(|| mlua::Error::runtime("a tela não produziu árvore"))?;
-    f(raiz)
 }
 
 // ── a árvore avaliada, em tabelas Luau ───────────────────────────────────────
@@ -1259,16 +1648,10 @@ fn install_component(lua: &Lua) -> mlua::Result<()> {
                     guardar(&mut data, k, s, tag);
                 }
             }
-            Ok(TestComponent {
-                comp,
-                path,
-                data: RefCell::new(data),
-                toasts: RefCell::new(Vec::new()),
-                viewport: Cell::new(None),
-                pending_dialog: Cell::new(None),
-            })
+            Ok(TestComponent::novo(comp, path, data))
         })?;
     lua.globals().set("component", component)?;
+    install_viewmodel_test(lua)?;
 
     // `assert_renders(path)` (em `testing.luau`) chama isto: carrega o app/tela
     // com TODOS os `import`s e avalia a tela inicial. Devolve a mensagem do

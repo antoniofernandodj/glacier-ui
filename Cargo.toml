@@ -63,6 +63,11 @@ path = "examples/linguagem_frentes/main.rs"
 name = "derivados"
 path = "examples/derivados/main.rs"
 
+# ViewModel com escopo (ver `docs/PLANO_VIEWMODEL.md`).
+[[example]]
+name = "viewmodel"
+path = "examples/viewmodel/main.rs"
+
 # [[example]]
 # name = "ciclo_vida_luau"
 # path = "examples/ciclo_vida_luau/main.rs"

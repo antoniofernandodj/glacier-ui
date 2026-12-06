@@ -1,0 +1,28 @@
+// O formulário de domínios de um serviço: a View do `dominios.vm.luau`.
+component {
+  resources {
+    viewmodel(src = "dominios.vm.luau")
+  }
+  props {
+    prop(name = servico, type = string)
+  }
+
+  column(class = cartao) {
+    text("@servico", class = titulo)
+    each @dominios as d (key = d) {
+      row(class = linha, align_y = center) {
+        text("@d", class = linha__nome)
+        button("Remover", on_click = remover(@d))
+      }
+    }
+    row(class = barra) {
+      textinput(::value = @dominio, placeholder = "exemplo.com.br")
+      button("Adicionar", on_click = adicionar())
+      button("Limpar", on_click = limpar())
+    }
+    if @errors.dominio {
+      text("@errors.dominio", class = erro)
+    }
+    text("@resumo", class = nota)
+  }
+}
