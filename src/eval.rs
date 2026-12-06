@@ -667,6 +667,11 @@ pub struct Layer<'a> {
     /// As variáveis de um item de `for-each`, preguiçosas. Ver [`ItemVars`].
     item: Option<ItemVars<'a>>,
     outer: Option<&'a Layer<'a>>,
+    /// Variáveis desta camada que são o **estado de uma instância**: `(nome, chave no
+    /// contexto)`. Lê-las dentro da expansão tem de registrar também a chave real
+    /// (`__estado.<inst>.<nome>`) como dependência, senão a tela de fora nunca saberia
+    /// que o estado mudou. Quase sempre vazio.
+    estado: Vec<(String, String)>,
 }
 
 impl<'a> Layer<'a> {
@@ -675,7 +680,26 @@ impl<'a> Layer<'a> {
             vars: Vec::new(),
             item: None,
             outer,
+            estado: Vec::new(),
         }
+    }
+
+    /// A chave do contexto de que `key` é o espelho, se alguma camada da cadeia trouxe
+    /// essa variável do estado de uma instância. Só olha a lista `estado` (quase sempre
+    /// vazia): sombrear uma variável de estado por outra de mesmo nome, no meio da
+    /// cadeia, só acrescentaria uma dependência a mais — nunca perde uma.
+    fn chave_de_estado(&self, key: &str) -> Option<&str> {
+        // `errors.dominio` lê um caminho dentro do estado `errors`: a variável é a
+        // raiz do caminho.
+        let raiz = key.split('.').next().unwrap_or(key);
+        let mut cur = Some(self);
+        while let Some(l) = cur {
+            if let Some((_, chave)) = l.estado.iter().find(|(nome, _)| nome == raiz) {
+                return Some(chave.as_str());
+            }
+            cur = l.outer;
+        }
+        None
     }
 
     fn set(&mut self, key: String, value: String, tag: Option<Tag>) {
@@ -829,6 +853,16 @@ impl<'a> EvalCtx<'a> {
     fn leu(&self, key: &str, value: Option<&str>, src: u32) {
         let Some(reads) = self.reads else { return };
         reads.record(key, self.assinatura(key, value).as_deref(), src);
+        // O estado de uma instância chega por camada, mas mora no contexto: a leitura é
+        // também uma dependência dessa chave, que é a que sobe até a tela e a invalida
+        // quando o estado muda. Um caminho (`errors.campo`) resolve a profundidade 0 mesmo
+        // vindo da camada, por isso o ponto também dispara a busca.
+        if (src != 0 || key.contains('.'))
+            && let Some(chave) = self.layer.and_then(|l| l.chave_de_estado(key))
+        {
+            let atual = self.base.get(chave).map(String::as_str);
+            reads.record(chave, self.assinatura(chave, atual).as_deref(), 0);
+        }
         if src != 0 {
             return;
         }
@@ -3405,7 +3439,6 @@ fn eval_no(
         let tem_estado = tem_viewmodel || declaradas.is_some_and(|d| d.iter().any(|x| x.estado));
         let instancia = tem_estado.then(|| format!("{:x}", mix(context.ident, node.node_id)));
         let dono_da_instancia = instancia.as_ref().map(|i| format!("{name}@@{i}"));
-        let mut assinatura_estado = 0u64;
 
         // `spread="{c}"`: o objeto inteiro no lugar de um atributo por campo.
         // Existe porque o call-site de um card em lista era uma parede de
@@ -3487,7 +3520,11 @@ fn eval_no(
                 if decl.estado {
                     let inst = instancia.as_deref().unwrap_or_default();
                     let chave = format!("{}{inst}.{}", crate::gv::PREFIXO_ESTADO, decl.name);
-                    let (valor, tag) = match context.get(&chave) {
+                    // Lido SEM registrar no quadro de fora: o valor entra na camada, e é a
+                    // leitura de `{nome}` DENTRO da expansão que o cache da instância
+                    // valida (a mesma regra de uma prop comum). Registrar aqui fazia a
+                    // tela toda depender da chave digitada, e cada tecla reavaliava tudo.
+                    let (valor, tag) = match context.lookup(&chave).0 {
                         Some(v) => resolve_gravado(&chave, v.into_owned(), context),
                         None => pelo_contrato(
                             decl.tipo,
@@ -3497,15 +3534,8 @@ fn eval_no(
                                 .unwrap_or_default(),
                         ),
                     };
-                    for b in chave
-                        .bytes()
-                        .chain(valor.bytes())
-                        .chain([tag.map_or(0, |t| t as u8 + 1)])
-                    {
-                        assinatura_estado ^= b as u64;
-                        assinatura_estado = assinatura_estado.wrapping_mul(0x100_0000_01b3);
-                    }
                     layer.set(decl.name.clone(), valor, tag);
+                    layer.estado.push((decl.name.clone(), chave));
                     continue;
                 }
                 // O spread entra ANTES do default, e depois do atributo escrito
@@ -3683,13 +3713,10 @@ fn eval_no(
         if let Some(i) = &instancia {
             layer.set("__inst".to_string(), i.clone(), None);
         }
-        // O valor do estado foi lido FORA do quadro da expansão (como a classe do
-        // uso): entra na chave do cache, senão um `aberto` que mudasse serviria a
-        // árvore velha.
         let local_context = context
             .with(
                 &layer,
-                styles.salt(mix(mix(node.node_id, assinatura_estilo), assinatura_estado)),
+                styles.salt(mix(node.node_id, assinatura_estilo)),
             )
             .identificado(node.node_id);
 

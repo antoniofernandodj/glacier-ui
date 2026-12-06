@@ -10,9 +10,16 @@ incompatíveis. Toda quebra vem listada em **Quebras** com o que fazer para migr
 
 ## glacier-ui 0.176.0 — 2026-12-06
 
-(glacier-cli sem mudança de comportamento.) Medido no `rustploy-gui`: digitar num campo de um ViewModel custava
-~3,4 ms por tecla a mais que o mesmo campo no `ctx` global, porque a passada de montagem espelhava o contexto
-inteiro com Lua mesmo quando nada que o ViewModel calcula tinha mudado.
+(glacier-cli sem mudança.) Medido no `rustploy-gui`: digitar num campo de um ViewModel custava ~3,4 ms por tecla a
+mais que o mesmo campo no `ctx` global. Duas causas, as duas corrigidas aqui.
+
+### Corrigido
+- **Digitar num campo de componente com estado reavaliava a tela inteira.** Ao montar uma instância, o motor lia o
+  valor do estado no quadro de fora (a tela toda passava a depender da chave digitada) e o misturava na chave do
+  cache da instância. Agora o valor entra na camada sem registrar dependência fora, e a leitura de uma variável de
+  estado dentro da expansão registra a chave real (`__estado.<inst>.<campo>`, inclusive o caminho `errors.campo`).
+  Medido no app real (build de release): digitar no campo da aba Domains passou de 3,6 ms para 0,14 ms por tecla,
+  abaixo do mesmo campo no `ctx` global (0,21 ms). Vale para todo componente com `state`, com ou sem ViewModel.
 
 ### Mudado
 - **Recalcular só o que mudou.** A passada de cálculo de uma instância (`computed`, `can`, `validate`) anota o que
