@@ -172,7 +172,11 @@ pub(crate) fn resolver<'a>(
         let Some(raiz) = container(prefixo, &texto) else {
             // Existe, mas não é um container: não há campo a descer. Um prefixo mais
             // curto ainda pode ser (uma chave plana de nome `a.b` ao lado de `a`).
-            avisa_prefixo_nao_json(chave, prefixo);
+            // Vazio é "ainda não há nada" (é como `errors`/`can` de um ViewModel
+            // nascem), não um texto gravado por engano.
+            if !texto.is_empty() {
+                avisa_prefixo_nao_json(chave, prefixo);
+            }
             continue;
         };
         let resto = &chave[p + 1..];

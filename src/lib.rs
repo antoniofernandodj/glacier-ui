@@ -4842,8 +4842,8 @@ impl GlacierUI {
                     antes.map(|(_, v, _)| v.as_str()) != agora.map(|(_, v, _)| v.as_str())
                 })
             });
-            if !nova && !reinicia_por_prop && declaracao.derivados.is_empty() {
-                // Nada a fazer: sem derivado e sem reinício, a instância já está certa.
+            if !nova && !reinicia_por_prop && !declaracao.tem_calculo() {
+                // Nada a fazer: sem cálculo e sem reinício, a instância já está certa.
                 continue;
             }
             let owner = match self.dono_de_viewmodel(comp) {

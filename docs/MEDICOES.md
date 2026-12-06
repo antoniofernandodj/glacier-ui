@@ -91,6 +91,39 @@ de 25 linhas que já é o piso) e a coluna **c/ cache** (uma tela sem ViewModel 
 mexer nela). A coluna **processo** de 25 linhas é ruído do allocator: o processo já tinha
 as primeiras telas; o que vale é a coluna **árvore**.
 
+## Depois do ViewModel com escopo (G2, mesmo ramo `viewmodel`, 2026-12-05)
+
+As mesmas quatro telas do baseline, sem ViewModel nenhum — a comparação é com a
+tabela de cima, e o que se procura é **nenhuma regressão**, porque nada do que o
+ViewModel faz toca numa árvore que não declarou um:
+
+| N linhas | nós | árvore | render | reaval. completa | c/ cache |
+|---|---|---|---|---|---|
+| 25 | 179 | 198 KB | 82,18 µs | 775,503 µs | 55,766 µs |
+| 100 | 704 | 778 KB | 326,99 µs | 2,902184 ms | 149,852 µs |
+| 500 | 3504 | 3799 KB | 2,04013 ms | 14,96193 ms | 783,149 µs |
+| 2000 | 14004 | 15185 KB | 9,92224 ms | 64,78020 ms | 5,141424 ms |
+
+Igual ao baseline dentro do ruído da máquina (o `render` de 25 linhas oscila ±10%,
+o `reaval.` saiu até mais baixo). **Sem ViewModel, custo zero ✓.**
+
+A passada de montagem, em `tests/perf_arvore.rs::passada_de_viewmodel` — 20
+instâncias de um componente com ViewModel na tela, mudança de contexto que não toca
+a lista (é a passada que roda, não a reavaliação da lista):
+
+| configuração | por mudança |
+|---|---|
+| 20 instâncias, só `state` (passada vazia) | 6,9 µs |
+| 20 instâncias, 3 `computed` por linha | 720 µs |
+
+Meta da G2: abaixo de 1 ms ✓. A primeira medição deu **2,44 ms** e a causa era do
+código novo, não do desenho: o espelho do contexto (`sync_to_luau`/`sync_from_luau`,
+que percorrem o mapa inteiro e recodificam cada chave JSON) estava sendo feito **por
+instância** — 40 espelhos para 20 linhas, custando mais que os 60 derivados. Subir o
+espelho para uma vez por passada (como um turno de ação já faz) levou os 2,44 ms aos
+720 µs atuais. Fica a lição: o custo de um espelho do contexto é O(contexto), não
+O(1), e um laço por instância paga ele por instância.
+
 ## O que estas medições NÃO dizem
 
 - **Não é um benchmark de aplicação real.** É um painel pequeno. Uma página com

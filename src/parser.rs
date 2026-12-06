@@ -2218,6 +2218,10 @@ pub enum NodeType {
     /// um comando é chamado. O `src` já está resolvido contra o arquivo.
     ViewModel {
         src: String,
+        /// Os comandos que têm `can`. O dessugar escreve a lista (separada por vírgula)
+        /// no nó, depois de ler o `.vm.luau`: é o que dá ao `eval` desabilitar o botão
+        /// daquele comando sozinho — o `eval` não conhece o módulo, conhece o nó.
+        can: Vec<String>,
     },
     /// `computed { nome = expr }`: o estado derivado de um bloco, como pares
     /// `(nome, "{expr}")`. `raiz` marca o do cabeçalho (`component`/`screen`),
@@ -6543,9 +6547,18 @@ impl UiNode {
             "resources" => NodeType::Resources,
             // O `src` já veio resolvido do dessugar (ver `gv::materializar_viewmodel`):
             // é a chave do `AssetSource`, não o caminho escrito no arquivo.
-            "viewmodel" => NodeType::ViewModel {
-                src: Self::get_attr(&node, &["src", "href"]).unwrap_or_default(),
-            },
+            "viewmodel" => {
+                let can = Self::get_attr(&node, &["can"]).unwrap_or_default();
+                NodeType::ViewModel {
+                    src: Self::get_attr(&node, &["src", "href"]).unwrap_or_default(),
+                    can: can
+                        .split(',')
+                        .map(str::trim)
+                        .filter(|c| !c.is_empty())
+                        .map(str::to_string)
+                        .collect(),
+                }
+            }
             "computed" => NodeType::Computed {
                 decls: node
                     .children()

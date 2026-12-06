@@ -125,6 +125,14 @@ pub(crate) struct EstadoDecl {
     pub tag: Option<Tag>,
 }
 
+/// Separa a instância do comando na identidade de ocupação de um ViewModel; um nome
+/// de handler global nunca o contém.
+const SEPARADOR_DE_COMANDO: char = '\u{1}';
+
+fn identidade_de_comando(instancia: &str, comando: &str) -> String {
+    format!("{instancia}{SEPARADOR_DE_COMANDO}{comando}")
+}
+
 pub struct LuauComponent {
     name: String,
     path: String,
@@ -690,7 +698,15 @@ impl LuauComponent {
         // **descartado**, não só desenhado como desabilitado. `busy = false` num
         // nó libera a ação dele, e `nome:sufixo` (por linha, por campo) fica de
         // fora: são ações diferentes sharing o mesmo nome de função.
-        if crate::eval::busy_buttons() && self.reentrada_proibida(func) {
+        // Um comando de ViewModel é identificado por instância + comando: duas linhas
+        // com o mesmo comando não se travam.
+        let identidade = match &ctx.vm {
+            Some(c) if c.declaracao.e_comando(crate::eval::nome_do_handler(func)) => {
+                identidade_de_comando(&c.instancia, crate::eval::nome_do_handler(func))
+            }
+            _ => crate::eval::nome_do_handler(func).to_string(),
+        };
+        if crate::eval::busy_buttons() && self.reentrada_proibida(func, &identidade) {
             return Ok(true);
         }
         self.sync_to_luau(ctx)?;
@@ -793,7 +809,7 @@ impl LuauComponent {
     /// a corrotina da primeira ainda suspensa. A identidade é a corrotina — como
     /// no `busy.luau` do rustploy, uma ação chamada de dentro de outra segura as
     /// duas chaves, e o toast de uma não libera a outra.
-    fn reentrada_proibida(&self, func: &str) -> bool {
+    fn reentrada_proibida(&self, func: &str, identidade: &str) -> bool {
         let a = func.rsplit_once("::").map_or(func, |(_, h)| h);
         if a.contains(':') {
             return false;
@@ -805,7 +821,7 @@ impl LuauComponent {
         self.ocupados
             .borrow()
             .iter()
-            .any(|(t, n)| n == nome && t.status() == ThreadStatus::Resumable)
+            .any(|(t, n)| n == identidade && t.status() == ThreadStatus::Resumable)
     }
 
     /// O pedido `busy.release()` do script: libera o handler **desta** corrotina,
@@ -881,6 +897,10 @@ impl LuauComponent {
     /// tabela e desfazia a liberação. Um `false` só é escrito sobre um `true` — um
     /// handler que nunca ficou ocupado não ganha chave nenhuma.
     fn grava_ocupado(&self, ctx: &mut Context, nome: &str, valor: bool) {
+        if let Some((instancia, comando)) = nome.split_once(SEPARADOR_DE_COMANDO) {
+            self.grava_comando_ocupado(ctx, instancia, comando, valor);
+            return;
+        }
         let chave = format!("{}{nome}", crate::eval::BUSY_PREFIX);
         if !valor && ctx.data.get(&chave).map(String::as_str) != Some("true") {
             return;
@@ -889,6 +909,35 @@ impl LuauComponent {
         // sem `== "true"` e sem a regra textual de verdade.
         ctx.set_bool(&chave, valor);
         let _ = self.ctx_table.raw_set(chave.as_str(), valor);
+    }
+
+    /// `@busy.<comando>` de uma instância de ViewModel: um campo do objeto em
+    /// `__estado.<inst>.busy`, nos dois lados do espelho.
+    fn grava_comando_ocupado(
+        &self,
+        ctx: &mut Context,
+        instancia: &str,
+        comando: &str,
+        valor: bool,
+    ) {
+        let chave = format!("{}{instancia}.busy", crate::gv::PREFIXO_ESTADO);
+        let mut objeto = ctx
+            .data
+            .get(&chave)
+            .and_then(|t| {
+                serde_json::from_str::<serde_json::Map<String, serde_json::Value>>(t).ok()
+            })
+            .unwrap_or_default();
+        if valor {
+            objeto.insert(comando.to_string(), serde_json::Value::Bool(true));
+        } else if objeto.remove(comando).is_none() {
+            return;
+        }
+        let texto = serde_json::Value::Object(objeto).to_string();
+        if let Ok(valor) = self.luau.create_string(&texto) {
+            let _ = self.ctx_table.set(chave.as_str(), valor);
+        }
+        ctx.data.insert(chave, texto);
     }
 
     /// A cada retomada: as corrotinas registradas que terminaram saem da lista,
@@ -1144,7 +1193,40 @@ impl LuauComponent {
             },
             _ => return Ok(false),
         };
+        // Comando com `can` falso não roda, nem vindo de atalho de teclado nem de teste:
+        // a desabilitação do botão é a consequência visível, não a guarda. Lido da chave
+        // da instância, que a passada de status escreveu no mesmo turno.
+        let Some(comando) = chamada.declaracao.comando(nome) else {
+            return Ok(false);
+        };
+        if comando.tem_can {
+            let libera = ctx
+                .data
+                .get(&format!("__estado.{}.can", chamada.instancia))
+                .and_then(|t| serde_json::from_str::<serde_json::Value>(t).ok())
+                .and_then(|j| j.get(nome).and_then(|v| v.as_bool()))
+                .unwrap_or(true);
+            if !libera {
+                return Ok(true);
+            }
+        }
         let props = self.props_para_luau(&chamada.props)?;
+        // `validate = true` (ou a lista de campos): marca a tentativa, escreve `errors` e
+        // segura o `run` se algo falhou — é o que faz o erro só aparecer depois da
+        // primeira tentativa, e ao vivo depois dela.
+        if comando.valida.sim() {
+            let tenta: Function = self.luau.globals().get("__glacier_tenta")?;
+            let ok: bool = tenta.call((
+                modulo.clone(),
+                chamada.instancia.as_str(),
+                props.clone(),
+                nome,
+            ))?;
+            if !ok {
+                self.sync_from_luau(ctx)?;
+                return Ok(true);
+            }
+        }
         let montar: Function = self.luau.globals().get("__glacier_vm")?;
         let vm: Table = montar.call((modulo, chamada.instancia.as_str(), props))?;
         let mut itens: Vec<Value> = Vec::with_capacity(args.len() + 2);
@@ -1154,7 +1236,8 @@ impl LuauComponent {
             itens.push(v);
         }
         let thread = self.luau.create_thread(func)?;
-        self.roda_ocupando(thread, MultiValue::from_iter(itens), nome, ctx)?;
+        let identidade = identidade_de_comando(&chamada.instancia, nome);
+        self.roda_ocupando(thread, MultiValue::from_iter(itens), &identidade, ctx)?;
         Ok(true)
     }
 
@@ -1174,7 +1257,6 @@ impl LuauComponent {
         ctx: &mut Context,
     ) -> mlua::Result<bool> {
         let modulo = self.modulo_vm(&chamada.declaracao)?;
-        self.sync_to_luau(ctx)?;
         let prefixo = format!("__estado.{}.", chamada.instancia);
         let mut mudou = false;
         if chamada.reinicia {
@@ -1192,6 +1274,13 @@ impl LuauComponent {
                     .map(|nome| format!("{prefixo}{nome}")),
             );
             chaves.push(format!("{prefixo}__tentou"));
+            // As pastas de status saem junto. São recalculadas na mesma passada, mas
+            // limpar aqui é o que evita um botão aparecer habilitado pelo `can` do
+            // formulário antigo durante o turno entre o reset e a passada.
+            // `busy` fica: um comando suspenso continua ocupado depois do reinício.
+            for pasta in ["can", "errors"] {
+                chaves.push(format!("{prefixo}{pasta}"));
+            }
             for chave in &chaves {
                 self.ctx_table.set(chave.as_str(), Value::Nil).ok();
                 ctx.data.remove(chave);
@@ -1209,10 +1298,18 @@ impl LuauComponent {
         if !chamada.declaracao.derivados.is_empty() {
             let calcular: Function = self.luau.globals().get("__glacier_derivados")?;
             let props = self.props_para_luau(&chamada.props)?;
-            let n: i64 = calcular.call((modulo, chamada.instancia.as_str(), props))?;
+            let n: i64 = calcular.call((modulo.clone(), chamada.instancia.as_str(), props))?;
             mudou |= n > 0;
         }
-        self.sync_from_luau(ctx)?;
+        // O status depois dos derivados: um `can` pode apontar para o nome de um
+        // computed, e é esta a ordem que faz a passada ler o valor já resolvido em vez de
+        // calcular duas vezes.
+        if chamada.declaracao.tem_status() {
+            let status: Function = self.luau.globals().get("__glacier_status")?;
+            let props = self.props_para_luau(&chamada.props)?;
+            let n: i64 = status.call((modulo, chamada.instancia.as_str(), props))?;
+            mudou |= n > 0;
+        }
         Ok(mudou)
     }
 
@@ -2065,6 +2162,15 @@ impl Component for LuauComponent {
         ctx: &mut Context,
     ) -> crate::component::ResultadoDaPassada {
         let mut saida = crate::component::ResultadoDaPassada::default();
+        // UM espelho para a passada toda, não um por instância: `sync_to_luau`/
+        // `sync_from_luau` percorrem o contexto inteiro (e recodificam cada chave JSON),
+        // então fazê-lo 20 vezes para 20 linhas custa mais que os 60 derivados que a
+        // passada calcula. É também o que a passada passa a ter de comum com um turno de
+        // ação: um espelho na entrada, um na saída.
+        if let Err(e) = self.sync_to_luau(ctx) {
+            self.report_error("viewmodel", e, ctx);
+            return saida;
+        }
         for chamada in chamadas {
             match self.roda_passada_de_um_viewmodel(chamada, ctx) {
                 Ok(mudou) => saida.mudou |= mudou,
@@ -2075,6 +2181,9 @@ impl Component for LuauComponent {
                     self.report_error(&format!("{}.{}", chamada.componente, o_que), e, ctx);
                 }
             }
+        }
+        if let Err(e) = self.sync_from_luau(ctx) {
+            self.report_error("viewmodel", e, ctx);
         }
         saida
     }

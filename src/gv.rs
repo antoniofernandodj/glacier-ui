@@ -632,6 +632,7 @@ impl Parser {
                     // nomes de `state` no `props`, e `fundir_estado`/`vincular_estado`
                     // passam a tratá-los como qualquer estado do arquivo.
                     let vm = materializar_viewmodel(&mut out, &*self.leitura)?;
+                    injetar_can(&mut out, &vm.can, None);
                     fundir_estado(&mut out);
                     vincular_estado(&mut out);
                     conferir_vinculo_de_derivado(&out, &vm.derivados)?;
@@ -2372,6 +2373,9 @@ pub(crate) struct VmDessugado {
     /// Os nomes de `computed`: ler `@nome` vale, vincular um widget a ele (`::value
     /// = @nome`) não — é o que [`conferir_vinculo_de_derivado`] barraria.
     pub derivados: Vec<String>,
+    /// Os comandos que têm `can` — os que desabilitam o próprio botão (ver
+    /// [`injetar_can`]).
+    pub can: Vec<String>,
 }
 
 /// Onde um `viewmodel` foi encontrado,决定了 se ele é declaração legal. A posição
@@ -2474,6 +2478,7 @@ fn materializar_viewmodel(
     let Some((linha, src)) = achados.first() else {
         return Ok(VmDessugado {
             derivados: Vec::new(),
+            can: Vec::new(),
         });
     };
     let declaracao = leitura
@@ -2582,6 +2587,16 @@ fn materializar_viewmodel(
                 .iter()
                 .map(|n| (n.clone(), String::new(), String::new())),
         )
+        // As três pastas de status que o motor monta por instância. Materializá-las é o
+        // que faz a view ler `@errors.dominio`, `@can.publicar` e `@busy.publicar` pelo
+        // MESMO caminho do estado — a chave existe (`__estado.<inst>.errors`, um JSON), só
+        // que é da instância. Sem `prop(…, estado)` aqui, a view leria uma chave global e
+        // duas linhas da mesma tela compartilhariam o erro do formulário.
+        .chain(
+            ["errors", "can", "busy"]
+                .into_iter()
+                .map(|n| (n.to_string(), String::new(), "object".to_string())),
+        )
         .collect();
     let novos: Vec<Node> = nomes_materializados
         .iter()
@@ -2641,10 +2656,22 @@ fn materializar_viewmodel(
             if let Some(a) = v.attrs.iter_mut().find(|a| a.name == "src") {
                 a.value = declaracao.arquivo.clone();
             }
+            // Quais comandos têm `can`: é o que faz o `button` daquele comando se
+            // desabilitar sozinho sem a tela escrever `disabled`. Vai no nó porque o
+            // `eval` não conhece o `.vm.luau` — só o dessugar, que já o leu.
+            let can = declaracao.can().join(",");
+            if !can.is_empty() && v.attrs.iter().all(|a| a.name != "can") {
+                v.attrs.push(Attr {
+                    name: "can".into(),
+                    value: can,
+                    line: v.line,
+                });
+            }
         }
     }
     Ok(VmDessugado {
         derivados: declaracao.derivados.clone(),
+        can: declaracao.can(),
     })
 }
 
@@ -2691,6 +2718,58 @@ fn conferir_vinculo_de_derivado(nodes: &[Node], derivados: &[String]) -> Res<()>
         conferir_vinculo_de_derivado(&n.children, derivados)?;
     }
     Ok(())
+}
+
+/// O nome de uma ação como ela chega no XML: `salvar` de `on_click = salvar()`,
+/// `apagar` de `on_click = apagar(@i.id)` — o que vem depois do `(` é argumento.
+fn nome_de_acao(valor: &str) -> &str {
+    valor.split_once('(').map_or(valor, |(n, _)| n)
+}
+
+/// Um comando com `can` desabilita o botão sozinho. Em vez de uma regra nova no `eval`
+/// (que não conhece o `.vm.luau`), o dessugar escreve no nó a ligação que já existiria
+/// se a tela a tivesse escrito: `disabled = @can.<nome>` — a mesma forma que uma via
+/// produz, e resolvida pela MESMA camada que resolve `@can` como chave da instância
+/// (o `can` está materializado no contrato, então duas linhas da mesma tela têm cada
+/// qual o seu).
+///
+/// `disabled =` escrito no nó vence: a passada só injeta onde não há nada. O mesmo vale
+/// para o botão `type = submit` de um `form` cuja submissão é comando com `can` — a
+/// etiqueta vai no `form`, o botão é quem precisa ficar apagado.
+fn injetar_can(nodes: &mut [Node], can: &[String], submit: Option<&str>) {
+    if can.is_empty() {
+        return;
+    }
+    for n in nodes.iter_mut() {
+        if n.tag == "component" && attr_de(n, "name").is_some() {
+            // Outro componente, outro ViewModel, outro `can`.
+            continue;
+        }
+        let mut submit: Option<String> = submit.map(str::to_string);
+        if n.tag == "form" {
+            submit = attr_de(n, "on_submit")
+                .map(|v| nome_de_acao(v).to_string())
+                .filter(|nome| can.iter().any(|c| c == nome));
+        }
+        let pedido = if n.tag == "button" {
+            attr_de(n, "on_click")
+                .map(|v| nome_de_acao(v).to_string())
+                .or_else(|| submit.clone())
+        } else {
+            None
+        };
+        if let Some(nome) = pedido
+            && can.iter().any(|c| c == &nome)
+            && n.attrs.iter().all(|a| a.name != "disabled")
+        {
+            n.attrs.push(Attr {
+                name: "disabled".into(),
+                value: format!("{{!@can.{nome}}}"),
+                line: n.line,
+            });
+        }
+        injetar_can(&mut n.children, can, submit.as_deref());
+    }
 }
 
 /// Junta o `state { … }` de um componente ao `props` dele — estado local e prop

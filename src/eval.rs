@@ -1656,7 +1656,7 @@ pub fn nome_do_handler(acao: &str) -> &str {
 /// Um `button(type = submit)` é ocupado pelo `on_submit` do `form` (Frente 4 do
 /// `TODO.md`): o `form_submit_action` já vem hidratado no nó pela expansão do
 /// form, e era exatamente o caso que o motor não cobria.
-fn ocupado(node: &UiNode, context: &EvalCtx) -> Option<bool> {
+fn ocupado(node: &UiNode, context: &EvalCtx, owner: Option<&str>) -> Option<bool> {
     if let Some(b) = node.busy_attr() {
         let sim = verdade_tpl(b, context);
         if !sim {
@@ -1675,7 +1675,12 @@ fn ocupado(node: &UiNode, context: &EvalCtx) -> Option<bool> {
     if nome.is_empty() {
         return None;
     }
-    Some(context.verdade_de(&format!("{BUSY_PREFIX}{nome}")))
+    // O dono `Comp@@<inst>` é o que a ação do nó vai ganhar ao ser avaliada.
+    let instancia = owner.and_then(|o| o.split_once("@@")).map(|(_, i)| i);
+    let do_comando = instancia.is_some_and(|i| {
+        context.verdade_de(&format!("{}{i}.busy.{nome}", crate::gv::PREFIXO_ESTADO))
+    });
+    Some(do_comando || context.verdade_de(&format!("{BUSY_PREFIX}{nome}")))
 }
 
 /// A ação que um clique neste nó dispara, em forma de nome de handler: o
@@ -5130,7 +5135,7 @@ fn eval_no(
     let disabled_eval = bool_template(BoolAttr::Disabled).or(node.disabled);
     // Botão ocupado automático (`app(busy_buttons = true)`): o `on_click` cujo
     // handler está rodando desabilita o botão, sem `disabled = @busy_x` à mão.
-    let disabled_eval = match ocupado(node, context) {
+    let disabled_eval = match ocupado(node, context, owner) {
         Some(true) => Some(true),
         _ => disabled_eval,
     };

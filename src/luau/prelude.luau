@@ -2036,6 +2036,37 @@ function __vm_puro_erro(nome)
     end
 end
 
+-- O `vm` de uma passada de cálculo (derivado, status): lê o estado gravado — senão o
+-- padrão declarado —, resolve nome de computed pelo resolvedor que a passada fornece, e
+-- NÃO escreve nada. Partilhado porque derivado e status são a mesma coisa vista de lados
+-- diferentes: função pura do estado.
+local function __vm_de_leitura(decl, inst, props, resolve)
+    local prefixo = "__estado." .. tostring(inst) .. "."
+    local padrao = decl.state or {}
+    local computados = decl.computed or {}
+    return setmetatable({}, {
+        __index = function(_, nome)
+            if nome == "props" then
+                return props or {}
+            end
+            if computados[nome] ~= nil then
+                return resolve(nome)
+            end
+            local gravado = ctx[prefixo .. nome]
+            if gravado ~= nil then
+                return gravado
+            end
+            if padrao[nome] ~= nil then
+                return padrao[nome]
+            end
+            error(("vm.%s não é campo do estado nem computed"):format(tostring(nome)), 2)
+        end,
+        __newindex = function(_, nome)
+            error(("vm.%s: um cálculo do motor não escreve estado"):format(tostring(nome)), 2)
+        end,
+    })
+end
+
 -- Recalcula os derivados de UMA instância e grava cada resultado na chave
 -- `__estado.<inst>.<nome>` — a mesma em que o estado mora, porque a view lê os dois por
 -- `@nome` e não tem de saber qual é qual. Devolve quantos valores mudaram: é o que diz
@@ -2089,29 +2120,8 @@ function __glacier_derivados(decl, inst, props)
         return r
     end
 
-    -- O `vm` desta passada: lê gravado, senão o padrão declarado; um nome de computed
-    -- resolve sob demanda. Escrever não é permitido aqui em hipótese alguma.
-    vm = setmetatable({}, {
-        __index = function(_, nome)
-            if nome == "props" then
-                return props or {}
-            end
-            if computados[nome] ~= nil then
-                return derivado(nome)
-            end
-            local gravado = ctx[prefixo .. nome]
-            if gravado ~= nil then
-                return gravado
-            end
-            if padrao[nome] ~= nil then
-                return padrao[nome]
-            end
-            error(("vm.%s não é campo do estado nem computed"):format(tostring(nome)), 2)
-        end,
-        __newindex = function(_, nome)
-            error(("vm.%s: um computed não escreve estado"):format(tostring(nome)), 2)
-        end,
-    })
+    -- O `vm` desta passada: só leitura, resolvendo derivado pela função acima.
+    vm = __vm_de_leitura(decl, inst, props, derivado)
 
     local mudados = 0
     for _, nome in ipairs(nomes) do
@@ -2125,4 +2135,130 @@ function __glacier_derivados(decl, inst, props)
         end
     end
     return mudados
+end
+
+-- A passada de STATUS de uma instância: `@can.<comando>` e `@errors.<campo>`. Grava os
+-- dois objetos na chave da instância (a mesma máquina do estado e dos derivados, o que
+-- é o que faz a view ler `@errors.dominio` pelo caminho de sempre) e devolve quantos
+-- valores mudaram.
+--
+-- `can` aceita o nome de um derivado (lido da chave, que `__glacier_derivados` acabou de
+-- escrever) ou uma função — nos dois casos é puro: um botão que se habilita sozinho não
+-- pode ter efeito. `errors` só existe depois da primeira tentativa de um comando com
+-- `validate`: antes disso o campo intocado não tem de mostrar nada, e é isso que separa
+-- "digitou errado" de "nem tentou ainda".
+function __glacier_status(decl, inst, props)
+    local prefixo = "__estado." .. tostring(inst) .. "."
+    local comandos = decl.commands or {}
+    local validadores = decl.validate or {}
+    local computados = decl.computed or {}
+    local tentou = ctx[prefixo .. "__tentou"]
+
+    -- Resolve um derivado para o `can` de nome. Sem passada de derivado aqui:
+    -- `__glacier_derivados` já gravou tudo o que há nesta ordem de passada.
+    local function resolve(nome)
+        local gravado = ctx[prefixo .. nome]
+        if gravado ~= nil then
+            return gravado
+        end
+        local f = computados[nome]
+        if f == nil then
+            error(("can aponta para '%s', que não é computed"):format(nome), 0)
+        end
+        return f(__vm_de_leitura(decl, inst, props, resolve))
+    end
+    local vm = __vm_de_leitura(decl, inst, props, resolve)
+
+    local pode = {}
+    local mudou = 0
+    for nome, comando in pairs(comandos) do
+        local c = if type(comando) == "table" then comando.can else nil
+        if c ~= nil then
+            local valor = nil
+            if type(c) == "string" then
+                valor = resolve(c)
+            elseif type(c) == "function" then
+                local antes = __vm_puro
+                __vm_puro = true
+                local ok, r = pcall(c, vm)
+                __vm_puro = antes
+                if not ok then
+                    error(r, 0)
+                end
+                valor = r
+            end
+            pode[nome] = valor and true or false
+        end
+    end
+
+    local erros = {}
+    if tentou then
+        for campo, f in pairs(validadores) do
+            local antes = __vm_puro
+            __vm_puro = true
+            local ok, r = pcall(f, vm)
+            __vm_puro = antes
+            if not ok then
+                error(r, 0)
+            end
+            if r ~= nil then
+                erros[campo] = tostring(r)
+            end
+        end
+    end
+
+    -- Compara como texto: o `ctx` guarda JSON, e reescrever o mesmo objeto contaria como
+    -- mudança em toda passada — o laço de estabilização nunca pararia.
+    local function grava(nome, tabela)
+        local chave = prefixo .. nome
+        local novo = json.encode(tabela)
+        if tabela ~= nil and ctx[chave] ~= novo then
+            ctx[chave] = novo
+            mudou = mudou + 1
+        end
+    end
+    grava("can", pode)
+    grava("errors", erros)
+    return mudou
+end
+
+-- A tentativa de um comando com `validate`: marca a instância, roda os validadores
+-- pedidos e grava `errors` na hora — o `run` só é chamado se devolver `true`, e o
+-- motor não precisa conhecer as mensagens para decidir.
+function __glacier_tenta(decl, inst, props, nome)
+    local prefixo = "__estado." .. tostring(inst) .. "."
+    ctx[prefixo .. "__tentou"] = true
+    local validadores = decl.validate or {}
+    local comando = (decl.commands or {})[nome]
+    local pedidos = if type(comando) == "table" then comando.validate else nil
+    local alvos = {}
+    if type(pedidos) == "table" then
+        for _, campo in ipairs(pedidos) do
+            table.insert(alvos, campo)
+        end
+    else
+        for campo in pairs(validadores) do
+            table.insert(alvos, campo)
+        end
+    end
+    table.sort(alvos)
+
+    local function resolve(n)
+        return ctx[prefixo .. n]
+    end
+    local vm = __glacier_vm(decl, inst, props)
+    local erros = {}
+    local valido = true
+    for _, campo in ipairs(alvos) do
+        local f = validadores[campo]
+        if f ~= nil then
+            local r = f(vm)
+            if r ~= nil then
+                erros[campo] = tostring(r)
+                valido = false
+            end
+        end
+    end
+    ctx[prefixo .. "errors"] = json.encode(erros)
+    return valido
 end

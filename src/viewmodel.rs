@@ -34,6 +34,30 @@ pub(crate) struct Campo {
 /// O que um `.vm.luau` declara, na parte que o motor precisa antes de haver Lua na
 /// jogada: os nomes (para o dessugar materializar e para o `check` conferir) e o
 /// caminho do módulo (para a VM da tela carregá-lo).
+/// Um comando do ViewModel, na parte que o motor precisa ANTES de haver Lua: se ele
+/// tem `can` (e portanto desabilita o botão sozinho e bloqueia o despacho) e se tem
+/// `validate` (e portanto marca a tentativa e roda os validadores antes do `run`).
+#[derive(Debug, Clone)]
+pub(crate) struct Comando {
+    pub nome: String,
+    pub tem_can: bool,
+    /// `true` para `validate = true`, ou a lista de campos em `validate = { … }`.
+    pub valida: Valida,
+}
+
+#[derive(Debug, Clone, PartialEq)]
+pub(crate) enum Valida {
+    Nada,
+    Tudo,
+    Campos(Vec<String>),
+}
+
+impl Valida {
+    pub fn sim(&self) -> bool {
+        !matches!(self, Valida::Nada)
+    }
+}
+
 #[derive(Debug, Clone)]
 pub(crate) struct Declaracao {
     /// O `.vm.luau` já resolvido contra o arquivo que o declarou, na forma de
@@ -47,7 +71,7 @@ pub(crate) struct Declaracao {
     pub estado: Vec<Campo>,
     pub derivados: Vec<String>,
     pub validadores: Vec<String>,
-    pub comandos: Vec<String>,
+    pub comandos: Vec<Comando>,
     /// Nomes de prop que, mudando, devolvem o estado ao padrão.
     pub reset_on: Vec<String>,
     pub tem_init: bool,
@@ -55,11 +79,35 @@ pub(crate) struct Declaracao {
 
 impl Declaracao {
     pub fn e_comando(&self, nome: &str) -> bool {
-        self.comandos.iter().any(|c| c == nome)
+        self.comandos.iter().any(|c| c.nome == nome)
+    }
+
+    pub fn comando(&self, nome: &str) -> Option<&Comando> {
+        self.comandos.iter().find(|c| c.nome == nome)
     }
 
     pub fn e_derivado(&self, nome: &str) -> bool {
         self.derivados.iter().any(|d| d == nome)
+    }
+
+    /// Há o que recalcular a cada passada: derivado, `can` ou validador.
+    pub fn tem_calculo(&self) -> bool {
+        !self.derivados.is_empty() || self.tem_status()
+    }
+
+    /// Há `can` ou `errors` para a passada de status escrever.
+    pub fn tem_status(&self) -> bool {
+        !self.validadores.is_empty() || self.comandos.iter().any(|c| c.tem_can)
+    }
+
+    /// Os comandos que têm `can`: é o que o dessugar escreve no nó `viewmodel` para o
+    /// `eval` desabilitar o botão sozinho.
+    pub fn can(&self) -> Vec<String> {
+        self.comandos
+            .iter()
+            .filter(|c| c.tem_can)
+            .map(|c| c.nome.clone())
+            .collect()
     }
 }
 
@@ -128,7 +176,7 @@ thread_local! {
 /// recusa mais de uma), então a primeira achada é a resposta.
 pub(crate) fn do_ast(ast: &crate::parser::UiNode) -> Option<String> {
     fn anda(n: &crate::parser::UiNode) -> Option<String> {
-        if let crate::parser::NodeType::ViewModel { src } = &n.kind
+        if let crate::parser::NodeType::ViewModel { src, .. } = &n.kind
             && !src.is_empty()
         {
             return Some(src.clone());
@@ -220,7 +268,43 @@ fn declaracoes(
     }
     nomes(&mut d.derivados, &modulo, "computed", arquivo)?;
     nomes(&mut d.validadores, &modulo, "validate", arquivo)?;
-    nomes(&mut d.comandos, &modulo, "commands", arquivo)?;
+    for par in pares(&modulo, "commands", arquivo)? {
+        let (nome, valor) = par?;
+        // A forma curta é função nua; a longa é tabela `{ run, can, validate }`.
+        let (tem_can, valida) = match &valor {
+            Value::Table(t) => {
+                let valida = match t.get::<Value>("validate") {
+                    Ok(Value::Boolean(true)) => Valida::Tudo,
+                    Ok(Value::Table(campos)) => {
+                        let lista: Vec<String> = campos
+                            .clone()
+                            .sequence_values::<String>()
+                            .filter_map(|c| c.ok())
+                            .collect();
+                        if lista.is_empty() {
+                            // `validate = {}` num array vazio não diz campos: vale para
+                            // todos, que é o que `validate = true` também significa.
+                            Valida::Tudo
+                        } else {
+                            Valida::Campos(lista)
+                        }
+                    }
+                    _ => Valida::Nada,
+                };
+                (
+                    t.get::<Value>("can")
+                        .is_ok_and(|v| !matches!(v, Value::Nil)),
+                    valida,
+                )
+            }
+            _ => (false, Valida::Nada),
+        };
+        d.comandos.push(Comando {
+            nome,
+            tem_can,
+            valida,
+        });
+    }
     // `reset_on = { "id", "servico" }` é uma LISTA: o nome da prop está no valor, não
     // na chave. Ler como `pairs` daria os índices (`1`, `2`) como nomes, e a lista de
     // reset não casaria com prop nenhuma — em silêncio.
@@ -240,7 +324,7 @@ fn declaracoes(
     d.estado.sort_by(|a, b| a.nome.cmp(&b.nome));
     d.derivados.sort();
     d.validadores.sort();
-    d.comandos.sort();
+    d.comandos.sort_by(|a, b| a.nome.cmp(&b.nome));
     d.reset_on.sort();
     Ok(d)
 }

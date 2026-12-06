@@ -307,7 +307,7 @@ declarado erra; prop só leitura; dentro de `each (key = id)` reordenar leva o e
 - [x] Instância aninhada que só aparece depois do `init` do pai tem de funcionar (é o motivo do laço).
 - [x] O `init` com `fetch` segue o caminho de `take_init_tasks`/efeitos pendentes.
 - [x] Derivados: sob demanda, memorizados por passada, com ciclo detectado; proibições de 3.2.
-- [ ] Meça de novo (G0). Meta: sem ViewModel, custo zero; com 20 instâncias, a passada extra abaixo de 1 ms.
+- [x] Meça de novo (G0). Meta: sem ViewModel, custo zero; com 20 instâncias, a passada extra abaixo de 1 ms.
 
 **Feita em 2026-12-05.** O laço mora em `GlacierUI::reevaluate_all`, que passou a ser
 `avalia_telas()` + `estabiliza_viewmodels()`; quem compara as instâncias é
@@ -341,6 +341,14 @@ lê por `@nome`; materializar só o estado deixava o derivado calculado e invis�
 **`reset_on` é lista, não tabela nomeada** — o nome da prop está no *valor*, então ler por
 `pairs` devolvia os índices.
 
+Medição (`tests/perf_arvore.rs::passada_de_viewmodel`, números em `docs/MEDICOES.md`): as quatro telas
+do baseline saíram iguais dentro do ruído → **sem ViewModel, custo zero ✓**; 20 instâncias com 3
+derivados por linha custam **720 µs** por mudança de contexto → **abaixo de 1 ms ✓**. A primeira
+medição deu 2,44 ms e a causa era minha: o espelho do contexto era feito por instância (40
+espelhos para 20 linhas). Subir `sync_to_luau`/`sync_from_luau` para uma vez por passada é o
+que trouxe para baixo da meta — e é também o que a passada passa a ter de comum com um turno
+de ação.
+
 Testes: `tests/linguagem_viewmodel_montagem.rs`, 10 — `init` uma vez por instância e não ao
 reavaliar, `reset_on` (e a ausência dele), derivado após comando, derivado de derivado,
 ciclo, escrita proibida, `fetch` proibido, instância aninhada que só aparece depois do
@@ -351,14 +359,23 @@ Testes: `init` uma vez por instância; não roda ao reavaliar; `reset_on`; deriv
 após mudar prop; derivado de derivado; ciclo; escrita proibida; laço limitado.
 
 ### G3 — validate, can e ocupado por instância
-- [ ] `errors` e `can` como objetos nas chaves da instância (confira `@errors.domain` pelo caminho de `ctx_path`).
-- [ ] `button` com comando que tem `can` desabilita sozinho; vale também para o `type = submit` de um `form` e para
+- [x] `errors` e `can` como objetos nas chaves da instância (confira `@errors.domain` pelo caminho de `ctx_path`).
+- [x] `button` com comando que tem `can` desabilita sozinho; vale também para o `type = submit` de um `form` e para
       `on_submit`.
-- [ ] `busy_buttons` por instância: duas linhas com o mesmo comando não se travam. Cuide de `solta_ocupados` e
+- [x] `busy_buttons` por instância: duas linhas com o mesmo comando não se travam. Cuide de `solta_ocupados` e
       `reentrada_proibida`, que hoje identificam pelo nome da função.
 
 Testes: erro invisível antes da tentativa; visível e ao vivo depois; `run` não chamado com erro; `reset` limpa; `can`
 desabilita e bloqueia o despacho; ocupado isolado por instância.
+
+**Feita em 2026-12-05.** `can` e `errors` são objetos em `__estado.<inst>.{can,errors}`, escritos pela passada de
+status (`__glacier_status`), e a tentativa de um comando com `validate` por `__glacier_tenta`. O botão de um comando
+com `can` ganha `disabled = !@can.<nome>` no dessugar (`gv::injetar_can`). O ocupado de um comando é identificado
+por instância + comando (`@busy.<nome>`), sem mudar a identidade dos handlers globais; `busy = false` continua sendo o
+opt-out. `vm:reset()`/`reset_on` não apagam `busy`: um comando suspenso continua ocupado.
+
+Testes: `tests/linguagem_viewmodel_status.rs`, 9. Nesta máquina eles (e os 27 da G1/G2) rodaram por um exemplo
+temporário, sem `cargo test`; a bateria completa é da CI.
 
 ### G4 — Testes de ViewModel, `check`, tipos e editor
 - [ ] `src/luau/testing.rs` (ver `install_component`, ~1245): global `viewmodel_test(path, props)` com
