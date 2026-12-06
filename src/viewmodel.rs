@@ -117,6 +117,12 @@ impl Declaracao {
 /// template embutido em Rust passa [`SemLeitura`] — caso em que declarar um
 /// `viewmodel` é erro, e não estado vazio.
 pub(crate) trait Leitura {
+    /// `false` para as ferramentas que olham só o texto do `.gv`: sem onde ler, o
+    /// `viewmodel` fica como está em vez de ser erro.
+    fn obrigatoria(&self) -> bool {
+        true
+    }
+
     /// `Ok(None)` = não há onde ler o `src`. `Err` = há, mas o módulo é inválido.
     fn ler(&self, src: &str) -> std::result::Result<Option<Arc<Declaracao>>, String>;
 }
@@ -125,6 +131,20 @@ pub(crate) trait Leitura {
 pub(crate) struct SemLeitura;
 
 impl Leitura for SemLeitura {
+    fn ler(&self, _src: &str) -> std::result::Result<Option<Arc<Declaracao>>, String> {
+        Ok(None)
+    }
+}
+
+/// A leitura das ferramentas de texto (`fmt`, migrações): não há arquivo, e não faz
+/// falta.
+pub(crate) struct SoTexto;
+
+impl Leitura for SoTexto {
+    fn obrigatoria(&self) -> bool {
+        false
+    }
+
     fn ler(&self, _src: &str) -> std::result::Result<Option<Arc<Declaracao>>, String> {
         Ok(None)
     }

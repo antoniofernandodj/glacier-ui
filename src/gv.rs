@@ -264,7 +264,28 @@ pub enum TipoDeNome {
 /// dentro de outro, ou dentro de um componente com prop do mesmo nome, é sombra.
 #[allow(clippy::result_large_err)] // ver `desugar`
 pub fn nomes_declarados(src: &str) -> std::result::Result<Vec<NomeDeclarado>, Diagnostic> {
-    let mut p = Parser::new(src);
+    nomes_com(Parser::new(src).com_leitura(Arc::new(crate::viewmodel::SoTexto)))
+}
+
+/// [`nomes_declarados`] de um `.gv` em `caminho`: o `state` e os `computed` do
+/// ViewModel dele entram como nomes do componente.
+#[allow(clippy::result_large_err)] // ver `desugar`
+pub(crate) fn nomes_declarados_em(
+    src: &str,
+    caminho: &std::path::Path,
+) -> std::result::Result<Vec<NomeDeclarado>, Diagnostic> {
+    nomes_com(Parser::new(src).com_leitura(leitura_de_arquivo(caminho)))
+}
+
+fn leitura_de_arquivo(caminho: &std::path::Path) -> Arc<dyn crate::viewmodel::Leitura> {
+    Arc::new(crate::viewmodel::ComAssets {
+        assets: crate::asset_source::arc_disk(),
+        caminho: caminho.to_path_buf(),
+    })
+}
+
+#[allow(clippy::result_large_err)] // ver `desugar`
+fn nomes_com(mut p: Parser) -> std::result::Result<Vec<NomeDeclarado>, Diagnostic> {
     let nodes = p.file().map_err(|e| e.into_diagnostic())?;
     let mut out = Vec::new();
     let mut escopo: Vec<(String, String)> = Vec::new();
@@ -359,7 +380,21 @@ fn nomes_em(nodes: &[Node], escopo: &mut Vec<(String, String)>, out: &mut Vec<No
 /// que o `glacier check` lista.
 #[allow(clippy::result_large_err)] // ver `desugar`
 pub fn formas_depreciadas(src: &str) -> std::result::Result<Vec<(u32, &'static str)>, Diagnostic> {
-    let mut p = Parser::new(src);
+    avisos_de(Parser::new(src).com_leitura(Arc::new(crate::viewmodel::SoTexto)))
+}
+
+/// [`formas_depreciadas`] de um `.gv` em `caminho`, com o `.vm.luau` lido: um módulo
+/// ausente ou inválido e um `::value` num `computed` aparecem aqui.
+#[allow(clippy::result_large_err)] // ver `desugar`
+pub(crate) fn formas_depreciadas_em(
+    src: &str,
+    caminho: &std::path::Path,
+) -> std::result::Result<Vec<(u32, &'static str)>, Diagnostic> {
+    avisos_de(Parser::new(src).com_leitura(leitura_de_arquivo(caminho)))
+}
+
+#[allow(clippy::result_large_err)] // ver `desugar`
+fn avisos_de(mut p: Parser) -> std::result::Result<Vec<(u32, &'static str)>, Diagnostic> {
     p.file().map_err(|e| e.into_diagnostic())?;
     Ok(p.avisos.into_iter().map(|(l, _, m)| (l, m)).collect())
 }
@@ -634,8 +669,8 @@ impl Parser {
                     let vm = materializar_viewmodel(&mut out, &*self.leitura)?;
                     injetar_can(&mut out, &vm.can, None);
                     fundir_estado(&mut out);
-                    vincular_estado(&mut out);
                     conferir_vinculo_de_derivado(&out, &vm.derivados)?;
+                    vincular_estado(&mut out);
                     chave_do_each_curto(&mut out);
                     conferir_computed(&out, &mut Vec::new())?;
                     check_else_positions(&out)?;
@@ -2481,6 +2516,12 @@ fn materializar_viewmodel(
             can: Vec::new(),
         });
     };
+    if !leitura.obrigatoria() {
+        return Ok(VmDessugado {
+            derivados: Vec::new(),
+            can: Vec::new(),
+        });
+    }
     let declaracao = leitura
         .ler(src)
         .map_err(|m| Error {
@@ -2697,7 +2738,7 @@ fn conferir_vinculo_de_derivado(nodes: &[Node], derivados: &[String]) -> Res<()>
         return Ok(());
     }
     for n in nodes {
-        if n.tag == "component" {
+        if n.tag == "component" && attr_de(n, "name").is_some() {
             // Um componente aninhado tem o seu próprio estado e os seus derivados.
             continue;
         }

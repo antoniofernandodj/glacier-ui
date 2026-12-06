@@ -305,7 +305,7 @@ pub fn check(raiz: &Path, estrito: bool) -> std::io::Result<Vec<Achado>> {
     for p in &gvs {
         let nome = p.display().to_string();
         let src = std::fs::read_to_string(p)?;
-        match crate::gv::formas_depreciadas(&src) {
+        match crate::gv::formas_depreciadas_em(&src, p) {
             Ok(formas) => {
                 for (linha, msg) in formas {
                     achados.push(Achado {
@@ -421,7 +421,7 @@ pub fn check(raiz: &Path, estrito: bool) -> std::io::Result<Vec<Achado>> {
     }
     // ── o que as Frentes 1, 6, 8 e 11 do `TODO.md` acrescentam ──────────────
     let pan = panorama(raiz)?;
-    achados.extend(verificar_handlers(&gvs, &pan));
+    achados.extend(verificar_handlers(&gvs, &pan, estrito));
     achados.extend(verificar_verdade(&gvs, &pan));
     achados.extend(verificar_imports(&gvs, &pan));
     achados.extend(verificar_sombra(&gvs, &pan));
@@ -575,7 +575,7 @@ fn panorama(raiz: &Path) -> std::io::Result<Panorama> {
         // Chaves que recebem TEXTO de um widget, e o que viaja no global. Um nome
         // que o próprio arquivo declara como prop/estado é dele, não do global: o
         // `@has_warm` lido dentro do componente que tem a prop `has_warm`.
-        let locais: std::collections::HashSet<String> = crate::gv::nomes_declarados(&src)
+        let locais: std::collections::HashSet<String> = crate::gv::nomes_declarados_em(&src, &f)
             .map(|ns| ns.into_iter().map(|d| d.nome).collect())
             .unwrap_or_default();
         let raiz_de = |k: &str| k.split('.').next().unwrap_or(k).to_string();
@@ -642,7 +642,7 @@ fn nome_de_arquivo(stem: &str) -> String {
 /// Confere cada ação de cada `.gv` contra os scripts da árvore: existe, aridade,
 /// tipo de argumento. É o que substitui o `tools/busy_actions.py --check` de um
 /// app na parte "o handler do template existe no script".
-fn verificar_handlers(gvs: &[PathBuf], pan: &Panorama) -> Vec<Achado> {
+fn verificar_handlers(gvs: &[PathBuf], pan: &Panorama, estrito: bool) -> Vec<Achado> {
     use crate::handlers as h;
     let mut out = Vec::new();
     let builtins: std::collections::HashSet<String> = crate::builtins::builtin_aliases()
@@ -654,6 +654,10 @@ fn verificar_handlers(gvs: &[PathBuf], pan: &Panorama) -> Vec<Achado> {
         let Ok(src) = std::fs::read_to_string(p) else {
             continue;
         };
+        let vm = viewmodel_do_arquivo(&src, p);
+        if let Some(vm) = &vm {
+            out.extend(escritas_no_global(vm, estrito));
+        }
         for a in h::acoes_com(&src, &pan.props_de_acao) {
             let prefixo = a.handler.split('.').next().unwrap_or("");
             if h::EMBUTIDAS.contains(&prefixo) {
@@ -669,6 +673,23 @@ fn verificar_handlers(gvs: &[PathBuf], pan: &Panorama) -> Vec<Achado> {
                 continue;
             }
             let linha = a.linha;
+            // Um comando do ViewModel deste arquivo é conferido contra o módulo dele.
+            if a.dono.is_none()
+                && let Some(vm) = &vm
+                && vm.e_comando(&a.handler)
+            {
+                let assinatura = assinatura_do_comando(&vm.fonte, &a.handler);
+                if let Some(problema) = h::conferir(&a, &assinatura, &pan.chaves)
+                    && let Some(msg) = mensagem_do_problema(&a, problema, &assinatura)
+                {
+                    out.push(Achado {
+                        arquivo: nome.clone(),
+                        linha,
+                        msg,
+                    });
+                }
+                continue;
+            }
             // Dono que é builtin (`drawer::toggle:menu`): a ação é dele, tratada em
             // Rust — não há handler de script para conferir.
             if a.dono.as_deref().is_some_and(|d| builtins.contains(d)) {
@@ -696,45 +717,20 @@ fn verificar_handlers(gvs: &[PathBuf], pan: &Panorama) -> Vec<Achado> {
                     ),
                 });
             }
-            let problemas = h::conferir(&a, &pan.funcoes, &pan.chaves);
-            match problemas {
+            match h::conferir(&a, &pan.funcoes, &pan.chaves) {
                 // Sem script Luau nenhum na árvore, os handlers são de um `impl
                 // Component` em Rust (o preset `rust`, o `minimo`): o `check` não os
                 // lê, e acusá-los seria só ruído.
                 Some(h::Problema::Ausente) if pan.funcoes.is_empty() => {}
-                Some(h::Problema::Ausente) => {
-                    let sug = h::sugerir(&a.handler, &pan.funcoes);
-                    let dica =
-                        sug.map_or_else(String::new, |s| format!("; o mais próximo é `{s}`"));
-                    out.push(Achado {
-                        arquivo: nome.clone(),
-                        linha,
-                        msg: format!(
-                            "o handler `{}` de `{}` não existe em nenhum script da árvore{}",
-                            a.handler, a.attr, dica
-                        ),
-                    });
+                Some(problema) => {
+                    if let Some(msg) = mensagem_do_problema(&a, problema, &pan.funcoes) {
+                        out.push(Achado {
+                            arquivo: nome.clone(),
+                            linha,
+                            msg,
+                        });
+                    }
                 }
-                Some(h::Problema::Aride { dada, esperada }) => out.push(Achado {
-                    arquivo: nome.clone(),
-                    linha,
-                    msg: format!(
-                        "`{}` recebe {dada} argumento(s); a assinatura espera {esperada}",
-                        a.handler
-                    ),
-                }),
-                Some(h::Problema::Tipo {
-                    pos,
-                    esperado,
-                    dado,
-                }) => out.push(Achado {
-                    arquivo: nome.clone(),
-                    linha,
-                    msg: format!(
-                        "o argumento {pos} de `{}` é {dado}; a assinatura anota `{esperado}`",
-                        a.handler
-                    ),
-                }),
                 None => {}
             }
         }
@@ -753,6 +749,83 @@ fn verificar_handlers(gvs: &[PathBuf], pan: &Panorama) -> Vec<Achado> {
         }
     }
     out
+}
+
+/// A frase de um [`crate::handlers::Problema`] de uma ação.
+fn mensagem_do_problema(
+    a: &crate::handlers::Acao,
+    problema: crate::handlers::Problema,
+    funcoes: &[crate::handlers::Funcao],
+) -> Option<String> {
+    use crate::handlers as h;
+    Some(match problema {
+        h::Problema::Ausente => {
+            let dica = h::sugerir(&a.handler, funcoes)
+                .map_or_else(String::new, |s| format!("; o mais próximo é `{s}`"));
+            format!(
+                "o handler `{}` de `{}` não existe em nenhum script da árvore{dica}",
+                a.handler, a.attr
+            )
+        }
+        h::Problema::Aride { dada, esperada } => format!(
+            "`{}` recebe {dada} argumento(s); a assinatura espera {esperada}",
+            a.handler
+        ),
+        h::Problema::Tipo {
+            pos,
+            esperado,
+            dado,
+        } => format!(
+            "o argumento {pos} de `{}` é {dado}; a assinatura anota `{esperado}`",
+            a.handler
+        ),
+    })
+}
+
+/// O ViewModel que o `.gv` de `caminho` declara, se declara e o módulo é válido (o
+/// inválido já é acusado pela leitura do próprio `.gv`).
+fn viewmodel_do_arquivo(
+    src: &str,
+    caminho: &Path,
+) -> Option<std::sync::Arc<crate::viewmodel::Declaracao>> {
+    let declarado = re!(r#"\bviewmodel\s*\(\s*(?:src|href)\s*=\s*"([^"]+)""#).captures(src)?;
+    let arquivo = crate::viewmodel::resolver(caminho, &declarado[1]);
+    crate::viewmodel::ler_por_arquivo(&crate::asset_source::arc_disk(), &arquivo).ok()
+}
+
+/// A assinatura de um comando como o markup o chama: os parâmetros depois do `vm`.
+fn assinatura_do_comando(fonte: &str, comando: &str) -> Vec<crate::handlers::Funcao> {
+    let curta = regex::Regex::new(&format!(r"\b{comando}\s*=\s*function\s*\(([^)]*)\)"));
+    let longa = regex::Regex::new(&format!(
+        r"(?s)\b{comando}\s*=\s*\{{.*?\brun\s*=\s*function\s*\(([^)]*)\)"
+    ));
+    let parametros = [curta, longa]
+        .into_iter()
+        .filter_map(|re| re.ok())
+        .find_map(|re| re.captures(fonte).map(|c| c[1].to_string()));
+    let Some(parametros) = parametros else {
+        return Vec::new();
+    };
+    let resto = parametros.split_once(',').map_or("", |(_, r)| r);
+    crate::handlers::assinaturas(&format!("function {comando}({resto}) end"))
+}
+
+/// `--strict`: um ViewModel que escreve no `ctx` fura o isolamento da instância.
+fn escritas_no_global(vm: &crate::viewmodel::Declaracao, estrito: bool) -> Vec<Achado> {
+    if !estrito {
+        return Vec::new();
+    }
+    let escrita = re!(r#"^[^-]*?\bctx(?:\.[A-Za-z_]\w*|\[[^\]]*\])\s*=[^=]"#);
+    vm.fonte
+        .lines()
+        .enumerate()
+        .filter(|(_, linha)| escrita.is_match(linha))
+        .map(|(i, _)| Achado {
+            arquivo: vm.arquivo.clone(),
+            linha: i as u32 + 1,
+            msg: "o ViewModel escreve no `ctx` global; prefira um campo do `state`".into(),
+        })
+        .collect()
 }
 
 // ────────────────────── a verdade vem do tipo ──────────────────────
@@ -1178,7 +1251,7 @@ fn verificar_sombra(gvs: &[PathBuf], pan: &Panorama) -> Vec<Achado> {
             continue;
         };
         // Um `.gv` que não parseia já é acusado pelo resto do `check`.
-        let Ok(nomes) = crate::gv::nomes_declarados(&src) else {
+        let Ok(nomes) = crate::gv::nomes_declarados_em(&src, p) else {
             continue;
         };
         for d in nomes {

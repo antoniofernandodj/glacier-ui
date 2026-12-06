@@ -416,3 +416,24 @@ fn derivado_por_instancia() {
         "o derivado não é por instância"
     );
 }
+
+#[test]
+fn vinculo_num_derivado_e_erro_de_parse() {
+    let d = std::env::temp_dir().join("glacier_viewmodel_g2/vinculo_derivado");
+    std::fs::create_dir_all(&d).unwrap();
+    std::fs::write(
+        d.join("peca.vm.luau"),
+        "return viewmodel { state = { a = 1 }, computed = { b = function(vm) return vm.a end } }",
+    )
+    .unwrap();
+    std::fs::write(
+        d.join("peca.component.gv"),
+        "component {\n  resources { viewmodel(src = \"peca.vm.luau\") }\n  textinput(::value = @b)\n}\n",
+    )
+    .unwrap();
+    let erro = glacier_ui::GlacierUI::new()
+        .register_component("p", d.join("peca.component.gv").to_str().unwrap())
+        .unwrap_err()
+        .to_string();
+    assert!(erro.contains("derivado"), "{erro}");
+}
