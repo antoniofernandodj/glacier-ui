@@ -1256,7 +1256,8 @@ impl LuauComponent {
         chamada: &crate::component::VmChamada,
         ctx: &mut Context,
     ) -> mlua::Result<bool> {
-        self.roda_passada_rastreada(chamada, ctx).map(|(mudou, _)| mudou)
+        self.roda_passada_rastreada(chamada, ctx)
+            .map(|(mudou, _)| mudou)
     }
 
     /// [`Self::roda_passada_de_um_viewmodel`] que também devolve as chaves que o
@@ -1314,8 +1315,7 @@ impl LuauComponent {
             if !chamada.declaracao.derivados.is_empty() {
                 let calcular: Function = self.luau.globals().get("__glacier_derivados")?;
                 let props = self.props_para_luau(&chamada.props)?;
-                let n: i64 =
-                    calcular.call((modulo.clone(), chamada.instancia.as_str(), props))?;
+                let n: i64 = calcular.call((modulo.clone(), chamada.instancia.as_str(), props))?;
                 mudou |= n > 0;
             }
             // O status depois dos derivados: um `can` pode apontar para o nome de um

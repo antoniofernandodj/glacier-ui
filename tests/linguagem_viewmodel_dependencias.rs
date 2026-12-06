@@ -8,7 +8,9 @@
 use glacier_ui::{EngineMessage, GlacierUI, NodeType, UiNode};
 
 fn pasta(nome: &str) -> std::path::PathBuf {
-    let d = std::env::temp_dir().join("glacier_viewmodel_deps").join(nome);
+    let d = std::env::temp_dir()
+        .join("glacier_viewmodel_deps")
+        .join(nome);
     std::fs::remove_dir_all(&d).ok();
     std::fs::create_dir_all(&d).unwrap();
     d
@@ -56,7 +58,6 @@ fn clica(m: &mut GlacierUI, tela: &str, rotulo: &str, indice: usize) {
         .unwrap_or_else(|| panic!("{indice}º botão '{rotulo}'"));
     let _ = m.dispatch(&EngineMessage::UiClick(acao));
 }
-
 
 fn tela(nome: &str, vm: &str, corpo: &str, script: &str, extra: &str) -> GlacierUI {
     let d = pasta(nome);
@@ -106,7 +107,10 @@ fn digita(m: &mut GlacierUI, inst: &str, campo: &str, valor: &str) {
 fn calculos(m: &mut GlacierUI, tela: &str) -> u32 {
     clica(m, tela, "ler", 0);
     let t = textos(m, tela);
-    let linha = t.iter().find(|l| l.starts_with("calculos:")).expect("linha de contagem");
+    let linha = t
+        .iter()
+        .find(|l| l.starts_with("calculos:"))
+        .expect("linha de contagem");
     linha
         .trim_start_matches("calculos: [")
         .trim_end_matches(']')
@@ -216,7 +220,11 @@ fn o_validador_so_passa_a_depender_do_campo_depois_da_tentativa() {
     let inst = instancia(&mut m, "deps_tentativa", "enviar");
     digita(&mut m, &inst, "dominio", "a");
     digita(&mut m, &inst, "dominio", "");
-    assert_eq!(textos(&mut m, "deps_tentativa"), ["erro: []"], "erro antes da tentativa");
+    assert_eq!(
+        textos(&mut m, "deps_tentativa"),
+        ["erro: []"],
+        "erro antes da tentativa"
+    );
     clica(&mut m, "deps_tentativa", "enviar", 0);
     assert_eq!(textos(&mut m, "deps_tentativa"), ["erro: [vazio]"]);
     digita(&mut m, &inst, "dominio", "ok.br");

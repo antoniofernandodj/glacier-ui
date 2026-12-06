@@ -568,11 +568,7 @@ impl VmMontagem {
     /// Nada que o último cálculo leu mudou desde então: rodar a passada de novo daria
     /// o mesmo resultado, e o espelho do contexto inteiro com Lua ao redor não precisa
     /// existir. `false` na dúvida.
-    fn em_dia(
-        &self,
-        props: &component::PropsMontadas,
-        dados: &ctx_types::ContextMap,
-    ) -> bool {
+    fn em_dia(&self, props: &component::PropsMontadas, dados: &ctx_types::ContextMap) -> bool {
         let Some(deps) = &self.deps else {
             return false;
         };

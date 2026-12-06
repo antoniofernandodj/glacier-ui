@@ -3714,10 +3714,7 @@ fn eval_no(
             layer.set("__inst".to_string(), i.clone(), None);
         }
         let local_context = context
-            .with(
-                &layer,
-                styles.salt(mix(node.node_id, assinatura_estilo)),
-            )
+            .with(&layer, styles.salt(mix(node.node_id, assinatura_estilo)))
             .identificado(node.node_id);
 
         // O uso de um componente é uma fronteira natural de cache: é uma
