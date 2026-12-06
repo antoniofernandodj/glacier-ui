@@ -1679,19 +1679,56 @@ function computedDecl(text, name) {
  * Onde o `.vm.luau` do documento declara `name` (campo do `state`, `computed`,
  * validador ou comando), como `{ fsPath, text, offset }`, ou `null`.
  */
+/**
+ * O `{ … }` que abre em `abre` (índice de uma `{`) em `source`: devolve o índice do `}` que o fecha.
+ * Pula strings e comentários de linha (`--`); chega para achar as seções do ViewModel.
+ */
+function fechaChave(source, abre) {
+  let prof = 0;
+  for (let i = abre; i < source.length; i++) {
+    const c = source[i];
+    if (c === "-" && source[i + 1] === "-") {
+      while (i < source.length && source[i] !== "\n") i++;
+    } else if (c === '"' || c === "'" || c === "`") {
+      for (i++; i < source.length && source[i] !== c; i++) if (source[i] === "\\") i++;
+    } else if (c === "{") prof++;
+    else if (c === "}" && --prof === 0) return i;
+  }
+  return source.length;
+}
+
+/**
+ * Onde um módulo de ViewModel declara `raiz`, como o índice do nome, ou -1. A declaração é uma chave
+ * das seções do `return { state, computed, validate, commands }` — e não um `message = …` de um
+ * `toast { … }` qualquer no corpo —, então procura por seção, na ordem em que o autor lê a tela.
+ */
+function membroDoViewModel(source, raiz) {
+  const chave = new RegExp(`(^[ \\t]*|[{,][ \\t]*)(${raiz})\\s*=(?!=)`, "m");
+  const ret = /\breturn\s+(?:viewmodel\s*)?\{/.exec(source);
+  const base = ret ? ret.index + ret[0].length - 1 : 0;
+  for (const secao of ["state", "computed", "validate", "commands"]) {
+    const m = new RegExp(`(^|[{,\\s])${secao}\\s*=\\s*\\{`, "m").exec(source.slice(base));
+    if (!m) continue;
+    const abre = base + m.index + m[0].length - 1;
+    const fim = fechaChave(source, abre);
+    const dentro = chave.exec(source.slice(abre + 1, fim));
+    if (dentro) return abre + 1 + dentro.index + dentro[1].length;
+  }
+  const solto = chave.exec(source.slice(base));
+  return solto ? base + solto.index + solto[1].length : -1;
+}
+
 function viewModelMember(documentUri, text, name) {
   const raiz = name.split("(")[0].split(".")[0].replace(/[^A-Za-z0-9_]/g, "");
   if (!raiz) return null;
-  const procura = (source) =>
-    new RegExp(`(^[ \\t]*|[{,][ \\t]*)(${raiz})\\s*=(?!=)`, "m").exec(source);
   // O ViewModel escrito no próprio `.gv` (`viewmodel { … }`): no XML interno é o texto do
   // `<viewmodel>` sem `src`, e o deslocamento volta ao arquivo pelo `offsetToPosition`.
   const inline = /<viewmodel\s*>([\s\S]*?)<\/viewmodel\s*>/i.exec(text);
   if (inline) {
-    const m = procura(inline[1]);
-    if (!m) return null;
+    const at = membroDoViewModel(inline[1], raiz);
+    if (at < 0) return null;
     const corpo = inline.index + inline[0].indexOf(">") + 1;
-    return { fsPath: null, uri: documentUri, text, offset: corpo + m.index + m[1].length };
+    return { fsPath: null, uri: documentUri, text, offset: corpo + at };
   }
   const decl = /<viewmodel\b[^>]*?\b(?:src|href)\s*=\s*"([^"]+)"/i.exec(text);
   if (!decl) return null;
@@ -1703,9 +1740,9 @@ function viewModelMember(documentUri, text, name) {
   } catch (_) {
     return null;
   }
-  const m = procura(source);
-  if (!m) return null;
-  return { fsPath, text: source, offset: m.index + m[1].length };
+  const at = membroDoViewModel(source, raiz);
+  if (at < 0) return null;
+  return { fsPath, text: source, offset: at };
 }
 
 function viewModelLocation(member) {

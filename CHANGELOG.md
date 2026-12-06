@@ -8,6 +8,13 @@ incompatíveis. Toda quebra vem listada em **Quebras** com o que fazer para migr
 
 ---
 
+## glacier-cli 0.35.2 / extensão glacier-view 0.40.2 — 2026-12-06
+
+### Corrigido
+- **Extensão: F12 em `@message` ia para um `toast { message = … }` no corpo do ViewModel**, e não para o `message = ""` do
+  `state`. A busca pegava a primeira ocorrência de `nome =` depois de `{` ou `,`. Agora procura por seção do `return`
+  (`state`, depois `computed`, `validate` e `commands`) e só então em qualquer lugar. Vale para o corpo inline e para o `.vm.luau`.
+
 ## glacier-cli 0.35.1 / extensão glacier-view 0.40.1 — 2026-12-06
 
 ### Corrigido
