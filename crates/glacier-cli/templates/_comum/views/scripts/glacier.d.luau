@@ -392,6 +392,28 @@ declare storage: {
     remove: (key: string) -> (),
 }
 
+-- ── ViewModel (`.vm.luau`) ───────────────────────────────────────────────────
+-- Estado, derivados, validação e comandos de UMA instância de componente
+-- (`resources { viewmodel(src = "x.vm.luau") }`). `vm.<campo>` lê e grava o estado.
+export type ViewModel = {
+    [string]: any,
+    props: { [string]: any },
+    reset: (self: ViewModel) -> (),
+    -- Se os campos citados (ou todos) passam na validação, sem marcar tentativa.
+    valid: (self: ViewModel, ...string) -> boolean,
+}
+export type ViewModelDecl = {
+    state: { [string]: any }?,
+    -- Props que, mudando, devolvem o estado ao padrão e rodam o `init`.
+    reset_on: { string }?,
+    init: ((vm: ViewModel) -> ())?,
+    computed: { [string]: (vm: ViewModel) -> any }?,
+    validate: { [string]: (vm: ViewModel) -> string? }?,
+    -- Uma função, ou `{ run, can, validate }`.
+    commands: { [string]: any }?,
+}
+declare function viewmodel(decl: ViewModelDecl): any
+
 -- ── Testes (`glacier test`): só existem em arquivos *.test.luau ──────────────
 -- Um teste é uma função global `test_*`; o `---` acima dela é a documentação.
 export type TestComponent = {
@@ -420,6 +442,19 @@ export type TestComponent = {
     find_all: (self: TestComponent, query: RenderQuery) -> { RenderNode },
     set_viewport: (self: TestComponent, width: number, height: number) -> (),
     style: (self: TestComponent, node_or_id: RenderNode | string) -> { [string]: any },
+    -- A instância montada de um componente com ViewModel (a 1ª, ou a de número `index`).
+    vm: (self: TestComponent, component: string, index: number?) -> TestViewModel,
+}
+export type TestViewModel = {
+    get: (self: TestViewModel, name: string) -> any,
+    set: (self: TestViewModel, name: string, value: any) -> (),
+    -- Só no `viewmodel_test`: numa tela a prop vem de quem usa o componente.
+    set_prop: (self: TestViewModel, name: string, value: any) -> (),
+    call: (self: TestViewModel, command: string, ...any) -> (),
+    can: (self: TestViewModel, command: string) -> boolean,
+    errors: (self: TestViewModel) -> { [string]: string },
+    answer: (self: TestViewModel, value: any) -> (),
+    toasts: (self: TestViewModel) -> { { kind: string, message: string } },
 }
 export type RenderNode = {
     kind: string,
@@ -450,3 +485,5 @@ declare function assert_complete(screen: TestComponent, expected_missing: { stri
 declare function each(cases: { { any } }, body: (...any) -> ()): ()
 declare function fail(message: string?): ()
 declare function component(path: string, initial_ctx: { [string]: any }?): TestComponent
+-- Um `.vm.luau` testado sem tela, com as props dadas.
+declare function viewmodel_test(path: string, props: { [string]: any }?): TestViewModel
