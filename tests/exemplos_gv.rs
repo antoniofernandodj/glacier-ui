@@ -26,8 +26,7 @@ fn gvs(dir: &Path, out: &mut Vec<PathBuf>) {
 /// O markup de um template como XML: o `.gv` é dessugarado, como o motor faz
 /// na leitura.
 fn ler_markup(arquivo: &Path) -> String {
-    let src = std::fs::read_to_string(arquivo).expect("ler template");
-    glacier_ui::gv::desugar(&src).unwrap_or_else(|d| panic!("{}: {}", arquivo.display(), d.message))
+    glacier_ui::gv::desugar_file(arquivo).unwrap_or_else(|e| panic!("{e}"))
 }
 
 /// Tira os comentários para "a primeira tag" ser a primeira tag de verdade.

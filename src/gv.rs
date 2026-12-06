@@ -85,6 +85,16 @@ pub(crate) fn desugar_inline(src: &str) -> Result<String> {
     desugar(src).map_err(|d| GlacierError::Xml(Box::new(d.with_source(src))))
 }
 
+/// [`desugar`] de um arquivo do disco, como o motor o carrega: um
+/// `viewmodel(src = …)` é lido ao lado dele. O [`desugar`] recebe só o texto, e
+/// por isso recusa um template com ViewModel.
+pub fn desugar_file(path: impl AsRef<std::path::Path>) -> std::io::Result<String> {
+    let assets: std::sync::Arc<dyn crate::asset_source::AssetSource> =
+        std::sync::Arc::new(crate::asset_source::DiskAssets);
+    let path = path.as_ref().to_string_lossy();
+    crate::asset_source::read_markup(&assets, &path).map(std::borrow::Cow::into_owned)
+}
+
 /// Dessugara um `.gv` para o XML interno equivalente, linha por linha.
 // O `Diagnostic` é grande (posição, trecho, dica), e o clippy pede um `Box`.
 // Não compensa: isto roda uma vez por arquivo, não num laço quente, e trocar o
