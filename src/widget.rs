@@ -5453,7 +5453,13 @@ pub fn render_node<'a>(
             // Sem `disabled`, sem `.on_toggle(...)`: o iced já reporta
             // `checkbox::Status::Disabled` sozinho (mesmo truque do botão).
             if !node.disabled.unwrap_or(false) {
-                let action = on_toggle.clone();
+                // Sem `on_toggle`, o widget grava na própria chave (`::checked = @x`):
+                // é a ligação de duas vias, a mesma do `textinput`.
+                let action = if on_toggle.is_empty() {
+                    checked_var.clone()
+                } else {
+                    on_toggle.clone()
+                };
                 // Tri-state cicla `false → mixed → true → false` (a ordem do
                 // Qt); o booleano do iced é ignorado nesse caso — o próximo
                 // estado sai do valor atual da variável.
@@ -5487,7 +5493,11 @@ pub fn render_node<'a>(
             // catálogo de estilo/paleta. Ver `crate::animated_toggler`.
             let mut t = crate::animated_toggler::animated_toggler(checked);
             if !node.disabled.unwrap_or(false) {
-                let action = on_toggle.clone();
+                let action = if on_toggle.is_empty() {
+                    checked_var.clone()
+                } else {
+                    on_toggle.clone()
+                };
                 t = t.on_toggle(move |v| EngineMessage::UiInputTyped {
                     action: action.clone(),
                     value: v.to_string(),

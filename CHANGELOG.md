@@ -8,6 +8,18 @@ incompatíveis. Toda quebra vem listada em **Quebras** com o que fazer para migr
 
 ---
 
+## glacier-ui 0.177.0 — 2026-12-06
+
+(glacier-cli sem mudança.)
+
+### Corrigido
+- **`toggle(::checked = @x)` e `checkbox(::checked = @x)` sem `on_toggle` não gravavam.** O widget lia a chave, mas o
+  clique mandava uma ação vazia e nada era escrito: o interruptor não mexia. Agora, sem `on_toggle`, o widget grava
+  na própria chave (a ligação de duas vias, como o `textinput`). Vale também para o estado de componente
+  (`__estado.<inst>.<campo>`), onde o erro aparecia — os testes escreviam a chave direto e não passavam pelo clique.
+
+---
+
 ## glacier-ui 0.176.0 — 2026-12-06
 
 (glacier-cli sem mudança.) Medido no `rustploy-gui`: digitar num campo de um ViewModel custava ~3,4 ms por tecla a
