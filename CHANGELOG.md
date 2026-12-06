@@ -8,6 +8,27 @@ incompatíveis. Toda quebra vem listada em **Quebras** com o que fazer para migr
 
 ---
 
+## glacier-ui 0.175.0 — 2026-12-05
+
+(glacier-cli 0.32.0, extensão glacier-view 0.38.0.) Plano em `docs/PLANO_VIEWMODEL.md`; exemplo `viewmodel`.
+Nada do que existia muda: um componente sem `viewmodel` não paga nada.
+
+### Adicionado
+- **ViewModel por componente** (`resources { viewmodel(src = "x.vm.luau") }`): `state` por instância,
+  `reset_on`, `init`, `computed`, `validate` e `commands`, com `@errors.campo`, `@can.comando` e `@busy.comando`.
+  Um botão cujo comando tem `can` desabilita sozinho; o ocupado é por instância e comando.
+- **Testes**: `viewmodel_test(arquivo, props)` e `component(tela):vm(componente, n)`.
+- `glacier check` lê o `.vm.luau` (comando, aridade, tipo, `::value` em `computed`; com `--strict`, escrita no
+  `ctx`). Tipos `ViewModel`/`TestViewModel` no `glacier.d.luau`.
+- **Extensão**: nó `viewmodel`; F12 e hover de `@nome` e `comando()` vão ao `.vm.luau`; `@nome` posicional
+  (`text(@x)`) e em `if @x` também levam à definição.
+
+### Corrigido
+- No `glacier test`, `component()` recarregava a tela a cada leitura e cada carga dava outra identidade às
+  instâncias: o estado (`state { }`) de um componente não sobrevivia entre `:input` e `:render`.
+
+---
+
 ## glacier-ui 0.174.0 — 2026-12-05
 
 (glacier-cli 0.31.0, extensão glacier-view 0.37.0.) Plano em

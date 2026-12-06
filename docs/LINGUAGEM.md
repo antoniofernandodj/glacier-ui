@@ -144,6 +144,89 @@ tipo errado no uso é erro; valor do contexto do tipo errado avisa uma vez. Prop
 `busy = false` desliga num nó; `busy = @x` usa outra condição.
 
 
+## ViewModel: estado, derivados, validação e comandos por instância
+
+Um `component` de arquivo pode ter a sua lógica num módulo ao lado:
+
+```gv
+component {
+  resources {
+    viewmodel(src = "dominios.vm.luau")
+  }
+  props {
+    prop(name = servico, type = string)
+  }
+  column {
+    textinput(::value = @dominio)
+    if @errors.dominio {
+      text("@errors.dominio")
+    }
+    button("Adicionar", on_click = adicionar())
+    text(@resumo)
+  }
+}
+```
+
+```luau
+--!strict
+return viewmodel {
+    state = { dominio = "", dominios = json.array({}) },
+    reset_on = { "servico" },
+    computed = {
+        resumo = function(vm) return `{#vm.dominios} em {vm.props.servico}` end,
+    },
+    validate = {
+        dominio = function(vm)
+            if vm.dominio == "" then return "Informe o domínio" end
+            return nil
+        end,
+    },
+    commands = {
+        adicionar = {
+            validate = true,
+            run = function(vm)
+                local lista = vm.dominios
+                table.insert(lista, vm.dominio)
+                vm.dominios = lista
+                vm.dominio = ""
+            end,
+        },
+    },
+}
+```
+
+- **Estado** é de cada instância (como o `state { }`; um componente não leva os dois). `vm.x` lê e grava,
+  também depois de `fetch` ou `confirm`; campo não declarado é erro. Uma lista se altera e se atribui de novo
+  (`table.clone` não copia a tabela do `ctx`).
+- **Props**: `vm.props.x`, só leitura. `reset_on = { "x" }` volta o estado ao padrão e roda o `init` quando muda.
+- **`init(vm)`** roda uma vez por instância, depois de ela aparecer; pode usar `fetch`.
+- **`computed`**: funções puras, lidas por `@nome`. Não gravam nem chamam `fetch`/`confirm`/`toast`.
+- **Comandos**: função, ou `{ run, can, validate }`. Um nome que não é comando cai no handler da tela.
+  `can` (função ou nome de um derivado) desabilita sozinho o botão do comando e bloqueia o despacho; um
+  `disabled =` no nó vence. Com `app(busy_buttons = true)` a trava é por instância e comando
+  (`@busy.adicionar`).
+- **Validação**: um validador por campo. `@errors.campo` só aparece depois da primeira tentativa de um comando com
+  `validate` (`true` ou a lista de campos) e daí em diante acompanha a digitação. `vm:valid()` confere sem marcar;
+  `vm:reset()` limpa estado e tentativa.
+- **A tela dona precisa de `script`** (pode ser quase vazio): o módulo roda na VM dela, para os `require` serem os
+  mesmos dos handlers. O topo do `.vm.luau` é puro: `require` e a tabela.
+
+### Testar
+
+```luau
+function test_dominios()
+    local vm = viewmodel_test("views/dominios.vm.luau", { servico = "api" })
+    vm:call("adicionar")
+    assert_eq(vm:errors().dominio, "Informe o domínio")
+    vm:set("dominio", "a.br")
+    vm:call("adicionar")
+    assert_eq(vm:get("resumo"), "1 em api")
+end
+```
+
+`vm` também tem `:set_prop`, `:can`, `:answer` e `:toasts`. Numa tela, `component(app):vm("Dominios", 2)` devolve a
+segunda instância montada. Exemplo completo em `examples/viewmodel/`.
+
 ## A linguagem das frentes (`TODO.md`, 0.170)
 
 ### O `:` decide o que o valor é

@@ -378,17 +378,26 @@ Testes: `tests/linguagem_viewmodel_status.rs`, 9. Nesta máquina eles (e os 27 d
 temporário, sem `cargo test`; a bateria completa é da CI.
 
 ### G4 — Testes de ViewModel, `check`, tipos e editor
-- [ ] `src/luau/testing.rs` (ver `install_component`, ~1245): global `viewmodel_test(path, props)` com
+- [x] `src/luau/testing.rs` (ver `install_component`, ~1245): global `viewmodel_test(path, props)` com
       `:set`, `:get`, `:set_prop`, `:call(cmd, ...)`, `:can(cmd)`, `:errors()`, `:answer`, `:toasts()`, mesmos simuladores
       de `fetch` do `component()`. (O nome não pode ser `viewmodel`, que é o do construtor.)
-- [ ] No teste de tela, `tela:vm("NomeDoComponente", indice?)` devolve a instância montada com a mesma interface.
-- [ ] `glacier check` (`src/ferramentas.rs`): `.vm.luau` ausente ou inválido; ação que não é comando nem handler;
+- [x] No teste de tela, `tela:vm("NomeDoComponente", indice?)` devolve a instância montada com a mesma interface.
+- [x] `glacier check` (`src/ferramentas.rs`): `.vm.luau` ausente ou inválido; ação que não é comando nem handler;
       aridade e tipo dos argumentos; `@nome` do componente que não é estado/derivado/prop; `::value` em derivado.
-- [ ] `glacier check --tipos`: tipos `ViewModel`/`vm` em `glacier.d.luau`, e `luau-lsp analyze` limpo no exemplo.
-- [ ] Extensão VS Code (`editors/vscode-gv`): `viewmodel` como nó; ir à definição e hover de `@nome` e `comando()` para
+- [x] `glacier check --tipos`: tipos `ViewModel`/`vm` em `glacier.d.luau`, e `luau-lsp analyze` limpo no exemplo.
+- [x] Extensão VS Code (`editors/vscode-gv`): `viewmodel` como nó; ir à definição e hover de `@nome` e `comando()` para
       o `.vm.luau`. Corrija junto a lacuna conhecida: não há ir-à-definição em `text(@x)` posicional nem em `if @x`.
-- [ ] `examples/viewmodel/` (e `[[example]]` no `Cargo.toml`), `docs/LINGUAGEM.md`, README, template `AGENTS.md`,
+- [x] `examples/viewmodel/` (e `[[example]]` no `Cargo.toml`), `docs/LINGUAGEM.md`, README, template `AGENTS.md`,
       `CHANGELOG.md`.
+
+**Feita em 2026-12-05.** Notas:
+
+- `component()` passou a carregar a tela **uma vez** por objeto: a identidade de instância vem do nó analisado, e
+  recarregar a cada `:render()` perdia o estado.
+- A aridade e o tipo dos comandos são tirados do texto do `.vm.luau` (`nome = function(vm, …)` ou
+  `nome = { run = function(vm, …) }`); um comando escrito de outro jeito não é conferido.
+- `::value` num `computed` só virou erro de verdade nesta fase: a checagem da G1 pulava a casca do componente.
+- `table.clone` falha numa lista lida do `ctx` (metatabela protegida): altere e atribua de novo.
 
 ### G5 — Publicar (**só com o dono pedindo**)
 - [ ] `glacier-ui` 0.175.0, `glacier-cli` e a extensão com versão nova; siga a skill de entrega do repo e espere a CI verde.
