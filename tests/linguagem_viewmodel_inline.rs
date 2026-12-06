@@ -52,14 +52,12 @@ fn clica(m: &mut GlacierUI, tela: &str, rotulo: &str, indice: usize) {
 }
 
 const CONTADOR: &str = r#"component {
-  resources {
-    viewmodel {
-      return {
-          state = { valor = 0 },
-          commands = {
-              subir = function(vm) vm.valor = vm.valor + 1 end,
-          },
-      }
+  viewmodel {
+    return {
+      state = { valor = 0 },
+      commands = {
+        subir = function(vm) vm.valor = vm.valor + 1 end,
+      },
     }
   }
   props {
@@ -123,7 +121,7 @@ fn viewmodel_inline_resolve_o_require_ao_lado_do_gv() {
         "contador.component.gv",
         &CONTADOR.replace(
             "return {",
-            "local Modelo = require(\"modelo\")\n      return {",
+            "local Modelo = require(\"modelo\")\n    return {",
         )
         .replace("vm.valor + 1", "vm.valor + Modelo.passo()"),
     );
@@ -154,7 +152,7 @@ fn viewmodel_inline_erro_aponta_a_linha_do_gv() {
             format!("{:?}", m.reevaluate_all().err().map(|e| e.to_string()))
         }
     };
-    assert!(msg.contains("contador.component.gv#viewmodel-") && msg.contains(":4:"), "{msg}");
+    assert!(msg.contains("contador.component.gv#viewmodel-") && msg.contains(":3:"), "{msg}");
 }
 
 #[test]
@@ -199,12 +197,13 @@ fn viewmodel_com_src_le_o_arquivo_e_aceita_return_viewmodel() {
         "contador.vm.luau",
         "return viewmodel { state = { valor = 0 }, commands = { subir = function(vm) vm.valor += 1 end } }\n",
     );
-    let gv = CONTADOR
-        .replace("viewmodel {", "viewmodel(src = \"contador.vm.luau\")")
-        .replace(
-            "      return {\n          state = { valor = 0 },\n          commands = {\n              subir = function(vm) vm.valor = vm.valor + 1 end,\n          },\n      }\n    }\n",
-            "",
-        );
+    let ini = CONTADOR.find("  viewmodel {").unwrap();
+    let fim = CONTADOR.find("  props {").unwrap();
+    let gv = format!(
+        "{}  viewmodel(src = \"contador.vm.luau\")\n{}",
+        &CONTADOR[..ini],
+        &CONTADOR[fim..]
+    );
     escreve(&d, "contador.component.gv", &gv);
     escreve(&d, "tela.gv", TELA);
     let mut m = motor(&d, "externo");
@@ -213,4 +212,22 @@ fn viewmodel_com_src_le_o_arquivo_e_aceita_return_viewmodel() {
         textos(&mut m, "externo"),
         ["um", "valor: 0", "dois", "valor: 1"]
     );
+}
+
+#[test]
+fn viewmodel_dentro_do_resources_e_erro_com_dica() {
+    let d = pasta("no_resources");
+    escreve(
+        &d,
+        "contador.component.gv",
+        "component {\n  resources {\n    viewmodel(src = \"x.vm.luau\")\n  }\n  column {\n    text(\"oi\")\n  }\n}\n",
+    );
+    escreve(&d, "tela.gv", TELA);
+    let mut m = GlacierUI::new();
+    let e = m
+        .register_component("no_resources", d.join("tela.gv").to_str().unwrap())
+        .err()
+        .map(|e| e.to_string())
+        .unwrap_or_default();
+    assert!(e.contains("não fica dentro do resources"), "{e}");
 }

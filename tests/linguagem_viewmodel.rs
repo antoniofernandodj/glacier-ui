@@ -83,9 +83,7 @@ fn motor(d: &std::path::Path, nome: &str) -> GlacierUI {
 }
 
 const CONTADOR_GV: &str = r#"component {
-  resources {
-    viewmodel(src = "contador.vm.luau")
-  }
+  viewmodel(src = "contador.vm.luau")
   props {
     prop(name = rotulo, type = string)
   }
@@ -179,9 +177,7 @@ fn value_do_widget_grava_na_instancia() {
         &d,
         "campo.component.gv",
         r#"component {
-  resources {
-    viewmodel(src = "campo.vm.luau")
-  }
+  viewmodel(src = "campo.vm.luau")
   column {
     textinput(::value = @dominio)
     text("diz: [@dominio]")
@@ -247,9 +243,7 @@ fn comando_recebe_argumento_tipado() {
         &d,
         "linha.component.gv",
         r#"component {
-  resources {
-    viewmodel(src = "linha.vm.luau")
-  }
+  viewmodel(src = "linha.vm.luau")
   column {
     text("@ultimo")
     button("escolhe", on_click = escolher("nginx", 80))
@@ -286,9 +280,7 @@ fn nome_que_nao_e_comando_cai_no_handler_da_tela() {
         &d,
         "puro.component.gv",
         r#"component {
-  resources {
-    viewmodel(src = "puro.vm.luau")
-  }
+  viewmodel(src = "puro.vm.luau")
   column {
     text("valor: @valor")
     button("global", on_click = salvar())
@@ -352,9 +344,7 @@ fn estado_sobrevive_ao_confirm_que_suspendeu_o_comando() {
         &d,
         "adiante.component.gv",
         r#"component {
-  resources {
-    viewmodel(src = "adiante.vm.luau")
-  }
+  viewmodel(src = "adiante.vm.luau")
   column {
     text("valor: @valor")
     button("subir", on_click = subir())
@@ -416,9 +406,7 @@ fn campo_nao_declarado_do_vm_da_erro_com_sugestao() {
         &d,
         "peca.component.gv",
         r#"component {
-  resources {
-    viewmodel(src = "peca.vm.luau")
-  }
+  viewmodel(src = "peca.vm.luau")
   column {
     text("[@domain]")
     button("bater", on_click = bater())
@@ -466,9 +454,7 @@ fn prop_do_vm_e_so_leitura() {
         &d,
         "rotulo.component.gv",
         r#"component {
-  resources {
-    viewmodel(src = "rotulo.vm.luau")
-  }
+  viewmodel(src = "rotulo.vm.luau")
   props {
     prop(name = rotulo, type = string)
   }
@@ -526,9 +512,7 @@ fn vm_props_le_o_que_a_view_passou() {
         &d,
         "eco.component.gv",
         r#"component {
-  resources {
-    viewmodel(src = "eco.vm.luau")
-  }
+  viewmodel(src = "eco.vm.luau")
   props {
     prop(name = rotulo, type = string)
     prop(name = total, type = number, default = 0)
@@ -581,9 +565,7 @@ fn reordenar_a_leva_o_estado_com_a_linha() {
         &d,
         "linha.component.gv",
         r#"component {
-  resources {
-    viewmodel(src = "linha.vm.luau")
-  }
+  viewmodel(src = "linha.vm.luau")
   props {
     prop(name = nome, type = string)
   }
@@ -650,9 +632,7 @@ fn state_do_gv_junto_de_viewmodel_e_erro() {
         &d,
         "tela.gv",
         r#"component {
-  resources {
-    viewmodel(src = "peca.vm.luau")
-  }
+  viewmodel(src = "peca.vm.luau")
   state { outro = 1 }
   column { text("@outro") }
 }
@@ -675,9 +655,7 @@ fn viewmodel_de_arquivo_inexistente_e_erro() {
         &d,
         "tela.gv",
         r#"component {
-  resources {
-    viewmodel(src = "nao-existe.vm.luau")
-  }
+  viewmodel(src = "nao-existe.vm.luau")
   column { text("x") }
 }
 "#,
@@ -710,9 +688,7 @@ fn chave_desconhecida_no_viewmodel_e_erro_com_a_linha() {
         &d,
         "tela.gv",
         r#"component {
-  resources {
-    viewmodel(src = "peca.vm.luau")
-  }
+  viewmodel(src = "peca.vm.luau")
   column { text("x") }
 }
 "#,
@@ -748,9 +724,7 @@ fn forma_longa_do_comando_roda() {
         &d,
         "peca.component.gv",
         r#"component {
-  resources {
-    viewmodel(src = "peca.vm.luau")
-  }
+  viewmodel(src = "peca.vm.luau")
   column {
     text("valor: @valor")
     button("subir", on_click = subir())
@@ -794,9 +768,7 @@ fn vm_reset_volta_ao_padrao() {
         &d,
         "form.component.gv",
         r#"component {
-  resources {
-    viewmodel(src = "form.vm.luau")
-  }
+  viewmodel(src = "form.vm.luau")
   column {
     text("[@dominio]:[@porta]")
     button("encher", on_click = encher())

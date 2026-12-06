@@ -66,7 +66,7 @@ fn tela(nome: &str, vm: &str, corpo: &str, script: &str, extra: &str) -> Glacier
         &d,
         "peca.component.gv",
         format!(
-            "component {{\n  resources {{\n    viewmodel(src = \"peca.vm.luau\")\n  }}\n  column {{\n{corpo}\n  }}\n}}\n"
+            "component {{\n  viewmodel(src = \"peca.vm.luau\")\n  column {{\n{corpo}\n  }}\n}}\n"
         )
         .as_str(),
     );

@@ -988,9 +988,9 @@ Registra um componente por nome. Atributos: `name`/`as`, `from`.
 
 ### `viewmodel`
 
-`resources { viewmodel { return { state = {…}, commands = {…} } } }` num `component` (o padrão: Luau normal no próprio
-`.gv`, com chaves como delimitador), ou `viewmodel(src = "dominios.vm.luau")` para uma lógica grande em arquivo ao lado.
-(`viewmodel(src = …)` é o nome antigo e segue aceito.) O estado, os derivados, a validação e os comandos são de cada
+A lógica de um `component` de arquivo, no nível dele (ao lado do `resources`, não dentro): `viewmodel { return { state = {…}, commands = {…} } }`
+(o padrão: Luau normal no próprio `.gv`, com chaves como delimitador), ou `viewmodel(src = "dominios.vm.luau")` para uma lógica
+grande em arquivo ao lado. O estado, os derivados, a validação e os comandos são de cada
 instância. Na view, `@nome` lê estado, derivado e prop; `::value = @nome` vincula um campo do estado;
 `on_click = adicionar()` chama o comando desta instância; `@errors.campo`, `@can.comando` e `@busy.comando` dão o
 status. Com `src`, F12 e o hover em `@nome` e `comando()` vão ao `.vm.luau`.

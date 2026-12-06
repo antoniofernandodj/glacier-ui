@@ -2208,7 +2208,7 @@ pub enum NodeType {
     /// descartada na avaliação; quem a consome é o inline de componente, em
     /// `eval.rs`. Ver [`PropDecl`].
     Props(Vec<PropDecl>),
-    /// Um `viewmodel(src = "…")` declarado no `resources` do componente que É o
+    /// Um `viewmodel(src = "…")` declarado no nível do componente que É o
     /// arquivo: o módulo que dá a ele estado, derivados, validadores e comandos.
     ///
     /// É declaração, não widget: viaja pendurada na raiz e é descartada na

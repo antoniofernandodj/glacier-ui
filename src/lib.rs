@@ -462,7 +462,7 @@ pub struct GlacierUI {
     /// hot-reload dele continua só no markup, como já era.
     script_only_components: std::collections::HashSet<String>,
     /// Os ViewModels por componente: `nome → declaração lida do `.vm.luau`` que o
-    /// arquivo declarou em `resources { viewmodel(src = …) }`. É o que
+    /// arquivo declarou em `viewmodel(src = …)` (no nível do component). É o que
     /// [`GlacierUI::route_to_owner`] consulta para decidir se uma ação
     /// `Comp@@<inst>::adicionar` é um COMANDO do ViewModel (e então o `Context` leva
     /// a componente e a instância, para a VM da tela montar o `vm` daquela instância)

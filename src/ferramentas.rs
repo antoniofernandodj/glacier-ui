@@ -2796,6 +2796,29 @@ pub fn reindentar_gv(src: &str) -> String {
     let mut prof: i32 = 0;
     let mut i = 0;
     while i < cs.len() {
+        // ── `viewmodel {` sozinho na linha: o corpo é Luau, e o Luau tem o recuo dele ──
+        if let Some((corpo_ini, fim)) = abre_viewmodel(&cs, i) {
+            let base = " ".repeat(prof.max(0) as usize * 2);
+            out.push_str(&base);
+            out.push_str("viewmodel {\n");
+            let corpo: String = cs[corpo_ini..fim].iter().collect();
+            out.push_str(&recuar_corpo_luau(&corpo, &format!("{base}  ")));
+            out.push_str(&base);
+            out.push('}');
+            i = fim + 1;
+            // o resto da linha do `}` (nada, normalmente) segue o caminho comum
+            let mut resto = String::new();
+            while i < cs.len() && cs[i] != '\n' {
+                resto.push(cs[i]);
+                i += 1;
+            }
+            out.push_str(resto.trim_end());
+            out.push('\n');
+            if i < cs.len() {
+                i += 1;
+            }
+            continue;
+        }
         // ── uma linha física: `texto` é o cru, `estrutura` só o que aninha ──
         let mut texto = String::new();
         let mut estrutura = String::new();
@@ -2866,6 +2889,45 @@ pub fn reindentar_gv(src: &str) -> String {
         let abre = estrutura.chars().filter(|c| matches!(c, '{' | '(')).count() as i32;
         let fecha = estrutura.chars().filter(|c| matches!(c, '}' | ')')).count() as i32;
         prof = (prof + abre - fecha).max(0);
+    }
+    out
+}
+
+/// Na linha que começa em `i`: é um `viewmodel {` sozinho? Devolve onde o corpo começa (logo depois
+/// do `\n` da abertura) e onde está o `}` que o fecha.
+fn abre_viewmodel(cs: &[char], i: usize) -> Option<(usize, usize)> {
+    let fim_linha = cs[i..].iter().position(|c| *c == '\n').map(|p| i + p)?;
+    let linha: String = cs[i..fim_linha].iter().collect();
+    if linha.trim() != "viewmodel {" {
+        return None;
+    }
+    let chave = i + linha.find('{')?;
+    let fim = crate::gv::fim_do_bloco_luau(cs, chave + 1)?;
+    Some((fim_linha + 1, fim))
+}
+
+/// O corpo Luau de um `viewmodel { … }` com o recuo do bloco: tira a indentação comum que ele já tinha
+/// e põe `base` no lugar, mantendo o aninhamento relativo (e o que está dentro de um `[[ … ]]`, byte a
+/// byte não, mas o que o autor escreveu em cada linha segue igual além da base).
+fn recuar_corpo_luau(corpo: &str, base: &str) -> String {
+    let linhas: Vec<&str> = corpo.split('\n').collect();
+    // a última "linha" é o recuo do `}` que fecha: não é código
+    let linhas = &linhas[..linhas.len().saturating_sub(1)];
+    let comum = linhas
+        .iter()
+        .filter(|l| !l.trim().is_empty())
+        .map(|l| l.chars().take_while(|c| *c == ' ').count())
+        .min()
+        .unwrap_or(0);
+    let mut out = String::new();
+    for l in linhas {
+        if l.trim().is_empty() {
+            out.push('\n');
+        } else {
+            out.push_str(base);
+            out.push_str(l.chars().skip(comum).collect::<String>().trim_end());
+            out.push('\n');
+        }
     }
     out
 }
@@ -3569,6 +3631,21 @@ text("b", if = @resposta == "true")"#;
     /// Frente 7: o `fmt` sobre todo `.gv` do repositório — idempotente, sem perder
     /// comentário, e com o mesmo resultado dessugarado (a menos de espaço em branco,
     /// porque quebrar uma linha muda onde o XML quebra também).
+    #[test]
+    fn fmt_preserva_o_recuo_do_luau_no_viewmodel() {
+        // Corpo achatado (como saiu de um `fmt` antigo): o recuo relativo que ele tem é o que vale.
+        let src = "component {\n  viewmodel {\n  local function f()\n    return 1\n  end\n\n  return {\n    state = { a = 1 },\n  }\n  }\n  column {\n  text(\"x\")\n  }\n}\n";
+        let out = reindentar_gv(src);
+        assert_eq!(
+            out,
+            "component {\n  viewmodel {\n    local function f()\n      return 1\n    end\n\n    return {\n      state = { a = 1 },\n    }\n  }\n  column {\n    text(\"x\")\n  }\n}\n"
+        );
+        assert_eq!(reindentar_gv(&out), out, "idempotente");
+        // Uma `}` em string no corpo não fecha o bloco.
+        let c = "component {\n  viewmodel {\n    return { s = \"}\" }\n  }\n  text(\"x\")\n}\n";
+        assert_eq!(reindentar_gv(c), c);
+    }
+
     #[test]
     fn fmt_no_corpus_do_repositorio() {
         let raiz = std::path::Path::new(env!("CARGO_MANIFEST_DIR"));

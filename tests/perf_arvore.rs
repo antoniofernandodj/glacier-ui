@@ -231,7 +231,7 @@ fn passada_de_viewmodel() {
         std::fs::write(
             d.join("linha.component.gv"),
             format!(
-                "component {{\n  resources {{\n    viewmodel(src = \"linha.vm.luau\")\n  }}\n  props {{\n    prop(name = id, type = string)\n  }}\n  row {{\n    text(\"@id\")\n    text(\"[@qtd]\")\n{lidos}  }}\n}}\n"
+                "component {{\n  viewmodel(src = \"linha.vm.luau\")\n  props {{\n    prop(name = id, type = string)\n  }}\n  row {{\n    text(\"@id\")\n    text(\"[@qtd]\")\n{lidos}  }}\n}}\n"
             ),
         )
         .unwrap();

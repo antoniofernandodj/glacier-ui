@@ -67,7 +67,7 @@ fn tela_com_vm(nome: &str, vm: &str, corpo: &str, props: &str, uso: &str) -> Gla
         &d,
         "peca.component.gv",
         format!(
-            "component {{\n  resources {{\n    viewmodel(src = \"peca.vm.luau\")\n  }}\n{props}  column {{\n{corpo}\n  }}\n}}\n"
+            "component {{\n  viewmodel(src = \"peca.vm.luau\")\n{props}  column {{\n{corpo}\n  }}\n}}\n"
         )
         .as_str(),
     );

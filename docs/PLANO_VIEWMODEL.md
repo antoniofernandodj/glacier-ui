@@ -56,9 +56,7 @@ fino de dependências nos derivados, webui (é outro código, sem mudança de co
 
 ```gv
 component {
-  resources {
-    viewmodel(src = "domains.vm.luau")
-  }
+  viewmodel(src = "domains.vm.luau")
   props {
     prop(name = service_id, type = string)
     prop(name = domains, type = list, default = [])
@@ -134,7 +132,7 @@ return viewmodel {
   **nomes** (estado, derivados, validadores, comandos) e os padrões do estado.
 - Em execução, o módulo é carregado na **VM da tela dona** (a mesma do `script`), na primeira montagem. Assim os módulos
   de `require` (sessão da API, `state.luau`) são os mesmos dos handlers antigos. **Não** crie uma VM por ViewModel.
-- `viewmodel(src = …)` só vale no `resources` de um `component` de arquivo. Um por componente. Junto de um bloco
+- `viewmodel(src = …)` só vale direto num `component` de arquivo (ao lado do `resources`, nunca dentro dele). Um por componente. Junto de um bloco
   `state { }` no mesmo componente é erro.
 - Nomes repetidos entre `state`, `computed`, `props`, `errors` e `can` são erro.
 

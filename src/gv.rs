@@ -2450,7 +2450,7 @@ pub(crate) struct VmDessugado {
     pub can: Vec<String>,
 }
 
-/// Onde um `viewmodel` foi encontrado,决定了 se ele é declaração legal. A posição
+/// Onde um `viewmodel` foi encontrado decide se ele é declaração legal. A posição
 /// vale porque o `viewmodel` descreve o componente que É o arquivo: um declarado
 /// inline (`component(name = SemX)` no `resources` de outro) não tem arquivo nenhum
 /// de que o `src` seja relativo.
@@ -2458,7 +2458,7 @@ pub(crate) struct VmDessugado {
 enum OndeVm {
     /// Filho direto da casca `component` do arquivo.
     Casca,
-    /// Filho do `resources` dessa casca.
+    /// Filho do `resources` dessa casca (onde o `viewmodel` NÃO mora: é só para o erro).
     ResourcesDaCasca,
     /// Qualquer outro lugar.
     Outro,
@@ -2548,14 +2548,25 @@ fn procurar_viewmodel(nodes: &[Node], onde: OndeVm) -> Res<Vec<(u32, OrigemVm)>>
     for n in nodes {
         let filho = match n.tag.as_str() {
             "viewmodel" => {
-                if onde != OndeVm::ResourcesDaCasca {
+                if onde == OndeVm::ResourcesDaCasca {
+                    return Err(Error {
+                        line: n.line,
+                        col: 1,
+                        msg: "viewmodel não fica dentro do resources".into(),
+                        hint: Some(
+                            "o ViewModel é o comportamento do componente, não um recurso: ponha-o no nível do \
+                             component, ao lado do resources (`component { resources { … } viewmodel { … } … }`)",
+                        ),
+                    });
+                }
+                if onde != OndeVm::Casca {
                     return Err(Error {
                         line: n.line,
                         col: 1,
                         msg: "viewmodel não é declaração deste lugar".into(),
                         hint: Some(
-                            "viewmodel(src = …) só vale no resources do component que É o arquivo \
-                             — um componente declarado inline não tem arquivo de que o src seja relativo",
+                            "viewmodel só vale direto no component que É o arquivo — um componente declarado \
+                             inline não tem arquivo de que o src seja relativo",
                         ),
                     });
                 }
@@ -2851,8 +2862,20 @@ fn materializar_viewmodel(
 
     // O caminho resolvido no lugar do escrito: é a chave com que o módulo é lido e
     // carregado, e gravá-la aqui evita refazer a resolução no registro.
-    for res in casca.children.iter_mut().filter(|c| c.tag == "resources") {
-        for v in res.children.iter_mut().filter(|c| c.tag == "viewmodel") {
+    // O `viewmodel` mora no nível do component (é o comportamento dele, não um recurso), mas o
+    // resto do motor o lê no `resources`: depois de resolvido, ele muda para lá.
+    let mut vms: Vec<Node> = Vec::new();
+    let mut resto = Vec::new();
+    for c in std::mem::take(&mut casca.children) {
+        if c.tag == "viewmodel" {
+            vms.push(c);
+        } else {
+            resto.push(c);
+        }
+    }
+    casca.children = resto;
+    {
+        for v in vms.iter_mut() {
             if let Some(a) = v.attrs.iter_mut().find(|a| a.name == "src") {
                 a.value = declaracao.arquivo.clone();
             }
@@ -2876,6 +2899,20 @@ fn materializar_viewmodel(
                     line: v.line,
                 });
             }
+        }
+    }
+    match casca.children.iter_mut().find(|c| c.tag == "resources") {
+        Some(res) => res.children.extend(vms),
+        None => {
+            let (linha, fim) = vms.first().map(|v| (v.line, v.end_line)).unwrap_or((1, 1));
+            casca.children.push(Node {
+                tag: "resources".into(),
+                attrs: Vec::new(),
+                text: None,
+                children: vms,
+                line: linha,
+                end_line: fim,
+            });
         }
     }
     Ok(VmDessugado {

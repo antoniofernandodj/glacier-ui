@@ -146,40 +146,38 @@ tipo errado no uso é erro; valor do contexto do tipo errado avisa uma vez. Prop
 
 ## ViewModel: estado, derivados, validação e comandos por instância
 
-Um `component` de arquivo pode ter a sua lógica num ViewModel. **Escreva-o no próprio `.gv`**, no `resources`, dentro de
+Um `component` de arquivo pode ter a sua lógica num ViewModel. **Escreva-o no próprio `.gv`**, no nível do `component` (ao lado do `resources`, que é só de recursos), dentro de
 `viewmodel { … }`: é Luau normal (um módulo que devolve a tabela do ViewModel), com chaves como delimitador. A View
 lê `@dominio` e a lógica declara o `state`, então os dois se editam juntos, e o arquivo continua um só (sem
 uma pasta por tela):
 
 ```gv
 component {
-  resources {
-    viewmodel {
-      --!strict
-      return {
-          state = { dominio = "", dominios = json.array({}) },
-          reset_on = { "servico" },
-          computed = {
-              resumo = function(vm) return `{#vm.dominios} em {vm.props.servico}` end,
-          },
-          validate = {
-              dominio = function(vm)
-                  if vm.dominio == "" then return "Informe o domínio" end
-                  return nil
-              end,
-          },
-          commands = {
-              adicionar = {
-                  validate = true,
-                  run = function(vm)
-                      local lista = vm.dominios
-                      table.insert(lista, vm.dominio)
-                      vm.dominios = lista
-                      vm:reset("dominio")
-                  end,
-              },
-          },
-      }
+  viewmodel {
+    --!strict
+    return {
+      state = { dominio = "", dominios = json.array({}) },
+      reset_on = { "servico" },
+      computed = {
+        resumo = function(vm) return `{#vm.dominios} em {vm.props.servico}` end,
+      },
+      validate = {
+        dominio = function(vm)
+          if vm.dominio == "" then return "Informe o domínio" end
+          return nil
+        end,
+      },
+      commands = {
+        adicionar = {
+          validate = true,
+          run = function(vm)
+            local lista = vm.dominios
+            table.insert(lista, vm.dominio)
+            vm.dominios = lista
+            vm:reset("dominio")
+          end,
+        },
+      },
     }
   }
   props {

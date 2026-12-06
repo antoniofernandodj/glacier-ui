@@ -8,6 +8,37 @@ incompatíveis. Toda quebra vem listada em **Quebras** com o que fazer para migr
 
 ---
 
+## glacier-ui 0.180.0 / glacier-cli 0.35.0 / extensão glacier-view 0.40.0 — 2026-12-06
+
+### Mudado
+- **`viewmodel` sai do `resources` e vai para o nível do `component`.** O `resources` declara o que o componente
+  *usa* (imports, estilos, scripts); o ViewModel é o *comportamento* dele, e ficava no mesmo bloco de um `link`.
+  Agora é irmão do `resources`:
+
+  ```gv
+  component {
+    resources { link(rel = import, href = "linha.component.gv", as = Linha) }
+
+    viewmodel {
+      return { state = { valor = 0 }, commands = { subir = function(vm) vm.valor += 1 end } }
+    }
+
+    column { … }
+  }
+  ```
+
+  `viewmodel(src = "x.vm.luau")` sobe do mesmo jeito. É a forma única: um `viewmodel` dentro do `resources` agora é
+  erro, com a dica de onde pô-lo. O motor por dentro não mudou (o nó é movido para o `resources` depois do dessugar).
+- **`glacier fmt` respeita o Luau do `viewmodel { … }`.** Antes reindentava o corpo como se fosse markup (cada linha
+  pelo número de `{`/`(`), achatando `function … end` e `if … end`. Agora o corpo é Luau cru: o `fmt` tira o recuo
+  comum, põe o do bloco e mantém o aninhamento relativo que o autor escreveu. Idempotente.
+- **Extensão: realce do Luau dentro do `viewmodel`.** Parâmetros de função e seus tipos, diretiva `--!strict`,
+  chaves de tabela, as seções do ViewModel (`state`, `reset_on`, `init`, `computed`, `validate`, `commands`), `vm`,
+  constantes em MAIÚSCULAS e propriedades (`vm.props.x`) ganham escopo próprio.
+
+### Quebras
+- `resources { viewmodel … }` deixou de valer. Mova o `viewmodel` para fora do `resources`, no mesmo `component`.
+
 ## glacier-ui 0.179.0 / glacier-cli 0.34.0 / extensão glacier-view 0.39.0 — 2026-12-06
 
 ### Mudado
