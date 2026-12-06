@@ -2,7 +2,7 @@
   "$schema": "https://raw.githubusercontent.com/martinring/tmlanguage/master/tmlanguage.json",
   "name": "Luau (Glacier)",
   "scopeName": "source.glacier-luau",
-  "comment": "Luau/Lua embutido nos `<script>` e `script \"\"\"`. O VS Code não traz gramática de Lua; sem esta, o corpo do script ficaria sem cor para quem não instalou outra extensão.",
+  "comment": "Luau/Lua embutido nos `<script>`, `script \"\"\"` e `viewmodel { … }`. O VS Code não traz gramática de Lua; sem esta, o corpo do script ficaria sem cor para quem não instalou outra extensão.",
   "patterns": [
     { "include": "#comment" },
     { "include": "#string" },

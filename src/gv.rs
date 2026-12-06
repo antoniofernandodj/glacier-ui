@@ -1250,7 +1250,7 @@ impl Parser {
     fn element(&mut self, tag: String, line: u32) -> Res<Node> {
         // `script` e `style` carregam código de outra linguagem: o corpo é cru —
         // sem `@`, sem escape, sem colapso de espaço (e a emissão não o escapa).
-        let raw = matches!(tag.as_str(), "script" | "style" | "viewmodel");
+        let raw = matches!(tag.as_str(), "script" | "style");
         // `tag.classe` e `tag#id` não existem: classe e id são atributos como
         // os outros (`class = `, `id = `), e o ponto fica livre para ser só ponto.
         if matches!(self.peek(), Some('.' | '#')) {
@@ -1329,6 +1329,33 @@ impl Parser {
             node.text = Some(Text { value, line: tline });
             node.end_line = end;
         } else {
+            self.reset(m);
+        }
+
+        // `viewmodel { … }`: o corpo é Luau normal (um módulo que devolve a tabela), e não filhos.
+        if node.tag == "viewmodel" && node.attrs.is_empty() {
+            let m = self.mark();
+            self.skip_ws()?;
+            if self.peek() == Some('{') {
+                let tline = self.line;
+                let (linha, coluna) = (self.line, (self.pos - self.line_start + 1) as u32);
+                let ini = self.pos + 1;
+                let Some(fim) = fim_do_bloco_luau(&self.chars, ini) else {
+                    return Err(Error {
+                        line: linha,
+                        col: coluna,
+                        msg: "bloco `viewmodel {` nunca fechado".into(),
+                        hint: Some("falta o `}` que fecha o bloco"),
+                    });
+                };
+                let value: String = self.chars[ini..fim].iter().collect();
+                while self.pos <= fim {
+                    self.bump();
+                }
+                node.text = Some(Text { value, line: tline });
+                node.end_line = self.line;
+                return Ok(node);
+            }
             self.reset(m);
         }
 
@@ -2439,8 +2466,78 @@ enum OndeVm {
 
 /// Acha os `viewmodel` do arquivo e confere a forma e o lugar. Erro de parse com a
 /// linha do autor, como todo o resto do dessugar.
-/// De onde vem o ViewModel: do arquivo `src = …` ou do corpo `""" … """` escrito no
-/// próprio `.gv` (com a linha onde o corpo começa).
+/// O `}` que fecha o bloco Luau que começa em `ini` (logo depois do `{` de abertura), ou
+/// `None` se nunca fecha. Chaves dentro de comentário (`--`, `--[[ ]]`), de string
+/// (`"…"`, `'…'`, `` `…` ``) e de colchete longo (`[[ ]]`, `[=[ ]=]`) não contam.
+pub(crate) fn fim_do_bloco_luau(c: &[char], ini: usize) -> Option<usize> {
+    let longo = |i: usize| -> Option<usize> {
+        if c.get(i) != Some(&'[') {
+            return None;
+        }
+        let mut n = 0;
+        while c.get(i + 1 + n) == Some(&'=') {
+            n += 1;
+        }
+        (c.get(i + 1 + n) == Some(&'[')).then_some(n)
+    };
+    let fecha_longo = |mut j: usize, n: usize| -> Option<usize> {
+        while j < c.len() {
+            if c[j] == ']'
+                && (0..n).all(|k| c.get(j + 1 + k) == Some(&'='))
+                && c.get(j + 1 + n) == Some(&']')
+            {
+                return Some(j + n + 2);
+            }
+            j += 1;
+        }
+        None
+    };
+    let mut i = ini;
+    let mut fundo = 1usize;
+    while i < c.len() {
+        match c[i] {
+            '-' if c.get(i + 1) == Some(&'-') => {
+                if let Some(n) = longo(i + 2) {
+                    i = fecha_longo(i + 4 + n, n)?;
+                } else {
+                    while i < c.len() && c[i] != '\n' {
+                        i += 1;
+                    }
+                }
+            }
+            q @ ('"' | '\'' | '`') => {
+                i += 1;
+                while i < c.len() && c[i] != q {
+                    if c[i] == '\\' {
+                        i += 1;
+                    }
+                    i += 1;
+                }
+                i += 1;
+            }
+            '[' if longo(i).is_some() => {
+                let n = longo(i)?;
+                i = fecha_longo(i + 2 + n, n)?;
+            }
+            '{' => {
+                fundo += 1;
+                i += 1;
+            }
+            '}' => {
+                fundo -= 1;
+                if fundo == 0 {
+                    return Some(i);
+                }
+                i += 1;
+            }
+            _ => i += 1,
+        }
+    }
+    None
+}
+
+/// De onde vem o ViewModel: do arquivo `src = …` ou do corpo `{ … }` escrito no próprio
+/// `.gv` (com a linha onde o corpo começa).
 enum OrigemVm {
     Src(String),
     Corpo(String, u32),
@@ -2471,13 +2568,13 @@ fn procurar_viewmodel(nodes: &[Node], onde: OndeVm) -> Res<Vec<(u32, OrigemVm)>>
                     });
                 }
                 if let Some(t) = &n.text {
-                    // O ViewModel no próprio `.gv`: `viewmodel """ … """`, como o `script`.
+                    // O ViewModel no próprio `.gv`: `viewmodel { … }`.
                     if !n.attrs.is_empty() {
                         return Err(Error {
                             line: n.line,
                             col: 1,
                             msg: "viewmodel com corpo não leva atributos".into(),
-                            hint: Some("ou `viewmodel(src = \"x.vm.luau\")`, ou `viewmodel \"\"\" … \"\"\"`"),
+                            hint: Some("ou `viewmodel(src = \"x.vm.luau\")`, ou `viewmodel { … }`"),
                         });
                     }
                     if !n.children.is_empty() {
@@ -2485,7 +2582,7 @@ fn procurar_viewmodel(nodes: &[Node], onde: OndeVm) -> Res<Vec<(u32, OrigemVm)>>
                             line: n.line,
                             col: 1,
                             msg: "viewmodel não tem filhos".into(),
-                            hint: Some("o corpo é o código Luau: `viewmodel \"\"\" return viewmodel { … } \"\"\"`"),
+                            hint: Some("o corpo é a tabela Luau: `viewmodel { state = {…}, commands = {…} }`"),
                         });
                     }
                     out.push((n.line, OrigemVm::Corpo(t.value.clone(), t.line)));
@@ -2496,7 +2593,7 @@ fn procurar_viewmodel(nodes: &[Node], onde: OndeVm) -> Res<Vec<(u32, OrigemVm)>>
                         line: n.line,
                         col: 1,
                         msg: "viewmodel precisa de src ou de um corpo".into(),
-                        hint: Some("viewmodel(src = \"domains.vm.luau\") ou viewmodel \"\"\" … \"\"\""),
+                        hint: Some("viewmodel(src = \"domains.vm.luau\") ou viewmodel { … }"),
                     });
                 };
                 if let Some(a) = n.attrs.iter().find(|a| a.name != "src") {

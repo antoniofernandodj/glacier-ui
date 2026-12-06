@@ -1,5 +1,5 @@
 //! ViewModel com escopo: estado, derivados, validação e comandos por instância
-//! (ver `dominios.component.gv`: o ViewModel mora no `viewmodel """ … """` do `resources`).
+//! (ver `dominios.component.gv`: a lógica mora no `viewmodel { … }` do `resources`).
 //!
 //! Rodar: `WGPU_BACKEND=gl cargo run --example viewmodel`
 //! Testar: `GLACIER_TEST=examples/viewmodel/tests cargo run --example viewmodel`

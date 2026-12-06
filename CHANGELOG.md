@@ -8,6 +8,38 @@ incompatíveis. Toda quebra vem listada em **Quebras** com o que fazer para migr
 
 ---
 
+## glacier-ui 0.179.0 / glacier-cli 0.34.0 / extensão glacier-view 0.39.0 — 2026-12-06
+
+### Mudado
+- **`viewmodel { … }` em chaves no lugar do `viewmodel """ … """` (a forma da 0.178.0, que durou horas).** A lógica de um componente
+  é o elemento `viewmodel`, no `resources`: dentro, Luau normal — um módulo que devolve a tabela —, com **chaves** como
+  delimitador em vez de aspas triplas e sem o `return viewmodel { … }` repetido:
+
+  ```gv
+  resources {
+    viewmodel {
+      return {
+        state = { dominio = "" },
+        commands = { adicionar = function(vm) … end },
+      }
+    }
+  }
+  ```
+
+  Para uma lógica grande, o mesmo elemento aponta para um arquivo: `viewmodel(src = "dominios.vm.luau")`. Uma forma só de
+  declarar, dentro ou fora do `.gv`.
+  - O módulo pode devolver a tabela pura (`return { … }`) ou, como antes, `return viewmodel { … }`: a forma é conferida
+    do mesmo jeito nos dois.
+  - As chaves dentro de string, de comentário (`--`, `--[[ ]]`) e de colchete longo não fecham o bloco.
+  - O `viewmodel """ … """` da 0.178.0 foi **removido**; o nome do elemento não muda, só o corpo: chaves, Luau normal, `return { … }`.
+  - `viewmodel_test("x.component.gv")`, `glacier check` e `glacier fmt` tratam o `viewmodel` inline como tratam o arquivo.
+  - Docs, `AGENTS.md` do projeto novo e `examples/viewmodel` migrados.
+  - **Extensão glacier-view 0.39.0:** o corpo de `viewmodel { … }` é colorido como Luau (o `}` que fecha é o da mesma coluna
+    do `viewmodel`), o leitor da extensão lê o bloco cru (chaves em string, comentário e colchete longo não o fecham) e
+    `viewmodel(src = …)` entra nos links e no F12 como o `viewmodel(src = …)`. Ainda sem F12 para dentro do corpo inline.
+
+---
+
 ## glacier-ui 0.178.0 / glacier-cli 0.33.0 — 2026-12-06
 
 ### Novo

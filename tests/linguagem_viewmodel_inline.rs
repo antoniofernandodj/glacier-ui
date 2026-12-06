@@ -1,4 +1,4 @@
-//! O ViewModel dentro do `.gv`: `viewmodel """ … """` no `resources`, como o `script`.
+//! A lógica dentro do `.gv`: `viewmodel { … }` no `resources`, Luau normal que devolve a tabela.
 //! Mesma semântica do `viewmodel(src = …)`; só muda onde o corpo mora.
 
 use glacier_ui::{EngineMessage, GlacierUI, NodeType, UiNode};
@@ -53,14 +53,14 @@ fn clica(m: &mut GlacierUI, tela: &str, rotulo: &str, indice: usize) {
 
 const CONTADOR: &str = r#"component {
   resources {
-    viewmodel """
-      return viewmodel {
+    viewmodel {
+      return {
           state = { valor = 0 },
           commands = {
               subir = function(vm) vm.valor = vm.valor + 1 end,
           },
       }
-    """
+    }
   }
   props {
     prop(name = rotulo, type = string)
@@ -122,8 +122,8 @@ fn viewmodel_inline_resolve_o_require_ao_lado_do_gv() {
         &d,
         "contador.component.gv",
         &CONTADOR.replace(
-            "return viewmodel {",
-            "local Modelo = require(\"modelo\")\n      return viewmodel {",
+            "return {",
+            "local Modelo = require(\"modelo\")\n      return {",
         )
         .replace("vm.valor + 1", "vm.valor + Modelo.passo()"),
     );
@@ -142,7 +142,7 @@ fn viewmodel_inline_erro_aponta_a_linha_do_gv() {
     escreve(
         &d,
         "contador.component.gv",
-        &CONTADOR.replace("return viewmodel {", "return viewmodel { oops = ,"),
+        &CONTADOR.replace("return {", "return { oops = ,"),
     );
     escreve(&d, "tela.gv", TELA);
     let mut m = GlacierUI::new();
@@ -163,10 +163,54 @@ fn viewmodel_com_src_e_corpo_e_erro() {
     escreve(
         &d,
         "contador.component.gv",
-        &CONTADOR.replace("viewmodel \"\"\"", "viewmodel(src = \"x.vm.luau\") \"\"\""),
+        &CONTADOR.replace("viewmodel {", "viewmodel(src = \"x.vm.luau\") {"),
     );
     escreve(&d, "tela.gv", TELA);
     let mut m = GlacierUI::new();
     let r = m.register_component("dois", d.join("tela.gv").to_str().unwrap());
     assert!(r.is_err(), "viewmodel com src e corpo não podia passar");
+}
+
+#[test]
+fn viewmodel_ignora_chaves_em_string_e_comentario() {
+    let d = pasta("chaves");
+    escreve(
+        &d,
+        "contador.component.gv",
+        &CONTADOR.replace(
+            "return {",
+            "-- um } solto no comentário\n      local fecha = \"}\" .. [[ } ]]\n      return {",
+        ),
+    );
+    escreve(&d, "tela.gv", TELA);
+    let mut m = motor(&d, "chaves");
+    clica(&mut m, "chaves", "subir", 0);
+    assert_eq!(
+        textos(&mut m, "chaves"),
+        ["um", "valor: 1", "dois", "valor: 0"]
+    );
+}
+
+#[test]
+fn viewmodel_com_src_le_o_arquivo_e_aceita_return_viewmodel() {
+    let d = pasta("externo");
+    escreve(
+        &d,
+        "contador.vm.luau",
+        "return viewmodel { state = { valor = 0 }, commands = { subir = function(vm) vm.valor += 1 end } }\n",
+    );
+    let gv = CONTADOR
+        .replace("viewmodel {", "viewmodel(src = \"contador.vm.luau\")")
+        .replace(
+            "      return {\n          state = { valor = 0 },\n          commands = {\n              subir = function(vm) vm.valor = vm.valor + 1 end,\n          },\n      }\n    }\n",
+            "",
+        );
+    escreve(&d, "contador.component.gv", &gv);
+    escreve(&d, "tela.gv", TELA);
+    let mut m = motor(&d, "externo");
+    clica(&mut m, "externo", "subir", 1);
+    assert_eq!(
+        textos(&mut m, "externo"),
+        ["um", "valor: 0", "dois", "valor: 1"]
+    );
 }

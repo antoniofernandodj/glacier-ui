@@ -782,32 +782,35 @@ fn mensagem_do_problema(
     })
 }
 
-/// O ViewModel que o `.gv` de `caminho` declara, se declara e o módulo é válido (o
-/// inválido já é acusado pela leitura do próprio `.gv`).
-/// O ViewModel escrito dentro do `.gv` (`viewmodel """ … """`), se ele tem um.
+/// O ViewModel escrito dentro do `.gv` (`viewmodel { … }`), se ele tem um.
 pub(crate) fn viewmodel_inline_de(
     src: &str,
     caminho: &Path,
 ) -> Option<std::sync::Arc<crate::viewmodel::Declaracao>> {
-    re!(r#"(?s)\bviewmodel\s*"""(.*?)""""#).captures(src)?;
+    re!(r#"\bviewmodel\s*\{"#).find(src)?;
     viewmodel_do_arquivo(src, caminho)
 }
 
+/// O ViewModel que o `.gv` de `caminho` declara, se declara e o módulo é válido (o
+/// inválido já é acusado pela leitura do próprio `.gv`).
 fn viewmodel_do_arquivo(
     src: &str,
     caminho: &Path,
 ) -> Option<std::sync::Arc<crate::viewmodel::Declaracao>> {
-    // `viewmodel """ … """`: o ViewModel escrito no próprio `.gv`.
-    if let Some(c) = re!(r#"(?s)\bviewmodel\s*"""(.*?)""""#).captures(src) {
+    // `viewmodel { … }`: a lógica escrita no próprio `.gv`.
+    if let Some(m) = re!(r#"\bviewmodel\s*\{"#).find(src) {
         use crate::viewmodel::Leitura;
-        let corpo = c.get(1)?;
-        let linha = src[..corpo.start()].matches('\n').count() as u32 + 1;
+        let chars: Vec<char> = src.chars().collect();
+        let ini = src[..m.end()].chars().count();
+        let fim = crate::gv::fim_do_bloco_luau(&chars, ini)?;
+        let corpo: String = chars[ini..fim].iter().collect();
+        let linha = src[..m.end()].matches('\n').count() as u32 + 1;
         let leitura = crate::viewmodel::ComAssets {
             assets: crate::asset_source::arc_disk(),
             caminho: caminho.to_path_buf(),
         };
         return leitura
-            .ler_inline(corpo.as_str(), linha)
+            .ler_inline(&corpo, linha)
             .ok()
             .flatten()
             .map(|(_, d)| d);

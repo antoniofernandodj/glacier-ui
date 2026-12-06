@@ -120,6 +120,53 @@ class Parser {
     return { raw, off, triple: true };
   }
 
+  /** O `{ … }` de um `viewmodel` → o Luau; chaves em comentário, string ou colchete longo não contam. */
+  luauBlock() {
+    this.i++; // `{`
+    const off = this.i;
+    let depth = 0;
+    const longo = (at) => {
+      const m = /^\[(=*)\[/.exec(this.s.slice(at, at + 40));
+      return m ? m[1].length : -1;
+    };
+    const fechaLongo = (from, n) => {
+      const e = this.s.indexOf("]" + "=".repeat(n) + "]", from);
+      return e < 0 ? this.s.length : e + n + 2;
+    };
+    while (this.i < this.s.length) {
+      const c = this.s[this.i];
+      if (this.starts("--")) {
+        const n = longo(this.i + 2);
+        if (n >= 0) {
+          this.i = fechaLongo(this.i + 4 + n, n);
+        } else {
+          while (this.i < this.s.length && this.s[this.i] !== "\n") this.i++;
+        }
+        continue;
+      }
+      if (c === "[" && longo(this.i) >= 0) {
+        const n = longo(this.i);
+        this.i = fechaLongo(this.i + 2 + n, n);
+        continue;
+      }
+      if (c === '"' || c === "'" || c === "`") {
+        this.i++;
+        while (this.i < this.s.length && this.s[this.i] !== c) {
+          if (this.s[this.i] === "\\") this.i++;
+          this.i++;
+        }
+      } else if (c === "{") depth++;
+      else if (c === "}") {
+        if (depth === 0) break;
+        depth--;
+      }
+      this.i++;
+    }
+    const raw = this.s.slice(off, this.i);
+    if (this.s[this.i] === "}") this.i++;
+    return { raw, off, triple: true };
+  }
+
   /** O valor de um `nome =`: entre aspas, ou nu até o espaço, a `,` ou o `)`. */
   value() {
     const c = this.peek();
@@ -462,6 +509,13 @@ class Parser {
       node.closeOff = this.i;
       save = this.i;
       this.skipWs();
+    }
+    // `viewmodel { … }`: Luau normal num bloco, lido cru (`viewmodel(src = …)` é um elemento comum).
+    if (w.text === "viewmodel" && node.attrs.length === 0 && this.peek() === "{") {
+      node.rawTag = true;
+      node.text = { ...this.luauBlock(), raw_body: true };
+      node.closeOff = this.i;
+      return;
     }
     // `style { … }`: o CSS vai num bloco, lido cru.
     if (w.text === "style" && this.peek() === "{") {

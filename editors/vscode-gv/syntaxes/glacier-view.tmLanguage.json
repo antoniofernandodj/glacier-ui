@@ -7,6 +7,9 @@
       "include": "#script-embed"
     },
     {
+      "include": "#viewmodel-embed"
+    },
+    {
       "include": "#style-embed"
     },
     {
@@ -69,6 +72,30 @@
       "endCaptures": {
         "1": {
           "name": "punctuation.definition.string.end.glacier-view"
+        }
+      },
+      "contentName": "meta.embedded.block.lua",
+      "patterns": [
+        {
+          "include": "source.glacier-luau"
+        }
+      ]
+    },
+    "viewmodel-embed": {
+      "comment": "`viewmodel { … }` — Luau normal (um módulo que devolve a tabela do ViewModel). O `}` que fecha é o que está na mesma coluna do `viewmodel`; `viewmodel(src = \"x.vm.luau\")` é um elemento comum.",
+      "begin": "^(\\s*)(viewmodel)(\\s*)(\\{)\\s*$",
+      "beginCaptures": {
+        "2": {
+          "name": "entity.name.tag.viewmodel.glacier-view"
+        },
+        "4": {
+          "name": "punctuation.section.block.begin.glacier-view"
+        }
+      },
+      "end": "^(\\1)(\\})",
+      "endCaptures": {
+        "2": {
+          "name": "punctuation.section.block.end.glacier-view"
         }
       },
       "contentName": "meta.embedded.block.lua",

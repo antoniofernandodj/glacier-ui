@@ -4934,40 +4934,41 @@ inteiro a cada linha faria a área pular para o topo.
 
 ## ViewModel: estado, derivados, validação e comandos por instância
 
-Um `component` de arquivo pode ter a sua lógica num ViewModel. **Escreva-o no próprio `.gv`**, no `resources`,
-como o `script`: a View lê `@dominio` e o ViewModel declara o `state`, então os dois se editam juntos, e o
-arquivo continua um só (sem uma pasta por tela):
+Um `component` de arquivo pode ter a sua lógica num ViewModel. **Escreva-o no próprio `.gv`**, no `resources`, dentro de
+`viewmodel { … }`: é Luau normal (um módulo que devolve a tabela do ViewModel), com chaves como delimitador. A View
+lê `@dominio` e a lógica declara o `state`, então os dois se editam juntos, e o arquivo continua um só (sem
+uma pasta por tela):
 
 ```gv
 component {
   resources {
-    viewmodel """
-    --!strict
-    return viewmodel {
-        state = { dominio = "", dominios = json.array({}) },
-        reset_on = { "servico" },
-        computed = {
-            resumo = function(vm) return `{#vm.dominios} em {vm.props.servico}` end,
-        },
-        validate = {
-            dominio = function(vm)
-                if vm.dominio == "" then return "Informe o domínio" end
-                return nil
-            end,
-        },
-        commands = {
-            adicionar = {
-                validate = true,
-                run = function(vm)
-                    local lista = vm.dominios
-                    table.insert(lista, vm.dominio)
-                    vm.dominios = lista
-                    vm:reset("dominio")
-                end,
-            },
-        },
+    viewmodel {
+      --!strict
+      return {
+          state = { dominio = "", dominios = json.array({}) },
+          reset_on = { "servico" },
+          computed = {
+              resumo = function(vm) return `{#vm.dominios} em {vm.props.servico}` end,
+          },
+          validate = {
+              dominio = function(vm)
+                  if vm.dominio == "" then return "Informe o domínio" end
+                  return nil
+              end,
+          },
+          commands = {
+              adicionar = {
+                  validate = true,
+                  run = function(vm)
+                      local lista = vm.dominios
+                      table.insert(lista, vm.dominio)
+                      vm.dominios = lista
+                      vm:reset("dominio")
+                  end,
+              },
+          },
+      }
     }
-    """
   }
   props {
     prop(name = servico, type = string)
@@ -4983,9 +4984,10 @@ component {
 }
 ```
 
-**Inline ou arquivo?** O padrão é o corpo dentro do `.gv`, e serve para a maioria (até umas 60 linhas). Quando o
+**Inline ou arquivo?** O padrão é o `viewmodel { … }` dentro do `.gv`, e serve para a maioria (até umas 60 linhas). Quando o
 ViewModel cresce a ponto de afogar o markup (centenas de linhas), extraia-o para `dominios.vm.luau` ao lado e
-ligue com `viewmodel(src = "dominios.vm.luau")`; a semântica é a mesma. Um componente tem um ou outro, não os
+ligue com `viewmodel(src = "dominios.vm.luau")`; a semântica é a mesma (`return viewmodel { … }` num arquivo
+continua aceito). Um componente tem um ou outro, não os
 dois. O corpo inline é Luau comum: o `require` é relativo ao `.gv`, o erro aponta a linha do `.gv`, e o
 `glacier check` confere comandos, aridade e escritas no `ctx` como confere um `.vm.luau`.
 

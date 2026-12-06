@@ -1116,7 +1116,7 @@ fn install_viewmodel_test(lua: &Lua) -> mlua::Result<()> {
         let (declaracao, path) = if path.ends_with(".gv") {
             let src = std::fs::read_to_string(&path).map_err(|e| falha(format!("{path}: {e}")))?;
             let d = crate::ferramentas::viewmodel_inline_de(&src, std::path::Path::new(&path))
-                .ok_or_else(|| falha(format!("{path}: não declara `viewmodel \"\"\" … \"\"\"`")))?;
+                .ok_or_else(|| falha(format!("{path}: não declara `viewmodel {{ … }}`")))?;
             let chave = d.arquivo.clone();
             (d, chave)
         } else {

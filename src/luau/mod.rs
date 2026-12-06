@@ -1125,10 +1125,12 @@ impl LuauComponent {
             .eval()?;
         let Value::Table(t) = tabela else {
             return Err(mlua::Error::runtime(format!(
-                "{}: o módulo precisa terminar em `return viewmodel{{…}}`",
+                "{}: o módulo precisa terminar em `return {{ state = …, commands = … }}`",
                 d.arquivo
             )));
         };
+        let confere: Function = self.luau.globals().get("viewmodel")?;
+        let t: Table = confere.call(t)?;
         let key = self.luau.create_registry_value(t.clone())?;
         self.vm_modulos.borrow_mut().insert(d.arquivo.clone(), key);
         Ok(t)
