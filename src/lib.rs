@@ -559,6 +559,30 @@ pub struct GlacierUI {
 #[derive(Debug, Clone)]
 struct VmMontagem {
     props: component::PropsMontadas,
+    /// O que o último cálculo desta instância leu. `None` = não se sabe (primeira
+    /// passada, erro, recarga do módulo): a passada seguinte roda sem pular.
+    deps: Option<component::DepsDaInstancia>,
+}
+
+impl VmMontagem {
+    /// Nada que o último cálculo leu mudou desde então: rodar a passada de novo daria
+    /// o mesmo resultado, e o espelho do contexto inteiro com Lua ao redor não precisa
+    /// existir. `false` na dúvida.
+    fn em_dia(
+        &self,
+        props: &component::PropsMontadas,
+        dados: &ctx_types::ContextMap,
+    ) -> bool {
+        let Some(deps) = &self.deps else {
+            return false;
+        };
+        if deps.le_props && self.props != *props {
+            return false;
+        }
+        deps.chaves
+            .iter()
+            .all(|(chave, valor)| dados.get(chave) == valor.as_ref())
+    }
 }
 
 /// Intervalo mínimo entre reavaliações disparadas por mensagens de stream
@@ -4846,6 +4870,16 @@ impl GlacierUI {
                 // Nada a fazer: sem cálculo e sem reinício, a instância já está certa.
                 continue;
             }
+            // Recalcular só o que mudou: o cálculo desta instância leu um conjunto de
+            // chaves, e nenhuma delas mudou. Um módulo que lê o `ctx` global não é
+            // rastreável pelo `vm`, então não entra aqui.
+            if !nova
+                && !reinicia_por_prop
+                && !declaracao.le_global
+                && anterior.is_some_and(|a| a.em_dia(props, &self.context_data))
+            {
+                continue;
+            }
             let owner = match self.dono_de_viewmodel(comp) {
                 Some(o) => o,
                 None => continue,
@@ -4863,12 +4897,16 @@ impl GlacierUI {
             recados.push((dono.clone(), props.clone()));
         }
         let mut mudou = false;
+        let mut deps_novas: HashMap<String, component::DepsDaInstancia> = HashMap::new();
         for (owner, chamadas) in por_dono {
             if let Some(comp) = self.components.get_mut(&owner) {
                 let mut ctx = component::Context::new(&mut self.context_data);
                 ctx.set_viewport(self.inputs.viewport());
                 let r = comp.as_mut().roda_viewmodels(&chamadas, &mut ctx);
                 mudou |= r.mudou;
+                for dep in r.deps {
+                    deps_novas.insert(dep.instancia.clone(), dep);
+                }
                 // Efeitos do `init`: mesma fila que a `init` de um template usa, para o
                 // `fetch` de um ViewModel virar tarefa do mesmo jeito que o de um script.
                 if !ctx.fetches.is_empty() || !ctx.timers.is_empty() || !ctx.effects.is_empty() {
@@ -4884,7 +4922,10 @@ impl GlacierUI {
             }
         }
         for (dono, props) in recados {
-            self.vm_montagem.insert(dono, VmMontagem { props });
+            let deps = dono
+                .split_once("@@")
+                .and_then(|(_, inst)| deps_novas.remove(inst));
+            self.vm_montagem.insert(dono, VmMontagem { props, deps });
         }
         Ok(mudou)
     }
@@ -5404,6 +5445,10 @@ impl GlacierUI {
                 for comp in self.components.values_mut() {
                     comp.esquece_viewmodel(arquivo);
                 }
+            }
+            // O módulo mudou: o que as instâncias leram pode já não ser o que ele lê.
+            for m in self.vm_montagem.values_mut() {
+                m.deps = None;
             }
             for (nome, d) in &self.viewmodels {
                 if vm_mudou.contains(&d.arquivo) {

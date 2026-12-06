@@ -75,6 +75,27 @@ pub(crate) struct Declaracao {
     /// Nomes de prop que, mudando, devolvem o estado ao padrão.
     pub reset_on: Vec<String>,
     pub tem_init: bool,
+    /// O módulo lê o `ctx` global em algum lugar fora de comentário. O rastreio de
+    /// dependências só enxerga o que passa pelo `vm`; quem lê o global não pode ser
+    /// pulado, porque a mudança dele é invisível ao motor. Ver `docs/PLANO_VIEWMODEL.md`.
+    pub le_global: bool,
+}
+
+/// `true` se o texto usa o identificador `ctx` fora de comentário de linha. Conservador
+/// de propósito: uma palavra `ctx` numa string também conta, e o custo é só perder o
+/// atalho de pular passadas daquele ViewModel.
+fn usa_ctx_global(fonte: &str) -> bool {
+    fonte.lines().any(|linha| {
+        let codigo = linha.split("--").next().unwrap_or("");
+        let bytes = codigo.as_bytes();
+        codigo.match_indices("ctx").any(|(i, _)| {
+            let antes = i == 0 || !(bytes[i - 1].is_ascii_alphanumeric() || bytes[i - 1] == b'_');
+            let fim = i + 3;
+            let depois =
+                fim >= bytes.len() || !(bytes[fim].is_ascii_alphanumeric() || bytes[fim] == b'_');
+            antes && depois
+        })
+    })
 }
 
 impl Declaracao {
@@ -274,6 +295,7 @@ fn declaracoes(
         comandos: Vec::new(),
         reset_on: Vec::new(),
         tem_init: false,
+        le_global: usa_ctx_global(fonte),
     };
     for par in pares(&modulo, "state", arquivo)? {
         let (nome, valor) = par?;

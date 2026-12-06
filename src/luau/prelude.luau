@@ -2044,6 +2044,37 @@ end
 -- pelo proxy, e só o guard neles enxerga o modo.
 local __vm_puro = false
 
+-- Rastreio de dependências de uma passada. Enquanto `__vm_deps` não é nil, tudo o que
+-- um derivado, um `can` ou um validador lê pelo `vm` (ou a pasta `__tentou` de que o
+-- status depende) é anotado aqui, pela chave completa do `ctx`. O motor guarda os
+-- valores dessas chaves e só chama a passada de novo quando algum mudou: digitar num
+-- campo que nenhum cálculo lê não roda Lua nenhum. `@props` marca que a prop foi lida.
+local __vm_deps = nil
+
+local function __vm_lido(chave)
+    if __vm_deps ~= nil then
+        __vm_deps[chave] = true
+    end
+end
+
+function __vm_deps_inicio()
+    __vm_deps = {}
+end
+
+-- Devolve as chaves lidas desde `__vm_deps_inicio` (ordenadas, para o resultado não
+-- depender da ordem de iteração) e desliga o rastreio.
+function __vm_deps_fim()
+    local lista = {}
+    if __vm_deps ~= nil then
+        for chave in pairs(__vm_deps) do
+            table.insert(lista, chave)
+        end
+        table.sort(lista)
+    end
+    __vm_deps = nil
+    return lista
+end
+
 -- Guard chamado por `fetch`, `confirm` e `toast`. Uma linha em cada; o erro sai com a
 -- linha do autor (`level = 3`: guard → função do autor).
 function __vm_puro_erro(nome)
@@ -2063,11 +2094,13 @@ local function __vm_de_leitura(decl, inst, props, resolve)
     return setmetatable({}, {
         __index = function(_, nome)
             if nome == "props" then
+                __vm_lido("@props")
                 return props or {}
             end
             if computados[nome] ~= nil then
                 return resolve(nome)
             end
+            __vm_lido(prefixo .. nome)
             local gravado = ctx[prefixo .. nome]
             if gravado ~= nil then
                 return gravado
@@ -2155,6 +2188,7 @@ end
 
 -- Os campos que algum comando com `validate` já tentou enviar: só eles mostram erro.
 function __vm_tentados(prefixo)
+    __vm_lido(prefixo .. "__tentou")
     local gravado = ctx[prefixo .. "__tentou"]
     if type(gravado) == "string" and gravado ~= "" then
         gravado = json.decode(gravado)
@@ -2188,6 +2222,7 @@ function __glacier_status(decl, inst, props)
     -- Resolve um derivado para o `can` de nome. Sem passada de derivado aqui:
     -- `__glacier_derivados` já gravou tudo o que há nesta ordem de passada.
     local function resolve(nome)
+        __vm_lido(prefixo .. nome)
         local gravado = ctx[prefixo .. nome]
         if gravado ~= nil then
             return gravado

@@ -8,6 +8,22 @@ incompatíveis. Toda quebra vem listada em **Quebras** com o que fazer para migr
 
 ---
 
+## glacier-ui 0.176.0 — 2026-12-06
+
+(glacier-cli sem mudança de comportamento.) Medido no `rustploy-gui`: digitar num campo de um ViewModel custava
+~3,4 ms por tecla a mais que o mesmo campo no `ctx` global, porque a passada de montagem espelhava o contexto
+inteiro com Lua mesmo quando nada que o ViewModel calcula tinha mudado.
+
+### Mudado
+- **Recalcular só o que mudou.** A passada de cálculo de uma instância (`computed`, `can`, `validate`) anota o que
+  leu — as chaves do estado da instância, `__tentou` e se leu `vm.props` — e o motor guarda o valor delas. Na
+  passada seguinte a instância cujas leituras não mudaram é **pulada**: nem Lua nem espelho do contexto. Digitar
+  num campo que nenhum cálculo lê não roda mais nada; digitar num campo lido recalcula só aquela instância.
+  O erro de um campo passa a depender do campo só depois da primeira tentativa (antes dela o validador não roda).
+- Um módulo `.vm.luau` que usa o identificador `ctx` fora de comentário **nunca é pulado**: a leitura do global não
+  passa pelo `vm`, e a mudança dele seria invisível. É o caso de recarga do módulo também (as leituras são
+  esquecidas). Quem quer o ganho lê só pelo `vm`.
+
 ## glacier-ui 0.175.0 — 2026-12-05
 
 (glacier-cli 0.32.0, extensão glacier-view 0.38.0.) Plano em `docs/PLANO_VIEWMODEL.md`; exemplo `viewmodel`.

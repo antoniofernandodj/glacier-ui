@@ -1195,6 +1195,7 @@ impl Carregada {
                     format!("{componente}@@{instancia}"),
                     crate::VmMontagem {
                         props: props.clone(),
+                        deps: None,
                     },
                 );
             }

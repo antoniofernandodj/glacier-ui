@@ -1256,6 +1256,17 @@ impl LuauComponent {
         chamada: &crate::component::VmChamada,
         ctx: &mut Context,
     ) -> mlua::Result<bool> {
+        self.roda_passada_rastreada(chamada, ctx).map(|(mudou, _)| mudou)
+    }
+
+    /// [`Self::roda_passada_de_um_viewmodel`] que também devolve as chaves que o
+    /// cálculo leu (`None` se não houve cálculo a rastrear). O rastreio liga depois do
+    /// `init`, que pode ler e escrever o que quiser, e desliga mesmo em erro.
+    fn roda_passada_rastreada(
+        &self,
+        chamada: &crate::component::VmChamada,
+        ctx: &mut Context,
+    ) -> mlua::Result<(bool, Option<Vec<String>>)> {
         let modulo = self.modulo_vm(&chamada.declaracao)?;
         let prefixo = format!("__estado.{}.", chamada.instancia);
         let mut mudou = false;
@@ -1295,22 +1306,34 @@ impl LuauComponent {
                 self.drive(thread, MultiValue::from_iter(vec![Value::Table(vm)]), ctx)?;
             }
         }
-        if !chamada.declaracao.derivados.is_empty() {
-            let calcular: Function = self.luau.globals().get("__glacier_derivados")?;
-            let props = self.props_para_luau(&chamada.props)?;
-            let n: i64 = calcular.call((modulo.clone(), chamada.instancia.as_str(), props))?;
-            mudou |= n > 0;
-        }
-        // O status depois dos derivados: um `can` pode apontar para o nome de um
-        // computed, e é esta a ordem que faz a passada ler o valor já resolvido em vez de
-        // calcular duas vezes.
-        if chamada.declaracao.tem_status() {
-            let status: Function = self.luau.globals().get("__glacier_status")?;
-            let props = self.props_para_luau(&chamada.props)?;
-            let n: i64 = status.call((modulo, chamada.instancia.as_str(), props))?;
-            mudou |= n > 0;
-        }
-        Ok(mudou)
+        let inicio: Function = self.luau.globals().get("__vm_deps_inicio")?;
+        let fim: Function = self.luau.globals().get("__vm_deps_fim")?;
+        inicio.call::<()>(())?;
+        let calculo = (|| -> mlua::Result<bool> {
+            let mut mudou = false;
+            if !chamada.declaracao.derivados.is_empty() {
+                let calcular: Function = self.luau.globals().get("__glacier_derivados")?;
+                let props = self.props_para_luau(&chamada.props)?;
+                let n: i64 =
+                    calcular.call((modulo.clone(), chamada.instancia.as_str(), props))?;
+                mudou |= n > 0;
+            }
+            // O status depois dos derivados: um `can` pode apontar para o nome de um
+            // computed, e é esta a ordem que faz a passada ler o valor já resolvido em
+            // vez de calcular duas vezes.
+            if chamada.declaracao.tem_status() {
+                let status: Function = self.luau.globals().get("__glacier_status")?;
+                let props = self.props_para_luau(&chamada.props)?;
+                let n: i64 = status.call((modulo.clone(), chamada.instancia.as_str(), props))?;
+                mudou |= n > 0;
+            }
+            Ok(mudou)
+        })();
+        // Desliga o rastreio em qualquer caso; num erro as dependências não valem nada
+        // (a próxima passada tem de rodar de novo).
+        let lidas: mlua::Result<Vec<String>> = fim.call(());
+        let calculo = calculo?;
+        Ok((mudou | calculo, lidas.ok()))
     }
 
     /// Prende a corrotina à instância que disparou a ação (`ctx.instancia`).
@@ -2171,9 +2194,15 @@ impl Component for LuauComponent {
             self.report_error("viewmodel", e, ctx);
             return saida;
         }
+        let mut pendentes: Vec<(String, Vec<String>)> = Vec::new();
         for chamada in chamadas {
-            match self.roda_passada_de_um_viewmodel(chamada, ctx) {
-                Ok(mudou) => saida.mudou |= mudou,
+            match self.roda_passada_rastreada(chamada, ctx) {
+                Ok((mudou, lidas)) => {
+                    saida.mudou |= mudou;
+                    if let Some(lidas) = lidas {
+                        pendentes.push((chamada.instancia.clone(), lidas));
+                    }
+                }
                 // O erro de um `init` ou de um derivado é erro de script como qualquer
                 // outro: `on_error`, senão toast, citando a componente.
                 Err(e) => {
@@ -2184,6 +2213,25 @@ impl Component for LuauComponent {
         }
         if let Err(e) = self.sync_from_luau(ctx) {
             self.report_error("viewmodel", e, ctx);
+        }
+        // O valor das chaves lidas é o do FIM da passada, já espelhado em `ctx.data`:
+        // é o que a próxima comparação vê, e o que um derivado gravado por esta mesma
+        // passada (lido pelo status) já era quando foi lido.
+        for (instancia, lidas) in pendentes {
+            let le_props = lidas.iter().any(|k| k == "@props");
+            let chaves = lidas
+                .into_iter()
+                .filter(|k| k != "@props")
+                .map(|k| {
+                    let v = ctx.data.get(&k).cloned();
+                    (k, v)
+                })
+                .collect();
+            saida.deps.push(crate::component::DepsDaInstancia {
+                instancia,
+                le_props,
+                chaves,
+            });
         }
         saida
     }

@@ -201,6 +201,9 @@ return viewmodel {
 - **Props**: `vm.props.x`, só leitura. `reset_on = { "x" }` volta o estado ao padrão e roda o `init` quando muda.
 - **`init(vm)`** roda uma vez por instância, depois de ela aparecer; pode usar `fetch`.
 - **`computed`**: funções puras, lidas por `@nome`. Não gravam nem chamam `fetch`/`confirm`/`toast`.
+  O motor anota o que cada `computed`, `can` e `validate` leu pelo `vm` e **só recalcula a instância cujas
+  leituras mudaram** (digitar num campo que nenhum cálculo lê não custa nada). Por isso leia só pelo `vm`: um
+  módulo que usa `ctx` fora de comentário é recalculado sempre (correto, mas sem o ganho).
 - **Comandos**: função, ou `{ run, can, validate }`. Um nome que não é comando cai no handler da tela.
   `can` (função ou nome de um derivado) desabilita sozinho o botão do comando e bloqueia o despacho; um
   `disabled =` no nó vence. Com `app(busy_buttons = true)` a trava é por instância e comando

@@ -791,6 +791,20 @@ pub(crate) type PropsMontadas = Vec<PropMontada>;
 pub struct ResultadoDaPassada {
     /// Algum valor de estado ou de derivado mudou: o motor reavalia a árvore quando há.
     pub(crate) mudou: bool,
+    /// De que cada instância calculada nesta passada dependeu. O motor guarda e, na
+    /// próxima, pula a instância cujas dependências não mudaram.
+    pub(crate) deps: Vec<DepsDaInstancia>,
+}
+
+/// O que o cálculo de uma instância de ViewModel leu: as chaves do `ctx` (com o valor
+/// que tinham ao fim da passada) e se leu as props. É a base de "recalcular só o que
+/// mudou".
+#[doc(hidden)]
+#[derive(Debug, Clone)]
+pub struct DepsDaInstancia {
+    pub(crate) instancia: String,
+    pub(crate) le_props: bool,
+    pub(crate) chaves: Vec<(String, Option<String>)>,
 }
 
 /// Uma notificação **nativa do sistema operacional**, pedida via
