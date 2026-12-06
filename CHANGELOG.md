@@ -16,7 +16,8 @@ Nada do que existia muda: um componente sem `viewmodel` não paga nada.
 ### Adicionado
 - **ViewModel por componente** (`resources { viewmodel(src = "x.vm.luau") }`): `state` por instância,
   `reset_on`, `init`, `computed`, `validate` e `commands`, com `@errors.campo`, `@can.comando` e `@busy.comando`.
-  Um botão cujo comando tem `can` desabilita sozinho; o ocupado é por instância e comando.
+  Um botão cujo comando tem `can` desabilita sozinho; o ocupado é por instância e comando. O erro de um campo
+  só aparece depois que um comando com `validate` tentou aquele campo; `vm:reset("a", "b")` limpa só esses.
 - `gv::desugar_file(caminho)`: dessugara um `.gv` do disco lendo o ViewModel ao lado (o `gv::desugar`, que só
   recebe texto, recusa um template com `viewmodel`).
 - **Testes**: `viewmodel_test(arquivo, props)` e `component(tela):vm(componente, n)`.
