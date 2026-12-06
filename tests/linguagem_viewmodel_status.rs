@@ -216,6 +216,37 @@ fn run_nao_e_chamado_quando_a_validacao_falha() {
 }
 
 #[test]
+fn tentativa_e_por_campo_e_reset_por_campo_limpa_a_do_formulario_enviado() {
+    // Dois formulários no mesmo ViewModel: tentar um não acende o erro do outro, e
+    // enviar e limpar (`vm:reset("dominio")`) não deixa o "vazio" na tela.
+    let mut m = tela_com_vm(
+        "porcampo",
+        r#"return viewmodel {
+    state = { dominio = "", porta = "" },
+    validate = {
+        dominio = function(vm) if vm.dominio == "" then return "domínio vazio" end return nil end,
+        porta = function(vm) if vm.porta == "" then return "porta vazia" end return nil end,
+    },
+    commands = {
+        adicionar = { validate = { "dominio" }, run = function(vm) vm:reset("dominio") end },
+        preencher = function(vm) vm.dominio = "a.br" end,
+    },
+}
+"#,
+        r#"    text("erro: [@errors.dominio][@errors.porta]")
+    button("adicionar", on_click = adicionar())
+    button("preencher", on_click = preencher())"#,
+        "",
+        "Peça()",
+    );
+    clica(&mut m, "porcampo", "adicionar", 0);
+    assert_eq!(textos(&mut m, "porcampo"), ["erro: [domínio vazio][]"]);
+    clica(&mut m, "porcampo", "preencher", 0);
+    clica(&mut m, "porcampo", "adicionar", 0);
+    assert_eq!(textos(&mut m, "porcampo"), ["erro: [][]"]);
+}
+
+#[test]
 fn vm_reset_limpa_o_estado_e_a_tentativa() {
     let mut m = tela_com_vm("reset", FORM_VM, FORM_CORPO, "", "Peça()");
     clica(&mut m, "reset", "adicionar", 0);

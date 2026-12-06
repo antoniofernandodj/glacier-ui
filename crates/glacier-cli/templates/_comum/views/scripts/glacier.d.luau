@@ -398,7 +398,7 @@ declare storage: {
 export type ViewModel = {
     [string]: any,
     props: { [string]: any },
-    reset: (self: ViewModel) -> (),
+    reset: (self: ViewModel, ...string) -> (),
     -- Se os campos citados (ou todos) passam na validação, sem marcar tentativa.
     valid: (self: ViewModel, ...string) -> boolean,
 }

@@ -4976,7 +4976,7 @@ return viewmodel {
                 local lista = vm.dominios
                 table.insert(lista, vm.dominio)
                 vm.dominios = lista
-                vm.dominio = ""
+                vm:reset("dominio")
             end,
         },
     },
@@ -4993,9 +4993,10 @@ return viewmodel {
   `can` (função ou nome de um derivado) desabilita sozinho o botão do comando e bloqueia o despacho; um
   `disabled =` no nó vence. Com `app(busy_buttons = true)` a trava é por instância e comando
   (`@busy.adicionar`).
-- **Validação**: um validador por campo. `@errors.campo` só aparece depois da primeira tentativa de um comando com
-  `validate` (`true` ou a lista de campos) e daí em diante acompanha a digitação. `vm:valid()` confere sem marcar;
-  `vm:reset()` limpa estado e tentativa.
+- **Validação**: um validador por campo. `@errors.campo` só aparece depois que um comando com `validate` (`true`
+  ou a lista de campos) tentou aquele campo, e daí em diante acompanha a digitação. `vm:valid()` confere sem
+  marcar. `vm:reset()` limpa estado e tentativa; `vm:reset("a", "b")` só esses campos — é o que um comando faz
+  depois de enviar o formulário.
 - **A tela dona precisa de `script`** (pode ser quase vazio): o módulo roda na VM dela, para os `require` serem os
   mesmos dos handlers. O topo do `.vm.luau` é puro: `require` e a tabela.
 

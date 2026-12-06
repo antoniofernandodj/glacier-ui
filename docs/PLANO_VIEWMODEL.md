@@ -145,7 +145,8 @@ return viewmodel {
 - `vm.nome` lê e grava essa chave **inclusive depois** de `fetch`, `confirm` ou diálogo no meio do comando.
 - Atribuir campo não declarado (`vm.domian = 1`) é erro com sugestão do nome mais próximo.
 - Tabelas seguem a regra do `ctx` (viram JSON); para alterar, atribua de novo.
-- `vm:reset()` volta o estado ao padrão e limpa a marca de "já tentou enviar".
+- `vm:reset()` volta o estado ao padrão e limpa a marca de "já tentou enviar"; `vm:reset("a", "b")` só esses campos.
+  (Mudou no piloto: a marca era da instância inteira, e o formulário recém-limpo aparecia com "campo vazio".)
 
 **Props**
 - `vm.props.x` é só leitura, com o valor e o tipo que a view passou à instância. Gravar é erro.
@@ -177,7 +178,7 @@ return viewmodel {
 
 **validate**
 - Um validador por campo do estado: devolve `nil` ou a mensagem.
-- `@errors.<campo>` é `""` até a primeira tentativa de um comando com `validate = true`; depois é recalculado ao vivo.
+- `@errors.<campo>` é `""` até um comando com `validate` tentar **aquele campo**; depois é recalculado ao vivo.
 - Comando com `validate = true`: marca a tentativa, roda os validadores e, havendo erro, **não** chama `run`.
   `validate = { "domain" }` limita aos campos citados.
 - `vm:valid(...)` devolve se os campos (ou todos) passam, sem marcar tentativa.

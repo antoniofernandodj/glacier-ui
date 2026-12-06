@@ -1959,11 +1959,27 @@ function __glacier_vm(decl, inst, props)
 
     local metodos = {}
 
-    function metodos.reset(vm)
-        for nome in pairs(padrao) do
-            ctx[prefixo .. nome] = nil
+    -- Sem argumentos, o estado inteiro; com nomes, só esses campos (e a marca de
+    -- tentativa deles): é como um comando limpa o formulário que acabou de enviar
+    -- sem que o campo vazio vire erro.
+    function metodos.reset(vm, ...)
+        local pedidos = { ... }
+        if #pedidos == 0 then
+            for nome in pairs(padrao) do
+                ctx[prefixo .. nome] = nil
+            end
+            ctx[prefixo .. "__tentou"] = nil
+            return
         end
-        ctx[prefixo .. "__tentou"] = nil
+        local tentados = __vm_tentados(prefixo)
+        for _, nome in ipairs(pedidos) do
+            if padrao[nome] == nil then
+                error(("vm:reset: '%s' não é campo do state"):format(tostring(nome)), 2)
+            end
+            ctx[prefixo .. nome] = nil
+            tentados[nome] = nil
+        end
+        ctx[prefixo .. "__tentou"] = json.encode(tentados)
     end
 
     -- Os validadores sem marcar tentativa: serve ao comando que quer decidir, e não
@@ -2137,6 +2153,21 @@ function __glacier_derivados(decl, inst, props)
     return mudados
 end
 
+-- Os campos que algum comando com `validate` já tentou enviar: só eles mostram erro.
+function __vm_tentados(prefixo)
+    local gravado = ctx[prefixo .. "__tentou"]
+    if type(gravado) == "string" and gravado ~= "" then
+        gravado = json.decode(gravado)
+    end
+    local copia = {}
+    if type(gravado) == "table" then
+        for campo, valor in pairs(gravado) do
+            copia[campo] = valor
+        end
+    end
+    return copia
+end
+
 -- A passada de STATUS de uma instância: `@can.<comando>` e `@errors.<campo>`. Grava os
 -- dois objetos na chave da instância (a mesma máquina do estado e dos derivados, o que
 -- é o que faz a view ler `@errors.dominio` pelo caminho de sempre) e devolve quantos
@@ -2152,7 +2183,7 @@ function __glacier_status(decl, inst, props)
     local comandos = decl.commands or {}
     local validadores = decl.validate or {}
     local computados = decl.computed or {}
-    local tentou = ctx[prefixo .. "__tentou"]
+    local tentados = __vm_tentados(prefixo)
 
     -- Resolve um derivado para o `can` de nome. Sem passada de derivado aqui:
     -- `__glacier_derivados` já gravou tudo o que há nesta ordem de passada.
@@ -2192,8 +2223,8 @@ function __glacier_status(decl, inst, props)
     end
 
     local erros = {}
-    if tentou then
-        for campo, f in pairs(validadores) do
+    for campo, f in pairs(validadores) do
+        if tentados[campo] then
             local antes = __vm_puro
             __vm_puro = true
             local ok, r = pcall(f, vm)
@@ -2227,7 +2258,6 @@ end
 -- motor não precisa conhecer as mensagens para decidir.
 function __glacier_tenta(decl, inst, props, nome)
     local prefixo = "__estado." .. tostring(inst) .. "."
-    ctx[prefixo .. "__tentou"] = true
     local validadores = decl.validate or {}
     local comando = (decl.commands or {})[nome]
     local pedidos = if type(comando) == "table" then comando.validate else nil
@@ -2242,6 +2272,11 @@ function __glacier_tenta(decl, inst, props, nome)
         end
     end
     table.sort(alvos)
+    local tentados = __vm_tentados(prefixo)
+    for _, campo in ipairs(alvos) do
+        tentados[campo] = true
+    end
+    ctx[prefixo .. "__tentou"] = json.encode(tentados)
 
     local function resolve(n)
         return ctx[prefixo .. n]

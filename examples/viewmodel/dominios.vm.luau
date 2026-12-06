@@ -29,7 +29,7 @@ return viewmodel {
                 local lista = vm.dominios
                 table.insert(lista, vm.dominio)
                 vm.dominios = lista
-                vm.dominio = ""
+                vm:reset("dominio")
             end,
         },
 
