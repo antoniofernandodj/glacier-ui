@@ -1250,7 +1250,7 @@ impl Parser {
     fn element(&mut self, tag: String, line: u32) -> Res<Node> {
         // `script` e `style` carregam código de outra linguagem: o corpo é cru —
         // sem `@`, sem escape, sem colapso de espaço (e a emissão não o escapa).
-        let raw = matches!(tag.as_str(), "script" | "style");
+        let raw = matches!(tag.as_str(), "script" | "style" | "viewmodel");
         // `tag.classe` e `tag#id` não existem: classe e id são atributos como
         // os outros (`class = `, `id = `), e o ponto fica livre para ser só ponto.
         if matches!(self.peek(), Some('.' | '#')) {
@@ -2439,7 +2439,14 @@ enum OndeVm {
 
 /// Acha os `viewmodel` do arquivo e confere a forma e o lugar. Erro de parse com a
 /// linha do autor, como todo o resto do dessugar.
-fn procurar_viewmodel(nodes: &[Node], onde: OndeVm) -> Res<Vec<(u32, String)>> {
+/// De onde vem o ViewModel: do arquivo `src = …` ou do corpo `""" … """` escrito no
+/// próprio `.gv` (com a linha onde o corpo começa).
+enum OrigemVm {
+    Src(String),
+    Corpo(String, u32),
+}
+
+fn procurar_viewmodel(nodes: &[Node], onde: OndeVm) -> Res<Vec<(u32, OrigemVm)>> {
     let mut out = Vec::new();
     for n in nodes {
         let filho = match n.tag.as_str() {
@@ -2463,12 +2470,33 @@ fn procurar_viewmodel(nodes: &[Node], onde: OndeVm) -> Res<Vec<(u32, String)>> {
                         hint: Some("um ViewModel por componente; o segundo já não é o estado dele"),
                     });
                 }
+                if let Some(t) = &n.text {
+                    // O ViewModel no próprio `.gv`: `viewmodel """ … """`, como o `script`.
+                    if !n.attrs.is_empty() {
+                        return Err(Error {
+                            line: n.line,
+                            col: 1,
+                            msg: "viewmodel com corpo não leva atributos".into(),
+                            hint: Some("ou `viewmodel(src = \"x.vm.luau\")`, ou `viewmodel \"\"\" … \"\"\"`"),
+                        });
+                    }
+                    if !n.children.is_empty() {
+                        return Err(Error {
+                            line: n.line,
+                            col: 1,
+                            msg: "viewmodel não tem filhos".into(),
+                            hint: Some("o corpo é o código Luau: `viewmodel \"\"\" return viewmodel { … } \"\"\"`"),
+                        });
+                    }
+                    out.push((n.line, OrigemVm::Corpo(t.value.clone(), t.line)));
+                    continue;
+                }
                 let Some(src) = attr_de(n, "src") else {
                     return Err(Error {
                         line: n.line,
                         col: 1,
-                        msg: "viewmodel precisa de src".into(),
-                        hint: Some("viewmodel(src = \"domains.vm.luau\")"),
+                        msg: "viewmodel precisa de src ou de um corpo".into(),
+                        hint: Some("viewmodel(src = \"domains.vm.luau\") ou viewmodel \"\"\" … \"\"\""),
                     });
                 };
                 if let Some(a) = n.attrs.iter().find(|a| a.name != "src") {
@@ -2487,7 +2515,7 @@ fn procurar_viewmodel(nodes: &[Node], onde: OndeVm) -> Res<Vec<(u32, String)>> {
                         hint: Some("o corpo do ViewModel é o arquivo .vm.luau"),
                     });
                 }
-                out.push((n.line, src.to_string()));
+                out.push((n.line, OrigemVm::Src(src.to_string())));
                 continue;
             }
             // A casca do arquivo: `component` sem `name` na raiz do arquivo. Com
@@ -2520,7 +2548,7 @@ fn materializar_viewmodel(
     leitura: &dyn crate::viewmodel::Leitura,
 ) -> Res<VmDessugado> {
     let achados = procurar_viewmodel(nodes, OndeVm::Outro)?;
-    let Some((linha, src)) = achados.first() else {
+    let Some((linha, origem)) = achados.first() else {
         return Ok(VmDessugado {
             derivados: Vec::new(),
             can: Vec::new(),
@@ -2532,22 +2560,46 @@ fn materializar_viewmodel(
             can: Vec::new(),
         });
     }
-    let declaracao = leitura
-        .ler(src)
-        .map_err(|m| Error {
-            line: *linha,
-            col: 1,
-            msg: m,
-            hint: None,
-        })?
-        .ok_or_else(|| Error {
-        line: *linha,
-        col: 1,
-        msg: "viewmodel num template que não veio de arquivo".into(),
-        hint: Some(
-            "um ViewModel é um arquivo `.vm.luau` ao lado do `.gv`; um template embutido em Rust não tem onde lê-lo",
+    let (declaracao, chave_inline) = match origem {
+        OrigemVm::Src(src) => (
+            leitura
+                .ler(src)
+                .map_err(|m| Error {
+                    line: *linha,
+                    col: 1,
+                    msg: m,
+                    hint: None,
+                })?
+                .ok_or_else(|| Error {
+                    line: *linha,
+                    col: 1,
+                    msg: "viewmodel num template que não veio de arquivo".into(),
+                    hint: Some(
+                        "um ViewModel é um arquivo `.vm.luau` ao lado do `.gv`; um template embutido em Rust não tem onde lê-lo",
+                    ),
+                })?,
+            None,
         ),
-    })?;
+        OrigemVm::Corpo(corpo, linha_do_corpo) => {
+            let (chave, d) = leitura
+                .ler_inline(corpo, *linha_do_corpo)
+                .map_err(|m| Error {
+                    line: *linha,
+                    col: 1,
+                    msg: m,
+                    hint: None,
+                })?
+                .ok_or_else(|| Error {
+                    line: *linha,
+                    col: 1,
+                    msg: "viewmodel num template que não veio de arquivo".into(),
+                    hint: Some(
+                        "um template embutido em Rust não tem de onde resolver o `require` do ViewModel",
+                    ),
+                })?;
+            (d, Some(chave))
+        }
+    };
     let casca = nodes
         .iter_mut()
         .find(|n| n.tag == "component" && attr_de(n, "name").is_none())
@@ -2706,6 +2758,15 @@ fn materializar_viewmodel(
         for v in res.children.iter_mut().filter(|c| c.tag == "viewmodel") {
             if let Some(a) = v.attrs.iter_mut().find(|a| a.name == "src") {
                 a.value = declaracao.arquivo.clone();
+            }
+            // O corpo inline sai do nó: o que o motor carrega é a chave dele (o `src`).
+            if chave_inline.is_some() && v.text.is_some() {
+                v.text = None;
+                v.attrs.push(Attr {
+                    name: "src".into(),
+                    value: declaracao.arquivo.clone(),
+                    line: v.line,
+                });
             }
             // Quais comandos têm `can`: é o que faz o `button` daquele comando se
             // desabilitar sozinho sem a tela escrever `disabled`. Vai no nó porque o

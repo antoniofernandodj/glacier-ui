@@ -8,6 +8,27 @@ incompatíveis. Toda quebra vem listada em **Quebras** com o que fazer para migr
 
 ---
 
+## glacier-ui 0.178.0 / glacier-cli 0.33.0 — 2026-12-06
+
+### Novo
+- **O ViewModel dentro do `.gv`.** `resources { viewmodel """ return viewmodel { … } """ }`, como o `script`: a View e o
+  `state` que ela lê ficam no mesmo arquivo, sem um `.vm.luau` ao lado. É o modelo recomendado para a maioria dos
+  componentes; o `viewmodel(src = "x.vm.luau")` continua valendo (e é o certo para um ViewModel de centenas de linhas
+  que afogaria o markup). A semântica é a mesma; um componente tem um ou outro.
+  - O `require` do corpo é relativo ao `.gv`; um erro de Luau aponta a linha do `.gv` (`x.component.gv#viewmodel-…:LINHA`).
+  - `glacier check` confere comandos (existência, aridade, tipo) e escritas no `ctx` do corpo inline como confere um
+    `.vm.luau`. `glacier fmt` preserva o corpo (texto cru, como o do `script`).
+  - `viewmodel_test("views/x.component.gv", props)` testa o ViewModel inline sem tela; o `.vm.luau` segue aceito.
+  - Hot reload: o corpo muda, o `.gv` é relido e o ViewModel é registrado de novo.
+- `AGENTS.md` do projeto novo (herdado por todo preset), `README.md` e `docs/LINGUAGEM.md` passam a recomendar o
+  inline, com o critério para extrair para arquivo. `examples/viewmodel` virou inline.
+
+### Limites
+- A extensão do VS Code ainda não leva F12/hover de `@nome` ao corpo inline (só ao `.vm.luau`), e o `luau-lsp` não
+  tipa o corpo dentro do `.gv` (o mesmo que já vale para o `script` inline).
+
+---
+
 ## glacier-ui 0.177.0 — 2026-12-06
 
 (glacier-cli sem mudança.)

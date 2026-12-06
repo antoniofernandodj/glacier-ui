@@ -1107,12 +1107,24 @@ impl UserData for TestVm {
     }
 }
 
-/// `viewmodel_test(arquivo, props?)`: um `.vm.luau` testado sem tela.
+/// `viewmodel_test(arquivo, props?)`: um `.vm.luau` — ou o `.gv` que o traz dentro — testado sem tela.
 fn install_viewmodel_test(lua: &Lua) -> mlua::Result<()> {
     let criar = lua.create_function(|lua, (path, props): (String, Option<mlua::Table>)| {
         let assets = crate::asset_source::arc_disk();
         let falha = |e: String| mlua::Error::runtime(format!("viewmodel_test: {e}"));
-        let declaracao = crate::viewmodel::ler_por_arquivo(&assets, &path).map_err(falha)?;
+        // Um `.gv` com `viewmodel """ … """`: o ViewModel é o corpo dele.
+        let (declaracao, path) = if path.ends_with(".gv") {
+            let src = std::fs::read_to_string(&path).map_err(|e| falha(format!("{path}: {e}")))?;
+            let d = crate::ferramentas::viewmodel_inline_de(&src, std::path::Path::new(&path))
+                .ok_or_else(|| falha(format!("{path}: não declara `viewmodel \"\"\" … \"\"\"`")))?;
+            let chave = d.arquivo.clone();
+            (d, chave)
+        } else {
+            (
+                crate::viewmodel::ler_por_arquivo(&assets, &path).map_err(falha)?,
+                path,
+            )
+        };
         let comp = LuauComponent::from_source_with("", &path, &path, assets)
             .map_err(|e| mlua::Error::runtime(format!("viewmodel_test: {e}")))?;
         let mut lista = PropsMontadas::new();

@@ -1,0 +1,172 @@
+//! O ViewModel dentro do `.gv`: `viewmodel """ … """` no `resources`, como o `script`.
+//! Mesma semântica do `viewmodel(src = …)`; só muda onde o corpo mora.
+
+use glacier_ui::{EngineMessage, GlacierUI, NodeType, UiNode};
+
+fn pasta(nome: &str) -> std::path::PathBuf {
+    let d = std::env::temp_dir()
+        .join("glacier_viewmodel_inline")
+        .join(nome);
+    std::fs::remove_dir_all(&d).ok();
+    std::fs::create_dir_all(&d).unwrap();
+    d
+}
+
+fn escreve(d: &std::path::Path, nome: &str, conteudo: &str) {
+    std::fs::write(d.join(nome), conteudo).unwrap();
+}
+
+fn textos(m: &mut GlacierUI, tela: &str) -> Vec<String> {
+    fn anda(no: &UiNode, out: &mut Vec<String>) {
+        if let NodeType::Text { content, .. } = &no.kind {
+            out.push(content.clone());
+        }
+        for c in &no.children {
+            anda(c, out);
+        }
+    }
+    let mut out = Vec::new();
+    anda(m.evaluated(tela).unwrap(), &mut out);
+    out
+}
+
+fn clica(m: &mut GlacierUI, tela: &str, rotulo: &str, indice: usize) {
+    fn anda(no: &UiNode, rotulo: &str, out: &mut Vec<String>) {
+        if let NodeType::Button { text, on_click, .. } = &no.kind
+            && text == rotulo
+            && let Some(a) = on_click
+        {
+            out.push(a.clone());
+        }
+        for c in &no.children {
+            anda(c, rotulo, out);
+        }
+    }
+    let mut acoes = Vec::new();
+    anda(m.evaluated(tela).unwrap(), rotulo, &mut acoes);
+    let acao = acoes
+        .into_iter()
+        .nth(indice)
+        .unwrap_or_else(|| panic!("{indice}º botão '{rotulo}'"));
+    let _ = m.dispatch(&EngineMessage::UiClick(acao));
+}
+
+const CONTADOR: &str = r#"component {
+  resources {
+    viewmodel """
+      return viewmodel {
+          state = { valor = 0 },
+          commands = {
+              subir = function(vm) vm.valor = vm.valor + 1 end,
+          },
+      }
+    """
+  }
+  props {
+    prop(name = rotulo, type = string)
+  }
+  column {
+    text("@rotulo")
+    text("valor: @valor")
+    button("subir", on_click = subir())
+  }
+}
+"#;
+
+const TELA: &str = r#"component {
+  resources {
+    link(rel = import, href = "contador.component.gv", as = Contador)
+    script(src = "tela.luau")
+  }
+  column {
+    Contador(rotulo = "um")
+    Contador(rotulo = "dois")
+  }
+}
+"#;
+
+fn motor(d: &std::path::Path, nome: &str) -> GlacierUI {
+    if !d.join("tela.luau").exists() {
+        escreve(d, "tela.luau", "function on_error(msg) ctx.__erro = msg end\n");
+    }
+    let mut m = GlacierUI::new();
+    m.register_component(nome, d.join("tela.gv").to_str().unwrap())
+        .unwrap();
+    m.navigate_to(nome);
+    m.reevaluate_all().unwrap();
+    m
+}
+
+#[test]
+fn viewmodel_inline_tem_estado_por_instancia() {
+    let d = pasta("instancias");
+    escreve(&d, "contador.component.gv", CONTADOR);
+    escreve(&d, "tela.gv", TELA);
+    let mut m = motor(&d, "instancias");
+    clica(&mut m, "instancias", "subir", 0);
+    assert_eq!(
+        textos(&mut m, "instancias"),
+        ["um", "valor: 1", "dois", "valor: 0"]
+    );
+}
+
+#[test]
+fn viewmodel_inline_resolve_o_require_ao_lado_do_gv() {
+    let d = pasta("require");
+    escreve(
+        &d,
+        "modelo.luau",
+        "return { passo = function() return 5 end }\n",
+    );
+    escreve(
+        &d,
+        "contador.component.gv",
+        &CONTADOR.replace(
+            "return viewmodel {",
+            "local Modelo = require(\"modelo\")\n      return viewmodel {",
+        )
+        .replace("vm.valor + 1", "vm.valor + Modelo.passo()"),
+    );
+    escreve(&d, "tela.gv", TELA);
+    let mut m = motor(&d, "require");
+    clica(&mut m, "require", "subir", 0);
+    assert_eq!(
+        textos(&mut m, "require"),
+        ["um", "valor: 5", "dois", "valor: 0"]
+    );
+}
+
+#[test]
+fn viewmodel_inline_erro_aponta_a_linha_do_gv() {
+    let d = pasta("erro");
+    escreve(
+        &d,
+        "contador.component.gv",
+        &CONTADOR.replace("return viewmodel {", "return viewmodel { oops = ,"),
+    );
+    escreve(&d, "tela.gv", TELA);
+    let mut m = GlacierUI::new();
+    let r = m.register_component("erro", d.join("tela.gv").to_str().unwrap());
+    let msg = match r {
+        Err(e) => e.to_string(),
+        Ok(_) => {
+            m.navigate_to("erro");
+            format!("{:?}", m.reevaluate_all().err().map(|e| e.to_string()))
+        }
+    };
+    assert!(msg.contains("contador.component.gv#viewmodel-") && msg.contains(":4:"), "{msg}");
+}
+
+#[test]
+fn viewmodel_com_src_e_corpo_e_erro() {
+    let d = pasta("dois");
+    escreve(
+        &d,
+        "contador.component.gv",
+        &CONTADOR.replace("viewmodel \"\"\"", "viewmodel(src = \"x.vm.luau\") \"\"\""),
+    );
+    escreve(&d, "tela.gv", TELA);
+    let mut m = GlacierUI::new();
+    let r = m.register_component("dois", d.join("tela.gv").to_str().unwrap());
+    assert!(r.is_err(), "viewmodel com src e corpo não podia passar");
+}

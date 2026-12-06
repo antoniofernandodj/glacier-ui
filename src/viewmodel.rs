@@ -146,6 +146,19 @@ pub(crate) trait Leitura {
 
     /// `Ok(None)` = não há onde ler o `src`. `Err` = há, mas o módulo é inválido.
     fn ler(&self, src: &str) -> std::result::Result<Option<Arc<Declaracao>>, String>;
+
+    /// O ViewModel escrito DENTRO do `.gv` (`viewmodel """ … """`). Devolve a chave sob a
+    /// qual a declaração fica registrada — o que o `viewmodel(src = …)` carrega no lugar
+    /// do caminho de um arquivo. `Ok(None)` = não há de onde resolver o `require`.
+    /// `linha` é a linha do `.gv` onde o corpo começa, para o erro do Luau apontar para
+    /// o `.gv` e não para um arquivo que não existe.
+    fn ler_inline(
+        &self,
+        _corpo: &str,
+        _linha: u32,
+    ) -> std::result::Result<Option<(String, Arc<Declaracao>)>, String> {
+        Ok(None)
+    }
 }
 
 /// Nenhum lugar de onde ler: o `.gv` não veio de um arquivo.
@@ -186,6 +199,40 @@ impl Leitura for ComAssets {
             &resolver(&self.caminho, src),
         )?))
     }
+
+    fn ler_inline(
+        &self,
+        corpo: &str,
+        linha: u32,
+    ) -> std::result::Result<Option<(String, Arc<Declaracao>)>, String> {
+        let (chave, fonte) = chave_inline(&self.caminho, corpo, linha);
+        INLINE
+            .lock()
+            .unwrap_or_else(|e| e.into_inner())
+            .insert(chave.clone(), fonte);
+        let d = ler_por_arquivo(&self.assets, &chave)?;
+        Ok(Some((chave, d)))
+    }
+}
+
+/// Os ViewModels escritos dentro de um `.gv`, por chave. Global (e não por thread, como o
+/// cache): o dessugar escreve e o registro lê, e nada garante que sejam a mesma thread.
+static INLINE: std::sync::Mutex<std::collections::BTreeMap<String, String>> =
+    std::sync::Mutex::new(std::collections::BTreeMap::new());
+
+/// A chave de um ViewModel inline: `<.gv>#viewmodel-<hash do corpo>`. O hash é o que faz
+/// o hot reload ver um corpo novo (a chave não é um arquivo, não há `mtime`); o
+/// diretório do `.gv` é o de que o `require` do corpo é relativo. A fonte leva `linha - 1`
+/// quebras na frente: o número de linha de um erro do Luau passa a ser o do `.gv`.
+fn chave_inline(caminho_do_gv: &Path, corpo: &str, linha: u32) -> (String, String) {
+    use std::hash::{Hash, Hasher};
+    let mut h = std::collections::hash_map::DefaultHasher::new();
+    corpo.hash(&mut h);
+    linha.hash(&mut h);
+    let base = crate::asset_source::normalize_key(caminho_do_gv);
+    let chave = format!("{base}#viewmodel-{:08x}", h.finish() as u32);
+    let fonte = format!("{}{corpo}", "\n".repeat(linha.saturating_sub(1) as usize));
+    (chave, fonte)
 }
 
 /// `src` de um `viewmodel` resolve como href de um `link`: relativo ao arquivo que
@@ -243,9 +290,17 @@ pub(crate) fn ler_por_arquivo(
     if let Some(hit) = CACHE.with(|c| c.borrow().get(&chave).cloned()) {
         return Ok(hit);
     }
-    let fonte = assets
-        .read_to_string(arquivo)
-        .map_err(|e| format!("{arquivo}: {e}"))?;
+    let inline = INLINE
+        .lock()
+        .unwrap_or_else(|e| e.into_inner())
+        .get(arquivo)
+        .cloned();
+    let fonte = match inline {
+        Some(f) => std::borrow::Cow::Owned(f),
+        None => assets
+            .read_to_string(arquivo)
+            .map_err(|e| format!("{arquivo}: {e}"))?,
+    };
     let declaracao = Arc::new(declaracoes(assets, arquivo, &fonte)?);
     CACHE.with(|c| c.borrow_mut().insert(chave, declaracao.clone()));
     Ok(declaracao)

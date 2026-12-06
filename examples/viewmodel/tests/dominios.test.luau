@@ -1,4 +1,4 @@
-local VM = "examples/viewmodel/dominios.vm.luau"
+local VM = "examples/viewmodel/dominios.component.gv"
 
 --- O erro só aparece depois da primeira tentativa, e some ao corrigir.
 function test_validacao()

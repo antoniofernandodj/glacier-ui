@@ -146,12 +146,40 @@ tipo errado no uso é erro; valor do contexto do tipo errado avisa uma vez. Prop
 
 ## ViewModel: estado, derivados, validação e comandos por instância
 
-Um `component` de arquivo pode ter a sua lógica num módulo ao lado:
+Um `component` de arquivo pode ter a sua lógica num ViewModel. **Escreva-o no próprio `.gv`**, no `resources`,
+como o `script`: a View lê `@dominio` e o ViewModel declara o `state`, então os dois se editam juntos, e o
+arquivo continua um só (sem uma pasta por tela):
 
 ```gv
 component {
   resources {
-    viewmodel(src = "dominios.vm.luau")
+    viewmodel """
+    --!strict
+    return viewmodel {
+        state = { dominio = "", dominios = json.array({}) },
+        reset_on = { "servico" },
+        computed = {
+            resumo = function(vm) return `{#vm.dominios} em {vm.props.servico}` end,
+        },
+        validate = {
+            dominio = function(vm)
+                if vm.dominio == "" then return "Informe o domínio" end
+                return nil
+            end,
+        },
+        commands = {
+            adicionar = {
+                validate = true,
+                run = function(vm)
+                    local lista = vm.dominios
+                    table.insert(lista, vm.dominio)
+                    vm.dominios = lista
+                    vm:reset("dominio")
+                end,
+            },
+        },
+    }
+    """
   }
   props {
     prop(name = servico, type = string)
@@ -167,33 +195,11 @@ component {
 }
 ```
 
-```luau
---!strict
-return viewmodel {
-    state = { dominio = "", dominios = json.array({}) },
-    reset_on = { "servico" },
-    computed = {
-        resumo = function(vm) return `{#vm.dominios} em {vm.props.servico}` end,
-    },
-    validate = {
-        dominio = function(vm)
-            if vm.dominio == "" then return "Informe o domínio" end
-            return nil
-        end,
-    },
-    commands = {
-        adicionar = {
-            validate = true,
-            run = function(vm)
-                local lista = vm.dominios
-                table.insert(lista, vm.dominio)
-                vm.dominios = lista
-                vm:reset("dominio")
-            end,
-        },
-    },
-}
-```
+**Inline ou arquivo?** O padrão é o corpo dentro do `.gv`, e serve para a maioria (até umas 60 linhas). Quando o
+ViewModel cresce a ponto de afogar o markup (centenas de linhas), extraia-o para `dominios.vm.luau` ao lado e
+ligue com `viewmodel(src = "dominios.vm.luau")`; a semântica é a mesma. Um componente tem um ou outro, não os
+dois. O corpo inline é Luau comum: o `require` é relativo ao `.gv`, o erro aponta a linha do `.gv`, e o
+`glacier check` confere comandos, aridade e escritas no `ctx` como confere um `.vm.luau`.
 
 - **Estado** é de cada instância (como o `state { }`; um componente não leva os dois). `vm.x` lê e grava,
   também depois de `fetch` ou `confirm`; campo não declarado é erro. Uma lista se altera e se atribui de novo
@@ -213,13 +219,13 @@ return viewmodel {
   marcar. `vm:reset()` limpa estado e tentativa; `vm:reset("a", "b")` só esses campos — é o que um comando faz
   depois de enviar o formulário.
 - **A tela dona precisa de `script`** (pode ser quase vazio): o módulo roda na VM dela, para os `require` serem os
-  mesmos dos handlers. O topo do `.vm.luau` é puro: `require` e a tabela.
+  mesmos dos handlers. O topo do ViewModel é puro: `require` e a tabela.
 
 ### Testar
 
 ```luau
 function test_dominios()
-    local vm = viewmodel_test("views/dominios.vm.luau", { servico = "api" })
+    local vm = viewmodel_test("views/dominios.component.gv", { servico = "api" })
     vm:call("adicionar")
     assert_eq(vm:errors().dominio, "Informe o domínio")
     vm:set("dominio", "a.br")
@@ -228,7 +234,7 @@ function test_dominios()
 end
 ```
 
-`vm` também tem `:set_prop`, `:can`, `:answer` e `:toasts`. Numa tela, `component(app):vm("Dominios", 2)` devolve a
+`viewmodel_test` aceita o `.gv` com o ViewModel inline ou o `.vm.luau`. `vm` também tem `:set_prop`, `:can`, `:answer` e `:toasts`. Numa tela, `component(app):vm("Dominios", 2)` devolve a
 segunda instância montada. Exemplo completo em `examples/viewmodel/`.
 
 ## A linguagem das frentes (`TODO.md`, 0.170)

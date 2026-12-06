@@ -784,10 +784,34 @@ fn mensagem_do_problema(
 
 /// O ViewModel que o `.gv` de `caminho` declara, se declara e o módulo é válido (o
 /// inválido já é acusado pela leitura do próprio `.gv`).
+/// O ViewModel escrito dentro do `.gv` (`viewmodel """ … """`), se ele tem um.
+pub(crate) fn viewmodel_inline_de(
+    src: &str,
+    caminho: &Path,
+) -> Option<std::sync::Arc<crate::viewmodel::Declaracao>> {
+    re!(r#"(?s)\bviewmodel\s*"""(.*?)""""#).captures(src)?;
+    viewmodel_do_arquivo(src, caminho)
+}
+
 fn viewmodel_do_arquivo(
     src: &str,
     caminho: &Path,
 ) -> Option<std::sync::Arc<crate::viewmodel::Declaracao>> {
+    // `viewmodel """ … """`: o ViewModel escrito no próprio `.gv`.
+    if let Some(c) = re!(r#"(?s)\bviewmodel\s*"""(.*?)""""#).captures(src) {
+        use crate::viewmodel::Leitura;
+        let corpo = c.get(1)?;
+        let linha = src[..corpo.start()].matches('\n').count() as u32 + 1;
+        let leitura = crate::viewmodel::ComAssets {
+            assets: crate::asset_source::arc_disk(),
+            caminho: caminho.to_path_buf(),
+        };
+        return leitura
+            .ler_inline(corpo.as_str(), linha)
+            .ok()
+            .flatten()
+            .map(|(_, d)| d);
+    }
     let declarado = re!(r#"\bviewmodel\s*\(\s*(?:src|href)\s*=\s*"([^"]+)""#).captures(src)?;
     let arquivo = crate::viewmodel::resolver(caminho, &declarado[1]);
     crate::viewmodel::ler_por_arquivo(&crate::asset_source::arc_disk(), &arquivo).ok()
