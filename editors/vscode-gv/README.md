@@ -13,7 +13,7 @@ auto-closing are gone with the XML spelling they served.
 ## Features
 
 - **`viewmodel { … }`** — a lógica (ViewModel) de um componente, em Luau normal, com chaves como delimitador:
-  highlighted as Luau, read raw by the extension, and `viewmodel(src = "x.vm.luau")` links and F12 to the file.
+  highlighted as Luau, read raw by the extension, F12 on `@name` / `::value = @name` jumps to its declaration inside the block, and `viewmodel(src = "x.vm.luau")` links and F12 to the file.
 
 - **The 0.169 language** — expressions in `if`, in any attribute and inside `{…}`
   (`&&`, `||`, `!`, comparisons, `in`, `is empty`, ternary), `if`/`else if`/`else`

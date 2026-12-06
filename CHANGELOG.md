@@ -8,6 +8,13 @@ incompatíveis. Toda quebra vem listada em **Quebras** com o que fazer para migr
 
 ---
 
+## glacier-cli 0.35.1 / extensão glacier-view 0.40.1 — 2026-12-06
+
+### Corrigido
+- **Extensão: F12 em `@nome` e em `::value = @nome` agora vai à declaração dentro do `viewmodel { … }` do próprio `.gv`.**
+  Antes só funcionava com `viewmodel(src = "x.vm.luau")`; com o corpo inline o campo do `state` (e `computed`, `validate`,
+  comandos) não tinha link.
+
 ## glacier-ui 0.180.0 / glacier-cli 0.35.0 / extensão glacier-view 0.40.0 — 2026-12-06
 
 ### Mudado

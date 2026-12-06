@@ -1680,6 +1680,19 @@ function computedDecl(text, name) {
  * validador ou comando), como `{ fsPath, text, offset }`, ou `null`.
  */
 function viewModelMember(documentUri, text, name) {
+  const raiz = name.split("(")[0].split(".")[0].replace(/[^A-Za-z0-9_]/g, "");
+  if (!raiz) return null;
+  const procura = (source) =>
+    new RegExp(`(^[ \\t]*|[{,][ \\t]*)(${raiz})\\s*=(?!=)`, "m").exec(source);
+  // O ViewModel escrito no próprio `.gv` (`viewmodel { … }`): no XML interno é o texto do
+  // `<viewmodel>` sem `src`, e o deslocamento volta ao arquivo pelo `offsetToPosition`.
+  const inline = /<viewmodel\s*>([\s\S]*?)<\/viewmodel\s*>/i.exec(text);
+  if (inline) {
+    const m = procura(inline[1]);
+    if (!m) return null;
+    const corpo = inline.index + inline[0].indexOf(">") + 1;
+    return { fsPath: null, uri: documentUri, text, offset: corpo + m.index + m[1].length };
+  }
   const decl = /<viewmodel\b[^>]*?\b(?:src|href)\s*=\s*"([^"]+)"/i.exec(text);
   if (!decl) return null;
   const fsPath = resolveAssetPath(documentUri, decl[1]);
@@ -1690,16 +1703,14 @@ function viewModelMember(documentUri, text, name) {
   } catch (_) {
     return null;
   }
-  const raiz = name.split("(")[0].split(".")[0].replace(/[^A-Za-z0-9_]/g, "");
-  if (!raiz) return null;
-  const m = new RegExp(`(^[ \\t]*|[{,][ \\t]*)(${raiz})\\s*=(?!=)`, "m").exec(source);
+  const m = procura(source);
   if (!m) return null;
   return { fsPath, text: source, offset: m.index + m[1].length };
 }
 
 function viewModelLocation(member) {
   return new vscode.Location(
-    vscode.Uri.file(member.fsPath),
+    member.uri || vscode.Uri.file(member.fsPath),
     offsetToPosition(member.text, member.offset)
   );
 }
