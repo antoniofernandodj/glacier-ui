@@ -1,0 +1,30 @@
+component {
+  viewmodel(src = "servicos.vm.luau")
+
+  column(class = tela) {
+    row(class = topo) {
+      text(class = titulo, content = "Serviços")
+      space
+      text(class = apagado, content = "@total no total · selecionado: @selecionado")
+    }
+
+    row(class = barra) {
+      textinput(
+        class = busca, ::value = @busca, on_change = filtrar(),
+        placeholder = "filtrar…",
+      )
+
+      space
+      button(class = btn_prim, text = Novo, on_click = novo())
+      button("Editar", class = btn, on_click = editar())
+      button("Excluir", class = btn_danger, on_click = excluir())
+    }
+
+    tableview(
+      ::items = @linhas, ::columns = @colunas, ::value = @selecionado,
+      ::sort = @ordem,
+      ::widths = @larguras,
+      height = fill, width = fill,
+    )
+  }
+}

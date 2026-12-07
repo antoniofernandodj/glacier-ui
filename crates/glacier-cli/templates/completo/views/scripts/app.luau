@@ -5,12 +5,8 @@
 -- que a saída do `make luau` seja só o que importa.
 --!nolint FunctionUnused
 
-local Dados = require("handlers/dados")
 require("handlers/nav")
 
 function init(): ()
     ctx.view = "home"
-    ctx.status = ""
-    ctx.ip = "-"
-    Dados.publicar()
 end

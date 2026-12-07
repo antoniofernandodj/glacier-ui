@@ -295,42 +295,42 @@ Três consequências que mudam como se escreve:
    e não precisa existir: montar a árvore custa 0,07 ms (ver a primeira seção).
    Escreva no `ctx` e esqueça; o motor redesenha o que mudou.
 
-### Onde mora o estado que não é texto
+### Onde mora o estado: MVVM (o padrão)
 
-O `ctx` é a **vitrine**, não o depósito. Estado com forma (listas de structs,
-flags de carregamento, o que veio de uma API) mora num módulo Luau tipado — ou
-nos campos do seu `Component` Rust — e uma função `publicar()` o projeta no
-`ctx` quando muda:
+- **Model** (`views/scripts/models/<assunto>.luau`): os dados e as regras. Não escreve na tela,
+  não abre toast nem diálogo; devolve o resultado.
+- **ViewModel** (`viewmodel { return { state, computed, validate, commands } }` no nível do
+  `component`, ou `viewmodel(src = "x.vm.luau")` se for grande): o que é da tela.
+- **View** (o markup do `component`): lê `@nome`, liga com `::value = @nome`, chama `comando()`.
+- A `screen`/`app` é a janela: navegação, o que chega por `on_broadcast`, bandeja.
 
 ```lua
--- views/scripts/state.luau — o depósito, tipado
-export type Item = { id: string, nome: string, ativo: boolean }
-local State: { itens: { Item } } = { itens = {} }
-return State
+-- views/scripts/models/itens.luau
+local itens = {}
+local Itens = {}
+function Itens.listar() return json.array(table.clone(itens)) end
+return Itens
 ```
-```lua
--- views/scripts/handlers/dados.luau — a vitrine
-local State = require("../state")
-local Dados = {}
+```gv
+component {
+  viewmodel {
+    local Itens = require("../scripts/models/itens")
+    return {
+      state = { itens = json.array({}) },
+      init = function(vm) vm.itens = Itens.listar() end,
+    }
+  }
 
-function Dados.publicar(): ()
-    local linhas = {}
-    for _, it in State.itens do
-        table.insert(linhas, { id = it.id, nome = it.nome, ativo = if it.ativo then "1" else "0" })
-    end
-    ctx.itens = json.encode(json.array(linhas))   -- a coleção que o markup lê
-    ctx.total = #State.itens                      -- os derivados, já prontos
-end
-
-return Dados
+  column {
+    text(each = @itens as i, "@i.nome")
+  }
+}
 ```
 
-**O markup não calcula.** Se a tela precisa de "3 de 7 ativos", quem monta essa
-string é o script; `{ativos} de {total}` é o máximo que o `.gv` faz. Isso não é
-limitação a contornar — é o que mantém o template legível e o cálculo testável.
+**O markup não calcula** o que for mais que uma expressão simples: derive no `computed` (valores) ou
+no `state` (listas). `json.array(t)` marca a tabela como **array**: sem ele, uma lista vazia vira `{}`.
 
-`json.array(t)` marca a tabela como **array** para o encode: sem ele, uma lista
-vazia vira `{}` em vez de `[]`, e o widget de coleção não acha itens.
+O `ctx` global e o `script` de tela continuam valendo para o que é do app inteiro.
 
 ### O ciclo de uma ação, passo a passo
 
@@ -597,9 +597,8 @@ meu-app/
     ├── app.gv           # a tela raiz
     ├── components/       # os .gv/.gv reutilizáveis
     ├── scripts/
-    │   ├── app.luau      # o `init` e os handlers da tela
-    │   ├── state.luau    # o estado tipado
-    │   ├── handlers/     # handlers por assunto
+    │   ├── app.luau      # o que é do app (rota, janela), se houver
+    │   ├── models/       # os Models: dados e regras, por assunto
     │   ├── glacier.d.luau# os tipos dos globais (só o luau-lsp lê)
     │   └── ctx.d.luau    # os tipos das chaves do `ctx` — gerado pelo `check --tipos`
     └── styles/
@@ -4072,8 +4071,8 @@ form(on_submit = criar()) {
 `require` usa caminho relativo ao arquivo, sem extensão:
 
 ```lua
-local State = require("../state")        -- views/scripts/state.luau
-local Dados = require("handlers/dados")  -- views/scripts/handlers/dados.luau
+local Itens = require("models/itens")    -- views/scripts/models/itens.luau
+local Nav = require("handlers/nav")      -- views/scripts/handlers/nav.luau
 ```
 
 Um módulo devolve uma tabela (`return Dados`), e é onde ficam o estado tipado e

@@ -1,42 +1,34 @@
 # {{titulo}}
 
 Um **painel de dados** com [glacier-ui](https://crates.io/crates/glacier-ui):
-KPIs e gráficos numa tela só, alimentados por um `every(1000, …)` no `script`.
+KPIs e gráficos numa tela só, alimentados por um `every(1000, …)` no ViewModel.
 
 ```
 cargo run
 ```
 
-## O mapa
+## O mapa (MVVM)
 
 ```
-src/main.rs                 a casca: registra views/app.gv e abre a janela
+src/main.rs                        a casca
 views/
-├── app.gv                  KPIs (card) + linechart(series)/barchart/donut/gauge/sparkline
-├── scripts/app.luau        janelas rolantes por série; every(1000) as empurra e re-projeta no ctx
-└── styles/
-    ├── theme.json          cores base
-    └── app.gss             layout + classes de papel
+├── app.gv                         a janela: só importa o componente
+├── components/painel.gv           a View: KPIs (card) + linechart/barchart/donut/gauge/sparkline
+├── components/painel.vm.luau      o ViewModel: o que a tela mostra e o every(1000)
+├── scripts/models/metricas.luau   o Model: as janelas rolantes de cada série
+└── styles/{theme.json, app.gss}
 ```
 
 ## A ideia
 
-O `ctx` é a **vitrine**, não o depósito. As séries de verdade são arrays Luau
-(`req_api`, `cpu`, …); a cada tique o `tick()` empurra um ponto novo, descarta o
-mais antigo e re-encoda tudo em `ctx.serie_req`, `ctx.spark_cpu`, … Os widgets
-leem essas chaves e redesenham — nenhum deles sabe que existe um `every`.
-
-`linechart(:series = serie_req)` recebe `[{ name, points }]` — várias linhas com
-legenda e cores do ciclo do tema. `barchart`, `piechart`/`donut` seguem
-série única. `gauge(bands = g_bands, needle = true)` pinta as faixas inteiras e
-deixa a agulha apontar a leitura.
+O Model guarda as séries; o ViewModel as publica no `state` a cada tique (`every` dentro do
+`init`, chamando o comando `tique`). Os widgets só leem `@chave` — nenhum sabe que há um relógio.
 
 ## Trocar a fonte dos dados
 
-`tick()` hoje sorteia números. Troque o corpo dele por um `fetch(...)` (que
-suspende sem travar a UI) ou por leituras de `/proc`, mantendo o mesmo
-`publicar()` no fim.
+`Metricas.amostrar()` hoje sorteia números. Troque por um `fetch(...)` (que suspende sem travar
+a UI) ou por leituras de `/proc`.
 
 ## Hot-reload
 
-Salve `app.gv`, `app.gss` ou `app.luau` com a janela aberta: aplica na hora.
+Salve `app.gv`, `app.gss` ou `painel.vm.luau` com a janela aberta: aplica na hora.

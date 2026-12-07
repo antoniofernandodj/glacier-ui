@@ -1,4 +1,6 @@
 component {
+  viewmodel(src = "home.vm.luau")
+
   resources {
     link(rel = import, href = "components/stat_card.gv", as = StatCard)
   }
@@ -9,7 +11,7 @@ component {
 
       text(
         """
-          tudo nesta tela vem de views/home.gv e views/scripts/handlers/
+          tudo nesta tela vem de views/home.gv, home.vm.luau e scripts/models/
         """,
         class = subtitulo,
       )
@@ -26,7 +28,7 @@ component {
       // desabilitado e um segundo clique não roda o handler de novo. O spinner
       // lê o mesmo estado, que o motor publica como bool.
       button("Buscar meu IP", class = btn_primario, on_click = buscar_ip())
-      spinner(if = @__busy.buscar_ip)
+      spinner(if = @busy.buscar_ip)
 
       button(
         "Alternar o primeiro",

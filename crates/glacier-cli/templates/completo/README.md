@@ -14,16 +14,16 @@ cargo run
 src/main.rs                     a casca: só sobe o runner
 views/
 ├── app.gv                      a JANELA: screen, titlebar própria, sidebar, roteador
-├── home.gv                     rota "home"   — component, cards, for-each, if/else
+├── home.gv                     rota "home"   — a View: cards, each, if/else
+├── home.vm.luau                o ViewModel da home
 ├── sobre.gv                    rota "sobre"  — component
 ├── components/
 │   ├── nav_item.gv             item de sidebar, com contrato em props
 │   └── stat_card.gv            cartão de número, com prop opcional
 ├── scripts/
-│   ├── app.luau                entrada: carrega os handlers e define init()
-│   ├── state.luau              estado mutável compartilhado
+│   ├── app.luau                o que é do app: a rota atual
 │   ├── handlers/nav.luau       navegação
-│   ├── handlers/dados.luau     dados, mutação e fetch
+│   ├── models/servicos.luau    o Model: dados e consulta do IP
 │   └── glacier.d.luau          tipos dos globais do motor (só para o luau-lsp)
 └── styles/
     ├── theme.json              tema do iced (cores base dos widgets)
@@ -34,17 +34,14 @@ views/
 
 - **Um registro só.** O runner abre `views/app.gv` sozinho; os outros templates
   entram por `link(rel = import)` e são carregados em cascata.
-- **Um script de tela.** `views/app.gv` é o template com `script(src = …)`: os
-  `on_click` dos templates importados resolvem para as funções declaradas em
-  `views/scripts/`. A exceção é o componente com estado próprio
-  (`components/stat_card.gv`): o `state { fixado = false }` e o handler `fixar`
-  são **dele** — cada cartão tem o seu, e clicar num não mexe nos outros.
-- **Tipos de verdade.** `ctx.x = true` chega à tela
-  como bool (`if = @i.ativo`, `@itens is empty`), sem `== "1"`. `state.luau`
-  guarda as estruturas de verdade; `Dados.publicar()` projeta uma na outra.
+- **MVVM.** `home.gv` é a View; `home.vm.luau` é o ViewModel (estado e comandos);
+  `scripts/models/servicos.luau` é o Model. O `app.luau` fica só com o que é do app (a rota).
+  `components/stat_card.gv` tem um `viewmodel { … }` próprio: cada cartão com o seu `fixado`.
+- **Tipos de verdade.** O estado guarda bool, número e lista como são (`if = @i.ativo`,
+  `@itens is empty`), sem `== "1"`.
 - **Botão ocupado.** `app(busy_buttons = true)`: enquanto `buscar_ip` espera o
   `fetch`, o botão fica desabilitado e não roda duas vezes; o spinner lê
-  `@__busy.buscar_ip`. Nenhuma trava à mão no script.
+  `@busy.buscar_ip`. Nenhuma trava à mão.
 - **Onde fica cada estilo.** Classe usada por mais de um template vai no
   `app.gss`; classe de um template só vai no `style(scoped = true)` dele.
 
@@ -121,21 +118,20 @@ contexto global por conta própria: ele só compara o que recebeu.
 é preciso uma tag invólucro para condicionar um nó só:
 
 ```gv
-text("ativo", class = tag_ok, if = @i.ativo == "1")
+text("ativo", class = tag_ok, if = @i.ativo)
 text("parado", class = tag_off, else)
 ```
 
-`for_each` itera um **array JSON** guardado no contexto (daí o `json.encode` em
-`handlers/dados.luau`); `var` nomeia a variável de cada volta, e um objeto vira
+`each` itera uma lista do estado (no ViewModel, `json.array(…)`); `var` nomeia a variável de cada volta, e um objeto vira
 `{i.campo}`.
 
 ## Luau: a convenção de `require`
 
 `require` resolve relativo ao **arquivo que chama**, como em Node:
 
-- irmão no mesmo diretório → nome nu: `require("dados")`
-- pacote pai → prefixo `../`: `require("../state")`
-- do script de entrada → caminho: `require("handlers/dados")`
+- irmão no mesmo diretório → nome nu: `require("servicos")`
+- pacote pai → prefixo `../`: `require("../models/servicos")`
+- do script de entrada → caminho: `require("handlers/nav")`
 
 O `app.luau` não define lógica própria: ele carrega cada pacote de `handlers/`
 para que as funções globais deles estejam registradas antes de qualquer clique.
@@ -145,7 +141,7 @@ Os handlers parecem não usados para o linter (nada os chama de dentro do Luau) 
 daí o `--!nolint FunctionUnused` no topo.
 
 `require` é cacheado pelo **caminho resolvido**, então todos os handlers recebem
-a mesma tabela de `state.luau`: o que um muda, os outros veem.
+a mesma tabela do Model: o que um muda, os outros veem.
 
 ## `fetch` não trava a UI
 
@@ -153,7 +149,7 @@ a mesma tabela de `state.luau`: o que um muda, os outros veem.
 janela continua respondendo, e o código segue linear, com cara de `await`:
 
 ```lua
-ctx.status = "buscando..."   -- já aparece na tela, antes da suspensão
+vm.status = "buscando..."    -- já aparece na tela, antes da suspensão
 local res = fetch("https://api.ipify.org?format=json")
 ```
 

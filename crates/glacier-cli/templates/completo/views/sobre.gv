@@ -43,7 +43,7 @@ component {
 
         text(
           class = valor,
-          content = "o comportamento, em Luau — um módulo por domínio",
+          content = "o app (navegação) e os Models (dados), em Luau",
         )
       }
 

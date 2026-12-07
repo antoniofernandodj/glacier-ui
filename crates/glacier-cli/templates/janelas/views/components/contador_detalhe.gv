@@ -1,0 +1,46 @@
+component {
+  props {
+    prop(name = origem, default = "ninguém")
+  }
+
+  viewmodel {
+    return {
+      state = { contador = 0 },
+
+      commands = {
+        contar = function(vm)
+          vm.contador += 1
+        end,
+
+        avisar_e_fechar = function(vm)
+          broadcast("detalhe_contou", { valor = vm.contador })
+          close_window()
+        end,
+      },
+    }
+  }
+
+  column(class = tela) {
+    column(class = cabecalho) {
+      text(class = titulo, content = "Detalhe")
+      text(class = subtitulo, content = "aberta por: @origem")
+    }
+
+    column(class = painel) {
+      text(class = rotulo_cap, content = "CONTADOR DESTA JANELA")
+      text(class = numero, content = "@contador")
+      text(
+        class = apagado,
+        content = "cada janela tem o seu — abra duas e compare",
+      )
+    }
+
+    column(class = acoes) {
+      button("Contar", class = btn_primario, on_click = contar())
+      button(
+        "Avisar o painel e fechar",
+        class = btn_ghost, on_click = avisar_e_fechar()
+      )
+    }
+  }
+}

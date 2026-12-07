@@ -1875,6 +1875,12 @@ impl GlacierUI {
     /// quando a janela do motor abre; quem usa o motor sem daemon deve chamá-lo uma vez
     /// depois de registrar as telas.
     pub fn take_init_tasks(&mut self) -> iced::Task<EngineMessage> {
+        // A tela inicial entra por `set_initial_screen`, que não avalia: sem esta passada, os
+        // ViewModels dela (estado padrão e `init`) só montavam no primeiro evento — um app sem
+        // `script` de tela nem stream abria vazio.
+        if let Err(e) = self.reevaluate_all() {
+            eprintln!("glacier-ui: {e}");
+        }
         let mut tasks = Vec::new();
         for (owner, fetches, timers, efeitos) in std::mem::take(&mut self.init_pendente) {
             // `ctx.perform(…)` no `init` de um componente Rust.
@@ -4842,6 +4848,7 @@ impl GlacierUI {
     /// `init` pela fila de [`GlacierUI::take_init_tasks`], o caminho que uma `init` de
     /// template já tem para um `fetch` virar tarefa.
     fn passada_de_montagem(&mut self) -> Result<bool> {
+        self.garante_vm_da_tela()?;
         let mut por_dono: HashMap<String, Vec<component::VmChamada>> = HashMap::new();
         let mut recados: Vec<(String, component::PropsMontadas)> = Vec::new();
         for (dono, props) in &self.instancias_montadas {
@@ -4923,7 +4930,69 @@ impl GlacierUI {
                 .and_then(|(_, inst)| deps_novas.remove(inst));
             self.vm_montagem.insert(dono, VmMontagem { props, deps });
         }
+        mudou |= self.semeia_padroes_dos_viewmodels();
         Ok(mudou)
+    }
+
+    /// Grava o valor padrão de cada campo do `state` ainda sem valor. O markup já lia o padrão
+    /// (`@idade`), mas um widget ligado por nome (`::value`, `::items`, `columns`, gráficos) lê a
+    /// CHAVE da instância — e abria vazio até um comando escrever nela. Roda a cada passada, então
+    /// um `vm:reset()` volta ao padrão também nos widgets.
+    fn semeia_padroes_dos_viewmodels(&mut self) -> bool {
+        let mut faltam = Vec::new();
+        for dono in self.instancias_montadas.keys() {
+            let Some((comp, inst)) = dono.split_once("@@") else {
+                continue;
+            };
+            let Some(declaracao) = self.viewmodels.get(comp) else {
+                continue;
+            };
+            for campo in &declaracao.estado {
+                let chave = format!("{}{inst}.{}", gv::PREFIXO_ESTADO, campo.nome);
+                if !self.context_data.contains_key(&chave) {
+                    // O mesmo tipo com que o estado é declarado: uma lista padrão semeada como
+                    // texto faria `#vm.itens` contar caracteres.
+                    let tag = match campo.tipo.as_str() {
+                        "bool" => Some(ctx_types::Tag::Bool),
+                        "number" => Some(ctx_types::Tag::Number),
+                        "list" | "object" => Some(ctx_types::Tag::Json),
+                        _ => None,
+                    };
+                    let valor = if tag.is_some() { campo.default.trim() } else { &campo.default };
+                    faltam.push((chave, valor.to_string(), tag));
+                }
+            }
+        }
+        let mudou = !faltam.is_empty();
+        for (chave, valor, tag) in faltam {
+            self.context_data.insert_tagged(chave, valor, tag);
+        }
+        mudou
+    }
+
+    /// Um ViewModel roda na VM Luau do componente ou, na falta, na da tela. Uma tela sem `script`
+    /// (o caso comum em MVVM: ela só monta o componente) não tinha VM nenhuma, e o ViewModel nunca
+    /// montava nem respondia a comandos — ganha aqui uma, vazia.
+    fn garante_vm_da_tela(&mut self) -> Result<()> {
+        let Some(tela) = self.current_screen.clone() else {
+            return Ok(());
+        };
+        if self.components.contains_key(&tela) {
+            return Ok(());
+        }
+        let comp = match self.registered_components.get(&tela) {
+            Some(path) => luau::LuauComponent::from_file_with(path, &tela, self.assets.clone())?,
+            // Tela escrita dentro do `app.gv`: não tem arquivo próprio, a VM se ancora no do app.
+            None => match &self.app_source {
+                Some(app) if self.inputs.has_template(&tela) => {
+                    luau::LuauComponent::from_markup_with("", &app.path, &tela, self.assets.clone())?
+                }
+                _ => return Ok(()),
+            },
+        };
+        self.install_component(&tela, Box::new(comp));
+        self.script_only_components.insert(tela);
+        Ok(())
     }
 
     /// A VM que carrega o módulo de um ViewModel: o próprio componente, quando ele tem

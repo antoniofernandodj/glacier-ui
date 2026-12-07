@@ -1,0 +1,60 @@
+// A lista: `computed` derivado do estado e `each (key = id)`.
+component {
+  resources {
+    link(rel = import, href = "linha.component.gv", as = Linha)
+  }
+
+  viewmodel {
+    --!strict
+    local Servicos = require("models/servicos")
+
+    return {
+      state = { servicos = json.array({}) },
+
+      computed = {
+        vazio = function(vm) return #vm.servicos == 0 end,
+        titulo = function(vm)
+          return if #vm.servicos == 0 then "Nenhum serviço" else `{#vm.servicos} serviços`
+        end,
+      },
+
+      init = function(vm)
+        vm.servicos = json.array(Servicos.iniciais())
+      end,
+
+      commands = {
+        adicionar = function(vm)
+          local lista = vm.servicos
+          table.insert(lista, 1, Servicos.novo())
+          vm.servicos = json.array(lista)
+        end,
+
+        inverter = function(vm)
+          vm.servicos = json.array(Servicos.invertida(vm.servicos))
+        end,
+
+        avancar = function(vm)
+          local lista = vm.servicos
+          Servicos.avancar(lista)
+          vm.servicos = json.array(lista)
+        end,
+      },
+    }
+  }
+
+  column(class = tela) {
+    text(@titulo, class = titulo)
+    row(class = barra) {
+      button("Adicionar no topo", on_click = adicionar())
+      button("Inverter", on_click = inverter(), disabled = @vazio)
+      button("Avançar situações", on_click = avancar(), disabled = @vazio)
+    }
+    scrollable(height = fill) {
+      column(class = lista) {
+        each @servicos as s (key = id) {
+          Linha(nome = @s.nome, situacao = @s.situacao)
+        }
+      }
+    }
+  }
+}

@@ -231,3 +231,106 @@ fn viewmodel_dentro_do_resources_e_erro_com_dica() {
         .unwrap_or_default();
     assert!(e.contains("não fica dentro do resources"), "{e}");
 }
+
+#[test]
+fn bands_e_items_leem_o_estado_da_instancia() {
+    let d = pasta("chaves");
+    escreve(
+        &d,
+        "contador.component.gv",
+        "component {\n  viewmodel {\n    return { state = { faixas = json.array({}), serie = json.array({ 1, 2 }) } }\n  }\n  column {\n    gauge(bands = faixas, max = 10)\n    sparkline(items = serie)\n  }\n}\n",
+    );
+    escreve(
+        &d,
+        "tela.gv",
+        "component {\n  resources {\n    link(rel = import, href = \"contador.component.gv\", as = Contador)\n    script(src = \"tela.luau\")\n  }\n  Contador\n}\n",
+    );
+    let mut m = motor(&d, "chaves");
+    let arvore = format!("{:?}", m.evaluated("chaves").unwrap());
+    // O nome cru não sobrevive: os dois apontam para a chave da instância.
+    assert!(!arvore.contains("bands: \"faixas\""), "{arvore}");
+    assert!(!arvore.contains("\"serie\""), "{arvore}");
+}
+
+#[test]
+fn a_tela_inicial_monta_o_viewmodel_ao_abrir_a_janela() {
+    let d = pasta("inicial");
+    escreve(
+        &d,
+        "contador.component.gv",
+        "component {\n  viewmodel {\n    return { state = { valor = 0 }, init = function(vm) vm.valor = 7 end,\n      commands = { subir = function(vm) vm.valor += 1 end } }\n  }\n  column {\n    text(\"valor: @valor\")\n    button(\"subir\", on_click = subir())\n  }\n}\n",
+    );
+    escreve(
+        &d,
+        "tela.gv",
+        "component {\n  resources {\n    link(rel = import, href = \"contador.component.gv\", as = Contador)\n  }\n  Contador\n}\n",
+    );
+    let mut m = GlacierUI::new();
+    m.register_component("inicial", d.join("tela.gv").to_str().unwrap())
+        .unwrap();
+    // O caminho do daemon: tela inicial e, com a janela aberta, as tarefas do `init`.
+    m.set_initial_screen("inicial");
+    let _ = m.take_init_tasks();
+    assert_eq!(textos(&mut m, "inicial"), ["valor: 7"]);
+    clica(&mut m, "inicial", "subir", 0);
+    assert_eq!(textos(&mut m, "inicial"), ["valor: 8"]);
+}
+
+#[test]
+fn o_padrao_do_state_chega_aos_widgets_ligados_por_nome() {
+    let d = pasta("padrao");
+    escreve(
+        &d,
+        "contador.component.gv",
+        "component {\n  viewmodel {\n    return { state = { uf = \"SP\" }, commands = { voltar = function(vm) vm:reset() end } }\n  }\n  column {\n    textinput(::value = @uf)\n    button(\"voltar\", on_click = voltar())\n  }\n}\n",
+    );
+    escreve(
+        &d,
+        "tela.gv",
+        "component {\n  resources {\n    link(rel = import, href = \"contador.component.gv\", as = Contador)\n  }\n  Contador\n}\n",
+    );
+    let mut m = GlacierUI::new();
+    m.register_component("padrao", d.join("tela.gv").to_str().unwrap())
+        .unwrap();
+    m.set_initial_screen("padrao");
+    let _ = m.take_init_tasks();
+    let chave_com_valor = |m: &GlacierUI| {
+        m.context()
+            .iter()
+            .any(|(k, v)| k.starts_with("__estado.") && k.ends_with(".uf") && v == "SP")
+    };
+    assert!(chave_com_valor(&m), "o padrão não chegou à chave da instância");
+    clica(&mut m, "padrao", "voltar", 0);
+    assert!(chave_com_valor(&m), "o reset apagou o padrão do widget");
+}
+
+#[test]
+fn a_tela_escrita_no_app_gv_tambem_ganha_uma_vm() {
+    let d = std::env::temp_dir().join(format!("glacier_vm_app_{}", std::process::id()));
+    std::fs::create_dir_all(&d).unwrap();
+    std::fs::write(
+        d.join("c.component.gv"),
+        "component {\n  viewmodel {\n    return {\n      state = { n = 0 },\n      init = function(vm) vm.n = 7 end,\n    }\n  }\n\n  text(\"@n\")\n}\n",
+    )
+    .unwrap();
+    let app = d.join("app.gv");
+    std::fs::write(
+        &app,
+        format!(
+            "app(id = t) {{\n  resources {{\n    link(rel = import, href = \"{}\", as = C)\n  }}\n  screen(name = principal, initial = true) {{\n    C\n  }}\n}}\n",
+            d.join("c.component.gv").display()
+        ),
+    )
+    .unwrap();
+    let mut m = glacier_ui::GlacierUI::new();
+    m.register_app(app.to_str().unwrap()).unwrap();
+    m.set_initial_screen("principal");
+    let _ = m.take_init_tasks();
+    let valor = m
+        .context()
+        .iter()
+        .find(|(k, _)| k.ends_with(".n"))
+        .map(|(_, v)| v.clone());
+    let _ = std::fs::remove_dir_all(&d);
+    assert_eq!(valor.as_deref(), Some("7"), "o init não rodou");
+}

@@ -1,0 +1,68 @@
+component {
+  viewmodel(src = "cadastro.vm.luau")
+
+  column(class = tela) {
+    column(class = cabecalho) {
+      text(class = titulo, content = "Novo colaborador")
+
+      text(
+        class = subtitulo,
+        content = "as regras moram no ViewModel; salvar só roda quando passam",
+      )
+    }
+
+    column(class = campos) {
+      column(class = grupo) {
+        text(class = rotulo, content = "Nome")
+        input(class = campo, ::value = @nome, placeholder = "nome completo")
+        text(class = erro, if = @errors.nome, content = "@errors.nome")
+      }
+
+      row(class = dupla) {
+        column(class = grupo) {
+          text(class = rotulo, content = "CPF")
+          maskedinput(class = campo, ::value = @cpf, mask = cpf)
+          text(class = erro, if = @errors.cpf, content = "@errors.cpf")
+        }
+
+        column(class = grupo) {
+          text(class = rotulo, content = "Telefone")
+          maskedinput(class = campo, ::value = @telefone, mask = telefone)
+          text(class = erro, if = @errors.telefone, content = "@errors.telefone")
+        }
+      }
+
+      row(class = dupla) {
+        column(class = grupo) {
+          text(class = rotulo, content = "Idade")
+          spinbox(::value = @idade, min = 14, max = 90, width = 110)
+          text(class = erro, if = @errors.idade, content = "@errors.idade")
+        }
+
+        column(class = grupo) {
+          text(class = rotulo, content = "Nascimento")
+
+          dateedit(
+            class = campo, ::value = @nascimento, format = br,
+            calendar_popup = true,
+            today = @hoje,
+          )
+        }
+      }
+
+      column(class = grupo) {
+        text(class = rotulo, content = "UF")
+        select(class = campo, ::options = @ufs, ::value = @uf)
+      }
+
+      checkbox(label = "Aceito os termos de uso", ::checked = @aceite)
+      text(class = erro, if = @errors.aceite, content = "@errors.aceite")
+      text(class = status, content = "@status")
+
+      row(class = acoes) {
+        button("Limpar", class = btn-limpar, on_click = limpar())
+        button("Salvar", class = btn-salvar, on_click = salvar())
+      }
+    }
+  }
+}

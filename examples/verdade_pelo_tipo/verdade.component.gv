@@ -1,0 +1,96 @@
+// A View e o ViewModel: o tipo de cada campo vem do valor inicial no `state`.
+component {
+  viewmodel {
+    --!strict
+    -- Proposital: o texto "false" é um texto não vazio, portanto liga o `if`.
+    local PALAVRA = "false"
+
+    return {
+      state = {
+        digitado = "",
+        aceito = false,
+        fila = 0,
+        flag = false,
+        itens = json.array({}),
+      },
+
+      commands = {
+        soma = function(vm, delta: number)
+          vm.fila = math.max(0, vm.fila + delta)
+        end,
+
+        adiciona = function(vm)
+          local itens = vm.itens
+          table.insert(itens, { nome = "item " .. (#itens + 1), ativo = #itens % 2 == 0 })
+          vm.itens = itens
+        end,
+
+        esvazia = function(vm)
+          vm.itens = json.array({})
+        end,
+
+        grava_bool = function(vm)
+          vm.flag = false
+        end,
+
+        grava_texto = function(vm)
+          vm.flag = PALAVRA :: any
+        end,
+      },
+    }
+  }
+
+  scrollable {
+    column(class = tela) {
+      text("A verdade vem do tipo", class = titulo)
+      text("Falso é false, 0, ausente, lista vazia e o texto vazio.", class = nota)
+
+      column(class = bloco) {
+        text("1. O que a pessoa digita é texto", class = subtitulo)
+        textinput(::value = @digitado, placeholder = "digite 0 ou false")
+        text("ligado: o texto não está vazio", class = ligado, if = @digitado)
+        text("desligado: o texto está vazio", class = desligado, else)
+      }
+
+      column(class = bloco) {
+        text("2. Bool e número, com o tipo do widget", class = subtitulo)
+        checkbox(label = "Aceito", ::checked = @aceito)
+        text("aceito", class = ligado, if = @aceito)
+        text("não aceito", class = desligado, else)
+        row(class = linha) {
+          button("Menos", class = btn, on_click = soma(-1))
+          text("fila: {@fila}", class = valor)
+          button("Mais", class = btn, on_click = soma(1))
+        }
+        text("há trabalho na fila", class = ligado, if = @fila)
+        text("fila zerada", class = desligado, else)
+      }
+
+      column(class = bloco) {
+        text("3. Lista vazia", class = subtitulo)
+        row(class = linha) {
+          button("Adicionar", class = btn, on_click = adiciona())
+          button("Esvaziar", class = btn, on_click = esvazia())
+        }
+        each @itens as i {
+          row(class = linha) {
+            text(@i.nome, class = valor)
+            text("ativo", class = ligado, if = @i.ativo)
+            text("parado", class = desligado, else)
+          }
+        }
+        text("nenhum item", class = desligado, if = @itens is empty)
+      }
+
+      column(class = bloco) {
+        text("4. A armadilha: gravar a palavra", class = subtitulo)
+        row(class = linha) {
+          button("Gravar false", class = btn, on_click = grava_bool())
+          button("Gravar o texto \"false\"", class = btn, on_click = grava_texto())
+        }
+        text("flag ligada", class = ligado, if = @flag)
+        text("flag desligada", class = desligado, else)
+      }
+    }
+  }
+}

@@ -349,7 +349,7 @@ class Parser {
       this.skipWs();
       try {
         const v = this.value();
-        if (w.text === "class" && v.raw.startsWith("[")) v.raw = listaDeClasses(v.raw);
+        if (/^(?:class|[a-z_]+_class)$/.test(w.text) && v.raw.startsWith("[")) v.raw = listaDeClasses(v.raw);
         node.attrs.push({ name: w.text, nameOff: w.off, v });
       } catch (_) {
         // `nome =` sem valor ainda: o atributo fica de fora

@@ -8,6 +8,26 @@ incompatíveis. Toda quebra vem listada em **Quebras** com o que fazer para migr
 
 ---
 
+## glacier-ui 0.181.0 / glacier-cli 0.36.0 / extensão glacier-view 0.41.0 — 2026-12-07
+
+### Corrigido (ViewModel em telas sem `script`, desde a 0.175)
+
+- Numa tela sem `script` (de arquivo ou escrita no `app.gv`) o ViewModel não tinha VM Luau:
+  `init` não rodava e os comandos não respondiam.
+- A tela inicial só montava os ViewModels no primeiro evento.
+- O valor padrão do `state` não chegava a widgets ligados por nome (`::value`, `::options`,
+  `columns`, gráficos), que abriam vazios.
+- `gauge(bands = …)` e `sparkline(items = …)` agora leem o estado da instância.
+
+### Mudado
+
+- Presets `minimo`, `android`, `crud`, `formulario`, `dashboard`, `janelas` e `completo` em MVVM.
+  `rust` e `wasm32` (lógica em Rust) e `catalogo` (vitrine de widgets) não mudaram.
+- Exemplos executáveis `derivados`, `linguagem_expressoes`, `linguagem_gss`, `linguagem_ocupado`,
+  `linguagem_props` e `verdade_pelo_tipo` em MVVM. `linguagem_frentes` continua como estava: existe
+  para mostrar `state` de componente, `@app.` e a emissão `app:ação`.
+- Extensão: `tab_active_class`, `label_class` e os demais `*_class` têm link para o `.gss`.
+
 ## glacier-cli 0.35.2 / extensão glacier-view 0.40.2 — 2026-12-06
 
 ### Corrigido

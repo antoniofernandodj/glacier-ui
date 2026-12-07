@@ -4,31 +4,8 @@ screen(
   resources {
     link(rel = theme, href = "views/styles/theme.json")
     link(rel = stylesheet, href = "views/styles/app.gss")
-    script(src = "scripts/app.luau")
+    link(rel = import, href = "components/servicos.gv", as = Servicos)
   }
 
-  column(class = tela) {
-    row(class = topo) {
-      text(class = titulo, content = "Serviços")
-      space
-      text(class = apagado, content = "@total no total · selecionado: @sel")
-    }
-
-    row(class = barra) {
-      textinput(
-        class = busca, ::value = @q, on_change = filtrar(), placeholder = "filtrar…",
-      )
-
-      space
-      button(class = btn_prim, text = Novo, on_click = novo())
-      button("Editar", class = btn, on_click = editar())
-      button("Excluir", class = btn_danger, on_click = excluir())
-    }
-
-    tableview(
-      ::items = @linhas, ::columns = @colunas, ::value = @sel, ::sort = @ordem,
-      ::widths = @larguras,
-      height = fill, width = fill,
-    )
-  }
+  Servicos
 }

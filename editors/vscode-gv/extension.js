@@ -362,7 +362,11 @@ const DIRECTIVE_ATTRS = new Set(
 // `class`/`id` (src/parser.rs's `class`/`classe` and `id`/`identificador`) —
 // the attributes a `.gss` rule matches against. `class` holds a
 // whitespace-separated list; `id` a single name.
-const CLASS_ATTRS = new Set(["class"]);
+/**
+ * Os atributos cujo valor são classes do `.gss`: o `class` e todo `*_class` de um widget composto
+ * (`field_class`, `label_class`, `tab_active_class`, `header_class`, `row_class`, `menu_class`…).
+ */
+const CLASS_ATTRS = { has: (nome) => /^(?:class|[a-z]+(?:[_-][a-z]+)*[_-]class)$/.test(nome) };
 const ID_ATTRS = new Set(["id"]);
 
 // `spread="{c}"` passa um objeto inteiro no lugar de um atributo por campo.

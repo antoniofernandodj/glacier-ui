@@ -31,9 +31,9 @@ pub static PRESETS: &[Preset] = &[
     Preset {
         id: "minimo",
         titulo: "Mínimo",
-        descricao: "Uma tela, um .gss e um script Luau. O menor projeto que ainda mostra a ideia.",
+        descricao: "Uma tela, um componente com ViewModel e um .gss. O menor projeto que ainda mostra a ideia (MVVM).",
         destaques: &[
-            "views/contador.gv — uma screen com script Luau embutido",
+            "views/components/contador.gv — a View e o viewmodel { … } no mesmo arquivo",
             "views/styles/app.gss — classes em vez de atributos inline",
         ],
     },
@@ -94,18 +94,17 @@ pub static PRESETS: &[Preset] = &[
         titulo: "Painel de dados",
         descricao: "KPIs e gráficos que andam sozinhos: linechart de série múltipla, barchart, piechart, gauge e sparkline, alimentados por every(1000).",
         destaques: &[
-            "views/app.gv — cards de KPI + linechart(series)/barchart/gauge",
-            "views/scripts/app.luau — every(1000, …) empurra as séries sem os widgets saberem do relógio",
+            "views/components/painel.gv — cards de KPI + linechart(series)/barchart/gauge",
+            "painel.vm.luau com every(1000, …) no init; scripts/models/metricas.luau guarda as séries",
         ],
     },
     Preset {
         id: "formulario",
         titulo: "Formulário validado",
-        descricao: "App de cadastro: textinput/maskedinput/spinbox/dateedit/select/checkbox num form com regras declaradas (rules=\"…\"); o motor valida ao enviar.",
+        descricao: "App de cadastro: textinput/maskedinput/spinbox/dateedit/select/checkbox com a validação no ViewModel: um validador por campo e salvar { validate = true }.",
         destaques: &[
-            "form(on_submit, on_validation_error) com rules=\"required|minlen:3|digits:11|…\" nos campos",
-            "pseudo-estado :invalid no .gss; button(type = submit/reset)",
-            "validar.luau reduzido a salvar()/apontar()/limpar() — sem revalidar() na mão",
+            "cadastro.vm.luau — validate por campo; @errors.campo aparece só depois de tentar salvar",
+            "o comando salvar só roda quando todos os validadores passam; vm:reset() limpa",
         ],
     },
     Preset {
@@ -113,7 +112,7 @@ pub static PRESETS: &[Preset] = &[
         titulo: "Lista editável (model/view)",
         descricao: "Uma tableview ligada a um array do contexto, com Novo/Editar/Excluir via prompt{} e confirm{} da camada Luau. Dados em memória.",
         destaques: &[
-            "views/scripts/state.luau — o depósito tipado; handlers/itens.luau — a vitrine",
+            "scripts/models/servicos.luau — o Model; components/servicos.vm.luau — o ViewModel",
             "prompt{}/confirm{} suspensivos; ordenação e seleção no tableview",
         ],
     },

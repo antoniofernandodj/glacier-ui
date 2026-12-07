@@ -8,33 +8,28 @@ uma `tableview` ligada a um array do contexto, com Novo / Editar / Excluir via
 cargo run
 ```
 
-## O mapa
+## O mapa (MVVM)
 
 ```
-src/main.rs                        a casca: registra views/app.gv
+src/main.rs                         a casca
 views/
-├── app.gv                         tableview(:items = linhas, :columns = colunas, :value = sel, :sort = ordem)
-├── scripts/state.luau             o DEPÓSITO: { itens: {Servico}, seq } tipado
-├── scripts/handlers/itens.luau    a VITRINE: publicar() filtra e encoda; novo()/editar()/excluir()
+├── app.gv                          a janela: só importa o componente
+├── components/servicos.gv          a View: tableview e botões
+├── components/servicos.vm.luau     o ViewModel: busca, seleção, ordem, diálogos e comandos
+├── scripts/models/servicos.luau    o Model: a lista de verdade e as regras (sem tela)
 └── styles/{theme.json, app.gss}
 ```
 
 ## Como funciona
 
-- **Duas memórias.** `state.luau` guarda a lista de verdade (structs tipadas);
-  `Itens.publicar()` a projeta em `ctx.linhas` como JSON, já filtrada por
-  `ctx.q`. O `tableview` lê essa chave.
-- **`value="sel"`** recebe o `id` da linha selecionada — `editar()`/`excluir()`
-  acham o item por ele.
-- **Os modais suspendem.** `prompt{}` e `confirm{}` param a corrotina da ação e
-  voltam com a resposta; `novo()` encadeia três `prompt{}` (nome, ambiente por
-  `kind="item"`, réplicas por `kind="int"`). A janela não trava.
-- **`sort="ordem"`** deixa o cabeçalho ordenar; `widths="larguras"` guarda as
-  colunas arrastadas.
+- **O Model não conhece a tela.** `listar(busca)`, `criar`, `atualizar`, `remover`.
+- **O ViewModel** guarda `linhas` no `state` e a relê (`recarregar`) depois de cada mudança.
+  Lista é `state`, não `computed`.
+- **`::value = @selecionado`** recebe o `id` da linha; `editar`/`excluir` acham o item por ele.
+- **Os modais suspendem.** `prompt{}` e `confirm{}` param o comando e voltam com a resposta,
+  sem travar a janela.
 
 ## Persistir
 
-Hoje a lista é recriada a cada `cargo run`. Para gravar em disco, escreva
-`State.itens` num JSON no `storage` a cada mudança e leia no `init()`; ou troque
-o depósito por uma ponte Rust — ver o exemplo `sqlite_crud` do repositório do
-glacier-ui, que faz exatamente isto com SQLite.
+Hoje a lista é recriada a cada `cargo run`. Grave no `storage` ou troque o Model por uma API
+ou um banco: só `models/servicos.luau` muda.

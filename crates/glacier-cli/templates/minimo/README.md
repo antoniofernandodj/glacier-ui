@@ -12,37 +12,27 @@ cargo run
 
 | Arquivo | O que é |
 |---|---|
-| `src/main.rs` | a casca: sobe o runner e registra a tela |
-| `views/contador.gv` | a tela: `screen` + `resources` + layout + `script` |
+| `src/main.rs` | a casca: sobe o runner |
+| `views/app.gv` | a tela: só a janela e o componente |
+| `views/components/contador.gv` | a View e o ViewModel (`viewmodel { … }`) do contador |
 | `views/styles/app.gss` | a paleta (`:root`) e as classes |
 | `views/scripts/glacier.d.luau` | tipos dos globais do motor, só para o luau-lsp |
-| `.luaurc` | põe o type-checker em modo estrito (`globals` só tem `require` — nome listado ali perde o tipo) |
+| `.luaurc` | põe o type-checker em modo estrito |
 | `.vscode/settings.json` | apresenta os `.d.luau` ao luau-lsp do VS Code |
 
-## Como as peças se ligam
+## Como as peças se ligam (MVVM)
 
-**`src/main.rs` é só a casca.** Ele sobe o runner, registra a tela e diz qual
-abre primeiro. Tudo o que a tela *é* mora no `.gv` — e muda sem recompilar.
+- **View** — o markup do componente. Lê `@contador` e chama `somar()`.
+- **ViewModel** — o `viewmodel { return { state, commands } }` no nível do `component`: o
+  estado e os comandos de cada instância. É Luau comum, entre chaves.
+- **Model** — quando houver dados ou regras que não são da tela, um módulo em
+  `views/scripts/models/` que o ViewModel usa por `require`. Um contador não precisa.
 
-O caminho `views/contador.gv` é relativo ao **diretório de onde o app roda** (a
-raiz do projeto, num `cargo run`), não ao `src/`. O mesmo vale para o `href` de
-uma stylesheet.
+O `viewmodel` é de um `component`; a `screen` é a janela. Um ViewModel grande vai para um
+arquivo ao lado, ligado por `viewmodel(src = "x.vm.luau")`.
 
-Título e tamanho da janela **não** estão no Rust: quem os declara é o
-`screen` do próprio `.gv`, junto da tela que eles descrevem — e assim o
-título recarrega a quente. O erro de `register_component` já traz
-`arquivo:linha:coluna`, o trecho e uma dica, então basta imprimi-lo.
-
-**O comportamento vive no `script`.** Cada função global do bloco é um destino
-possível para um `on_click`. `init()` é chamada pelo motor quando a tela entra.
-
-O contexto (`ctx`) guarda **strings** — é o que os `{marcadores}` do markup
-leem. Daí o `tostring`/`tonumber` no contador.
-
-O corpo do `script` é recortado por texto **antes** do parse de XML, então
-`<`, `>` e `&` podem aparecer no Luau à vontade. Quando ele crescer, mova-o para
-um arquivo e use `script(src = "scripts/x.luau")` — o `src` resolve relativo ao
-`.gv`, e não ao diretório de onde o app roda.
+`tests/contador.test.luau` testa o ViewModel sem tela (`viewmodel_test`) e a tela montada
+(`component(…):vm("Contador")`): rode `glacier test`.
 
 ## Estilo
 

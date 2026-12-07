@@ -617,11 +617,16 @@ fn o_estado_do_vm_nao_vaza_para_uma_chave_global() {
         !m.context().contains_key("valor"),
         "o estado virou chave global do ctx"
     );
-    let por_instancia = m.context().keys().filter(|k| k.ends_with(".valor")).count();
-    assert_eq!(
-        por_instancia, 1,
-        "esperava exatamente uma chave __estado.<inst>.valor"
-    );
+    // Uma chave por instância (o padrão é semeado em cada uma, para o widget ligado por
+    // nome ter o que ler), e só a clicada mudou.
+    let mut por_instancia: Vec<&str> = m
+        .context()
+        .iter()
+        .filter(|(k, _)| k.ends_with(".valor"))
+        .map(|(_, v)| v.as_str())
+        .collect();
+    por_instancia.sort();
+    assert_eq!(por_instancia, ["0", "1"], "esperava uma __estado.<inst>.valor por instância");
 }
 
 #[test]

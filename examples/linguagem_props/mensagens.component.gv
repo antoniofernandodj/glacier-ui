@@ -1,0 +1,44 @@
+// A View com o ViewModel; o `Selo` continua puro: só props, sem lógica.
+component {
+  resources {
+    link(rel = import, href = "selo.component.gv", as = Selo)
+  }
+
+  viewmodel {
+    return {
+      state = {
+        mensagens = 3,
+        online = true,
+        etiquetas = json.array({ "infra", "web" }),
+      },
+
+      commands = {
+        -- `muda(1)` / `muda(-1)`: o argumento chega como número.
+        muda = function(vm, delta: number)
+          vm.mensagens = math.max(0, vm.mensagens + delta)
+        end,
+      },
+    }
+  }
+
+  column(class = tela) {
+    text("Props com tipo", class = titulo)
+    text("prop(name = ativo, type = bool, default = false)", class = codigo)
+    text("prop(name = total, type = number, default = 0)", class = codigo)
+    text("prop(name = tags,  type = list,   default = [])", class = codigo)
+
+    // Literais do tipo certo.
+    Selo(rotulo = "Novo", ativo = true, total = 12)
+    Selo(rotulo = "Rascunho")
+
+    // Valores do contexto: `mensagens` muda com os botões; acima de 9 vira "9+".
+    Selo(rotulo = "Mensagens", ativo = @online, total = @mensagens, tags = @etiquetas)
+    row(class = linha) {
+      button("−1", class = btn, on_click = muda(-1))
+      button("+1", class = btn, on_click = muda(1))
+      toggle(label = "Online", ::checked = @online)
+    }
+
+    text("Para ver o erro de tipo, troque ativo = true por ativo = talvez no app.gv.", class = nota)
+  }
+}

@@ -1,14 +1,19 @@
-// Um serviço da lista, com `state` próprio: aberto ou fechado é de CADA item.
+// Um serviço da lista, com ViewModel próprio: aberto ou fechado é de CADA item.
 component {
   props {
     prop(name = nome, type = string)
     prop(name = situacao, type = string)
   }
-  state {
-    aberto = false,
-  }
-  computed {
-    rotulo = @aberto ? "Fechar" : "Detalhes"
+  viewmodel {
+    return {
+      state = { aberto = false },
+      computed = {
+        rotulo = function(vm) return if vm.aberto then "Fechar" else "Detalhes" end,
+      },
+      commands = {
+        alternar = function(vm) vm.aberto = not vm.aberto end,
+      },
+    }
   }
 
   column(class = linha) {
@@ -26,11 +31,4 @@ component {
       text("Situação gravada: @situacao", class = nota)
     }
   }
-
-  script """
-    --!strict
-    function alternar()
-      ctx.aberto = not ctx.aberto
-    end
-  """
 }

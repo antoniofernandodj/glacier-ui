@@ -1,4 +1,5 @@
-//! Identidade por `key`, `match` e `computed` numa tela só (ver o `app.gv`).
+//! Identidade por `key`, `match` e `computed` numa tela só, em MVVM (`lista.component.gv`, `linha.component.gv`,
+//! `models/servicos.luau`).
 //!
 //! Rodar: `WGPU_BACKEND=gl cargo run --example derivados`
 //!

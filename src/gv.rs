@@ -3135,10 +3135,15 @@ fn reescreve_vinculos(n: &mut Node, estado: &[String]) {
     if n.tag == "component" {
         return;
     }
+    // Dois atributos levam o NOME de uma chave sem serem `::` (o widget só lê): sem isto, um
+    // `gauge(bands = faixas)` ou `sparkline(items = serie)` não enxergava o estado da instância.
+    let le_chave = |tag: &str, nome: &str| {
+        matches!((tag, nome), ("gauge", "bands") | ("sparkline", "items"))
+    };
+    let tag = n.tag.clone();
     for a in &mut n.attrs {
-        if a.name.starts_with(':')
-            && a.name != ":for_each"
-            && !a.name.starts_with(":class")
+        if ((a.name.starts_with(':') && a.name != ":for_each" && !a.name.starts_with(":class"))
+            || le_chave(&tag, &a.name))
             && estado.contains(&a.value)
         {
             a.value = format!("{PREFIXO_ESTADO}{{__inst}}.{}", a.value);

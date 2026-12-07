@@ -6,10 +6,17 @@ component {
     prop(name = destaque, type = bool, default = false)
   }
 
-  // Estado LOCAL: cada cartão tem o seu `fixado`. Clicar num não mexe nos outros
-  // — sem chave global, sem prefixo à mão no nome.
-  state {
-    fixado = false,
+  // ViewModel LOCAL: cada cartão tem o seu `fixado`. Clicar num não mexe nos
+  // outros — sem chave global, sem prefixo à mão no nome.
+  viewmodel {
+    return {
+      state = { fixado = false },
+      commands = {
+        fixar = function(vm)
+          vm.fixado = not vm.fixado
+        end,
+      },
+    }
   }
 
   resources {
@@ -42,12 +49,4 @@ component {
     text(class = stat_num_ok, if = @destaque, content = "@valor")
     text(class = stat_num, else, content = "@valor")
   }
-
-  script """
-    --!strict
-    -- O handler é DO CARTÃO: `ctx.fixado` aqui dentro é o `state` desta instância.
-    function fixar(): ()
-      ctx.fixado = not (ctx.fixado or false)
-    end
-  """
 }

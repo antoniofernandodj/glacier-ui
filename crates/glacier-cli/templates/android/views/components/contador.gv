@@ -1,0 +1,50 @@
+component {
+  props {
+    prop(name = titulo)
+  }
+
+  // O ViewModel: o estado e os comandos DESTA instância. A View só lê `@nome`
+  // e chama `comando()`; nada aqui conhece a tela.
+  viewmodel {
+    --!strict
+    local function passo(vm: any, delta: number)
+      vm.contador += delta
+    end
+
+    return {
+      state = { contador = 0 },
+
+      commands = {
+        somar = function(vm)
+          passo(vm, 1)
+        end,
+
+        subtrair = function(vm)
+          passo(vm, -1)
+        end,
+
+        zerar = function(vm)
+          vm:reset()
+          toast({ message = "Contador zerado", kind = "info" })
+        end,
+      },
+    }
+  }
+
+  column(class = tela) {
+    text(class = rotulo, content = "@titulo")
+    text(class = numero, content = "@contador")
+
+    row(class = acoes) {
+      button("-", class = btn, on_click = subtrair())
+      button("+", class = btn, on_click = somar())
+    }
+
+    button("zerar", class = btn_ghost, on_click = zerar())
+
+    text(
+      class = dica,
+      content = "no desktop, edite este arquivo ou o .gss e salve: o hot-reload aplica",
+    )
+  }
+}

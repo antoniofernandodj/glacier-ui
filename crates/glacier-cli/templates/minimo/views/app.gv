@@ -2,48 +2,9 @@ screen(title = "{{titulo}}", size = [420, 340], min_size = [320, 280]) {
   resources {
     link(rel = theme, href = "views/styles/theme.json")
     link(rel = stylesheet, href = "views/styles/app.gss")
-
-    script """
-      function init()
-        ctx.contador = 0
-      end
-
-      local function passo(delta: number)
-        ctx.contador = (ctx.contador or 0) + delta
-      end
-
-      function somar()
-        passo(1)
-      end
-
-      function subtrair()
-        passo(-1)
-      end
-
-      function zerar()
-        ctx.contador = 0
-        toast({
-          message = "Contador zerado",
-          kind = "info"
-        })
-      end
-    """
+    link(rel = import, href = "components/contador.gv", as = Contador)
   }
 
-  column(class = tela) {
-    text(class = rotulo, content = "{{titulo}}")
-    text(class = numero, content = "@contador")
-
-    row(class = acoes) {
-      button("-", class = btn, on_click = subtrair())
-      button("+", class = btn, on_click = somar())
-    }
-
-    button("zerar", class = btn_ghost, on_click = zerar())
-
-    text(
-      class = dica,
-      content = "edite este arquivo ou o .gss e salve: o hot-reload aplica",
-    )
-  }
+  // A tela é só a janela: o comportamento mora no ViewModel do componente.
+  Contador(titulo = "{{titulo}}")
 }
