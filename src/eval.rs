@@ -5557,6 +5557,19 @@ fn hydrate_form_controls(
             node.set_form_error_prefix(Some(prefix.to_string()));
             node.set_form_validate_on(Some(validate_on.to_string()));
             node.set_form_invalid(invalid);
+        } else if !on_submit.is_empty()
+            && matches!(
+                &node.kind,
+                NodeType::TextInput { .. } | NodeType::MaskedInput { .. }
+            )
+        {
+            // Campo sem `form_control` (ligado por `::value`, como num
+            // ViewModel): Enter também envia o formulário. Sem o "próximo
+            // campo" nem o `:invalid`, que dependem do nome do controle.
+            node.set_form_scope(Some(scope.to_string()));
+            node.set_form_submit_action(Some(on_submit.to_string()));
+            node.set_form_error_action(Some(on_error.to_string()));
+            node.set_form_error_prefix(Some(prefix.to_string()));
         } else if matches!(
             &node.kind,
             NodeType::Button {

@@ -1206,8 +1206,7 @@ fn single_line_editor<'a>(
     // para o próximo campo) — mesmíssimo contrato do `TextInput` de antes.
     let submit_msg: Option<EngineMessage> = if is_disabled {
         None
-    } else if let (Some(_), Some(scope), Some(submit_action)) = (
-        node.form_control(),
+    } else if let (Some(scope), Some(submit_action)) = (
         node.form_scope(),
         node.form_submit_action(),
     ) {

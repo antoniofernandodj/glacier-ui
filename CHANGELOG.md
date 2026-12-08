@@ -8,6 +8,12 @@ incompatíveis. Toda quebra vem listada em **Quebras** com o que fazer para migr
 
 ---
 
+## [0.182.3] - 2026-12-08
+
+### Corrigido
+- Enter num campo sem `form_control` (ligado por `::value`, como num ViewModel) agora envia o `form` que o
+  contém, quando o `form` tem `on_submit`. Antes só o clique no botão enviava.
+
 ## [0.182.2] - 2026-12-08
 
 ### Corrigido
