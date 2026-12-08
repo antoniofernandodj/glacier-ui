@@ -8,6 +8,11 @@ incompatíveis. Toda quebra vem listada em **Quebras** com o que fazer para migr
 
 ---
 
+## [0.182.1] - 2026-12-08
+
+### Corrigido
+- `glacier check` acusava como sombra de chave global um nome usado por um `component(scope = parent)`.
+
 ## [0.182.0] - 2026-12-08
 
 ### Adicionado

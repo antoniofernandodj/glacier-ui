@@ -578,9 +578,13 @@ fn panorama(raiz: &Path) -> std::io::Result<Panorama> {
         let locais: std::collections::HashSet<String> = crate::gv::nomes_declarados_em(&src, &f)
             .map(|ns| ns.into_iter().map(|d| d.nome).collect())
             .unwrap_or_default();
+        // Num `component(scope = parent)` os nomes são os do ViewModel de quem o
+        // usa: nem o vínculo nem a condição fazem deles chaves globais.
+        let do_pai = re!(r"(?m)^\s*component\s*\([^)]*scope\s*=\s*parent").is_match(&src);
+        let src_global = if do_pai { "" } else { src.as_str() };
         let raiz_de = |k: &str| k.split('.').next().unwrap_or(k).to_string();
         for c in re!(r"(?mi)(?:^|[(,\s])(?:textinput|input|textarea|texteditor|maskedinput|checkbox|toggle|toggler|comboedit|select|calendar|colorwheel|rating|spinbox|slider)\s*\([^)]*?::?[a-z_]+\s*=\s*@?([\w.]+)")
-            .captures_iter(&src)
+            .captures_iter(src_global)
         {
             if locais.contains(&raiz_de(&c[1])) {
                 continue;
@@ -588,7 +592,7 @@ fn panorama(raiz: &Path) -> std::io::Result<Panorama> {
             p.globais.insert(c[1].to_string());
         }
         for c in re!(r#"(?mi)\b(?:disabled|hidden|busy|if|else_if)\s*=\s*[@{(]*\s*!?\s*@([\w.]+)"#)
-            .captures_iter(&src)
+            .captures_iter(src_global)
         {
             if locais.contains(&raiz_de(&c[1])) {
                 continue;
@@ -4216,6 +4220,27 @@ text("b", if = @resposta == "true")"#;
                 .any(|m| m.contains("o estado `aberto` esconde a chave global")),
             "a sombra de uma chave que o script grava continua acusada: {msgs:?}"
         );
+    }
+
+    #[test]
+    fn nome_usado_por_um_filho_scope_parent_nao_e_global() {
+        let base = std::env::temp_dir().join(format!("glacier_herda_{}", std::process::id()));
+        let _ = std::fs::remove_dir_all(&base);
+        std::fs::create_dir_all(base.join("views")).unwrap();
+        std::fs::write(
+            base.join("views/pai.gv"),
+            "component {\n  state {\n    horas = 6,\n  }\n  column {\n    text(\"@horas\")\n  }\n}\n",
+        )
+        .unwrap();
+        std::fs::write(
+            base.join("views/filho.gv"),
+            "component(scope = parent) {\n  column {\n    spinbox(::value = @horas)\n  }\n}\n",
+        )
+        .unwrap();
+        let achados = check(&base, false).unwrap();
+        let _ = std::fs::remove_dir_all(&base);
+        let msgs: Vec<&str> = achados.iter().map(|a| a.msg.as_str()).collect();
+        assert!(!msgs.iter().any(|m| m.contains("`horas`")), "{msgs:?}");
     }
 
     #[test]
