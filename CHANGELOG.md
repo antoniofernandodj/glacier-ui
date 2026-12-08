@@ -8,6 +8,12 @@ incompatíveis. Toda quebra vem listada em **Quebras** com o que fazer para migr
 
 ---
 
+## [0.182.0] - 2026-12-08
+
+### Adicionado
+- `component(scope = parent)`: o componente usa o ViewModel de quem o usa (lê, grava e chama comandos).
+  Sem o `scope`, o comportamento não muda.
+
 ## [0.181.1] — 2026-12-07
 
 ### Corrigido

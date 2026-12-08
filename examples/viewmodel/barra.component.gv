@@ -1,0 +1,14 @@
+// A barra de adicionar, em arquivo à parte: `scope = parent` faz o campo e os
+// botões usarem o ViewModel de quem a usa.
+component(scope = parent) {
+  column(spacing = 6) {
+    row(class = barra) {
+      textinput(::value = @dominio, placeholder = "exemplo.com.br")
+      button("Adicionar", on_click = adicionar())
+      button("Limpar", on_click = limpar(), :disabled = !@can.limpar)
+    }
+    if @errors.dominio {
+      text("@errors.dominio", class = erro)
+    }
+  }
+}

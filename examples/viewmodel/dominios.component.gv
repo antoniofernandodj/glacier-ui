@@ -59,6 +59,9 @@ component {
       },
     }
   }
+  resources {
+    link(rel = import, href = "barra.component.gv", as = BarraDeAdicionar)
+  }
   props {
     prop(name = servico, type = string)
   }
@@ -71,14 +74,7 @@ component {
         button("Remover", on_click = remover(@d))
       }
     }
-    row(class = barra) {
-      textinput(::value = @dominio, placeholder = "exemplo.com.br")
-      button("Adicionar", on_click = adicionar())
-      button("Limpar", on_click = limpar())
-    }
-    if @errors.dominio {
-      text("@errors.dominio", class = erro)
-    }
+    BarraDeAdicionar
     text("@resumo", class = nota)
   }
 }

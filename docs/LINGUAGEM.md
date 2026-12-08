@@ -221,6 +221,25 @@ dois. O corpo inline é Luau comum: o `require` é relativo ao `.gv`, o erro apo
 - **A tela dona precisa de `script`** (pode ser quase vazio): o módulo roda na VM dela, para os `require` serem os
   mesmos dos handlers. O topo do ViewModel é puro: `require` e a tabela.
 
+### Dividir a tela: `component(scope = parent)`
+
+Um pedaço de um formulário grande (uma sub-aba, um bloco usado em duas telas) vai para outro arquivo sem
+ganhar ViewModel próprio:
+
+```gv
+component(scope = parent) {
+  column {
+    textinput(::value = @dominio)
+    button("Adicionar", on_click = adicionar())
+  }
+}
+```
+
+`::value`, `::checked`, `::options` e as ações dele são os da instância do componente com ViewModel que o
+usa; um nome que o pai não declara continua sendo a chave global, e um nome que não é comando cai no handler
+da tela. Fora de um ViewModel, tudo é global. Sem o `scope`, nada muda. Limites: não leva `state` nem
+`viewmodel`, e o `can` do comando não desabilita o botão sozinho (escreva `:disabled = !@can.nome`).
+
 ### Testar
 
 ```luau

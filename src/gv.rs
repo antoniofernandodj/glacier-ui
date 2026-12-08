@@ -681,6 +681,7 @@ impl Parser {
                     fundir_estado(&mut out);
                     conferir_vinculo_de_derivado(&out, &vm.derivados)?;
                     vincular_estado(&mut out);
+                    herdar_escopo(&mut out)?;
                     chave_do_each_curto(&mut out);
                     conferir_computed(&out, &mut Vec::new())?;
                     check_else_positions(&out)?;
@@ -3151,6 +3152,92 @@ fn reescreve_vinculos(n: &mut Node, estado: &[String]) {
     }
     for c in &mut n.children {
         reescreve_vinculos(c, estado);
+    }
+}
+
+/// A prop que o dessugar põe num `component(scope = parent)`: é por ela que o
+/// `eval` sabe que as ações dele são do componente que o usa.
+pub(crate) const PROP_ESCOPO_DO_PAI: &str = "__scope_parent";
+
+/// `component(scope = parent)`: um pedaço de tela sem estado próprio que usa o de
+/// quem o usa. O vínculo `::value = @nome` passa a perguntar, na avaliação, se o
+/// pai tem um `nome` no estado (`__bind_nome`, posto na camada pela instância);
+/// sem pai com ViewModel, continua a chave global.
+fn herdar_escopo(nodes: &mut [Node]) -> Res<()> {
+    for n in nodes.iter_mut().filter(|n| n.tag == "component") {
+        let Some(pos) = n.attrs.iter().position(|a| a.name == "scope") else {
+            continue;
+        };
+        let (valor, linha) = (n.attrs[pos].value.clone(), n.attrs[pos].line);
+        let erro = |msg: &str, hint| Error {
+            line: linha,
+            col: 1,
+            msg: msg.to_string(),
+            hint: Some(hint),
+        };
+        if valor != "parent" {
+            return Err(erro("`scope` só aceita `parent`", "component(scope = parent)"));
+        }
+        let mut proprias = Vec::new();
+        for pr in n
+            .children
+            .iter()
+            .filter(|c| c.tag == "props")
+            .flat_map(|p| p.children.iter())
+        {
+            if attr_de(pr, "estado").is_some() {
+                return Err(erro(
+                    "`scope = parent` não leva estado próprio",
+                    "tire o `state`/`viewmodel`, ou o `scope`",
+                ));
+            }
+            proprias.extend(attr_de(pr, "name").map(str::to_string));
+        }
+        n.attrs.remove(pos);
+        for c in n.children.iter_mut().filter(|c| c.tag != "props") {
+            vincular_ao_pai(c, &proprias);
+        }
+        let marca = Node {
+            tag: "prop".into(),
+            attrs: [("name", PROP_ESCOPO_DO_PAI), ("default", "1")]
+                .into_iter()
+                .map(|(name, value)| Attr {
+                    name: name.into(),
+                    value: value.into(),
+                    line: linha,
+                })
+                .collect(),
+            text: None,
+            children: Vec::new(),
+            line: linha,
+            end_line: linha,
+        };
+        match n.children.iter_mut().find(|c| c.tag == "props") {
+            Some(p) => p.children.push(marca),
+            None => n.children.insert(0, props_block(vec![marca], linha)),
+        }
+    }
+    Ok(())
+}
+
+fn vincular_ao_pai(n: &mut Node, proprias: &[String]) {
+    if n.tag == "component" {
+        return;
+    }
+    for a in &mut n.attrs {
+        let simples = !a.value.is_empty()
+            && a.value.chars().all(|c| c.is_alphanumeric() || c == '_');
+        if a.name.starts_with(':')
+            && a.name != ":for_each"
+            && !a.name.starts_with(":class")
+            && simples
+            && !proprias.contains(&a.value)
+        {
+            a.value = format!("{{__bind_{0}|{0}}}", a.value);
+        }
+    }
+    for c in &mut n.children {
+        vincular_ao_pai(c, proprias);
     }
 }
 

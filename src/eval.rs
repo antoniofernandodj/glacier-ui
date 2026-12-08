@@ -3712,7 +3712,30 @@ fn eval_no(
         }
         if let Some(i) = &instancia {
             layer.set("__inst".to_string(), i.clone(), None);
+            // O que um `component(scope = parent)` aqui dentro pode vincular. Os
+            // nomes de um dono de fora voltam a ser globais: quem manda é o mais
+            // próximo.
+            let proprios: Vec<&str> = declaradas
+                .into_iter()
+                .flatten()
+                .filter(|d| d.estado)
+                .map(|d| d.name.as_str())
+                .collect();
+            if let Some(de_fora) = context.get("__bind_names") {
+                for nome in de_fora.split(',').filter(|n| !proprios.contains(n)) {
+                    layer.set(format!("__bind_{nome}"), nome.to_string(), None);
+                }
+            }
+            for nome in &proprios {
+                let chave = format!("{}{i}.{nome}", crate::gv::PREFIXO_ESTADO);
+                layer.set(format!("__bind_{nome}"), chave, None);
+            }
+            layer.set("__bind_names".to_string(), proprios.join(","), None);
         }
+        // `scope = parent`: as ações são da instância que usa o componente.
+        let herda = declaradas
+            .is_some_and(|d| d.iter().any(|x| x.name == crate::gv::PROP_ESCOPO_DO_PAI));
+        let dono_herdado = owner.filter(|o| herda && o.contains("@@"));
         let local_context = context
             .with(&layer, styles.salt(mix(node.node_id, assinatura_estilo)))
             .identificado(node.node_id);
@@ -3802,7 +3825,12 @@ fn eval_no(
             Some(name),
             // Com estado, o dono das ações carrega a instância (`Cartao@@3f2a::bater`):
             // é como o handler acha o estado DESTA instância.
-            Some(dono_da_instancia.as_deref().unwrap_or(name)),
+            Some(
+                dono_da_instancia
+                    .as_deref()
+                    .or(dono_herdado)
+                    .unwrap_or(name),
+            ),
             Some(&underlay_rule),
             Some(&underlay_st),
             overlay_rule.as_ref(),
