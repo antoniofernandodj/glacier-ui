@@ -1173,6 +1173,20 @@ pub fn synthetic_input_id(binding: &str) -> String {
     format!("glacier_input::{binding}")
 }
 
+/// A mensagem de um widget que escreve um valor: com `on_change`, delega (quem
+/// trata grava); sem ele, o widget grava a própria chave. Sem este segundo ramo
+/// o `::value = @chave` desenhava o campo e jogava fora o que se digitava.
+fn grava_ou_delega(acao: &str, chave: &str, valor: String) -> EngineMessage {
+    if acao.is_empty() {
+        EngineMessage::ContextPatch(vec![(chave.to_string(), valor)])
+    } else {
+        EngineMessage::UiInputChanged {
+            action: acao.to_string(),
+            value: valor,
+        }
+    }
+}
+
 /// Um `TextInput` comum (não-`secure`): um `text_editor` preso a uma linha.
 /// `Enter` e quebras vindas de um paste são barrados no `update` do motor via
 /// a flag `single_line` de [`EngineMessage::UiEditorAction`]; aqui só montamos
@@ -5040,10 +5054,9 @@ pub fn render_node<'a>(
                         .id(field_id.clone());
                     if !is_disabled {
                         let action_clone = on_change.clone();
-                        input = input.on_input(move |val| EngineMessage::UiInputChanged {
-                            action: action_clone.clone(),
-                            value: val,
-                        });
+                        let chave = value_var.clone();
+                        input = input
+                            .on_input(move |val| grava_ou_delega(&action_clone, &chave, val));
                     }
                     if !is_disabled
                         && let (Some(scope), Some(submit_action)) =
@@ -5541,6 +5554,7 @@ pub fn render_node<'a>(
             let current = context.get(value_var).map(|s| s.as_str()).unwrap_or("");
             let selected = opts.iter().find(|o| o.value == current).cloned();
             let action = on_change.clone();
+            let chave = value_var.clone();
 
             // Style fields resolved from inline attrs / `.gss` class; anything
             // unset falls back to the active theme palette so it stays consistent.
@@ -5595,10 +5609,7 @@ pub fn render_node<'a>(
             };
 
             let mut pl = pick_list(opts, selected, move |chosen: SelectOption| {
-                EngineMessage::UiInputChanged {
-                    action: action.clone(),
-                    value: chosen.value,
-                }
+                grava_ou_delega(&action, &chave, chosen.value)
             })
             .style(style_fn)
             .width(parse_length(&node.width));
@@ -6794,13 +6805,11 @@ pub fn render_node<'a>(
             let marcado = context.get(group_var).map(String::as_str) == Some(value.as_str());
             let acao = on_change.clone();
             let escolhido = value.clone();
+            let grupo = group_var.clone();
             let mut r = radio(label.as_str(), true, Some(marcado), move |_| {
-                EngineMessage::UiInputChanged {
-                    action: acao.clone(),
-                    // O valor desta opção vai junto: é o que o handler do app
-                    // grava na chave do grupo, sem precisar reler o markup.
-                    value: escolhido.clone(),
-                }
+                // O valor desta opção vai junto: é o que é gravado na chave do
+                // grupo, pelo handler ou pelo próprio widget.
+                grava_ou_delega(&acao, &grupo, escolhido.clone())
             });
             // `spacing` é o vão entre a bolinha e o rótulo. Não há atributo de
             // corpo do texto: o `size` do motor mora dentro do `NodeType::Text`,
@@ -6835,7 +6844,12 @@ pub fn render_node<'a>(
                 .clamp(*min, *max);
 
             let casas = casas_decimais_do_step(step_raw);
-            let acao = on_change.clone();
+            // Sem `on_change`, a ação é a própria chave (como no `checkbox`).
+            let acao = if on_change.is_empty() {
+                value_var.clone()
+            } else {
+                on_change.clone()
+            };
             let inerte = node.disabled.unwrap_or(false);
             let ao_mudar = move |v: f32| EngineMessage::UiInputTyped {
                 // Desabilitado: a ação some, e uma ação vazia não casa com

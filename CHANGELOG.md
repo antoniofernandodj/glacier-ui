@@ -8,6 +8,14 @@ incompatíveis. Toda quebra vem listada em **Quebras** com o que fazer para migr
 
 ---
 
+## [0.181.1] — 2026-12-07
+
+### Corrigido
+
+- Campo `secure`, `select` e `radio` com só `::value = @chave` (sem `on_change`) agora **gravam** a chave. Antes o valor
+  digitado ou escolhido ia para uma ação vazia e se perdia: o campo de senha não recebia nada.
+- `slider` sem `on_change` também grava na própria chave.
+
 ## glacier-ui 0.181.0 / glacier-cli 0.36.0 / extensão glacier-view 0.41.0 — 2026-12-07
 
 ### Corrigido (ViewModel em telas sem `script`, desde a 0.175)
