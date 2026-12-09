@@ -6,6 +6,14 @@ O crate está em **0.x**: pela convenção do Cargo, um bump de *minor* (`0.40` 
 `0.41`) **pode quebrar API**, e é o que este projeto usa para mudanças
 incompatíveis. Toda quebra vem listada em **Quebras** com o que fazer para migrar.
 
+## [0.182.7] - 2026-12-09
+
+### Corrigido
+- **O `fetch` do `init` de um ViewModel montado depois da abertura nunca começava.** Os `fetch`, `after` e
+  `every` pedidos por um `init` entravam numa fila que só era esvaziada uma vez, quando a janela abria. Um
+  ViewModel que aparece depois (a aba que o usuário abriu agora) suspendia no `fetch` e a resposta nunca
+  chegava, sem erro. A fila agora é esvaziada depois de cada mensagem despachada.
+
 ## [0.182.6] - 2026-12-09
 
 ### Adicionado

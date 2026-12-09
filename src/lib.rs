@@ -1881,6 +1881,14 @@ impl GlacierUI {
         if let Err(e) = self.reevaluate_all() {
             eprintln!("glacier-ui: {e}");
         }
+        self.tarefas_do_init()
+    }
+
+    /// Transforma em tarefa o que os `init` pediram (`fetch`, `after`, `every`). Também
+    /// roda depois de cada mensagem despachada: um ViewModel montado depois da abertura
+    /// (a aba que o usuário abriu agora) pede o `fetch` no `init`, e sem isto ele ficava
+    /// na fila para sempre.
+    fn tarefas_do_init(&mut self) -> iced::Task<EngineMessage> {
         let mut tasks = Vec::new();
         for (owner, fetches, timers, efeitos) in std::mem::take(&mut self.init_pendente) {
             // `ctx.perform(…)` no `init` de um componente Rust.
@@ -1925,9 +1933,17 @@ impl GlacierUI {
             let t0 = iced::time::Instant::now();
             let tarefa = self.dispatch_interno(msg);
             perf::anota_dispatch(t0.elapsed(), msg.nome());
+            return self.com_tarefas_do_init(tarefa);
+        }
+        let tarefa = self.dispatch_interno(msg);
+        self.com_tarefas_do_init(tarefa)
+    }
+
+    fn com_tarefas_do_init(&mut self, tarefa: iced::Task<EngineMessage>) -> iced::Task<EngineMessage> {
+        if self.init_pendente.is_empty() {
             return tarefa;
         }
-        self.dispatch_interno(msg)
+        iced::Task::batch([tarefa, self.tarefas_do_init()])
     }
 
     fn dispatch_interno(&mut self, msg: &EngineMessage) -> iced::Task<EngineMessage> {
