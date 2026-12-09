@@ -21,6 +21,7 @@ use iced::advanced::widget::{self, Widget};
 use iced::advanced::{InputMethod, Shell};
 use iced::alignment;
 use iced::keyboard;
+use iced::touch;
 use iced::time::{Duration, Instant};
 use iced::widget::text_editor::{Binding, Catalog, KeyPress, Status, Style, StyleFn};
 use iced::window;
@@ -1302,6 +1303,36 @@ impl<Message> Update<Message> {
                 }
                 _ => None,
             },
+            // Toque: o `text_editor` do iced só entende mouse, então no celular o campo
+            // nunca recebia foco (o `secure`, que é um `text_input`, recebia). O dedo faz
+            // o mesmo que o botão esquerdo: pressionar = clique, arrastar = seleção,
+            // soltar = fim do arrasto. A posição vem no próprio evento (não há cursor).
+            Event::Touch(touch::Event::FingerPressed { position, .. }) => {
+                if bounds.contains(*position) {
+                    let dentro = *position
+                        - Vector::new(bounds.x, bounds.y)
+                        - Vector::new(padding.left - state.hscroll.get(), padding.top);
+                    let click =
+                        mouse::Click::new(Point::new(dentro.x, dentro.y), mouse::Button::Left, state.last_click);
+                    Some(Update::Click(click))
+                } else if state.focus.is_some() {
+                    binding(Binding::Unfocus)
+                } else {
+                    None
+                }
+            }
+            Event::Touch(touch::Event::FingerMoved { position, .. }) => match state.drag_click {
+                Some(mouse::click::Kind::Single) if bounds.contains(*position) => {
+                    let dentro = *position
+                        - Vector::new(bounds.x, bounds.y)
+                        - Vector::new(padding.left - state.hscroll.get(), padding.top);
+                    Some(Update::Drag(Point::new(dentro.x, dentro.y)))
+                }
+                _ => None,
+            },
+            Event::Touch(touch::Event::FingerLifted { .. } | touch::Event::FingerLost { .. }) => {
+                Some(Update::Release)
+            }
             Event::InputMethod(event) => match event {
                 input_method::Event::Opened | input_method::Event::Closed => Some(
                     Update::InputMethod(Ime::Toggle(matches!(event, input_method::Event::Opened))),

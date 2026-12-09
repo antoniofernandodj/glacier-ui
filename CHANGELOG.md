@@ -9,6 +9,10 @@ incompatíveis. Toda quebra vem listada em **Quebras** com o que fazer para migr
 ## [Não lançado]
 
 ### Corrigido
+- **Campo de texto (`textinput`, `textarea`) não reagia ao toque no Android.** O `TextArea` do motor é uma
+  cópia do `text_editor` do iced, que só entende mouse: tocar no campo nunca dava foco (só o campo
+  `secure`, que é um `text_input`, funcionava). Agora o toque faz o mesmo que o botão esquerdo —
+  pressionar = clique/foco, arrastar = seleção, soltar = fim do arrasto.
 - **Preset `android`: o app abria e fechava na hora num aparelho real.** O `iced_winit` criava a
   janela (e a superfície do wgpu) antes de o Android entregar a janela nativa; o wgpu falhava com
   `RawWindowHandle(Unavailable)` e o renderizador de software dava panic. O fork
