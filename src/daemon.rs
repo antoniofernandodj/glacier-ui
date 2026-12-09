@@ -1982,6 +1982,12 @@ fn apply_application_id(settings: &mut window::Settings, id: Option<&str>) {
 /// `~/Library/Application Support/id` ou `~/.local/share/id` — o mesmo lugar
 /// que os templates do `glacier new` calculavam à mão no `main.rs`.
 fn app_data_dir(id: &str) -> PathBuf {
+    // Android: o `filesDir` do app já é privado dele; não há `XDG_DATA_HOME` nem
+    // `HOME`, e o diretório de trabalho (`/`) é somente leitura.
+    #[cfg(all(target_os = "android", feature = "android"))]
+    if let Some(dir) = crate::android::diretorio_de_dados() {
+        return dir;
+    }
     std::env::var_os("XDG_DATA_HOME")
         .map(PathBuf::from)
         .or_else(|| std::env::var_os("APPDATA").map(PathBuf::from))

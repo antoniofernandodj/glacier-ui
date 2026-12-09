@@ -6,6 +6,17 @@ O crate está em **0.x**: pela convenção do Cargo, um bump de *minor* (`0.40` 
 `0.41`) **pode quebrar API**, e é o que este projeto usa para mudanças
 incompatíveis. Toda quebra vem listada em **Quebras** com o que fazer para migrar.
 
+## [Não lançado]
+
+### Corrigido
+- **Android: o app não tinha onde gravar arquivos.** O diretório de dados do app vinha de
+  `XDG_DATA_HOME`/`HOME`, que não existem no Android, e caía em `./<id>` relativo ao diretório de
+  trabalho (`/`, somente leitura). O `storage`, o `__data_dir` do Luau e qualquer arquivo gravado pelo
+  app (a sessão do "Lembrar de mim", por exemplo) não persistiam. Agora o `android_main!` guarda o
+  `filesDir` do app (`internal_data_path`) e `app_data_dir` o usa.
+
+---
+
 ## [0.182.5] - 2026-12-09
 
 ### Corrigido

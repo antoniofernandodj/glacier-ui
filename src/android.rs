@@ -13,6 +13,20 @@
 
 pub use iced_winit::android::AndroidApp;
 
+use std::path::PathBuf;
+use std::sync::OnceLock;
+
+/// `filesDir` do app (`/data/data/<pacote>/files`): o único lugar onde ele pode gravar.
+/// O diretório de trabalho do processo é `/`, somente leitura, então o caminho relativo
+/// que o desktop usa (`~/.local/share/<id>`) não serve — o `storage`, a sessão e o
+/// `__data_dir` do Luau ficavam sem onde gravar.
+static DADOS: OnceLock<PathBuf> = OnceLock::new();
+
+/// O diretório de dados do app, se o `AndroidApp` já foi registrado.
+pub fn diretorio_de_dados() -> Option<PathBuf> {
+    DADOS.get().cloned()
+}
+
 /// Registra o `AndroidApp` no `iced_winit` e liga o logger do `logcat`.
 /// Chamada pela macro, antes de qualquer janela; `tag` é o filtro do
 /// `adb logcat -s tag`.
@@ -23,6 +37,13 @@ pub fn init(app: AndroidApp, tag: &str) {
             .with_tag(tag),
     );
     log::info!("android_main: iniciando");
+    match app.internal_data_path() {
+        Some(dir) => {
+            log::info!("diretório de dados: {}", dir.display());
+            let _ = DADOS.set(dir);
+        }
+        None => log::warn!("sem internal_data_path: o app não terá onde gravar arquivos"),
+    }
     iced_winit::android::set_android_app(app);
 }
 
