@@ -398,6 +398,8 @@ declare storage: {
 export type ViewModel = {
     [string]: any,
     props: { [string]: any },
+    -- O contexto global do app (o mesmo `ctx` global), para passar adiante por parâmetro.
+    ctx: { [string]: any },
     reset: (self: ViewModel, ...string) -> (),
     -- Se os campos citados (ou todos) passam na validação, sem marcar tentativa.
     valid: (self: ViewModel, ...string) -> boolean,

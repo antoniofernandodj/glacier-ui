@@ -2011,6 +2011,11 @@ function __glacier_vm(decl, inst, props)
             if nome == "props" then
                 return props or {}
             end
+            -- O contexto global do app, entregue pelo ViewModel em vez de lido como
+            -- global ambiente: quem o edita o recebe por parâmetro.
+            if nome == "ctx" then
+                return ctx
+            end
             if padrao[nome] ~= nil or derivados[nome] then
                 local gravado = ctx[prefixo .. nome]
                 if gravado ~= nil then
