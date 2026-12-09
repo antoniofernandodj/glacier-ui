@@ -6,7 +6,7 @@ O crate está em **0.x**: pela convenção do Cargo, um bump de *minor* (`0.40` 
 `0.41`) **pode quebrar API**, e é o que este projeto usa para mudanças
 incompatíveis. Toda quebra vem listada em **Quebras** com o que fazer para migrar.
 
-## [Não lançado]
+## [0.182.5] - 2026-12-09
 
 ### Corrigido
 - **Campo de texto (`textinput`, `textarea`) não reagia ao toque no Android.** O `TextArea` do motor é uma
