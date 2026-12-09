@@ -6,7 +6,12 @@ O crate está em **0.x**: pela convenção do Cargo, um bump de *minor* (`0.40` 
 `0.41`) **pode quebrar API**, e é o que este projeto usa para mudanças
 incompatíveis. Toda quebra vem listada em **Quebras** com o que fazer para migrar.
 
-## [Não lançado]
+## [0.182.6] - 2026-12-09
+
+### Adicionado
+- **`vm.ctx` num ViewModel.** `init` e os comandos de um `.vm.luau` recebem o contexto global do app por
+  `vm.ctx` (o mesmo `ctx` global), para passá-lo por parâmetro às funções que o editam em vez de lê-lo
+  como global ambiente. Nada muda para quem continua usando `ctx` direto.
 
 ### Corrigido
 - **Android: o app não tinha onde gravar arquivos.** O diretório de dados do app vinha de
