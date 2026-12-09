@@ -217,6 +217,21 @@ screen(title = Contador, size = [320, 240]) {
 - **`@` solto em string de dado** vira interpolação: um e-mail literal é
   `"contato@@exemplo.com"`.
 
+- **Uma prop de componente não pode se chamar `id`** (nem outro atributo que todo
+  elemento tem, como `class`): o nome colide com o atributo do próprio elemento,
+  `vm.props.id` chega vazio e o comando que dependia dele (abrir o detalhe de um
+  item, por exemplo) não faz nada, sem erro. Use `item_id`, `psicologo_id`…
+- **`fetch` no `init` de um componente aberto por `navigate()`** ficou pendente
+  num app real (a tela ficava com o spinner para sempre), embora funcione no
+  `on_enter` do `script` da tela e dentro de comandos. Causa não investigada; o
+  caminho seguro é buscar no `on_enter`, gravar em `ctx.data_<tela>` e ler isso,
+  de forma síncrona, no `init`.
+- **Máscara em Luau (`on_change` que reescreve o valor)** funciona, e desde a
+  0.182.4 o cursor fica onde estava. Antes, cada dígito entrava na frente do
+  anterior. Para CPF/CEP/data prefira `maskedinput(mask = …)`, que guarda o valor
+  cru; a máscara em Luau é para o que os presets não cobrem (telefone com 10 **ou**
+  11 dígitos).
+
 No editor, a extensão do VS Code (`glacier install-extensions`) dá realce,
 links e F12 ao `.gv`.
 
@@ -933,6 +948,27 @@ render 0.43 méd | dispatch 1.20/quadro (14 msgs) | app 0.05 | resto 15.6ms (90.
 O procedimento que resolve em dois minutos: rode com `STRESS`, anote o
 `intervalo méd`; rode de novo com `NO_PAINT` junto; compare.
 
+## Ver a tela sem abrir janela (Xvfb + software)
+
+Para conferir um layout de verdade — o `glacier test` avalia a árvore mas **não
+mede** — rode o app num X virtual com o renderizador de software e capture a tela:
+
+```sh
+env -u WAYLAND_DISPLAY WINIT_UNIX_BACKEND=x11 xvfb-run -a -s "-screen 0 600x1000x24" bash -c '
+  ICED_BACKEND=tiny-skia ./target/debug/meu-app >/tmp/app.log 2>&1 &
+  sleep 20; import -window root -crop 420x840+0+0 /tmp/tela.png; kill %1'
+```
+
+- **`env -u WAYLAND_DISPLAY WINIT_UNIX_BACKEND=x11` é obrigatório** numa sessão
+  Wayland: sem isso o app abre na janela do usuário, não no Xvfb, e a captura
+  sai preta.
+- **`ICED_BACKEND=tiny-skia`** dispensa GPU (o Xvfb não tem). Sem ele a captura
+  também sai preta.
+- Espere (`sleep`) mais que o tempo de abrir: a primeira captura preta costuma
+  ser só o app ainda subindo.
+- Para depurar um layout, faça uma tela de reprodução mínima (um `script` com
+  `on_enter` que semeia `ctx` com dados fictícios) em vez de logar na API.
+
 ## Listas longas
 
 Uma lista que não cabe na tela entrega ao `iced` itens que ninguém vê, e ele
@@ -1425,8 +1461,11 @@ horizontal, `row_spacing` vertical.
 **`scrollable(direction = vertical)`** — área rolável. `direction` aceita
 `vertical` (default), `horizontal`/`h`/`x`, e `both`/`xy`.
 
-**`space`** — espaço vazio. Sem `width`/`height` é `fill` nos dois eixos: é
-o empurrador que joga o resto da `row` para a direita.
+**`space`** — espaço vazio. Sem `width`/`height` é o empurrador flexível: dentro
+de uma `row` enche só a **largura** (joga o resto para a direita) e dentro de uma
+`column` só a **altura**. O eixo transversal é `shrink` — antes da 0.182.4 era
+`fill` nos dois, e uma `row` com `space` ao lado de um `scrollable(height = fill)`
+ficava com a metade da tela de altura. `width`/`height` declarados sempre vencem.
 
 **`rule`** — linha divisória. `direction="v"` (ou `vertical`) para vertical;
 qualquer outra coisa é horizontal.

@@ -5340,8 +5340,12 @@ impl GlacierUI {
             };
             let last = self.editor_synced.get(b);
             if !self.editors.contains_key(b) || last != Some(&ctx_val) {
-                self.editors
-                    .insert(b.clone(), crate::textarea::Content::with_text(&ctx_val));
+                // Mudança vinda de fora (máscara, fetch): o cursor fica onde estava.
+                let novo = match self.editors.get(b) {
+                    Some(antigo) => antigo.with_text_keeping_cursor(&ctx_val),
+                    None => crate::textarea::Content::with_text(&ctx_val),
+                };
+                self.editors.insert(b.clone(), novo);
                 self.editor_synced.insert(b.clone(), ctx_val);
             }
         }

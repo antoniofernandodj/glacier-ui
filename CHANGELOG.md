@@ -8,6 +8,19 @@ incompatíveis. Toda quebra vem listada em **Quebras** com o que fazer para migr
 
 ---
 
+## [0.182.4] - 2026-12-09
+
+### Corrigido
+- Campo de texto de linha única (e `textarea`) com valor reescrito por um `on_change` — a máscara de telefone
+  em Luau, por exemplo — não joga mais o cursor para o início. Digitar `2` e depois `1` dava `12` em vez de
+  `21`: o `sync_editors` recriava o `Content` com o cursor em 0. Agora a posição é refeita contando os
+  caracteres alfanuméricos antes do cursor, que sobrevivem à máscara (`Content::with_text_keeping_cursor`).
+- Um `space` sem `width`/`height` dentro de uma `row` não faz mais a linha inteira ficar com altura `fill`.
+  O `Row::push` do iced sobe o `Fill` vertical do filho para a linha, que passava a dividir o espaço com os
+  irmãos `fill` da coluna e deixava um vazio enorme no meio da tela (linha de status acima de um
+  `scrollable(height = fill)`). Agora o `space` enche só o eixo do pai: largura na `row`, altura na `column`.
+  `width`/`height` declarados continuam valendo.
+
 ## [0.182.3] - 2026-12-08
 
 ### Corrigido

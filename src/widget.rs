@@ -4749,6 +4749,46 @@ fn render_prose<'a>(
     .into()
 }
 
+/// Largura e altura de um `space` dentro de uma `row` (`em_linha`) ou `column`:
+/// flexível no eixo do pai, `Shrink` no transversal; o declarado vence.
+fn comprimentos_do_espacador(
+    largura: &Option<String>,
+    altura: &Option<String>,
+    em_linha: bool,
+) -> (Length, Length) {
+    let declarado =
+        |v: &Option<String>, padrao: Length| v.as_ref().map(|_| parse_length(v)).unwrap_or(padrao);
+    if em_linha {
+        (declarado(largura, Length::Fill), declarado(altura, Length::Shrink))
+    } else {
+        (declarado(largura, Length::Shrink), declarado(altura, Length::Fill))
+    }
+}
+
+/// Um filho de `row`/`column`: o `space` pelado é flexível só no eixo do pai.
+///
+/// Fora daqui o `space` sem tamanho é `Fill` nos dois eixos (ver o arm de
+/// `NodeType::Space`). Dentro de uma `row`, porém, o `Fill` VERTICAL do filho
+/// sobe para a própria linha (`Row::push` faz `enclose`): a linha vira
+/// `Height::Fill`, divide o espaço com os irmãos `Fill` da coluna e deixa um
+/// vazio enorme no meio da tela. Por isso o eixo transversal fica `Shrink`;
+/// só o que o markup declara (`width`/`height`) vence.
+fn filho_do_pai<'a>(
+    child: &'a UiNode,
+    em_linha: bool,
+    context: &'a ContextMap,
+    editors: &'a EditorMap,
+    combos: &'a ComboMap,
+    assets: &dyn crate::asset_source::AssetSource,
+    view: RenderView<'a>,
+) -> Element<'a, EngineMessage> {
+    if matches!(child.kind, NodeType::Space) {
+        let (largura, altura) = comprimentos_do_espacador(&child.width, &child.height, em_linha);
+        return Space::new().width(largura).height(altura).into();
+    }
+    render_node(child, context, editors, combos, assets, view)
+}
+
 pub fn render_node<'a>(
     node: &'a UiNode,
     context: &'a ContextMap,
@@ -7166,7 +7206,7 @@ pub fn render_node<'a>(
                 }
                 None => {
                     for child in visiveis {
-                        col = col.push(render_node(child, context, editors, combos, assets, view));
+                        col = col.push(filho_do_pai(child, false, context, editors, combos, assets, view));
                     }
                 }
             }
@@ -7197,7 +7237,7 @@ pub fn render_node<'a>(
             r = r.padding(parse_padding(&node.padding));
 
             for child in node.children.iter().filter(|c| c.hidden != Some(true)) {
-                r = r.push(render_node(child, context, editors, combos, assets, view));
+                r = r.push(filho_do_pai(child, true, context, editors, combos, assets, view));
             }
 
             // A mesma regra do `Column` acima: sem `width`, vale o que os filhos
@@ -8721,5 +8761,35 @@ mod fonte_tests {
         let f = fonte_completa(Some("mono"), true, None, false).unwrap();
         assert_eq!(f.family, mono.family);
         assert_eq!(f.weight, iced::font::Weight::Bold);
+    }
+}
+
+#[cfg(test)]
+mod espacador_tests {
+    use super::*;
+
+    #[test]
+    fn em_linha_so_a_largura_enche() {
+        let (l, a) = comprimentos_do_espacador(&None, &None, true);
+        assert_eq!((l, a), (Length::Fill, Length::Shrink));
+    }
+
+    #[test]
+    fn em_coluna_so_a_altura_enche() {
+        let (l, a) = comprimentos_do_espacador(&None, &None, false);
+        assert_eq!((l, a), (Length::Shrink, Length::Fill));
+    }
+
+    #[test]
+    fn o_declarado_vence_nos_dois_eixos() {
+        let dez = Some("10".to_string());
+        assert_eq!(
+            comprimentos_do_espacador(&dez, &Some("fill".into()), true),
+            (Length::Fixed(10.0), Length::Fill)
+        );
+        assert_eq!(
+            comprimentos_do_espacador(&Some("fill".into()), &dez, false),
+            (Length::Fill, Length::Fixed(10.0))
+        );
     }
 }

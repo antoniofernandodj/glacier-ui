@@ -314,6 +314,28 @@ impl Content {
         Self::with_text("")
     }
 
+    /// Um [`Content`] novo com `text`, mantendo o cursor onde o usuário estava.
+    ///
+    /// É o caminho de uma mudança que veio de FORA do editor (um `on_change`
+    /// que reescreve o valor, como uma máscara de telefone): `with_text` põe o
+    /// cursor no início, e o próximo dígito digitado entraria na frente do
+    /// anterior (`2` e depois `1` virava `12`). A posição é refeita contando só
+    /// os caracteres alfanuméricos antes do cursor, que sobrevivem à máscara:
+    /// `"2"` com o cursor no fim vira `"(2"` com o cursor no fim.
+    pub fn with_text_keeping_cursor(&self, text: &str) -> Self {
+        let mut novo = Self::with_text(text);
+        let antigo = self.text();
+        let cursor = self.cursor();
+        let byte_antigo = byte_do_cursor(&antigo, cursor.position);
+        let byte_novo = byte_apos_mascara(&antigo, byte_antigo, text);
+        let (line, column) = linha_e_coluna(text, byte_novo);
+        novo.move_to(Cursor {
+            position: Position { line, column },
+            selection: None,
+        });
+        novo
+    }
+
     /// Creates a [`Content`] with the given text.
     pub fn with_text(text: &str) -> Self {
         Self(RefCell::new(Internal {
@@ -1434,5 +1456,85 @@ fn thumb_rect(track: Rectangle, m: &Metrics) -> Rectangle {
         y: track.y + (track.height - height) * frac,
         width: track.width,
         height,
+    }
+}
+
+/// O byte de `pos` dentro de `texto` (linhas separadas por `\n`), preso ao fim.
+fn byte_do_cursor(texto: &str, pos: Position) -> usize {
+    let mut byte = 0;
+    for (i, linha) in texto.split('\n').enumerate() {
+        if i == pos.line {
+            return (byte + pos.column.min(linha.len())).min(texto.len());
+        }
+        byte += linha.len() + 1;
+    }
+    texto.len()
+}
+
+/// Onde o cursor fica em `novo`, dado que estava em `byte_antigo` de `antigo`:
+/// logo depois do mesmo número de caracteres alfanuméricos.
+fn byte_apos_mascara(antigo: &str, byte_antigo: usize, novo: &str) -> usize {
+    let mut byte_antigo = byte_antigo.min(antigo.len());
+    while !antigo.is_char_boundary(byte_antigo) {
+        byte_antigo -= 1;
+    }
+    let alvo = antigo[..byte_antigo].chars().filter(|c| c.is_alphanumeric()).count();
+    if alvo == 0 {
+        return 0;
+    }
+    let mut vistos = 0;
+    for (i, c) in novo.char_indices() {
+        if c.is_alphanumeric() {
+            vistos += 1;
+            if vistos == alvo {
+                return i + c.len_utf8();
+            }
+        }
+    }
+    novo.len()
+}
+
+fn linha_e_coluna(texto: &str, byte: usize) -> (usize, usize) {
+    let antes = &texto[..byte.min(texto.len())];
+    let line = antes.matches('\n').count();
+    let column = antes.len() - antes.rfind('\n').map(|i| i + 1).unwrap_or(0);
+    (line, column)
+}
+
+#[cfg(test)]
+mod cursor_tests {
+    use super::*;
+
+    #[test]
+    fn mascara_de_telefone_mantem_o_cursor_no_fim() {
+        // "2" (cursor 1) → "(2": o cursor continua depois do 2.
+        assert_eq!(byte_apos_mascara("2", 1, "(2"), 2);
+        // "(21" + "3" → "(21) 3"
+        assert_eq!(byte_apos_mascara("(213", 4, "(21) 3"), 6);
+        // apagar: "(21) " → "(21"
+        assert_eq!(byte_apos_mascara("(21) ", 5, "(21"), 3);
+    }
+
+    #[test]
+    fn edicao_no_meio_fica_no_meio() {
+        // "(21) 3456" com o cursor depois do "21" (byte 3), vira "(21) 3456".
+        assert_eq!(byte_apos_mascara("(21) 3456", 3, "(21) 3456"), 3);
+    }
+
+    #[test]
+    fn sem_alfanumericos_antes_fica_no_inicio() {
+        assert_eq!(byte_apos_mascara("", 0, "abc"), 0);
+        assert_eq!(byte_apos_mascara("(", 1, "(2"), 0);
+    }
+
+    #[test]
+    fn acentos_contam_por_caractere_e_o_byte_e_valido() {
+        assert_eq!(byte_apos_mascara("açã", 5, "AÇÃ!"), 5);
+    }
+
+    #[test]
+    fn linha_e_coluna_em_texto_multilinha() {
+        assert_eq!(linha_e_coluna("ab\ncd", 4), (1, 1));
+        assert_eq!(byte_do_cursor("ab\ncd", Position { line: 1, column: 1 }), 4);
     }
 }
