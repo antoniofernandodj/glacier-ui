@@ -60,4 +60,4 @@ key_password = "{{nome_crate}}"
 # atrás de `cfg(target_os = "android")`: fora do Android ele é idêntico ao
 # original. Ver o README do repositório.
 [patch.crates-io]
-iced_winit = { git = "https://github.com/antoniofernandodj/iced_winit", tag = "0.14.1-android" }
+iced_winit = { git = "https://github.com/antoniofernandodj/iced_winit", tag = "0.14.1-android2" }

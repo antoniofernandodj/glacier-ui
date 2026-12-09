@@ -62,8 +62,9 @@ endif
 
 PACKAGE  := com.example.{{nome_crate}}
 ACTIVITY := android.app.NativeActivity
-APK_DEBUG   := target/debug/apk/$(APP).apk
-APK_RELEASE := target/release/apk/$(APP).apk
+# O cargo-apk nomeia o arquivo pelo crate (com `_`), não pelo nome do projeto (com `-`).
+APK_DEBUG   := target/debug/apk/{{nome_crate}}.apk
+APK_RELEASE := target/release/apk/{{nome_crate}}.apk
 
 # ── Ambiente de todas as receitas ────────────────────────────────────────────
 

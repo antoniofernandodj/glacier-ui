@@ -2,9 +2,14 @@ screen(title = "{{titulo}}") {
   resources {
     link(rel = theme, href = "views/styles/theme.json")
     link(rel = stylesheet, href = "views/styles/app.gss")
+    link(rel = import, href = "components/safe-area.gv", as = SafeArea)
     link(rel = import, href = "components/contador.gv", as = Contador)
   }
 
   // A tela é só a janela: o comportamento mora no ViewModel do componente.
-  Contador(titulo = "{{titulo}}")
+  // No celular, tudo vai dentro do SafeArea: as barras do sistema cobririam o topo
+  // e a base da tela.
+  SafeArea {
+    Contador(titulo = "{{titulo}}")
+  }
 }

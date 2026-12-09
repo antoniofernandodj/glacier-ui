@@ -7,8 +7,8 @@ rem
 rem     fazer setup       instala Java 17, Android SDK + NDK, alvos Rust e cargo-apk
 rem     fazer doctor      confere o que falta, sem instalar nada
 rem     fazer run         roda no desktop (hot-reload de .gv/.gss)
-rem     fazer build       APK de debug    -> target\debug\apk\{{nome_projeto}}.apk
-rem     fazer release     APK de release  -> target\release\apk\{{nome_projeto}}.apk
+rem     fazer build       APK de debug    -> target\debug\apk\{{nome_crate}}.apk
+rem     fazer release     APK de release  -> target\release\apk\{{nome_crate}}.apk
 rem     fazer install     instala no aparelho/emulador (adb)
 rem     fazer launch      compila, instala, abre e segue o logcat
 rem     fazer             esta ajuda
@@ -239,7 +239,7 @@ echo.
 echo   -- APK debug ^(%TARGET%^) --
 cargo apk build --lib --target %TARGET% || exit /b 1
 echo.
-echo   APK: target\debug\apk\%APP%.apk
+echo   APK: target\debug\apk\{{nome_crate}}.apk
 exit /b 0
 
 :release
@@ -248,7 +248,7 @@ echo.
 echo   -- APK release ^(%TARGET%^) --
 cargo apk build --lib --release --target %TARGET% || exit /b 1
 echo.
-echo   APK: target\release\apk\%APP%.apk
+echo   APK: target\release\apk\{{nome_crate}}.apk
 exit /b 0
 
 rem -- aparelho -----------------------------------------------------------------
@@ -259,7 +259,7 @@ exit /b %errorlevel%
 
 :install
 call :build || exit /b 1
-adb install -r target\debug\apk\%APP%.apk
+adb install -r target\debug\apk\{{nome_crate}}.apk
 exit /b %errorlevel%
 
 :launch

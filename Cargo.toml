@@ -360,7 +360,7 @@ console_log = "1"
 # Esconde a inicialização do `NativeActivity` (ver `src/android.rs` e a macro
 # `glacier_ui::android_main!`): o app chama a mesma `run()` no desktop e no
 # celular. O `iced_winit` que importa é o do FORK
-# `antoniofernandodj/iced_winit` (tag `0.14.1-android`), que tem o módulo
+# `antoniofernandodj/iced_winit` (tag `0.14.1-android2`), que tem o módulo
 # `iced_winit::android` — o publicado no crates.io não tem. Um `[patch]` só vale
 # no `Cargo.toml` raiz do app, então é o APP que o declara (o preset `android`
 # da CLI já o escreve); sem ele esta feature não compila.

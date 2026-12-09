@@ -1,0 +1,12 @@
+// Reserva o espaço das barras do sistema do Android: a de status (relógio,
+// bateria) em cima e a de navegação (voltar, home, janelas) embaixo. O app é
+// desenhado por trás delas — sem isto o conteúdo fica colado no topo e SOB os
+// botões de baixo. Toda tela do celular entra dentro de um `SafeArea { … }`.
+//
+// Os valores moram em `.safe_area` (app.gss), em dp. São uma estimativa que
+// serve à maioria dos aparelhos; o motor ainda não lê os insets reais.
+component {
+  column(class = safe_area) {
+    slot
+  }
+}

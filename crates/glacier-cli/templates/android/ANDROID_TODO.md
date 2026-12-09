@@ -4,6 +4,51 @@ O glacier-ui nasceu desktop-first. Este preset entrega o **caminho de build**
 (setup, APK, instalação, logcat, o entry point e o fork do `iced_winit`); o
 **motor** ainda não foi adaptado. Esta lista é o que se sabe que falta.
 
+## O que se aprendeu rodando num aparelho (UnaPsi, 2026-12)
+
+Um app real (login, listas, formulários) rodou num celular Samsung e num
+emulador. Isto foi **medido**, não suposto:
+
+- [x] **Abria e fechava na hora** (`RawWindowHandle(Unavailable)` no logcat). O
+      `iced_winit` criava a janela antes de o Android entregar a janela nativa.
+      Corrigido no fork, tag `0.14.1-android2`: **use essa tag** no `[patch]`
+      (o preset já usa). Quem gerou o app antes troca `0.14.1-android` por
+      `0.14.1-android2` e roda `cargo update -p iced_winit`.
+- [x] **O APK de `make release` precisa ter sempre a MESMA assinatura.** O
+      `make keystore` cria uma chave nova se não houver `release.keystore`; em
+      CI (checkout limpo) isso acontece a cada build, e o Android recusa
+      instalar uma versão por cima da outra ("pacote parece ser inválido", ou
+      instalação que não termina). Guarde a chave de teste num *secret* do CI
+      (`base64 -w0 release.keystore`) e a restaure antes do build. Na primeira
+      vez, desinstale o app que tinha outra assinatura.
+- [x] **O Play Protect pode demorar muito** (ou travar) ao instalar um APK
+      desconhecido pelo navegador. `adb install -r app.apk` pula isso e ainda
+      mostra o erro exato (`INSTALL_FAILED_…`) se falhar.
+- [x] **As barras do sistema cobrem o app.** O app é desenhado por trás da
+      barra de status (em cima) e da de navegação (embaixo: os 3 botões de
+      janelas, home e voltar, ou a linha de gesto). Sem cuidado, o logo fica
+      colado no topo e o último botão fica **sob** a navegação. O motor ainda
+      não lê os insets reais, então este preset traz `components/safe-area.gv`
+      (padding fixo em `.safe_area`, ~40 em cima e ~56 embaixo): **toda tela
+      entra dentro de um `SafeArea { … }`**. Ajuste os valores ao seu público.
+- [ ] **Falta no motor** (ver o `TODO.md` do glacier-ui): o `.gss` identificar a plataforma
+      (`desktop`/`web`/`android`) e um componente `safearea` nativo que leia os insets
+      reais do sistema — o `components/safe-area.gv` deste preset é o paliativo.
+- [ ] **Teclado: só o campo de senha recebe texto** (observado num Samsung, com
+      o teclado padrão e o `NativeActivity`). O `NativeActivity` não recebe o
+      texto composto do teclado virtual (`InputConnection`); só eventos de
+      tecla crus, e o teclado só os envia em campo de senha. Hipótese ainda não
+      confirmada por teste isolado. Mitigação a testar: desligar a "previsão
+      de texto" do teclado. Solução de verdade: `GameActivity` (exige uma
+      parte Java no APK) ou JNI. **Não ponha um formulário que dependa de
+      digitar texto livre num app Android sem resolver isto.**
+- [ ] **Fonte.** O Android não deixa o `cosmic-text` achar as fontes do sistema;
+      o `iced` embute só a *Fira Sans Regular*. No UnaPsi, rótulos de botão e
+      de checkbox e títulos em negrito **sumiam** no aparelho (ocupavam o
+      espaço, sem desenhar). Tentativa em teste: embutir a Fira Sans
+      Regular+Bold no app com `GlacierDaemon::font_named` e defini-la como
+      `default_font`. Se for o seu caso, veja o `src/lib.rs` do UnaPsi.
+
 ## Estado deste preset
 
 - [x] Verificado na criação do preset: o projeto gerado passa no `cargo check`

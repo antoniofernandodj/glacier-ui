@@ -6,6 +6,27 @@ O crate está em **0.x**: pela convenção do Cargo, um bump de *minor* (`0.40` 
 `0.41`) **pode quebrar API**, e é o que este projeto usa para mudanças
 incompatíveis. Toda quebra vem listada em **Quebras** com o que fazer para migrar.
 
+## [Não lançado]
+
+### Corrigido
+- **Preset `android`: o app abria e fechava na hora num aparelho real.** O `iced_winit` criava a
+  janela (e a superfície do wgpu) antes de o Android entregar a janela nativa; o wgpu falhava com
+  `RawWindowHandle(Unavailable)` e o renderizador de software dava panic. O fork
+  `antoniofernandodj/iced_winit` na tag `0.14.1-android2` só conduz o app a partir do primeiro
+  `resumed`. O preset (`Cargo.toml.template`) passa a apontar para ela; **apps já gerados** trocam
+  `tag = "0.14.1-android"` por `"0.14.1-android2"` no `[patch]` e rodam `cargo update -p iced_winit`.
+- **Preset `android`: `components/contador.gv` faltava na lista do `embed_assets!`**, então o app
+  gerado falharia no celular com "não está entre os assets embutidos".
+- **Preset `android`: `make release` / `fazer release` não achavam o APK.** O `cargo-apk` nomeia o
+  arquivo pelo crate (`meu_app.apk`, com `_`) e o Makefile e o `fazer.bat` procuravam o nome do
+  projeto (`meu-app.apk`, com `-`).
+
+### Adicionado
+- **Preset `android`: `views/components/safe-area.gv`** — reserva o espaço das barras de status e de
+  navegação (o app é desenhado por trás delas) — e a seção "O que se aprendeu rodando num aparelho"
+  no `ANDROID_TODO.md` (assinatura fixa do APK, Play Protect, barras do sistema, teclado só em campo
+  de senha, fonte).
+
 ---
 
 ## [0.182.4] - 2026-12-09

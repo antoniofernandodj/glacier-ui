@@ -15,6 +15,39 @@ fechado precisa de estado local. A entrega só termina com a **migração do rus
 (Frente 9): o motor ganhar o recurso e o app continuar com a solução caseira é
 justamente o problema que motivou este plano.
 
+## Pendente — Android: a plataforma no `.gss` e a área segura nativa (pedido do dono em 2026-12-09)
+
+Origem: o UnaPsi rodando num celular real. O app é desenhado **por trás** das barras
+do sistema (status em cima; os 3 botões de janelas/home/voltar, ou a linha de gesto,
+embaixo), e o app teve de escrever à mão um `SafeArea` com padding fixo.
+
+- [ ] **O `.gss` (e o `.gv`) identificarem nativamente a plataforma: `desktop`, `web` ou
+      `android`.** Hoje `eval::current_platform()` só devolve `"desktop"` ou `"web"` — o
+      Android cai em `"desktop"`, então `platform="desktop"` mostra cromo de desktop
+      (barra de título própria, alças de redimensionar) num celular. Entregar:
+      - `current_platform()` devolver `"android"` no alvo Android, e o atributo
+        `platform=` aceitar `desktop`, `web` e `android` (decidir: `mobile` como apelido?
+        `desktop` deve **deixar** de valer no Android — mudança a registrar em **Quebras**);
+      - o **`.gss`** poder condicionar por plataforma, sem duplicar arquivo — por exemplo
+        `@media (platform: android) { … }` ou um seletor `:root[platform=android]`, e uma
+        variável `--platform` para o `.gv`/Luau. Hoje a única saída é um `platform=` por
+        elemento no `.gv`, que não alcança o estilo;
+      - atualizar o `AGENTS.md` dos presets (a linha `platform="desktop"`) e o `glacier
+        check` para avisar de valor desconhecido.
+- [ ] **Componente nativo de área segura (`safearea`) no motor.** Um container que
+      reserva o espaço das barras do sistema, sem o app saber o tamanho:
+      - em primeiro lugar, **ler os insets reais**: `AndroidApp::content_rect()` e/ou
+        `WindowInsets` via JNI (status, navegação, recorte/notch, teclado), atualizando
+        na rotação e quando o teclado abre; no desktop e na web, inset zero;
+      - expor como tag (`safearea { … }`, props `top`/`bottom`/`left`/`right` para escolher
+        os lados) e/ou como variáveis `--safe-top`/`--safe-bottom` no `.gss`;
+      - fazer o preset `android` e o `AGENTS.md` usarem a tag **no lugar** do
+        `components/safe-area.gv` com padding fixo (40/56 dp) que o preset traz hoje;
+      - testes: inset zero fora do Android; valores de teste injetados (um `Insets` falso)
+        para o `glacier test` conseguir exercitar uma tela com área segura.
+- [ ] Os dois itens se completam: com a plataforma no `.gss`, a área segura só pesa no
+      Android; sem ela, o `safearea` precisa ser inofensivo no desktop.
+
 ## Feito (0.173.0, 2026-12-05) — o `style` em bloco
 
 - [x] `style { … }` no lugar de `style """ … """` (motor, `fmt --migrate`, extensão,

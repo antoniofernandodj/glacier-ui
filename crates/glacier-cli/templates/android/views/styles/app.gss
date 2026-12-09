@@ -8,6 +8,11 @@
   --accent:  #89B4FA;
 }
 
+/* Barras do sistema do Android (status em cima, navegação embaixo): o app é
+   desenhado por trás delas. Ajuste 40/56 ao seu público (navegação por 3 botões
+   ocupa ~48; por gesto, ~24). Ver components/safe-area.gv. */
+.safe_area { width: fill; height: fill; padding: 40 0 56 0; spacing: 0; }
+
 /* Sem `background` aqui: o fundo da janela é do `theme.json`. */
 .tela {
   width: fill;

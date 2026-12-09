@@ -75,6 +75,7 @@ pub static PRESETS: &[Preset] = &[
         destaques: &[
             "Makefile (Linux) e fazer.bat (Windows): setup, doctor, build, release, install, launch, logcat, emulador",
             "src/lib.rs — run() + glacier_ui::android_main!(run): a inicialização do Android fica no motor; views/ embutida no .so",
+            "views/components/safe-area.gv — reserva o espaço das barras de status e navegação do Android",
             "[patch] para o fork antoniofernandodj/iced_winit — o iced_winit 0.14 com o suporte a Android que o winit exige",
             "ANDROID_TODO.md — o que do glacier ainda não funciona lá (open_window, rfd, IME, storage…)",
         ],
