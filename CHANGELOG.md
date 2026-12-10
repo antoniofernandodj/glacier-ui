@@ -6,6 +6,15 @@ O crate está em **0.x**: pela convenção do Cargo, um bump de *minor* (`0.40` 
 `0.41`) **pode quebrar API**, e é o que este projeto usa para mudanças
 incompatíveis. Toda quebra vem listada em **Quebras** com o que fazer para migrar.
 
+## [0.182.8] — 2026-12-09
+
+### Adicionado
+- `app_store(nome, padrões)`: estado do app com nome e padrão declarados, para o que
+  stream e handlers gravam e a view lê. Os valores moram no contexto sob
+  `store.<nome>.<campo>`; campo fora dos padrões é erro.
+- `viewmodel { store = ... }` (um store ou uma lista): cada campo aparece na view como
+  computed de mesmo nome, rastreado como dependência. Um ViewModel só com `store` é válido.
+
 ## [0.182.7] - 2026-12-09
 
 ### Corrigido

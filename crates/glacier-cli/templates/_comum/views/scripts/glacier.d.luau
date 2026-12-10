@@ -413,8 +413,12 @@ export type ViewModelDecl = {
     validate: { [string]: (vm: ViewModel) -> string? }?,
     -- Uma função, ou `{ run, can, validate }`.
     commands: { [string]: any }?,
+    -- Um `app_store` (ou uma lista): cada campo vira um computed de mesmo nome.
+    store: any?,
 }
 declare function viewmodel(decl: ViewModelDecl): any
+-- Estado do app com nome e padrão declarados; campo fora dos padrões é erro.
+declare function app_store<T>(name: string, defaults: T): any
 
 -- ── Testes (`glacier test`): só existem em arquivos *.test.luau ──────────────
 -- Um teste é uma função global `test_*`; o `---` acima dela é a documentação.

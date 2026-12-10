@@ -1846,8 +1846,45 @@ end
 -- em execução) — as duas com este prelúdio, para o `require` do topo resolver
 -- igual nos dois lados.
 
-local __vm_campos = { state = true, reset_on = true, init = true, computed = true, validate = true, commands = true }
+local __vm_campos = { state = true, reset_on = true, init = true, computed = true, validate = true, commands = true, store = true }
 local __vm_de_tabela = { state = true, reset_on = true, computed = true, validate = true, commands = true }
+
+-- Os stores do app (ver `app_store`): o proxy → os padrões declarados.
+local __lojas = setmetatable({}, { __mode = "k" })
+
+-- `store = Stores.x` (ou `{ Stores.x, Stores.y }`): cada campo do store vira um
+-- computed de mesmo nome, e a view o lê por `@nome` como qualquer derivado.
+-- Idempotente — o motor chama por todo caminho que recebe a declaração.
+local function __vm_expande(decl)
+    if decl.store == nil then
+        return decl
+    end
+    local lista = if __lojas[decl.store] then { decl.store } else decl.store
+    local computados = decl.computed or {}
+    for _, loja in ipairs(lista) do
+        local padroes = __lojas[loja]
+        if padroes == nil then
+            error("viewmodel: 'store' tem de ser um app_store (ou uma lista deles)", 3)
+        end
+        for campo in pairs(padroes) do
+            if decl.state ~= nil and decl.state[campo] ~= nil then
+                error(("viewmodel: '%s' está no state e no store"):format(campo), 3)
+            end
+            if computados[campo] == nil then
+                computados[campo] = function()
+                    local valor = loja[campo]
+                    -- Texto, não tabela: uma tabela seria "diferente" a cada passada.
+                    if type(valor) == "table" then
+                        return json.encode(valor)
+                    end
+                    return valor
+                end
+            end
+        end
+    end
+    decl.computed = computados
+    return decl
+end
 
 -- `return viewmodel { state = { … }, commands = { … } }`. Valida a forma e devolve
 -- a tabela como veio: quem monta o `vm` é o motor, porque o id da instância só
@@ -1859,11 +1896,11 @@ function viewmodel(decl)
     end
     for campo in pairs(decl) do
         if type(campo) ~= "string" or __vm_campos[campo] == nil then
-            error(("viewmodel: campo '%s' não existe (só state, reset_on, init, computed, validate, commands)"):format(tostring(campo)), 2)
+            error(("viewmodel: campo '%s' não existe (só state, reset_on, init, computed, validate, commands, store)"):format(tostring(campo)), 2)
         end
     end
-    if decl.state == nil and decl.commands == nil then
-        error("viewmodel{} precisa de `state` ou de `commands`", 2)
+    if decl.state == nil and decl.commands == nil and decl.store == nil then
+        error("viewmodel{} precisa de `state`, de `commands` ou de `store`", 2)
     end
     for campo in pairs(__vm_de_tabela) do
         if decl[campo] ~= nil and type(decl[campo]) ~= "table" then
@@ -1873,6 +1910,7 @@ function viewmodel(decl)
     if decl.init ~= nil and type(decl.init) ~= "function" then
         error("viewmodel: 'init' tem de ser uma função", 2)
     end
+    __vm_expande(decl)
     if decl.commands ~= nil then
         for nome, comando in pairs(decl.commands) do
             if type(comando) ~= "function" and type(comando) ~= "table" then
@@ -1931,6 +1969,7 @@ end
 -- Ler campo ausente devolve o padrão declarado, então o motor não semeia nada na
 -- montagem, e `vm:reset()` é apagar as gravações (não escrever padrões).
 function __glacier_vm(decl, inst, props)
+    __vm_expande(decl)
     local prefixo = "__estado." .. tostring(inst) .. "."
     local padrao = decl.state or {}
     local nomes: { string } = {}
@@ -2088,6 +2127,38 @@ function __vm_puro_erro(nome)
     end
 end
 
+-- `app_store(nome, padrões)` — estado do APP com nome e padrão declarados, para o que
+-- código fora de uma tela grava (stream, handler) e a view lê. Os valores moram no
+-- contexto sob `store.<nome>.<campo>`: valem para todo estado Luau da janela, somem
+-- junto com o contexto, e a leitura dentro de um computed é rastreada como
+-- dependência. Campo fora dos padrões é erro: é o que o `ctx` solto não pega.
+function app_store(nome, padroes)
+    local prefixo = "store." .. tostring(nome) .. "."
+    local function conferir(campo)
+        if padroes[campo] == nil then
+            error(("app_store '%s' não tem o campo '%s'"):format(tostring(nome), tostring(campo)), 3)
+        end
+    end
+    local proxy = setmetatable({}, {
+        __index = function(_, campo)
+            conferir(campo)
+            local chave = prefixo .. campo
+            __vm_lido(chave)
+            local valor = ctx[chave]
+            if valor == nil then
+                return padroes[campo]
+            end
+            return valor
+        end,
+        __newindex = function(_, campo, valor)
+            conferir(campo)
+            ctx[prefixo .. campo] = valor
+        end,
+    })
+    __lojas[proxy] = padroes
+    return proxy
+end
+
 -- O `vm` de uma passada de cálculo (derivado, status): lê o estado gravado — senão o
 -- padrão declarado —, resolve nome de computed pelo resolvedor que a passada fornece, e
 -- NÃO escreve nada. Partilhado porque derivado e status são a mesma coisa vista de lados
@@ -2131,6 +2202,7 @@ end
 -- inútil. A ordem é a dos nomes ordenados, para o resultado não depender de por onde a
 -- resolução começou.
 function __glacier_derivados(decl, inst, props)
+    __vm_expande(decl)
     local computados = decl.computed
     if computados == nil then
         return 0
@@ -2218,6 +2290,7 @@ end
 -- `validate`: antes disso o campo intocado não tem de mostrar nada, e é isso que separa
 -- "digitou errado" de "nem tentou ainda".
 function __glacier_status(decl, inst, props)
+    __vm_expande(decl)
     local prefixo = "__estado." .. tostring(inst) .. "."
     local comandos = decl.commands or {}
     local validadores = decl.validate or {}
