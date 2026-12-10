@@ -3715,19 +3715,23 @@ fn eval_no(
             // O que um `component(scope = parent)` aqui dentro pode vincular. Os
             // nomes de um dono de fora voltam a ser globais: quem manda é o mais
             // próximo.
-            let proprios: Vec<&str> = declaradas
+            let donas: Vec<&crate::parser::PropDecl> = declaradas
                 .into_iter()
                 .flatten()
                 .filter(|d| d.estado)
-                .map(|d| d.name.as_str())
                 .collect();
+            let proprios: Vec<&str> = donas.iter().map(|d| d.name.as_str()).collect();
             if let Some(de_fora) = context.get("__bind_names") {
                 for nome in de_fora.split(',').filter(|n| !proprios.contains(n)) {
                     layer.set(format!("__bind_{nome}"), nome.to_string(), None);
                 }
             }
-            for nome in &proprios {
-                let chave = format!("{}{i}.{nome}", crate::gv::PREFIXO_ESTADO);
+            for decl in &donas {
+                let nome = &decl.name;
+                let chave = decl
+                    .chave
+                    .clone()
+                    .unwrap_or_else(|| format!("{}{i}.{nome}", crate::gv::PREFIXO_ESTADO));
                 layer.set(format!("__bind_{nome}"), chave, None);
             }
             layer.set("__bind_names".to_string(), proprios.join(","), None);

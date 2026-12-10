@@ -70,6 +70,9 @@ pub(crate) struct Declaracao {
     pub fonte: Arc<str>,
     pub estado: Vec<Campo>,
     pub derivados: Vec<String>,
+    /// Os derivados que vêm de um `store`, com a chave de cada um: são os que aceitam
+    /// vínculo de widget.
+    pub chaves: Vec<(String, String)>,
     pub validadores: Vec<String>,
     pub comandos: Vec<Comando>,
     /// Nomes de prop que, mudando, devolvem o estado ao padrão.
@@ -350,6 +353,7 @@ fn declaracoes(
         fonte: Arc::from(fonte),
         estado: Vec::new(),
         derivados: Vec::new(),
+        chaves: Vec::new(),
         validadores: Vec::new(),
         comandos: Vec::new(),
         reset_on: Vec::new(),
@@ -368,6 +372,12 @@ fn declaracoes(
         });
     }
     nomes(&mut d.derivados, &modulo, "computed", arquivo)?;
+    for par in pares(&modulo, "__chaves", arquivo)? {
+        let (nome, valor) = par?;
+        if let Value::String(chave) = valor {
+            d.chaves.push((nome, chave.to_string_lossy()));
+        }
+    }
     nomes(&mut d.validadores, &modulo, "validate", arquivo)?;
     for par in pares(&modulo, "commands", arquivo)? {
         let (nome, valor) = par?;

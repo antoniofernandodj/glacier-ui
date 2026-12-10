@@ -322,6 +322,9 @@ pub struct PropDecl {
     /// `prop(name = ativo, type = bool)` — o tipo do valor. `None` = qualquer um
     /// (o comportamento de antes). Ver [`TipoProp`].
     pub tipo: Option<TipoProp>,
+    /// Campo de um `app_store` exposto pelo ViewModel: o `::value = @nome` (aqui e num
+    /// `scope = parent`) grava nesta chave, não no estado da instância.
+    pub chave: Option<String>,
     /// Declarado num `state { … }` do componente, não num `props { … }`: o valor é
     /// do componente, e quem usa não o passa. Chega ao parser como
     /// `prop(nome, default = …, estado)` (ver a Frente 2 do `TODO.md`).
@@ -560,6 +563,9 @@ const PROP_ESTADO_ATTRS: &[&str] = &["estado", "state"];
 /// `prop(name = x, shadow = true)`: a sombra de uma chave global é intencional, e
 /// o `glacier check` deixa de avisar (Frente 11).
 const PROP_SHADOW_ATTRS: &[&str] = &["shadow", "sombra"];
+/// Posto pelo dessugar do ViewModel num campo de `store`: a chave de contexto que o
+/// vínculo do widget grava. Ver [`PropDecl::chave`].
+const PROP_CHAVE_ATTRS: &[&str] = &["__chave"];
 const PROP_ATTR_GROUPS: &[&[&str]] = &[
     PROP_NAME_ATTRS,
     PROP_DEFAULT_ATTRS,
@@ -567,6 +573,7 @@ const PROP_ATTR_GROUPS: &[&[&str]] = &[
     PROP_TYPE_ATTRS,
     PROP_ESTADO_ATTRS,
     PROP_SHADOW_ATTRS,
+    PROP_CHAVE_ATTRS,
 ];
 
 /// O único atributo de um `component(name = "…")` declarado no `resources` —
@@ -6590,6 +6597,7 @@ impl UiNode {
                                 component: PROP_COMPONENT_ATTRS.iter().any(|a| p.has_attribute(*a))
                                     || tipo == Some(TipoProp::Componente),
                                 estado: PROP_ESTADO_ATTRS.iter().any(|a| p.has_attribute(*a)),
+                                chave: Self::get_attr(&p, PROP_CHAVE_ATTRS),
                                 tipo,
                             })
                         })

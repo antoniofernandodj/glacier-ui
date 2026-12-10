@@ -2846,6 +2846,13 @@ fn materializar_viewmodel(
                     line: linha,
                 });
             }
+            if let Some((_, chave)) = declaracao.chaves.iter().find(|(n, _)| n == nome) {
+                attrs.push(Attr {
+                    name: "__chave".into(),
+                    value: chave.clone(),
+                    line: linha,
+                });
+            }
             Node {
                 tag: "prop".into(),
                 attrs,
@@ -2917,7 +2924,12 @@ fn materializar_viewmodel(
         }
     }
     Ok(VmDessugado {
-        derivados: declaracao.derivados.clone(),
+        derivados: declaracao
+            .derivados
+            .iter()
+            .filter(|d| !declaracao.chaves.iter().any(|(n, _)| n == *d))
+            .cloned()
+            .collect(),
         can: declaracao.can(),
     })
 }
@@ -3109,17 +3121,15 @@ fn conferir_computed(nodes: &[Node], escopo: &mut Vec<String>) -> Res<()> {
 fn vincular_estado(nodes: &mut [Node]) {
     for n in nodes.iter_mut() {
         if n.tag == "component" {
-            let estado: Vec<String> = n
+            let estado: Vec<(String, Option<String>)> = n
                 .children
                 .iter()
                 .filter(|c| c.tag == "props")
                 .flat_map(|p| p.children.iter())
                 .filter(|pr| pr.attrs.iter().any(|a| a.name == "estado"))
                 .filter_map(|pr| {
-                    pr.attrs
-                        .iter()
-                        .find(|a| a.name == "name")
-                        .map(|a| a.value.clone())
+                    attr_de(pr, "name")
+                        .map(|n| (n.to_string(), attr_de(pr, "__chave").map(str::to_string)))
                 })
                 .collect();
             if !estado.is_empty() {
@@ -3132,7 +3142,7 @@ fn vincular_estado(nodes: &mut [Node]) {
     }
 }
 
-fn reescreve_vinculos(n: &mut Node, estado: &[String]) {
+fn reescreve_vinculos(n: &mut Node, estado: &[(String, Option<String>)]) {
     if n.tag == "component" {
         return;
     }
@@ -3145,9 +3155,11 @@ fn reescreve_vinculos(n: &mut Node, estado: &[String]) {
     for a in &mut n.attrs {
         if ((a.name.starts_with(':') && a.name != ":for_each" && !a.name.starts_with(":class"))
             || le_chave(&tag, &a.name))
-            && estado.contains(&a.value)
+            && let Some((_, chave)) = estado.iter().find(|(n, _)| *n == a.value)
         {
-            a.value = format!("{PREFIXO_ESTADO}{{__inst}}.{}", a.value);
+            a.value = chave
+                .clone()
+                .unwrap_or_else(|| format!("{PREFIXO_ESTADO}{{__inst}}.{}", a.value));
         }
     }
     for c in &mut n.children {

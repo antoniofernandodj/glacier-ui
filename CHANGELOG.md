@@ -6,6 +6,12 @@ O crate está em **0.x**: pela convenção do Cargo, um bump de *minor* (`0.40` 
 `0.41`) **pode quebrar API**, e é o que este projeto usa para mudanças
 incompatíveis. Toda quebra vem listada em **Quebras** com o que fazer para migrar.
 
+## [0.182.9] — 2026-12-10
+
+### Adicionado
+- Um campo de `app_store` exposto por `viewmodel { store = ... }` aceita vínculo de
+  widget (`::value = @nome`, inclusive de um `scope = parent`): grava direto no store.
+
 ## [0.182.8] — 2026-12-09
 
 ### Adicionado

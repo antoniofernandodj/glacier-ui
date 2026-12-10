@@ -1846,7 +1846,7 @@ end
 -- em execução) — as duas com este prelúdio, para o `require` do topo resolver
 -- igual nos dois lados.
 
-local __vm_campos = { state = true, reset_on = true, init = true, computed = true, validate = true, commands = true, store = true }
+local __vm_campos = { state = true, reset_on = true, init = true, computed = true, validate = true, commands = true, store = true, __chaves = true }
 local __vm_de_tabela = { state = true, reset_on = true, computed = true, validate = true, commands = true }
 
 -- Os stores do app (ver `app_store`): o proxy → os padrões declarados.
@@ -1861,8 +1861,10 @@ local function __vm_expande(decl)
     end
     local lista = if __lojas[decl.store] then { decl.store } else decl.store
     local computados = decl.computed or {}
+    local chaves = decl.__chaves or {}
     for _, loja in ipairs(lista) do
-        local padroes = __lojas[loja]
+        local info = __lojas[loja]
+        local padroes = info and info.padroes
         if padroes == nil then
             error("viewmodel: 'store' tem de ser um app_store (ou uma lista deles)", 3)
         end
@@ -1871,6 +1873,7 @@ local function __vm_expande(decl)
                 error(("viewmodel: '%s' está no state e no store"):format(campo), 3)
             end
             if computados[campo] == nil then
+                chaves[campo] = info.prefixo .. campo
                 computados[campo] = function()
                     local valor = loja[campo]
                     -- Texto, não tabela: uma tabela seria "diferente" a cada passada.
@@ -1883,6 +1886,7 @@ local function __vm_expande(decl)
         end
     end
     decl.computed = computados
+    decl.__chaves = chaves
     return decl
 end
 
@@ -2155,7 +2159,7 @@ function app_store(nome, padroes)
             ctx[prefixo .. campo] = valor
         end,
     })
-    __lojas[proxy] = padroes
+    __lojas[proxy] = { padroes = padroes, prefixo = prefixo }
     return proxy
 end
 
