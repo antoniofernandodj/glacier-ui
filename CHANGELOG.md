@@ -6,6 +6,16 @@ O crate está em **0.x**: pela convenção do Cargo, um bump de *minor* (`0.40` 
 `0.41`) **pode quebrar API**, e é o que este projeto usa para mudanças
 incompatíveis. Toda quebra vem listada em **Quebras** com o que fazer para migrar.
 
+## glacier-ui 0.183.1 / glacier-cli 0.37.1 — 2026-12-13
+
+### Corrigido
+
+- O cabeçalho do `ctx.d.luau` gerado por `glacier check --tipos` descreve o
+  arquivo que tem: com o contrato fechado diz que fechou (antes explicava a
+  reserva `[string]: any` que já não estava lá), e só cita script como origem
+  quando há chave gravada por script — um app todo em MVVM não vê mais
+  `ctx.x = …` no arquivo.
+
 ## glacier-ui 0.183.0 / glacier-cli 0.37.0 — 2026-12-13
 
 ### Adicionado

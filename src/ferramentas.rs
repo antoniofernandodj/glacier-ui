@@ -1544,22 +1544,44 @@ pub(crate) fn tipos_do_ctx_com(pan: &Panorama, reserva: bool) -> String {
             )
     });
 
-    let cabecalho = r"--!strict
+    // O cabeçalho só descreve o que o arquivo tem: um app sem script que grave
+    // no `ctx` (MVVM inteiro) não vê `ctx.x = …` citado como origem.
+    let por_script = chaves.iter().any(|k| {
+        pan.chaves.tipos.contains_key(k.as_str())
+            && pan.chaves.origem.get(k.as_str()).copied().unwrap_or("ctx") == "ctx"
+    });
+    let mut out = String::from(
+        "--!strict
 -- GERADO POR `glacier check --tipos` — não edite à mão: a próxima geração
 -- apaga.
 --
 -- O `ctx` é injetado pelo motor; este arquivo é o que o editor sabe sobre
--- ele. Cada chave vem de um `.luau` (`ctx.x = …`), de um
--- `props { prop(type = …) }` ou de um `state { … }` dos `.gv` da árvore. A
--- reserva `[string]: any`, no fim, deixa passar o que o scanner não
+-- ele.",
+    );
+    out.push_str(if por_script {
+        " Cada chave vem de um `.luau` que a grava, de um
+-- `props { prop(type = …) }` ou de um `state { … }` dos `.gv` da árvore.
+"
+    } else {
+        " Cada chave vem de um `props { prop(type = …) }` ou de um
+-- `state { … }` dos `.gv` da árvore.
+"
+    });
+    out.push_str(if reserva {
+        "-- A reserva `[string]: any`, no fim, deixa passar o que o scanner não
 -- conheceu — tirá-la é o contrato fechado.
 declare ctx: {
-";
-    let mut out = String::from(cabecalho);
+"
+    } else {
+        "-- Contrato fechado: sem a reserva `[string]: any`, chave que o scanner
+-- não conheceu é erro do luau-lsp.
+declare ctx: {
+"
+    });
     let rotulo = |o: &str| match o {
         "estado" => "-- estado local (`state { … }` dos componentes)",
         "prop" => "-- props declaradas (`props { prop(type = …) }`)",
-        _ => "-- gravadas por script (`ctx.chave = …`)",
+        _ => "-- gravadas por script",
     };
     let mut vistas = 0usize;
     for origem in ["ctx", "prop", "estado"] {
@@ -4274,6 +4296,12 @@ text("b", if = @resposta == "true")"#;
         let f = tipos_do_ctx_com(&pan, false);
         assert!(!f.contains("[string]: any,"), "{f}");
         assert!(f.contains("    ativo: boolean,"), "{f}");
+        // O cabeçalho diz o que o arquivo é: aberto explica a reserva, fechado
+        // diz que fechou; nenhum dos dois cita `ctx.x` (app MVVM não grava ctx).
+        assert!(t.contains("-- A reserva `[string]: any`"), "{t}");
+        assert!(f.contains("-- Contrato fechado"), "{f}");
+        assert!(!f.contains("-- A reserva"), "{f}");
+        assert!(!t.contains("ctx.x") && !f.contains("ctx.x"), "{f}");
         // Estável: a mesma árvore dá o mesmo arquivo (CI pode exigir zero diff).
         assert_eq!(t, tipos_do_ctx(&pan));
         assert_eq!(t, tipos_do_ctx(&pan));
