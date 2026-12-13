@@ -29,6 +29,10 @@ macro_rules! re {
 pub const ENV_CHECK: &str = "GLACIER_CHECK";
 /// `glacier check --strict`.
 pub const ENV_CHECK_STRICT: &str = "GLACIER_CHECK_STRICT";
+/// `glacier check --sem-ctx`: o app fechou o `ctx` global. Todo `ctx` em Luau
+/// das views e toda leitura de `.gv` sem dono (nem prop, nem `state`, nem campo
+/// de ViewModel/store, nem variável de `each`) viram achado.
+pub const ENV_CHECK_SEM_CTX: &str = "GLACIER_CHECK_SEM_CTX";
 /// `glacier fmt`: a variável com o diretório das views.
 pub const ENV_FMT: &str = "GLACIER_FMT";
 /// `glacier fmt --migrate`: reescreve as formas depreciadas.
@@ -427,9 +431,76 @@ pub fn check(raiz: &Path, estrito: bool) -> std::io::Result<Vec<Achado>> {
     achados.extend(verificar_sombra(&gvs, &pan));
     achados.extend(verificar_conflitos(&pan));
     achados.extend(verificar_cor(&gvs, &gsss));
+    if std::env::var(ENV_CHECK_SEM_CTX).is_ok_and(|v| v == "1") {
+        achados.extend(verificar_sem_ctx(raiz, &gvs)?);
+    }
 
     crate::stylesheet::set_estrito(false);
     Ok(achados)
+}
+
+/// `--sem-ctx`: o `ctx` global não é mais lugar de estado. Acusa (1) todo `ctx`
+/// em código Luau das views — fora de comentário de linha e dos `.d.luau` — e (2)
+/// toda leitura de `.gv` sem dono ([`crate::gv::leituras_sem_dono_em`]).
+fn verificar_sem_ctx(raiz: &Path, gvs: &[PathBuf]) -> std::io::Result<Vec<Achado>> {
+    let mut out = Vec::new();
+    let uso = re!(r"\bctx\b");
+    for p in arquivos(raiz, &["luau"]) {
+        let nome = p.display().to_string();
+        if nome.ends_with(".d.luau") {
+            continue;
+        }
+        let src = std::fs::read_to_string(&p)?;
+        let mut em_bloco = false;
+        for (i, linha) in src.lines().enumerate() {
+            // Comentário de bloco `--[[ … ]]` e de linha `--`.
+            let mut codigo = linha;
+            if em_bloco {
+                match codigo.find("]]") {
+                    Some(f) => {
+                        em_bloco = false;
+                        codigo = &codigo[f + 2..];
+                    }
+                    None => continue,
+                }
+            }
+            if let Some(c) = codigo.find("--") {
+                let resto = &codigo[c..];
+                if resto.starts_with("--[[") || resto.starts_with("--[=[") {
+                    em_bloco = !resto.contains("]]");
+                }
+                codigo = &codigo[..c];
+            }
+            if uso.is_match(codigo) {
+                out.push(Achado {
+                    arquivo: nome.clone(),
+                    linha: i as u32 + 1,
+                    msg: "usa o `ctx` global (o app declarou --sem-ctx): ponha o dado num `app_store` ou no `state` do ViewModel".into(),
+                });
+            }
+        }
+    }
+    for p in gvs {
+        let nome = p.display().to_string();
+        let src = std::fs::read_to_string(p)?;
+        // Um `.gv` que não parseia já é acusado pelo resto do `check`.
+        let Ok(lidas) = crate::gv::leituras_sem_dono_em(&src, p) else {
+            continue;
+        };
+        let mut vistas = std::collections::HashSet::new();
+        for (linha, k) in lidas {
+            if vistas.insert(k.clone()) {
+                out.push(Achado {
+                    arquivo: nome.clone(),
+                    linha,
+                    msg: format!(
+                        "`{k}` não tem dono aqui (nem prop, nem `state`, nem campo de ViewModel/store, nem variável de `each`): é lida do `ctx` global"
+                    ),
+                });
+            }
+        }
+    }
+    Ok(out)
 }
 
 // ─────────────────────────── o panorama da árvore ───────────────────────────
@@ -1474,12 +1545,14 @@ pub(crate) fn tipos_do_ctx_com(pan: &Panorama, reserva: bool) -> String {
     });
 
     let cabecalho = r"--!strict
--- GERADO POR `glacier check --tipos` — não edite à mão: a próxima geração apaga.
+-- GERADO POR `glacier check --tipos` — não edite à mão: a próxima geração
+-- apaga.
 --
--- O `ctx` é injetado pelo motor; este arquivo é o que o editor sabe sobre ele.
--- Cada chave vem de um `.luau` (`ctx.x = …`), de um `props { prop(type = …) }` ou
--- de um `state { … }` dos `.gv` da árvore. A reserva `[string]: any`, no fim,
--- deixa passar o que o scanner não conheceu — tirá-la é o contrato fechado.
+-- O `ctx` é injetado pelo motor; este arquivo é o que o editor sabe sobre
+-- ele. Cada chave vem de um `.luau` (`ctx.x = …`), de um
+-- `props { prop(type = …) }` ou de um `state { … }` dos `.gv` da árvore. A
+-- reserva `[string]: any`, no fim, deixa passar o que o scanner não
+-- conheceu — tirá-la é o contrato fechado.
 declare ctx: {
 ";
     let mut out = String::from(cabecalho);
@@ -3342,6 +3415,43 @@ pub fn fmt(
 #[cfg(test)]
 mod tests {
     use super::*;
+
+    #[test]
+    fn leitura_sem_dono_e_acusada_e_as_com_dono_nao() {
+        let d = std::env::temp_dir().join(format!("glacier_sem_dono_{}", std::process::id()));
+        std::fs::create_dir_all(&d).unwrap();
+        let gv = d.join("peca.component.gv");
+        std::fs::write(
+            &gv,
+            r#"component {
+  props {
+    prop(name = titulo)
+  }
+  state { aberto = false }
+  computed { contagem = @titulo }
+  column {
+    text("@titulo @aberto @contagem")
+    each @titulo as item {
+      text("@item.nome")
+    }
+    Linha(each = @titulo as l, rotulo = @l.nome)
+    text("@solta")
+    text(t("k", n = contagem_global))
+    text("@glacier_window_maximized @__inst")
+  }
+}
+"#,
+        )
+        .unwrap();
+        let src = std::fs::read_to_string(&gv).unwrap();
+        let lidas: Vec<String> = crate::gv::leituras_sem_dono_em(&src, &gv)
+            .unwrap()
+            .into_iter()
+            .map(|(_, k)| k)
+            .collect();
+        assert_eq!(lidas, ["solta", "contagem_global"], "{lidas:?}");
+        std::fs::remove_dir_all(&d).ok();
+    }
 
     #[test]
     fn comparadores_viram_expressao() {

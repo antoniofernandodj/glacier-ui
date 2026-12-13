@@ -359,6 +359,7 @@ pub fn ferramenta(e: &Estilo, qual: Ferramenta, argv: Vec<String>) -> io::Result
     for arg in argv {
         match (&qual, arg.as_str()) {
             (Ferramenta::Check, "--strict") => envs.push(("GLACIER_CHECK_STRICT", "1".into())),
+            (Ferramenta::Check, "--sem-ctx") => envs.push(("GLACIER_CHECK_SEM_CTX", "1".into())),
             (Ferramenta::Check, "--tipos") => envs.push(("GLACIER_CHECK_TIPOS", "1".into())),
             (Ferramenta::Check, "--tipos-check") => {
                 envs.push(("GLACIER_CHECK_TIPOS", "1".into()));

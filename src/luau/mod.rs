@@ -969,11 +969,26 @@ impl LuauComponent {
     /// enxergam — o `tela:eval(código)` do harness de testes. Serve para
     /// preparar o que um handler usa e que o teste não alcança de fora (um
     /// `State.api` falso, por exemplo). Como um handler: pode suspender.
-    fn eval_inner(&self, code: &str, ctx: &mut Context) -> mlua::Result<()> {
+    ///
+    /// Devolve o `return` do trecho (o primeiro valor) quando ele termina sem
+    /// suspender; suspenso, ou sem `return`, devolve `nil`. É como o teste lê
+    /// algo de volta sem passar pelo `ctx`.
+    fn eval_inner(&self, code: &str, ctx: &mut Context) -> mlua::Result<Value> {
+        const RET: &str = "__glacier_eval_ret";
         self.sync_to_luau(ctx)?;
         let f = self.luau.load(code).set_name("=eval").into_function()?;
-        let thread = self.luau.create_thread(f)?;
-        self.drive(thread, MultiValue::new(), ctx)
+        let envolve = self
+            .luau
+            .load("local f = ...\n__glacier_eval_ret = f()")
+            .set_name("=eval")
+            .into_function()?;
+        let globais = self.luau.globals();
+        globais.raw_set(RET, Value::Nil)?;
+        let thread = self.luau.create_thread(envolve)?;
+        self.drive(thread, MultiValue::from_iter([Value::Function(f)]), ctx)?;
+        let ret: Value = globais.raw_get(RET)?;
+        globais.raw_set(RET, Value::Nil)?;
+        Ok(ret)
     }
 
     /// Retoma a corrotina suspensa `id` com o resultado do `fetch`.

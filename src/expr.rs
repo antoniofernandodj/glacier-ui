@@ -464,6 +464,41 @@ impl std::fmt::Display for ErroExpr {
     }
 }
 
+/// As chaves do contexto que a expressão lê, todas — dos dois lados de um `and`,
+/// `or` ou `? :`, sem curto-circuito. O nome de um argumento nomeado
+/// (`t("k", n = x)`: o `n`) não é leitura; o valor dele (`x`) é.
+pub fn chaves_lidas(e: &Expr, out: &mut Vec<String>) {
+    match e {
+        Expr::Lit(_) => {}
+        Expr::Ref(k) => out.push(k.clone()),
+        Expr::Padrao(k, _) => out.push(k.clone()),
+        Expr::Lista(xs) => xs.iter().for_each(|x| chaves_lidas(x, out)),
+        Expr::Nao(a) | Expr::Vazio(a, _) => chaves_lidas(a, out),
+        Expr::E(a, b) | Expr::Ou(a, b) | Expr::Cmp(_, a, b) | Expr::Em(a, b) | Expr::Senao(a, b) => {
+            chaves_lidas(a, out);
+            chaves_lidas(b, out);
+        }
+        Expr::Se(c, a, b) => {
+            chaves_lidas(c, out);
+            chaves_lidas(a, out);
+            if let Some(b) = b {
+                chaves_lidas(b, out);
+            }
+        }
+        Expr::Chamada(_, args, nomeados) => {
+            args.iter().for_each(|x| chaves_lidas(x, out));
+            nomeados.iter().for_each(|(_, x)| chaves_lidas(x, out));
+        }
+        Expr::Interp(partes) => {
+            for p in partes {
+                if let Parte::Chave(k) = p {
+                    out.push(k.clone());
+                }
+            }
+        }
+    }
+}
+
 /// Lê uma expressão inteira (sobrar texto é erro).
 pub fn parse(src: &str) -> Result<Expr, ErroExpr> {
     let mut p = Leitor::novo(src);

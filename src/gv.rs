@@ -386,6 +386,132 @@ fn nomes_em(nodes: &[Node], escopo: &mut Vec<(String, String)>, out: &mut Vec<No
     }
 }
 
+/// As leituras de um `.gv` em `caminho` que não têm dono: `(linha, chave)` de toda
+/// chave que uma expressão (`@x`, `{x}`, um argumento de `t(…)`) lê e que nenhum
+/// nome em escopo declara — prop, `state`, `computed`, campo do ViewModel (store
+/// incluído) ou variável de `each`. É o que cai no `ctx` global. Para o
+/// `glacier check --sem-ctx`.
+#[allow(clippy::result_large_err)] // ver `desugar`
+pub(crate) fn leituras_sem_dono_em(
+    src: &str,
+    caminho: &std::path::Path,
+) -> std::result::Result<Vec<(u32, String)>, Diagnostic> {
+    let mut p = Parser::new(src).com_leitura(leitura_de_arquivo(caminho));
+    let nodes = p.file().map_err(|e| e.into_diagnostic())?;
+    let mut out = Vec::new();
+    let mut escopo: Vec<String> = Vec::new();
+    sem_dono_em(&nodes, &mut escopo, &mut out);
+    Ok(out)
+}
+
+/// Os trechos `{…}` de um valor já interpolado, respeitando aspas.
+fn trechos_de_expressao(valor: &str) -> Vec<String> {
+    let cs: Vec<char> = valor.chars().collect();
+    let mut out = Vec::new();
+    let mut i = 0;
+    while i < cs.len() {
+        if cs[i] != '{' {
+            i += 1;
+            continue;
+        }
+        let mut j = i + 1;
+        let mut aspas: Option<char> = None;
+        while j < cs.len() {
+            match (aspas, cs[j]) {
+                (None, '}') => break,
+                (None, q @ ('"' | '\'')) => aspas = Some(q),
+                (Some(q), c) if c == q => aspas = None,
+                _ => {}
+            }
+            j += 1;
+        }
+        if j < cs.len() {
+            out.push(cs[i + 1..j].iter().collect());
+        }
+        i = j + 1;
+    }
+    out
+}
+
+fn sem_dono_em(nodes: &[Node], escopo: &mut Vec<String>, out: &mut Vec<(u32, String)>) {
+    // O que não é expressão: CSS, script, e os atributos de declaração.
+    const SEM_EXPRESSAO: &[&str] = &["style", "script", "link"];
+    const ATTRS_DE_DECLARACAO: &[&str] = &["default", "__chave", "name", "var", "src", "type"];
+    for n in nodes {
+        if SEM_EXPRESSAO.contains(&n.tag.as_str()) {
+            continue;
+        }
+        let base = escopo.len();
+        if n.tag == "component" {
+            for props in n.children.iter().filter(|c| c.tag == "props") {
+                for pr in props.children.iter().filter(|c| c.tag == "prop") {
+                    if let Some(nome) = attr_de(pr, "name").filter(|x| !x.is_empty()) {
+                        escopo.push(nome.to_string());
+                    }
+                }
+            }
+        }
+        for bloco in n.children.iter().filter(|c| c.tag == "computed") {
+            for d in &bloco.children {
+                if let Some(nome) = attr_de(d, "name") {
+                    escopo.push(nome.to_string());
+                }
+            }
+        }
+        // `scope = parent`: o dono do que o componente lê sem declarar é quem o
+        // chama, e isso não se resolve olhando só este arquivo.
+        let do_pai = n.children.iter().filter(|c| c.tag == "props").any(|p| {
+            p.children
+                .iter()
+                .any(|pr| attr_de(pr, "name") == Some(PROP_ESCOPO_DO_PAI))
+        });
+        if n.tag == "component" && do_pai {
+            continue;
+        }
+        // `each`, `tableview`, `list`…: todo nó com `var` dá nome ao item — dos
+        // filhos e, no `each = @lista as v` como atributo, dos outros atributos
+        // do próprio nó.
+        if n.tag != "prop"
+            && let Some(var) = attr_de(n, "var").filter(|v| !v.is_empty())
+        {
+            escopo.push(var.to_string());
+        }
+        let mut valores: Vec<(&str, u32)> = n
+            .attrs
+            .iter()
+            .filter(|a| !(n.tag == "prop" && ATTRS_DE_DECLARACAO.contains(&a.name.as_str())))
+            .filter(|a| a.name != "var" && a.name != "__chave")
+            .map(|a| (a.value.as_str(), a.line))
+            .collect();
+        if let Some(t) = &n.text {
+            valores.push((t.value.as_str(), t.line));
+        }
+        // A lista do `each` é lida fora do laço; a variável só vale dentro.
+        for (valor, linha) in valores {
+            for trecho in trechos_de_expressao(valor) {
+                let Ok(e) = crate::expr::parse(&trecho) else {
+                    continue;
+                };
+                let mut lidas = Vec::new();
+                crate::expr::chaves_lidas(&e, &mut lidas);
+                for k in lidas {
+                    let raiz = k.split('.').next().unwrap_or(&k);
+                    // `__…` é do dessugar; `glacier_…` o motor escreve (o estado da
+                    // janela, por exemplo).
+                    let interna = raiz.starts_with("__")
+                        || raiz.starts_with("glacier_")
+                        || k.starts_with(PREFIXO_ESTADO);
+                    if !interna && !escopo.iter().any(|d| d == raiz) {
+                        out.push((linha, k));
+                    }
+                }
+            }
+        }
+        sem_dono_em(&n.children, escopo, out);
+        escopo.truncate(base);
+    }
+}
+
 /// As formas depreciadas de um `.gv`: (linha, mensagem), na ordem do arquivo. É o
 /// que o `glacier check` lista.
 #[allow(clippy::result_large_err)] // ver `desugar`

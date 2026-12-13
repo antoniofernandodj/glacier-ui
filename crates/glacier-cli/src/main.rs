@@ -191,7 +191,9 @@ fn ajuda(e: &Estilo) {
                                   órfãs, fundo igual ao do tema (--strict reprova);
                                   --tipos escreve views/scripts/ctx.d.luau com o
                                   tipo de cada chave do ctx para o luau-lsp;
-                                  --tipos-check só confere (falha se desatualizado)
+                                  --tipos-check só confere (falha se desatualizado);
+                                  --sem-ctx acusa todo uso do ctx global (Luau
+                                  e leitura de .gv sem dono)
     glacier fmt [pasta]           --migrate reescreve as formas depreciadas
                                   (inclusive nos blocos ```gv de .md);
                                   --migrate-color passa à cor do CSS; --check só lista

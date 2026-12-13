@@ -437,3 +437,38 @@ fn vinculo_num_derivado_e_erro_de_parse() {
         .to_string();
     assert!(erro.contains("derivado"), "{erro}");
 }
+
+/// `app_reset()` (fim de sessão): apaga o estado e a instância conta como nova —
+/// o `init` roda de novo. Sem a marca, o estado voltaria ao padrão vazio e
+/// ficaria assim, sem o que o `init` preenchia.
+#[test]
+fn app_reset_apaga_o_estado_e_roda_o_init_de_novo() {
+    let mut m = tela_com_vm(
+        "app_reset",
+        r#"return viewmodel {
+    state = { marca = "" },
+    init = function(vm)
+        vm.marca = "montado"
+    end,
+    commands = {
+        mexe = function(vm) vm.marca = "mexido" end,
+        sair = function(vm) app_reset() end,
+    },
+}
+"#,
+        "    text(\"[@marca]\")\n    button(\"mexe\", on_click = mexe())\n    button(\"sair\", on_click = sair())",
+        "",
+        "Peça()",
+    );
+    assert_eq!(textos(&mut m, "app_reset"), ["[montado]"]);
+    clica(&mut m, "app_reset", "mexe", 0);
+    m.reevaluate_all().unwrap();
+    assert_eq!(textos(&mut m, "app_reset"), ["[mexido]"]);
+    clica(&mut m, "app_reset", "sair", 0);
+    m.reevaluate_all().unwrap();
+    assert_eq!(
+        textos(&mut m, "app_reset"),
+        ["[montado]"],
+        "depois do app_reset o init não rodou de novo"
+    );
+}

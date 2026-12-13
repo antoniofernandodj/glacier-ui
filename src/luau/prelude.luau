@@ -2163,6 +2163,23 @@ function app_store(nome, padroes)
     return proxy
 end
 
+-- `app_reset()` — fim de sessão (o "desconectar" de um app). Apaga todo o estado do
+-- app no contexto: os `app_store` voltam ao padrão, o `state` de cada ViewModel some
+-- e as chaves soltas também. E cada ViewModel passa a contar como novo: na próxima
+-- montagem o `init` dele roda de novo, em vez de a instância seguir com o estado
+-- zerado e sem o que o `init` preenchia. Quem precisa de algo semeado depois (um
+-- store que o `init` de uma tela lê) grava logo depois desta chamada.
+function app_reset()
+    local chaves = {}
+    for chave in pairs(ctx) do
+        table.insert(chaves, chave)
+    end
+    for _, chave in ipairs(chaves) do
+        ctx[chave] = nil
+    end
+    ctx.__glacier_app_reset = true
+end
+
 -- O `vm` de uma passada de cálculo (derivado, status): lê o estado gravado — senão o
 -- padrão declarado —, resolve nome de computed pelo resolvedor que a passada fornece, e
 -- NÃO escreve nada. Partilhado porque derivado e status são a mesma coisa vista de lados

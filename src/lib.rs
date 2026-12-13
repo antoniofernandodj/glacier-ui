@@ -553,6 +553,10 @@ pub struct GlacierUI {
     assets: Arc<dyn AssetSource>,
 }
 
+/// A marca que o `app_reset()` do prelúdio deixa no contexto: a próxima passada de
+/// montagem esquece as instâncias de ViewModel, e o `init` de cada uma roda de novo.
+pub(crate) const APP_RESET: &str = "__glacier_app_reset";
+
 /// O que o motor lembra de cada instância de ViewModel montada: as props da última
 /// passada — é o que `reset_on` compara, e a presença da chave já diz que o `init` dela
 /// rodou. Ver [`GlacierUI::vm_montagem`].
@@ -4865,6 +4869,11 @@ impl GlacierUI {
     /// template já tem para um `fetch` virar tarefa.
     fn passada_de_montagem(&mut self) -> Result<bool> {
         self.garante_vm_da_tela()?;
+        // `app_reset()` (prelúdio): toda instância volta a ser nova — o `init` roda de
+        // novo na montagem.
+        if self.context_data.remove(APP_RESET).is_some() {
+            self.vm_montagem.clear();
+        }
         let mut por_dono: HashMap<String, Vec<component::VmChamada>> = HashMap::new();
         let mut recados: Vec<(String, component::PropsMontadas)> = Vec::new();
         for (dono, props) in &self.instancias_montadas {

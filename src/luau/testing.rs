@@ -596,15 +596,29 @@ impl UserData for TestComponent {
         // mesmos globais, mesmo cache de `require` dos handlers. É como um teste
         // injeta o que o handler usa e não alcança de fora (um `State.api` falso):
         // `tela:eval('require("state").api = { ... }')`. Para ler algo de volta,
-        // escreva no `ctx` (`ctx.x = …`) e use `tela:get("x")`.
-        methods.add_method("eval", |_, this, code: String| {
+        // dê `return` no trecho: `local n = tela:eval("return #State.enviados")`.
+        // Volta nil, boolean, número ou string; uma tabela, devolva-a com
+        // `json.encode` e decodifique do lado do teste.
+        methods.add_method("eval", |lua, this, code: String| {
             let mut data = this.data.borrow_mut();
             let mut ctx = Context::new(&mut data);
-            this.comp
+            let ret = this
+                .comp
                 .eval_inner(&code, &mut ctx)
                 .map_err(|e| mlua::Error::runtime(format!("eval: {e}")))?;
             this.colhe(&mut ctx);
-            Ok(())
+            match ret {
+                Value::Nil => Ok(Value::Nil),
+                Value::Boolean(b) => Ok(Value::Boolean(b)),
+                Value::Integer(n) => Ok(Value::Integer(n)),
+                Value::Number(n) => Ok(Value::Number(n)),
+                Value::String(s) => Ok(Value::String(lua.create_string(s.as_bytes())?)),
+                outro => Err(mlua::Error::runtime(format!(
+                    "eval: o trecho devolveu {}; devolva nil, boolean, número ou \
+                     string (uma tabela: return json.encode(t))",
+                    outro.type_name()
+                ))),
+            }
         });
         // `:answer(valor)`: responde o diálogo em que o handler SUSPENDEU
         // (`confirm`, `prompt`, `open_dialog`) e o retoma: `true`/`false` para um
@@ -865,6 +879,10 @@ impl TestComponent {
                 .map(|(k, v)| (k.clone(), v.clone()))
                 .collect()
         };
+        // `app_reset()`: as instâncias voltam a ser novas (o `init` roda de novo).
+        if self.data.borrow_mut().remove(crate::APP_RESET).is_some() {
+            self.montadas.borrow_mut().clear();
+        }
         let mut chamadas = Vec::new();
         for _ in 0..8 {
             chamadas = self.com_tela(|c| {
@@ -1795,6 +1813,10 @@ mod tests {
                    c:call('usa')\n\
                    assert_eq(c:get('lido'), 'falso')\n\
                    assert_fails(function() c:eval('error(\"boom\")') end, 'boom')\n\
+                   assert_eq(c:eval('return ctx.n + 2'), 7)\n\
+                   assert_eq(c:eval('return \"x\" .. ctx.n'), 'x5')\n\
+                   assert_eq(c:eval('local _ = 1'), nil)\n\
+                   assert_fails(function() c:eval('return {{}}') end, 'json.encode')\n\
                  end",
                 tela.to_str().unwrap()
             ),

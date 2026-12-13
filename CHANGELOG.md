@@ -6,6 +6,28 @@ O crate está em **0.x**: pela convenção do Cargo, um bump de *minor* (`0.40` 
 `0.41`) **pode quebrar API**, e é o que este projeto usa para mudanças
 incompatíveis. Toda quebra vem listada em **Quebras** com o que fazer para migrar.
 
+## glacier-ui 0.183.0 / glacier-cli 0.37.0 — 2026-12-13
+
+### Adicionado
+- `app_reset()`: fim de sessão (o "desconectar" de um app). Apaga todo o estado
+  do app no contexto — `app_store` de volta ao padrão, o `state` dos ViewModels,
+  as chaves soltas — e faz cada ViewModel contar como novo: na próxima montagem
+  o `init` roda de novo. Antes, apagar o `ctx` à mão deixava a instância montada
+  com o estado zerado e sem o que o `init` preenchia.
+- `glacier check --sem-ctx` (CLI 0.37.0): para o app que fechou o `ctx` global. Acusa todo
+  `ctx` em código Luau das views (fora de comentário e dos `.d.luau`) e toda
+  leitura de `.gv` sem dono — nem prop, nem `state`, nem campo de
+  ViewModel/store, nem variável de `each`/`var` — inclusive o argumento nu de
+  `t("k", n = x)`. Um `component(scope = parent)` não é conferido (o dono é
+  quem o usa); `glacier_*` e `__*` são do motor.
+- Testes: `tela:eval(código)` devolve o `return` do trecho (nil, boolean,
+  número ou string; uma tabela, devolva com `json.encode`). Ler de volta não
+  precisa mais passar pelo `ctx` (`ctx.x = …` + `tela:get("x")`).
+
+### Mudado
+- O cabeçalho do `ctx.d.luau` gerado cabe em 79 colunas (regere com
+  `glacier check --tipos`).
+
 ## [0.182.9] — 2026-12-10
 
 ### Adicionado
