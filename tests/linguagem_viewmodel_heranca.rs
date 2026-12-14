@@ -92,7 +92,11 @@ const TELA: &str = r#"component {
 
 fn motor(d: &std::path::Path, nome: &str) -> GlacierUI {
     if !d.join("tela.luau").exists() {
-        escreve(d, "tela.luau", "function on_error(msg) ctx.__erro = msg end\n");
+        escreve(
+            d,
+            "tela.luau",
+            "function on_error(msg) ctx.__erro = msg end\n",
+        );
     }
     let mut m = GlacierUI::new();
     m.register_component(nome, d.join("tela.gv").to_str().unwrap())
@@ -124,7 +128,10 @@ fn filho_grava_e_chama_o_viewmodel_do_pai_de_cada_instancia() {
     escreve(&d, "tela.gv", TELA);
     let mut m = motor(&d, "pai_filho");
     let v = vinculos(&mut m, "pai_filho");
-    assert!(v[0].starts_with("__estado.") && v[0].ends_with(".nome"), "{v:?}");
+    assert!(
+        v[0].starts_with("__estado.") && v[0].ends_with(".nome"),
+        "{v:?}"
+    );
     // Chave que o pai não declara continua global.
     assert_eq!(v[1], "fora");
     assert_ne!(v[0], v[2], "cada instância do pai tem a sua");
@@ -143,7 +150,11 @@ fn filho_grava_e_chama_o_viewmodel_do_pai_de_cada_instancia() {
 fn filho_fora_de_um_viewmodel_continua_global() {
     let d = pasta("solto");
     escreve(&d, "filho.component.gv", FILHO);
-    escreve(&d, "tela.gv", &TELA.replace("pai.component.gv", "filho.component.gv"));
+    escreve(
+        &d,
+        "tela.gv",
+        &TELA.replace("pai.component.gv", "filho.component.gv"),
+    );
     let mut m = motor(&d, "solto");
     assert_eq!(vinculos(&mut m, "solto"), ["nome", "fora", "nome", "fora"]);
 }

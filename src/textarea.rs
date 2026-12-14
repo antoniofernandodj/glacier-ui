@@ -21,8 +21,8 @@ use iced::advanced::widget::{self, Widget};
 use iced::advanced::{InputMethod, Shell};
 use iced::alignment;
 use iced::keyboard;
-use iced::touch;
 use iced::time::{Duration, Instant};
+use iced::touch;
 use iced::widget::text_editor::{Binding, Catalog, KeyPress, Status, Style, StyleFn};
 use iced::window;
 use iced::{
@@ -1312,8 +1312,11 @@ impl<Message> Update<Message> {
                     let dentro = *position
                         - Vector::new(bounds.x, bounds.y)
                         - Vector::new(padding.left - state.hscroll.get(), padding.top);
-                    let click =
-                        mouse::Click::new(Point::new(dentro.x, dentro.y), mouse::Button::Left, state.last_click);
+                    let click = mouse::Click::new(
+                        Point::new(dentro.x, dentro.y),
+                        mouse::Button::Left,
+                        state.last_click,
+                    );
                     Some(Update::Click(click))
                 } else if state.focus.is_some() {
                     binding(Binding::Unfocus)
@@ -1509,7 +1512,10 @@ fn byte_apos_mascara(antigo: &str, byte_antigo: usize, novo: &str) -> usize {
     while !antigo.is_char_boundary(byte_antigo) {
         byte_antigo -= 1;
     }
-    let alvo = antigo[..byte_antigo].chars().filter(|c| c.is_alphanumeric()).count();
+    let alvo = antigo[..byte_antigo]
+        .chars()
+        .filter(|c| c.is_alphanumeric())
+        .count();
     if alvo == 0 {
         return 0;
     }

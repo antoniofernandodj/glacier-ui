@@ -1943,7 +1943,10 @@ impl GlacierUI {
         self.com_tarefas_do_init(tarefa)
     }
 
-    fn com_tarefas_do_init(&mut self, tarefa: iced::Task<EngineMessage>) -> iced::Task<EngineMessage> {
+    fn com_tarefas_do_init(
+        &mut self,
+        tarefa: iced::Task<EngineMessage>,
+    ) -> iced::Task<EngineMessage> {
         if self.init_pendente.is_empty() {
             return tarefa;
         }
@@ -4996,7 +4999,11 @@ impl GlacierUI {
                         "list" | "object" => Some(ctx_types::Tag::Json),
                         _ => None,
                     };
-                    let valor = if tag.is_some() { campo.default.trim() } else { &campo.default };
+                    let valor = if tag.is_some() {
+                        campo.default.trim()
+                    } else {
+                        &campo.default
+                    };
                     faltam.push((chave, valor.to_string(), tag));
                 }
             }
@@ -5023,7 +5030,12 @@ impl GlacierUI {
             // Tela escrita dentro do `app.gv`: não tem arquivo próprio, a VM se ancora no do app.
             None => match &self.app_source {
                 Some(app) if self.inputs.has_template(&tela) => {
-                    luau::LuauComponent::from_markup_with("", &app.path, &tela, self.assets.clone())?
+                    luau::LuauComponent::from_markup_with(
+                        "",
+                        &app.path,
+                        &tela,
+                        self.assets.clone(),
+                    )?
                 }
                 _ => return Ok(()),
             },

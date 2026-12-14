@@ -626,7 +626,11 @@ fn o_estado_do_vm_nao_vaza_para_uma_chave_global() {
         .map(|(_, v)| v.as_str())
         .collect();
     por_instancia.sort();
-    assert_eq!(por_instancia, ["0", "1"], "esperava uma __estado.<inst>.valor por instância");
+    assert_eq!(
+        por_instancia,
+        ["0", "1"],
+        "esperava uma __estado.<inst>.valor por instância"
+    );
 }
 
 #[test]

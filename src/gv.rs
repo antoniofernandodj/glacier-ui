@@ -2720,7 +2720,9 @@ fn procurar_viewmodel(nodes: &[Node], onde: OndeVm) -> Res<Vec<(u32, OrigemVm)>>
                             line: n.line,
                             col: 1,
                             msg: "viewmodel não tem filhos".into(),
-                            hint: Some("o corpo é a tabela Luau: `viewmodel { state = {…}, commands = {…} }`"),
+                            hint: Some(
+                                "o corpo é a tabela Luau: `viewmodel { state = {…}, commands = {…} }`",
+                            ),
                         });
                     }
                     out.push((n.line, OrigemVm::Corpo(t.value.clone(), t.line)));
@@ -3274,9 +3276,8 @@ fn reescreve_vinculos(n: &mut Node, estado: &[(String, Option<String>)]) {
     }
     // Dois atributos levam o NOME de uma chave sem serem `::` (o widget só lê): sem isto, um
     // `gauge(bands = faixas)` ou `sparkline(items = serie)` não enxergava o estado da instância.
-    let le_chave = |tag: &str, nome: &str| {
-        matches!((tag, nome), ("gauge", "bands") | ("sparkline", "items"))
-    };
+    let le_chave =
+        |tag: &str, nome: &str| matches!((tag, nome), ("gauge", "bands") | ("sparkline", "items"));
     let tag = n.tag.clone();
     for a in &mut n.attrs {
         if ((a.name.starts_with(':') && a.name != ":for_each" && !a.name.starts_with(":class"))
@@ -3314,7 +3315,10 @@ fn herdar_escopo(nodes: &mut [Node]) -> Res<()> {
             hint: Some(hint),
         };
         if valor != "parent" {
-            return Err(erro("`scope` só aceita `parent`", "component(scope = parent)"));
+            return Err(erro(
+                "`scope` só aceita `parent`",
+                "component(scope = parent)",
+            ));
         }
         let mut proprias = Vec::new();
         for pr in n
@@ -3363,8 +3367,8 @@ fn vincular_ao_pai(n: &mut Node, proprias: &[String]) {
         return;
     }
     for a in &mut n.attrs {
-        let simples = !a.value.is_empty()
-            && a.value.chars().all(|c| c.is_alphanumeric() || c == '_');
+        let simples =
+            !a.value.is_empty() && a.value.chars().all(|c| c.is_alphanumeric() || c == '_');
         if a.name.starts_with(':')
             && a.name != ":for_each"
             && !a.name.starts_with(":class")

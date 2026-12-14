@@ -64,7 +64,9 @@ fn tela(nome: &str, comandos: &[(&str, &str)]) -> GlacierUI {
         cmds.push_str(&format!(
             "        {rotulo} = function(_vm)\n            {corpo}\n        end,\n"
         ));
-        botoes.push_str(&format!("    button(\"{rotulo}\", on_click = {rotulo}())\n"));
+        botoes.push_str(&format!(
+            "    button(\"{rotulo}\", on_click = {rotulo}())\n"
+        ));
     }
     escreve(
         &d,
@@ -108,7 +110,10 @@ fn set_de_tabela_e_de_um_campo_e_reset() {
     let mut m = tela(
         n,
         &[
-            ("varios", "require(\"./lojas\").painel.set { titulo = \"x\", ocupado = true }"),
+            (
+                "varios",
+                "require(\"./lojas\").painel.set { titulo = \"x\", ocupado = true }",
+            ),
             ("um", "require(\"./lojas\").painel.set(\"titulo\", \"y\")"),
             ("nulo", "require(\"./lojas\").painel.set(\"titulo\", nil)"),
             ("zera_um", "require(\"./lojas\").painel.reset(\"ocupado\")"),
@@ -121,23 +126,45 @@ fn set_de_tabela_e_de_um_campo_e_reset() {
     clica(&mut m, n, "um");
     assert_eq!(textos(&mut m, n)[0], "[y|true]", "set(campo, v) não gravou");
     clica(&mut m, n, "nulo");
-    assert_eq!(textos(&mut m, n)[0], "[padrão|true]", "set(campo, nil) não voltou ao padrão");
+    assert_eq!(
+        textos(&mut m, n)[0],
+        "[padrão|true]",
+        "set(campo, nil) não voltou ao padrão"
+    );
     clica(&mut m, n, "varios");
     clica(&mut m, n, "zera_um");
-    assert_eq!(textos(&mut m, n)[0], "[x|false]", "reset(campo) não voltou ao padrão");
+    assert_eq!(
+        textos(&mut m, n)[0],
+        "[x|false]",
+        "reset(campo) não voltou ao padrão"
+    );
     clica(&mut m, n, "zera");
-    assert_eq!(textos(&mut m, n)[0], "[padrão|false]", "reset() não voltou tudo ao padrão");
+    assert_eq!(
+        textos(&mut m, n)[0],
+        "[padrão|false]",
+        "reset() não voltou tudo ao padrão"
+    );
     assert_eq!(erro(&mut m, n), "erro=");
 }
 
 #[test]
 fn atribuicao_direta_e_erro() {
     let n = "atribuicao";
-    let mut m = tela(n, &[("atribui", "require(\"./lojas\").painel.titulo = \"z\"")]);
+    let mut m = tela(
+        n,
+        &[("atribui", "require(\"./lojas\").painel.titulo = \"z\"")],
+    );
     clica(&mut m, n, "atribui");
-    assert_eq!(textos(&mut m, n)[0], "[padrão|false]", "a atribuição gravou");
+    assert_eq!(
+        textos(&mut m, n)[0],
+        "[padrão|false]",
+        "a atribuição gravou"
+    );
     let e = erro(&mut m, n);
-    assert!(e.contains(".set(\"titulo\""), "mensagem sem a forma certa: {e}");
+    assert!(
+        e.contains(".set(\"titulo\""),
+        "mensagem sem a forma certa: {e}"
+    );
 }
 
 #[test]
@@ -145,7 +172,10 @@ fn set_de_campo_inexistente_e_erro_e_nao_grava_nada() {
     let n = "inexistente";
     let mut m = tela(
         n,
-        &[("errado", "require(\"./lojas\").painel.set { titulo = \"z\", sobra = 1 }")],
+        &[(
+            "errado",
+            "require(\"./lojas\").painel.set { titulo = \"z\", sobra = 1 }",
+        )],
     );
     clica(&mut m, n, "errado");
     // A conferência vem antes de gravar: nem o campo certo do lote entra.
@@ -157,10 +187,7 @@ fn set_de_campo_inexistente_e_erro_e_nao_grava_nada() {
 #[test]
 fn set_e_reset_sao_nomes_reservados() {
     let n = "reservado";
-    let mut m = tela(
-        n,
-        &[("declara", "app_store(\"outro\", { set = 1 })")],
-    );
+    let mut m = tela(n, &[("declara", "app_store(\"outro\", { set = 1 })")]);
     clica(&mut m, n, "declara");
     let e = erro(&mut m, n);
     assert!(e.contains("'set' é nome reservado"), "{e}");
@@ -169,7 +196,13 @@ fn set_e_reset_sao_nomes_reservados() {
 #[test]
 fn set_com_dois_pontos_e_erro() {
     let n = "dois_pontos";
-    let mut m = tela(n, &[("colon", "require(\"./lojas\").painel:set { titulo = \"z\" }")]);
+    let mut m = tela(
+        n,
+        &[(
+            "colon",
+            "require(\"./lojas\").painel:set { titulo = \"z\" }",
+        )],
+    );
     clica(&mut m, n, "colon");
     assert_eq!(textos(&mut m, n)[0], "[padrão|false]");
     let e = erro(&mut m, n);

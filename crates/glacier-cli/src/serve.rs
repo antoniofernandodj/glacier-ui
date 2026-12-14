@@ -361,7 +361,10 @@ pub fn ferramenta(e: &Estilo, qual: Ferramenta, argv: Vec<String>) -> io::Result
     for arg in argv {
         if vm_inline {
             let pasta = std::env::current_dir()?.join(&arg);
-            envs.push(("GLACIER_CHECK_VM_INLINE", pasta.to_string_lossy().into_owned()));
+            envs.push((
+                "GLACIER_CHECK_VM_INLINE",
+                pasta.to_string_lossy().into_owned(),
+            ));
             vm_inline = false;
             continue;
         }

@@ -3796,8 +3796,8 @@ fn eval_no(
             layer.set("__bind_names".to_string(), proprios.join(","), None);
         }
         // `scope = parent`: as ações são da instância que usa o componente.
-        let herda = declaradas
-            .is_some_and(|d| d.iter().any(|x| x.name == crate::gv::PROP_ESCOPO_DO_PAI));
+        let herda =
+            declaradas.is_some_and(|d| d.iter().any(|x| x.name == crate::gv::PROP_ESCOPO_DO_PAI));
         let dono_herdado = owner.filter(|o| herda && o.contains("@@"));
         let local_context = context
             .with(&layer, styles.salt(mix(node.node_id, assinatura_estilo)))

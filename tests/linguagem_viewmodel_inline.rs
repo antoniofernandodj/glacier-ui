@@ -85,7 +85,11 @@ const TELA: &str = r#"component {
 
 fn motor(d: &std::path::Path, nome: &str) -> GlacierUI {
     if !d.join("tela.luau").exists() {
-        escreve(d, "tela.luau", "function on_error(msg) ctx.__erro = msg end\n");
+        escreve(
+            d,
+            "tela.luau",
+            "function on_error(msg) ctx.__erro = msg end\n",
+        );
     }
     let mut m = GlacierUI::new();
     m.register_component(nome, d.join("tela.gv").to_str().unwrap())
@@ -119,11 +123,12 @@ fn viewmodel_inline_resolve_o_require_ao_lado_do_gv() {
     escreve(
         &d,
         "contador.component.gv",
-        &CONTADOR.replace(
-            "return {",
-            "local Modelo = require(\"modelo\")\n    return {",
-        )
-        .replace("vm.valor + 1", "vm.valor + Modelo.passo()"),
+        &CONTADOR
+            .replace(
+                "return {",
+                "local Modelo = require(\"modelo\")\n    return {",
+            )
+            .replace("vm.valor + 1", "vm.valor + Modelo.passo()"),
     );
     escreve(&d, "tela.gv", TELA);
     let mut m = motor(&d, "require");
@@ -152,7 +157,10 @@ fn viewmodel_inline_erro_aponta_a_linha_do_gv() {
             format!("{:?}", m.reevaluate_all().err().map(|e| e.to_string()))
         }
     };
-    assert!(msg.contains("contador.component.gv#viewmodel-") && msg.contains(":3:"), "{msg}");
+    assert!(
+        msg.contains("contador.component.gv#viewmodel-") && msg.contains(":3:"),
+        "{msg}"
+    );
 }
 
 #[test]
@@ -299,7 +307,10 @@ fn o_padrao_do_state_chega_aos_widgets_ligados_por_nome() {
             .iter()
             .any(|(k, v)| k.starts_with("__estado.") && k.ends_with(".uf") && v == "SP")
     };
-    assert!(chave_com_valor(&m), "o padrão não chegou à chave da instância");
+    assert!(
+        chave_com_valor(&m),
+        "o padrão não chegou à chave da instância"
+    );
     clica(&mut m, "padrao", "voltar", 0);
     assert!(chave_com_valor(&m), "o reset apagou o padrão do widget");
 }

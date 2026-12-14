@@ -1206,10 +1206,9 @@ fn single_line_editor<'a>(
     // para o próximo campo) — mesmíssimo contrato do `TextInput` de antes.
     let submit_msg: Option<EngineMessage> = if is_disabled {
         None
-    } else if let (Some(scope), Some(submit_action)) = (
-        node.form_scope(),
-        node.form_submit_action(),
-    ) {
+    } else if let (Some(scope), Some(submit_action)) =
+        (node.form_scope(), node.form_submit_action())
+    {
         Some(EngineMessage::UiSubmit {
             action: submit_action.to_string(),
             error_action: node.form_error_action().unwrap_or_default().to_string(),
@@ -4759,9 +4758,15 @@ fn comprimentos_do_espacador(
     let declarado =
         |v: &Option<String>, padrao: Length| v.as_ref().map(|_| parse_length(v)).unwrap_or(padrao);
     if em_linha {
-        (declarado(largura, Length::Fill), declarado(altura, Length::Shrink))
+        (
+            declarado(largura, Length::Fill),
+            declarado(altura, Length::Shrink),
+        )
     } else {
-        (declarado(largura, Length::Shrink), declarado(altura, Length::Fill))
+        (
+            declarado(largura, Length::Shrink),
+            declarado(altura, Length::Fill),
+        )
     }
 }
 
@@ -5097,8 +5102,8 @@ pub fn render_node<'a>(
                     if !is_disabled {
                         let action_clone = on_change.clone();
                         let chave = value_var.clone();
-                        input = input
-                            .on_input(move |val| grava_ou_delega(&action_clone, &chave, val));
+                        input =
+                            input.on_input(move |val| grava_ou_delega(&action_clone, &chave, val));
                     }
                     if !is_disabled
                         && let (Some(scope), Some(submit_action)) =
@@ -7209,7 +7214,9 @@ pub fn render_node<'a>(
                 }
                 None => {
                     for child in visiveis {
-                        col = col.push(filho_do_pai(child, false, context, editors, combos, assets, view));
+                        col = col.push(filho_do_pai(
+                            child, false, context, editors, combos, assets, view,
+                        ));
                     }
                 }
             }
@@ -7240,7 +7247,9 @@ pub fn render_node<'a>(
             r = r.padding(parse_padding(&node.padding));
 
             for child in node.children.iter().filter(|c| c.hidden != Some(true)) {
-                r = r.push(filho_do_pai(child, true, context, editors, combos, assets, view));
+                r = r.push(filho_do_pai(
+                    child, true, context, editors, combos, assets, view,
+                ));
             }
 
             // A mesma regra do `Column` acima: sem `width`, vale o que os filhos

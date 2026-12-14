@@ -474,7 +474,11 @@ pub fn chaves_lidas(e: &Expr, out: &mut Vec<String>) {
         Expr::Padrao(k, _) => out.push(k.clone()),
         Expr::Lista(xs) => xs.iter().for_each(|x| chaves_lidas(x, out)),
         Expr::Nao(a) | Expr::Vazio(a, _) => chaves_lidas(a, out),
-        Expr::E(a, b) | Expr::Ou(a, b) | Expr::Cmp(_, a, b) | Expr::Em(a, b) | Expr::Senao(a, b) => {
+        Expr::E(a, b)
+        | Expr::Ou(a, b)
+        | Expr::Cmp(_, a, b)
+        | Expr::Em(a, b)
+        | Expr::Senao(a, b) => {
             chaves_lidas(a, out);
             chaves_lidas(b, out);
         }
