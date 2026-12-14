@@ -418,6 +418,9 @@ export type ViewModelDecl = {
 }
 declare function viewmodel(decl: ViewModelDecl): any
 -- Estado do app com nome e padrão declarados; campo fora dos padrões é erro.
+-- Lê-se por `Store.campo`; grava-se só por `Store.set { campo = v }`,
+-- `Store.set("campo", v)` (nil = padrão), `Store.reset()` ou `Store.reset("campo")`.
+-- `Store.campo = v` é erro; `set` e `reset` são nomes reservados.
 declare function app_store<T>(name: string, defaults: T): any
 
 -- ── Testes (`glacier test`): só existem em arquivos *.test.luau ──────────────

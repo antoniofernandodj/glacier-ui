@@ -1,0 +1,177 @@
+//! `app_store`: gravação explícita (0.184.0). `Store.set { … }`, `Store.set("campo", v)`,
+//! `Store.reset()` / `Store.reset("campo")`; a atribuição `Store.campo = v` é erro e
+//! `set`/`reset` são nomes reservados. A view, que lê o store pelo `viewmodel { store }`,
+//! acompanha cada gravação.
+
+use glacier_ui::{EngineMessage, GlacierUI, NodeType, UiNode};
+
+fn pasta(nome: &str) -> std::path::PathBuf {
+    let d = std::env::temp_dir().join("glacier_app_store").join(nome);
+    std::fs::remove_dir_all(&d).ok();
+    std::fs::create_dir_all(&d).unwrap();
+    d
+}
+
+fn escreve(d: &std::path::Path, nome: &str, conteudo: &str) {
+    std::fs::write(d.join(nome), conteudo).unwrap();
+}
+
+fn textos(m: &mut GlacierUI, tela: &str) -> Vec<String> {
+    fn anda(no: &UiNode, out: &mut Vec<String>) {
+        if let NodeType::Text { content, .. } = &no.kind {
+            out.push(content.clone());
+        }
+        for c in &no.children {
+            anda(c, out);
+        }
+    }
+    let mut out = Vec::new();
+    anda(m.evaluated(tela).unwrap(), &mut out);
+    out
+}
+
+fn clica(m: &mut GlacierUI, tela: &str, rotulo: &str) {
+    fn anda(no: &UiNode, rotulo: &str, out: &mut Option<String>) {
+        if let NodeType::Button { text, on_click, .. } = &no.kind
+            && text == rotulo
+            && out.is_none()
+        {
+            *out = on_click.clone();
+        }
+        for c in &no.children {
+            anda(c, rotulo, out);
+        }
+    }
+    let mut acao = None;
+    anda(m.evaluated(tela).unwrap(), rotulo, &mut acao);
+    let acao = acao.unwrap_or_else(|| panic!("botão '{rotulo}'"));
+    let _ = m.dispatch(&EngineMessage::UiClick(acao));
+}
+
+/// Uma tela cujo ViewModel expõe o store `painel` (`titulo`, `ocupado`) e tem um botão por
+/// trecho de código em `comandos` (rótulo → corpo do comando). O `on_error` da tela guarda a
+/// última mensagem de erro em `ctx.__erro`, que aparece como último texto.
+fn tela(nome: &str, comandos: &[(&str, &str)]) -> GlacierUI {
+    let d = pasta(nome);
+    escreve(
+        &d,
+        "lojas.luau",
+        "return { painel = app_store(\"painel\", { titulo = \"padrão\", ocupado = false }) }\n",
+    );
+    let mut cmds = String::new();
+    let mut botoes = String::new();
+    for (rotulo, corpo) in comandos {
+        cmds.push_str(&format!(
+            "        {rotulo} = function(_vm)\n            {corpo}\n        end,\n"
+        ));
+        botoes.push_str(&format!("    button(\"{rotulo}\", on_click = {rotulo}())\n"));
+    }
+    escreve(
+        &d,
+        "peca.vm.luau",
+        &format!(
+            "local Lojas = require(\"./lojas\")\nreturn viewmodel {{\n    store = Lojas.painel,\n    commands = {{\n{cmds}    }},\n}}\n"
+        ),
+    );
+    escreve(
+        &d,
+        "peca.component.gv",
+        &format!(
+            "component {{\n  viewmodel(src = \"peca.vm.luau\")\n  column {{\n    text(\"[@titulo|@ocupado]\")\n{botoes}  }}\n}}\n"
+        ),
+    );
+    escreve(
+        &d,
+        "tela.gv",
+        "component {\n  resources {\n    link(rel = import, href = \"peca.component.gv\", as = Peça)\n    script(src = \"tela.luau\")\n  }\n  column { Peça() text(\"erro=@__erro\") }\n}\n",
+    );
+    escreve(
+        &d,
+        "tela.luau",
+        "function on_error(msg)\n    ctx.__erro = msg\nend\n",
+    );
+    let mut m = GlacierUI::new();
+    m.register_component(nome, d.join("tela.gv").to_str().unwrap())
+        .unwrap();
+    m.navigate_to(nome);
+    m.reevaluate_all().unwrap();
+    m
+}
+
+fn erro(m: &mut GlacierUI, nome: &str) -> String {
+    textos(m, nome).last().cloned().unwrap_or_default()
+}
+
+#[test]
+fn set_de_tabela_e_de_um_campo_e_reset() {
+    let n = "set_reset";
+    let mut m = tela(
+        n,
+        &[
+            ("varios", "require(\"./lojas\").painel.set { titulo = \"x\", ocupado = true }"),
+            ("um", "require(\"./lojas\").painel.set(\"titulo\", \"y\")"),
+            ("nulo", "require(\"./lojas\").painel.set(\"titulo\", nil)"),
+            ("zera_um", "require(\"./lojas\").painel.reset(\"ocupado\")"),
+            ("zera", "require(\"./lojas\").painel.reset()"),
+        ],
+    );
+    assert_eq!(textos(&mut m, n)[0], "[padrão|false]");
+    clica(&mut m, n, "varios");
+    assert_eq!(textos(&mut m, n)[0], "[x|true]", "set {{ … }} não gravou");
+    clica(&mut m, n, "um");
+    assert_eq!(textos(&mut m, n)[0], "[y|true]", "set(campo, v) não gravou");
+    clica(&mut m, n, "nulo");
+    assert_eq!(textos(&mut m, n)[0], "[padrão|true]", "set(campo, nil) não voltou ao padrão");
+    clica(&mut m, n, "varios");
+    clica(&mut m, n, "zera_um");
+    assert_eq!(textos(&mut m, n)[0], "[x|false]", "reset(campo) não voltou ao padrão");
+    clica(&mut m, n, "zera");
+    assert_eq!(textos(&mut m, n)[0], "[padrão|false]", "reset() não voltou tudo ao padrão");
+    assert_eq!(erro(&mut m, n), "erro=");
+}
+
+#[test]
+fn atribuicao_direta_e_erro() {
+    let n = "atribuicao";
+    let mut m = tela(n, &[("atribui", "require(\"./lojas\").painel.titulo = \"z\"")]);
+    clica(&mut m, n, "atribui");
+    assert_eq!(textos(&mut m, n)[0], "[padrão|false]", "a atribuição gravou");
+    let e = erro(&mut m, n);
+    assert!(e.contains(".set(\"titulo\""), "mensagem sem a forma certa: {e}");
+}
+
+#[test]
+fn set_de_campo_inexistente_e_erro_e_nao_grava_nada() {
+    let n = "inexistente";
+    let mut m = tela(
+        n,
+        &[("errado", "require(\"./lojas\").painel.set { titulo = \"z\", sobra = 1 }")],
+    );
+    clica(&mut m, n, "errado");
+    // A conferência vem antes de gravar: nem o campo certo do lote entra.
+    assert_eq!(textos(&mut m, n)[0], "[padrão|false]");
+    let e = erro(&mut m, n);
+    assert!(e.contains("não tem o campo 'sobra'"), "{e}");
+}
+
+#[test]
+fn set_e_reset_sao_nomes_reservados() {
+    let n = "reservado";
+    let mut m = tela(
+        n,
+        &[("declara", "app_store(\"outro\", { set = 1 })")],
+    );
+    clica(&mut m, n, "declara");
+    let e = erro(&mut m, n);
+    assert!(e.contains("'set' é nome reservado"), "{e}");
+}
+
+#[test]
+fn set_com_dois_pontos_e_erro() {
+    let n = "dois_pontos";
+    let mut m = tela(n, &[("colon", "require(\"./lojas\").painel:set { titulo = \"z\" }")]);
+    clica(&mut m, n, "colon");
+    assert_eq!(textos(&mut m, n)[0], "[padrão|false]");
+    let e = erro(&mut m, n);
+    assert!(e.contains("com ponto"), "{e}");
+}

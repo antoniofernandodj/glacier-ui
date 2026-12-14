@@ -2136,16 +2136,63 @@ end
 -- contexto sob `store.<nome>.<campo>`: valem para todo estado Luau da janela, somem
 -- junto com o contexto, e a leitura dentro de um computed é rastreada como
 -- dependência. Campo fora dos padrões é erro: é o que o `ctx` solto não pega.
+--
+-- Gravar é explícito — `Store.set { campo = v, … }`, `Store.set("campo", v)` (aceita
+-- nil = volta ao padrão), `Store.reset()` / `Store.reset("campo")` —, para a linha
+-- dizer que muda estado que outras telas mostram. `Store.campo = v` é erro.
+local __loja_metodos = { set = true, reset = true }
 function app_store(nome, padroes)
     local prefixo = "store." .. tostring(nome) .. "."
-    local function conferir(campo)
+    for campo in pairs(padroes) do
+        if __loja_metodos[campo] then
+            error(("app_store '%s': '%s' é nome reservado (método do store)"):format(tostring(nome), tostring(campo)), 2)
+        end
+    end
+    local function conferir(campo, nivel)
         if padroes[campo] == nil then
-            error(("app_store '%s' não tem o campo '%s'"):format(tostring(nome), tostring(campo)), 3)
+            error(("app_store '%s' não tem o campo '%s'"):format(tostring(nome), tostring(campo)), nivel)
+        end
+    end
+    local metodos = {}
+    -- `Store:set { … }` passaria o próprio store como 1º argumento e não gravaria nada.
+    local function sem_dois_pontos(arg, metodo)
+        if __lojas[arg] then
+            error(("app_store '%s': chame %s.%s(…), com ponto, não %s:%s(…)"):format(
+                tostring(nome), tostring(nome), metodo, tostring(nome), metodo), 3)
+        end
+    end
+    function metodos.set(campo_ou_valores, valor)
+        sem_dois_pontos(campo_ou_valores, "set")
+        if type(campo_ou_valores) == "table" then
+            for campo in pairs(campo_ou_valores) do
+                conferir(campo, 3)
+            end
+            for campo, v in pairs(campo_ou_valores) do
+                ctx[prefixo .. campo] = v
+            end
+        else
+            conferir(campo_ou_valores, 3)
+            ctx[prefixo .. campo_ou_valores] = valor
+        end
+    end
+    function metodos.reset(campo)
+        sem_dois_pontos(campo, "reset")
+        if campo ~= nil then
+            conferir(campo, 3)
+            ctx[prefixo .. campo] = nil
+            return
+        end
+        for c in pairs(padroes) do
+            ctx[prefixo .. c] = nil
         end
     end
     local proxy = setmetatable({}, {
         __index = function(_, campo)
-            conferir(campo)
+            local metodo = metodos[campo]
+            if metodo then
+                return metodo
+            end
+            conferir(campo, 3)
             local chave = prefixo .. campo
             __vm_lido(chave)
             local valor = ctx[chave]
@@ -2154,9 +2201,16 @@ function app_store(nome, padroes)
             end
             return valor
         end,
-        __newindex = function(_, campo, valor)
-            conferir(campo)
-            ctx[prefixo .. campo] = valor
+        __newindex = function(_, campo, _valor)
+            error(
+                ("app_store '%s': grave com %s.set(\"%s\", valor) ou .set { %s = valor }, não por atribuição"):format(
+                    tostring(nome),
+                    tostring(nome),
+                    tostring(campo),
+                    tostring(campo)
+                ),
+                2
+            )
         end,
     })
     __lojas[proxy] = { padroes = padroes, prefixo = prefixo }

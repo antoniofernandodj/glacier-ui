@@ -6,6 +6,22 @@ O crate está em **0.x**: pela convenção do Cargo, um bump de *minor* (`0.40` 
 `0.41`) **pode quebrar API**, e é o que este projeto usa para mudanças
 incompatíveis. Toda quebra vem listada em **Quebras** com o que fazer para migrar.
 
+## glacier-ui 0.184.0 / glacier-cli 0.38.0 — 2026-12-13
+
+### Adicionado
+- `app_store`: gravação explícita. `Store.set { campo = v, … }` grava vários
+  campos de uma vez, `Store.set("campo", v)` grava um (com `nil`, volta ao
+  padrão) e `Store.reset()` / `Store.reset("campo")` voltam ao padrão. Todos
+  conferem o campo contra os padrões declarados.
+
+### Quebras
+- **`Store.campo = v` é erro.** Uma atribuição não dizia que a linha mudava
+  estado que outras telas mostram. Migração: `Store.campo = v` →
+  `Store.set("campo", v)`, ou um `Store.set { … }` para gravações seguidas.
+  Cuidado: na forma de tabela um valor `nil` some (`{ campo = nil }` não tem a
+  chave) e não grava nada. Quando o valor pode ser `nil`, use `set("campo", v)`.
+- `set` e `reset` são nomes reservados: um `app_store` com campo assim dá erro.
+
 ## glacier-ui 0.183.1 / glacier-cli 0.37.1 — 2026-12-13
 
 ### Corrigido
