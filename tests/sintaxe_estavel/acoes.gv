@@ -1,0 +1,15 @@
+// Ações: sempre chamada; embutido com método; ação recebida por prop.
+component {
+  props {
+    prop(name = titulo, type = string, default = "")
+    prop(name = abrir, type = action)
+  }
+
+  column {
+    text(@titulo)
+    button("Salvar", on_click = salvar())
+    button("Exportar", on_click = exportar(@titulo, true))
+    button("_", on_click = window.minimize())
+    button("Abrir", on_click = @abrir)
+  }
+}

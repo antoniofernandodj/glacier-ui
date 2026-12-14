@@ -33,6 +33,10 @@ pub const ENV_CHECK_STRICT: &str = "GLACIER_CHECK_STRICT";
 /// das views e toda leitura de `.gv` sem dono (nem prop, nem `state`, nem campo
 /// de ViewModel/store, nem variável de `each`) viram achado.
 pub const ENV_CHECK_SEM_CTX: &str = "GLACIER_CHECK_SEM_CTX";
+/// `glacier check --vm-inline <pasta>`: escreve cada `viewmodel { … }` dos `.gv`
+/// num `.luau` dentro da pasta (mesmo caminho relativo, mesmas linhas), para o
+/// luau-lsp conferir o que só existe dentro do markup.
+pub const ENV_CHECK_VM_INLINE: &str = "GLACIER_CHECK_VM_INLINE";
 /// `glacier fmt`: a variável com o diretório das views.
 pub const ENV_FMT: &str = "GLACIER_FMT";
 /// `glacier fmt --migrate`: reescreve as formas depreciadas.
@@ -352,8 +356,12 @@ pub fn check(raiz: &Path, estrito: bool) -> std::io::Result<Vec<Achado>> {
                 {
                     tema_fundo = Some(crate::stylesheet::substitute_vars(bg, &sheet.variables));
                 }
+                let propositais = fundos_propositais(&src);
                 for (classe, regra) in &sheet.rules {
                     if let Some(bg) = &regra.background {
+                        if propositais.contains(classe.as_str()) {
+                            continue;
+                        }
                         let bg = crate::stylesheet::substitute_vars(bg, &sheet.variables);
                         regras_com_fundo.push((nome.clone(), 0, format!(".{classe}"), bg));
                     }
@@ -396,7 +404,11 @@ pub fn check(raiz: &Path, estrito: bool) -> std::io::Result<Vec<Achado>> {
     }
     // Classes: usada e nunca definida; definida e nunca usada.
     let def: std::collections::HashSet<&str> = definidas.iter().map(|d| d.0.as_str()).collect();
-    let uso: std::collections::HashSet<&str> = usadas.iter().map(|u| u.0.as_str()).collect();
+    let mut uso: std::collections::HashSet<&str> = usadas.iter().map(|u| u.0.as_str()).collect();
+    // O app pode repintar as classes que um componente embutido usa (`.field-label`
+    // do `field`): essas contam como usadas.
+    let das_embutidas = classes_dos_embutidos();
+    uso.extend(das_embutidas.iter().map(String::as_str));
     let mut vistas = std::collections::HashSet::new();
     for (c, arq, l) in &usadas {
         if !def.contains(c.as_str()) && vistas.insert(("u", c.clone())) {
@@ -426,6 +438,8 @@ pub fn check(raiz: &Path, estrito: bool) -> std::io::Result<Vec<Achado>> {
     // ── o que as Frentes 1, 6, 8 e 11 do `TODO.md` acrescentam ──────────────
     let pan = panorama(raiz)?;
     achados.extend(verificar_handlers(&gvs, &pan, estrito));
+    achados.extend(verificar_acao_nua(&gvs, &pan));
+    achados.extend(verificar_nome_solto(&gvs));
     achados.extend(verificar_verdade(&gvs, &pan));
     achados.extend(verificar_imports(&gvs, &pan));
     achados.extend(verificar_sombra(&gvs, &pan));
@@ -588,9 +602,11 @@ fn panorama(raiz: &Path) -> std::io::Result<Panorama> {
                 Some((f.nome[i + 1..].to_string(), f.linha))
             })
             .collect();
+        let de_tabela = campos_funcao_em_tabela(&src);
         for fu in &funcoes {
             let so_luau = fu.nome.contains(['.', ':'])
                 || de_modulo.contains(&(fu.nome.clone(), fu.linha))
+                || de_tabela.contains(&(fu.nome.clone(), fu.linha))
                 || CICLO_DE_VIDA.contains(&fu.nome.as_str());
             if de_handler && !so_luau {
                 p.nunca_chamados
@@ -1076,6 +1092,22 @@ fn resolve_href(importador: &Path, href: &str, raiz: &Path) -> Option<PathBuf> {
         .into_iter()
         .find(|c| c.is_file())
         .and_then(|c| c.canonicalize().ok())
+}
+
+/// `p` sem `.` nem `..`, sem tocar o disco.
+fn normaliza(p: &Path) -> PathBuf {
+    use std::path::Component;
+    let mut out = PathBuf::new();
+    for c in p.components() {
+        match c {
+            Component::ParentDir => {
+                out.pop();
+            }
+            Component::CurDir => {}
+            outro => out.push(outro.as_os_str()),
+        }
+    }
+    out
 }
 
 /// `de` (um diretório) até `alvo` (um arquivo), os dois canônicos: `../x/Y.gv`.
@@ -1639,14 +1671,306 @@ declare ctx: {
 
 /// O `glacier check --tipos`: a árvore lida e o texto do `ctx.d.luau`.
 pub fn tipos(raiz: &Path) -> std::io::Result<String> {
-    Ok(tipos_do_ctx(&panorama(raiz)?))
+    let mut texto = tipos_do_ctx(&panorama(raiz)?);
+    texto.push_str(&tipos_dos_viewmodels(raiz));
+    Ok(texto)
 }
 
 /// O `ctx.d.luau` regerado mantendo a escolha de quem o fechou: um arquivo que já
 /// existe SEM a reserva `[string]: any` continua sem ela.
 fn tipos_mantendo_contrato(raiz: &Path, anterior: &str) -> std::io::Result<String> {
     let fechado = anterior.contains("declare ctx") && !anterior.contains("    [string]: any,");
-    Ok(tipos_do_ctx_com(&panorama(raiz)?, !fechado))
+    let mut texto = tipos_do_ctx_com(&panorama(raiz)?, !fechado);
+    texto.push_str(&tipos_dos_viewmodels(raiz));
+    Ok(texto)
+}
+
+/// `nome = function(…)` dentro de um construtor de tabela (`setup { after = function() … end }`):
+/// é campo da tabela, não handler global — o despacho nunca o enxerga.
+fn campos_funcao_em_tabela(src: &str) -> std::collections::HashSet<(String, u32)> {
+    let texto = crate::handlers::limpo(src);
+    let mut out = std::collections::HashSet::new();
+    let mut profundidade: i32 = 0;
+    let mut linha: u32 = 1;
+    let cs: Vec<char> = texto.chars().collect();
+    let mut i = 0;
+    while i < cs.len() {
+        match cs[i] {
+            '\n' => linha += 1,
+            '{' => profundidade += 1,
+            '}' => profundidade -= 1,
+            '=' if profundidade > 0
+                && cs.get(i + 1) != Some(&'=')
+                && i > 0
+                && !matches!(cs[i - 1], '=' | '~' | '<' | '>') =>
+            {
+                let depois: String = cs[i + 1..].iter().take(40).collect();
+                if depois.trim_start().starts_with("function") {
+                    let antes: String = cs[..i].iter().collect();
+                    let nome: String = antes
+                        .trim_end()
+                        .chars()
+                        .rev()
+                        .take_while(|c| c.is_alphanumeric() || *c == '_')
+                        .collect::<Vec<_>>()
+                        .into_iter()
+                        .rev()
+                        .collect();
+                    if !nome.is_empty() {
+                        out.insert((nome, linha));
+                    }
+                }
+            }
+            _ => {}
+        }
+        i += 1;
+    }
+    out
+}
+
+/// As classes cuja regra traz o comentário `/* glacier: fundo-proposital */`: o fundo
+/// igual ao do tema é de propósito (uma caixa recuada dentro de um cartão de outra
+/// cor), e o `check` não o aponta.
+fn fundos_propositais(gss: &str) -> std::collections::HashSet<String> {
+    let mut out = std::collections::HashSet::new();
+    for c in re!(r"([^{}]*)\{([^}]*)\}").captures_iter(gss) {
+        if !c[2].contains("glacier: fundo-proposital") {
+            continue;
+        }
+        let seletor = re!(r"(?s)/\*.*?\*/").replace_all(&c[1], "");
+        for k in re!(r"\.([A-Za-z_][A-Za-z0-9_-]*)").captures_iter(&seletor) {
+            out.insert(k[1].to_string());
+        }
+    }
+    out
+}
+
+/// As classes que os componentes embutidos (`field`, `card`…) põem nos nós deles.
+fn classes_dos_embutidos() -> Vec<String> {
+    let mut out = Vec::new();
+    for c in crate::builtins::builtin_components() {
+        if let crate::component::Template::Inline(src) = c.template() {
+            for (classe, _) in classes_usadas(&src) {
+                out.push(classe);
+            }
+        }
+    }
+    out
+}
+
+/// O corpo de cada `viewmodel { … }` dos `.gv` de `raiz`, gravado em
+/// `destino/<caminho do .gv>.vm.luau` com as linhas de antes em branco: o erro do
+/// luau-lsp aponta a linha do `.gv`. Devolve quantos escreveu.
+pub fn extrair_viewmodels_inline(raiz: &Path, destino: &Path) -> std::io::Result<usize> {
+    let mut n = 0;
+    for gv in arquivos(raiz, &["gv"]) {
+        let src = std::fs::read_to_string(&gv)?;
+        let Some(m) = re!(r#"\bviewmodel\s*\{"#).find(&src) else {
+            continue;
+        };
+        let chars: Vec<char> = src.chars().collect();
+        let ini = src[..m.end()].chars().count();
+        let Some(fim) = crate::gv::fim_do_bloco_luau(&chars, ini) else {
+            continue;
+        };
+        let corpo: String = chars[ini..fim].iter().collect();
+        let linha = src[..m.end()].matches('\n').count();
+        let relativo = gv.strip_prefix(raiz).unwrap_or(&gv);
+        let mut alvo = destino.join(relativo);
+        alvo.set_extension("vm.luau");
+        if let Some(pai) = alvo.parent() {
+            std::fs::create_dir_all(pai)?;
+        }
+        // O `require` relativo é do `.gv`; na cópia, vira o caminho da cópia até o
+        // arquivo de verdade.
+        let dir_gv = std::fs::canonicalize(gv.parent().unwrap_or(raiz))?;
+        let dir_alvo = std::fs::canonicalize(alvo.parent().unwrap_or(destino))?;
+        let corpo = re!(r#"require\(\s*"(\.\.?/[^"]*)"\s*\)"#).replace_all(
+            &corpo,
+            |c: &regex::Captures| {
+                let real = dir_gv.join(&c[1]);
+                {
+                    // `..` resolvido no texto: o arquivo pode nem ter a extensão no nome.
+                    let real = normaliza(&real);
+                    let rel = caminho_relativo(&dir_alvo, &real);
+                    let rel = if rel.starts_with("..") {
+                        rel
+                    } else {
+                        format!("./{rel}")
+                    };
+                    format!("require(\"{rel}\")")
+                }
+            },
+        );
+        std::fs::write(&alvo, format!("{}{corpo}\n", "\n".repeat(linha)))?;
+        n += 1;
+    }
+    Ok(n)
+}
+
+/// O nome do tipo do `vm` de um ViewModel, tirado do caminho relativo à raiz:
+/// `service/dados/dados.vm.luau` → `ServiceDadosVm` (a pasta com o nome do
+/// arquivo conta uma vez). O ViewModel escrito no `.gv` usa o caminho do `.gv`.
+pub(crate) fn nome_do_tipo_vm(relativo: &str) -> String {
+    let sem_ext = relativo
+        .split('#')
+        .next()
+        .unwrap_or(relativo)
+        .trim_end_matches(".vm.luau")
+        .trim_end_matches(".component.gv")
+        .trim_end_matches(".screen.gv")
+        .trim_end_matches(".gv");
+    let mut partes: Vec<&str> = Vec::new();
+    for p in sem_ext.split('/').filter(|p| !p.is_empty() && *p != ".") {
+        if partes.last() != Some(&p) {
+            partes.push(p);
+        }
+    }
+    let mut nome = String::new();
+    for parte in partes {
+        for pedaco in parte.split(|c: char| !c.is_ascii_alphanumeric()) {
+            let mut cs = pedaco.chars();
+            if let Some(c) = cs.next() {
+                nome.extend(c.to_uppercase());
+                nome.push_str(cs.as_str());
+            }
+        }
+    }
+    if nome.chars().next().is_none_or(|c| c.is_ascii_digit()) {
+        nome.insert(0, 'V');
+    }
+    nome.push_str("Vm");
+    nome
+}
+
+/// As props de um `.gv` com o tipo escrito (`None` = sem `type =`).
+fn props_do_gv(src: &str) -> Vec<(String, Option<String>)> {
+    let nome = re!(r"name\s*=\s*([\w]+)");
+    let tipo = re!(r"type\s*=\s*(\w+)");
+    let mut out: Vec<(String, Option<String>)> = Vec::new();
+    for c in re!(r"(?s)\bprop\s*\(([^)]*)\)").captures_iter(src) {
+        let dentro = &c[1];
+        let Some(n) = nome.captures(dentro).map(|k| k[1].to_string()) else {
+            continue;
+        };
+        if out.iter().any(|(m, _)| *m == n) {
+            continue;
+        }
+        out.push((n, tipo.captures(dentro).map(|k| k[1].to_string())));
+    }
+    out
+}
+
+/// O tipo Luau de um campo do estado (as palavras de [`crate::viewmodel::Campo`]).
+fn tipo_luau_de_campo(tipo: &str) -> &'static str {
+    match tipo {
+        "string" => "string",
+        "number" => "number",
+        "bool" => "boolean",
+        "list" => "{ any }",
+        "object" => "{ [string]: any }",
+        _ => "unknown",
+    }
+}
+
+/// O tipo Luau do `type =` de uma prop. Sem `type =`, `any`: é o que a prop é
+/// enquanto não declara o tipo.
+fn tipo_luau_de_prop(tipo: Option<&str>) -> &'static str {
+    match tipo.and_then(crate::parser::TipoProp::parse) {
+        Some(crate::parser::TipoProp::Texto) => "string",
+        Some(crate::parser::TipoProp::Numero) => "number",
+        Some(crate::parser::TipoProp::Bool) => "boolean",
+        Some(crate::parser::TipoProp::Lista) => "{ any }",
+        Some(crate::parser::TipoProp::Objeto) => "{ [string]: any }",
+        Some(crate::parser::TipoProp::Acao) | Some(crate::parser::TipoProp::Componente) => "string",
+        None => "any",
+    }
+}
+
+/// O tipo do `vm` de cada ViewModel da árvore, para o luau-lsp: os campos do
+/// `state` (leitura e escrita), os do `store` (só leitura; lista e objeto chegam
+/// como o JSON em texto), os `computed`, as `props` e os métodos. O `.vm.luau`
+/// anota o parâmetro: `add = function(vm: ServiceDomainsVm) … end`.
+pub(crate) fn tipos_dos_viewmodels(raiz: &Path) -> String {
+    let mut blocos: std::collections::BTreeMap<String, String> = Default::default();
+    for gv in arquivos(raiz, &["gv"]) {
+        let Ok(src) = std::fs::read_to_string(&gv) else {
+            continue;
+        };
+        let Some(vm) = viewmodel_do_arquivo(&src, &gv) else {
+            continue;
+        };
+        let origem = if vm.arquivo.contains("#viewmodel-") {
+            gv.clone()
+        } else {
+            PathBuf::from(&vm.arquivo)
+        };
+        let relativo = origem
+            .strip_prefix(raiz)
+            .unwrap_or(&origem)
+            .to_string_lossy()
+            .replace('\\', "/");
+        let nome = nome_do_tipo_vm(&relativo);
+        let mut t = format!("-- {relativo}\nexport type {nome} = {{\n");
+        let do_store: std::collections::HashSet<&str> =
+            vm.chaves.iter().map(|(n, _)| n.as_str()).collect();
+        for c in &vm.estado {
+            // `{}` vazio não diz se é lista ou mapa (`picked = {}`).
+            let tipo = if c.tipo == "list" && c.default.trim() == "[]" {
+                "{ [any]: any }"
+            } else {
+                tipo_luau_de_campo(&c.tipo)
+            };
+            t.push_str(&format!("    {}: {tipo},\n", c.nome));
+        }
+        for c in &vm.campos_store {
+            let tipo = match c.tipo.as_str() {
+                "list" | "object" => "string",
+                outro => tipo_luau_de_campo(outro),
+            };
+            t.push_str(&format!("    {}: {tipo},\n", c.nome));
+        }
+        for d in vm
+            .derivados
+            .iter()
+            .filter(|d| !do_store.contains(d.as_str()))
+        {
+            t.push_str(&format!("    {d}: unknown,\n"));
+        }
+        let props = props_do_gv(&src);
+        if props.is_empty() {
+            t.push_str("    props: {},\n");
+        } else {
+            t.push_str("    props: {\n");
+            for (p, tipo) in &props {
+                t.push_str(&format!(
+                    "        {p}: {},\n",
+                    tipo_luau_de_prop(tipo.as_deref())
+                ));
+            }
+            t.push_str("    },\n");
+        }
+        t.push_str(&format!(
+            "    reset: (self: {nome}, ...string) -> (),\n    valid: (self: {nome}, ...string) -> boolean,\n}}\n"
+        ));
+        blocos.insert(nome, t);
+    }
+    if blocos.is_empty() {
+        return String::new();
+    }
+    let mut out = String::from(
+        "
+-- ── ViewModels ──────────────────────────────────────────────────────────────
+-- O `vm` de cada `.vm.luau`: anote o parâmetro (`function(vm: NomeVm)`). Campo
+-- de `store` é só leitura (grava-se pelo `Stores.x.set`), e lista ou objeto de
+-- store chega ao `vm` como o JSON em texto. Prop sem `type =` é `any`.
+",
+    );
+    for (_, t) in blocos {
+        out.push('\n');
+        out.push_str(&t);
+    }
+    out
 }
 
 /// `GLACIER_CHECK=dir` (o `glacier check`): roda o [`check`] e devolve o código
@@ -1656,6 +1980,15 @@ pub fn check_from_env() -> Option<i32> {
     let estrito = std::env::var(ENV_CHECK_STRICT).is_ok_and(|v| v == "1");
     // `--tipos`: escreve o `ctx.d.luau` antes de qualquer outra coisa — o tipo das
     // chaves é o que o editor precisa, e não depende dos achados abaixo.
+    if let Ok(pasta) = std::env::var(ENV_CHECK_VM_INLINE) {
+        match extrair_viewmodels_inline(Path::new(&raiz), Path::new(&pasta)) {
+            Ok(n) => println!("{pasta}: {n} ViewModel(s) escrito(s) no `.gv` extraído(s)"),
+            Err(e) => {
+                eprintln!("glacier check --vm-inline: {e}");
+                return Some(2);
+            }
+        }
+    }
     if let Ok(destino) = std::env::var(ENV_CHECK_TIPOS) {
         let caminho = if destino == "1" || destino.is_empty() {
             Path::new(&raiz).join("scripts").join("ctx.d.luau")
@@ -3065,6 +3398,314 @@ fn busca_bloco_comentario(cs: &[char], mut i: usize) -> Option<usize> {
     None
 }
 
+/// Os valores de props `type = action` escritos como palavra solta
+/// (`abrir = detalhe`): linha, atributo e palavra. Só a chamada é ação com
+/// certeza; a palavra solta é a forma antiga, que o `fmt --migrate` reescreve.
+/// Ficam de fora literais (`true`, número), `@chave`, texto entre aspas e o
+/// endereço com dono (`drawer::toggle:menu`).
+fn acoes_nuas_em_props(
+    src: &str,
+    props: &std::collections::HashSet<String>,
+) -> Vec<(u32, String, String)> {
+    let mut out = Vec::new();
+    if props.is_empty() {
+        return out;
+    }
+    let re = re!(r"(?:^|[(,\s])([A-Za-z_]\w*)\s*=\s*([A-Za-z_][A-Za-z0-9_]*)\s*(?:[,)]|$)");
+    let mut em_prop = false;
+    for (n, linha) in src.lines().enumerate() {
+        let limpa = crate::handlers::sem_comentario(linha);
+        // A declaração `prop(name = x, type = action, default = …)` não é uso.
+        if limpa.contains("prop(") {
+            em_prop = !limpa.contains(')');
+            continue;
+        }
+        if em_prop {
+            em_prop = !limpa.contains(')');
+            continue;
+        }
+        for c in re.captures_iter(&limpa) {
+            let (attr, valor) = (&c[1], &c[2]);
+            if !props.contains(attr)
+                || matches!(valor, "true" | "false" | "null" | "nil")
+                || ACOES_DO_MOTOR.contains(&valor)
+            {
+                continue;
+            }
+            out.push(((n + 1) as u32, attr.to_string(), valor.to_string()));
+        }
+    }
+    out
+}
+
+/// F1.3 do plano de tipagem: `abrir = detalhe` numa prop `type = action` vira
+/// `abrir = detalhe()`. Devolve o texto e quantas trocas fez.
+pub fn migrar_props_de_acao(
+    src: &str,
+    props: &std::collections::HashSet<String>,
+) -> (String, usize) {
+    let nuas = acoes_nuas_em_props(src, props);
+    if nuas.is_empty() {
+        return (src.to_string(), 0);
+    }
+    let mut linhas: Vec<String> = src.split('\n').map(str::to_string).collect();
+    let mut n = 0;
+    for (linha, attr, valor) in &nuas {
+        let Some(l) = linhas.get_mut(*linha as usize - 1) else {
+            continue;
+        };
+        let re = regex::Regex::new(&format!(
+            r"(\b{}\s*=\s*){}(\s*(?:[,)]|$))",
+            regex::escape(attr),
+            regex::escape(valor)
+        ))
+        .expect("regex de prop de ação");
+        let novo = re.replace(l, format!("${{1}}{valor}()${{2}}")).into_owned();
+        if novo != *l {
+            *l = novo;
+            n += 1;
+        }
+    }
+    (linhas.join("\n"), n)
+}
+
+/// O achado de [`acoes_nuas_em_props`]: hoje aviso, numa versão seguinte erro
+/// de parse (a política de estabilidade, `docs/LINGUAGEM.md`).
+fn verificar_acao_nua(gvs: &[PathBuf], pan: &Panorama) -> Vec<Achado> {
+    let mut out = Vec::new();
+    for p in gvs {
+        let Ok(src) = std::fs::read_to_string(p) else {
+            continue;
+        };
+        for (linha, attr, valor) in acoes_nuas_em_props(&src, &pan.props_de_acao) {
+            out.push(Achado {
+                arquivo: p.display().to_string(),
+                linha,
+                msg: format!(
+                    "`{attr} = {valor}`: `{attr}` é uma prop `type = action` e o valor não é chamada — escreva `{valor}()` (o `glacier fmt --migrate` reescreve); a forma solta vira erro na próxima versão menor"
+                ),
+            });
+        }
+    }
+    out
+}
+
+/// As palavras que uma expressão aceita soltas sem serem chave.
+const PALAVRAS_DE_EXPRESSAO: &[&str] = &[
+    "true", "false", "null", "nil", "in", "is", "not", "empty", "and", "or",
+];
+
+/// Os nomes soltos de uma expressão (`a == b` → `a`, `b`): identificador que não
+/// vem depois de `@` nem de `.`, não é chamada (`len(`), literal nem palavra da
+/// linguagem, fora de texto entre aspas. Devolve o deslocamento de cada um.
+fn nomes_soltos(expr: &str) -> Vec<(usize, String)> {
+    let cs: Vec<(usize, char)> = expr.char_indices().collect();
+    let mut out = Vec::new();
+    let mut i = 0;
+    let mut aspas: Option<char> = None;
+    while i < cs.len() {
+        let (pos, c) = cs[i];
+        if let Some(q) = aspas {
+            if c == q {
+                aspas = None;
+            }
+            i += 1;
+            continue;
+        }
+        if c == '"' || c == '\'' {
+            aspas = Some(c);
+            i += 1;
+            continue;
+        }
+        if c.is_ascii_digit() {
+            while i < cs.len() && (cs[i].1.is_ascii_alphanumeric() || cs[i].1 == '.') {
+                i += 1;
+            }
+            continue;
+        }
+        if c.is_alphabetic() || c == '_' {
+            let ini = i;
+            while i < cs.len() && (cs[i].1.is_alphanumeric() || cs[i].1 == '_') {
+                i += 1;
+            }
+            let nome: String = cs[ini..i].iter().map(|(_, c)| c).collect();
+            let antes = cs[..ini]
+                .iter()
+                .rev()
+                .map(|(_, c)| *c)
+                .find(|c| !c.is_whitespace());
+            let depois = cs[i..].iter().map(|(_, c)| *c).find(|c| !c.is_whitespace());
+            let ligado = matches!(antes, Some('@' | '.' | '-'))
+                || matches!(cs.get(i).map(|x| x.1), Some('-'))
+                || depois == Some('(')
+                // `t("k", n = @x)`: o `n` é o nome do argumento.
+                || (depois == Some('=')
+                    && cs[i..].iter().map(|(_, c)| *c).filter(|c| !c.is_whitespace()).nth(1)
+                        != Some('='))
+                || PALAVRAS_DE_EXPRESSAO.contains(&nome.as_str());
+            if !ligado {
+                out.push((pos, nome));
+            }
+            continue;
+        }
+        i += 1;
+    }
+    out
+}
+
+/// O fim do parêntese que abre em `abre` (o índice do `(`), respeitando aspas.
+fn fecha_parentese_em(cs: &[char], abre: usize) -> Option<usize> {
+    let mut prof = 0i32;
+    let mut aspas: Option<char> = None;
+    for (j, c) in cs.iter().enumerate().skip(abre) {
+        if let Some(q) = aspas {
+            if *c == q {
+                aspas = None;
+            }
+            continue;
+        }
+        match c {
+            '"' | '\'' => aspas = Some(*c),
+            '(' => prof += 1,
+            ')' => {
+                prof -= 1;
+                if prof == 0 {
+                    return Some(j);
+                }
+            }
+            _ => {}
+        }
+    }
+    None
+}
+
+/// F1.4 do plano de tipagem: nome solto numa expressão (`t("k", n = count)`,
+/// `if = ativo`, `:text = a ? b : c`) lê a chave do mesmo nome, mas a forma é
+/// `@chave` — o nome solto é o da classe, do handler e do enum. Linha e nome.
+pub(crate) fn nomes_soltos_em_expressoes(src: &str) -> Vec<(u32, String)> {
+    // Comentário fora, mantendo o comprimento das linhas (o deslocamento vira linha).
+    let limpo: String = src
+        .lines()
+        .map(|l| {
+            let sem = crate::handlers::sem_comentario(l);
+            format!("{sem:<width$}", width = l.len())
+        })
+        .collect::<Vec<_>>()
+        .join("\n");
+    let cs: Vec<char> = limpo.chars().collect();
+    let linha_de = |i: usize| (cs[..i].iter().filter(|c| **c == '\n').count() + 1) as u32;
+    let mut out: Vec<(u32, String)> = Vec::new();
+    let acusar = |base: usize, expr: &str, out: &mut Vec<(u32, String)>| {
+        for (desloc, nome) in nomes_soltos(expr) {
+            let chars_antes = expr[..desloc].chars().count();
+            out.push((linha_de(base + chars_antes), nome));
+        }
+    };
+    let eh_ident = |c: char| c.is_alphanumeric() || c == '_';
+    let mut i = 0;
+    while i < cs.len() {
+        let antes = if i == 0 { None } else { Some(cs[i - 1]) };
+        let livre = !antes.is_some_and(|c| eh_ident(c) || c == '@' || c == '.');
+        // `t(...)`: os argumentos depois da chave.
+        if livre
+            && cs[i] == 't'
+            && cs.get(i + 1) == Some(&'(')
+            && let Some(fim) = fecha_parentese_em(&cs, i + 1)
+        {
+            {
+                let dentro: String = cs[i + 2..fim].iter().collect();
+                let mut desloc = i + 2;
+                for (n, arg) in crate::handlers::split_top(&dentro, ',')
+                    .into_iter()
+                    .enumerate()
+                {
+                    let tam = arg.chars().count();
+                    if n > 0 {
+                        let valor_ini = arg.find('=').map_or(0, |e| e + 1);
+                        let valor = &arg[valor_ini..];
+                        let base = desloc + arg[..valor_ini].chars().count();
+                        acusar(base, valor, &mut out);
+                    }
+                    desloc += tam + 1;
+                }
+                i = fim + 1;
+                continue;
+            }
+        }
+        // `if = expr` e `:attr = expr` (menos `:class`, onde o nome é classe).
+        if livre && (cs[i] == ':' || cs[i] == 'i') {
+            let resto: String = cs[i..(i + 64).min(cs.len())].iter().collect();
+            let atributo = if let Some(r) = resto.strip_prefix(':') {
+                (antes != Some(':')
+                    && r.starts_with(|c: char| c.is_alphabetic())
+                    && !r.starts_with("class"))
+                .then(|| {
+                    r.find('=').filter(|e| {
+                        r[..*e].trim().chars().all(|c| eh_ident(c) || c == '.')
+                            && !r[*e + 1..].starts_with('=')
+                    })
+                })
+                .flatten()
+                .map(|e| 1 + e + 1)
+            } else if let Some(r) = resto.strip_prefix("if") {
+                let t = r.trim_start();
+                (t.starts_with('=') && !t.starts_with("==")).then(|| 2 + (r.len() - t.len()) + 1)
+            } else {
+                None
+            };
+            if let Some(salto) = atributo {
+                let ini = i + resto[..salto].chars().count();
+                let valor: Vec<char> = cs[ini..].to_vec();
+                let fim = crate::handlers::fim_do_valor(&valor);
+                let expr: String = valor[..fim].iter().collect();
+                acusar(ini, &expr, &mut out);
+                i = ini + fim;
+                continue;
+            }
+        }
+        // `if expr {` e `else if expr {` (o bloco).
+        if livre
+            && cs[i] == 'i'
+            && cs.get(i + 1) == Some(&'f')
+            && cs.get(i + 2).is_some_and(|c| *c == ' ')
+        {
+            let ini = i + 3;
+            if let Some(abre) = cs[ini..].iter().position(|c| *c == '{' || *c == '\n') {
+                if cs[ini + abre] == '{' {
+                    let expr: String = cs[ini..ini + abre].iter().collect();
+                    acusar(ini, &expr, &mut out);
+                }
+                i = ini + abre;
+                continue;
+            }
+        }
+        i += 1;
+    }
+    out.sort();
+    out.dedup();
+    out
+}
+
+/// O achado de [`nomes_soltos_em_expressoes`].
+fn verificar_nome_solto(gvs: &[PathBuf]) -> Vec<Achado> {
+    let mut out = Vec::new();
+    for p in gvs {
+        let Ok(src) = std::fs::read_to_string(p) else {
+            continue;
+        };
+        for (linha, nome) in nomes_soltos_em_expressoes(&src) {
+            out.push(Achado {
+                arquivo: p.display().to_string(),
+                linha,
+                msg: format!(
+                    "`{nome}` solto numa expressão lê a chave `{nome}`: escreva `@{nome}` (nome sem `@` é de classe, handler ou enum)"
+                ),
+            });
+        }
+    }
+    out
+}
+
 /// [`fmt`] de um arquivo `.gv`: reindentação + as trocas de migração.
 fn formatar_gv(
     src: &str,
@@ -3339,6 +3980,12 @@ pub fn fmt(
         let (mut novo, mut k) = formatar_gv(base, migrar, Some(&bools));
         if globais.contains_key(p) {
             k += 1;
+        }
+        // F1.3: numa prop `type = action`, a palavra solta vira chamada.
+        if migrar && let Some(pan) = &pan {
+            let (b, kb) = migrar_props_de_acao(&novo, &pan.props_de_acao);
+            novo = b;
+            k += kb;
         }
         // O `on_change = chave` ao lado de `::value = @chave`, sem handler: sai.
         if migrar {
@@ -4426,5 +5073,130 @@ ctx.j = "falso"
         );
         let igual = "component(name = C) { props { prop(name = verdade) } }\n";
         assert_eq!(tira_truthy(igual), (igual.to_string(), 0));
+    }
+}
+
+/// O plano de tipagem do rustploy (F1.3, F1.4, tipo do `vm`) no `check`/`fmt`.
+#[cfg(test)]
+mod tipagem_tests {
+    use super::*;
+
+    fn props(nomes: &[&str]) -> std::collections::HashSet<String> {
+        nomes.iter().map(|n| n.to_string()).collect()
+    }
+
+    #[test]
+    fn prop_de_acao_com_palavra_solta_e_achado_e_migra() {
+        let src = "column {\n  NavItem(label = \"x\", action = nav_docker)\n  NavItem(action = nav_ok())\n}\n";
+        let nuas = acoes_nuas_em_props(src, &props(&["action"]));
+        assert_eq!(
+            nuas,
+            vec![(2, "action".to_string(), "nav_docker".to_string())]
+        );
+        let (novo, n) = migrar_props_de_acao(src, &props(&["action"]));
+        assert_eq!(n, 1);
+        assert!(novo.contains("action = nav_docker()"), "{novo}");
+        assert!(novo.contains("action = nav_ok()"), "{novo}");
+    }
+
+    #[test]
+    fn prop_de_acao_ignora_literal_chave_e_a_declaracao() {
+        let src = "props {\n  prop(name = action, type = action, default = nada)\n}\nX(action = true)\nX(action = @acao)\n";
+        assert!(acoes_nuas_em_props(src, &props(&["action"])).is_empty());
+    }
+
+    #[test]
+    fn nome_solto_em_t_if_e_atributo_de_uma_via() {
+        let src = concat!(
+            "text(t(\"k\", n = contagem))\n",
+            "text(t(\"k\", n = @ok))\n",
+            "text(\"a\", if = aberto && @b)\n",
+            "badge(:text = ligado ? \"on\" : \"off\")\n",
+            "text(\"x\", class = [btn, btn--lg])\n",
+            "textinput(::value = @nome)\n",
+            "if visivel {\n  text(\"v\")\n}\n",
+            "text(:content = len(@lista) > 0)\n",
+        );
+        let achados = nomes_soltos_em_expressoes(src);
+        let nomes: Vec<&str> = achados.iter().map(|(_, n)| n.as_str()).collect();
+        assert_eq!(
+            nomes,
+            vec!["contagem", "aberto", "ligado", "visivel"],
+            "{achados:?}"
+        );
+        assert_eq!(achados[0].0, 1);
+        assert_eq!(achados[3].0, 7);
+    }
+
+    #[test]
+    fn nome_do_tipo_do_viewmodel_sai_do_caminho() {
+        assert_eq!(
+            nome_do_tipo_vm("service/dados/dados.vm.luau"),
+            "ServiceDadosVm"
+        );
+        assert_eq!(
+            nome_do_tipo_vm("home/deploy_engine/fila/fila.vm.luau"),
+            "HomeDeployEngineFilaVm"
+        );
+        assert_eq!(
+            nome_do_tipo_vm("x/painel.component.gv#viewmodel-1234"),
+            "XPainelVm"
+        );
+    }
+
+    #[test]
+    fn funcao_em_campo_de_tabela_nao_e_handler() {
+        let src = "function salvar()\nend\nCore.setup {\n  api = 1,\n  depois = function(): ()\n  end,\n}\nx = function() end\n";
+        let campos = campos_funcao_em_tabela(src);
+        assert!(campos.contains(&("depois".to_string(), 5)), "{campos:?}");
+        assert!(!campos.iter().any(|(n, _)| n == "x" || n == "salvar"));
+    }
+
+    #[test]
+    fn fundo_proposital_e_classes_dos_embutidos() {
+        let gss = ".a { background: #000; }\n.b {\n  /* glacier: fundo-proposital */\n  background: #000;\n}\n";
+        let p = fundos_propositais(gss);
+        assert!(p.contains("b") && !p.contains("a"), "{p:?}");
+        let embutidas = classes_dos_embutidos();
+        assert!(
+            embutidas.iter().any(|c| c == "field-label"),
+            "{embutidas:?}"
+        );
+    }
+
+    #[test]
+    fn viewmodel_inline_extraido_com_as_linhas_e_o_require() {
+        let base = std::env::temp_dir().join(format!("glacier-vm-inline-{}", std::process::id()));
+        let raiz = base.join("views");
+        let destino = base.join("saida");
+        std::fs::create_dir_all(raiz.join("tela")).unwrap();
+        std::fs::write(
+            raiz.join("tela/painel.component.gv"),
+            "component {\n  viewmodel {\n    local S = require(\"../scripts/s\")\n    return { state = { n = 0 } }\n  }\n  text(\"x\")\n}\n",
+        )
+        .unwrap();
+        std::fs::create_dir_all(&destino).unwrap();
+        assert_eq!(extrair_viewmodels_inline(&raiz, &destino).unwrap(), 1);
+        let saida = std::fs::read_to_string(destino.join("tela/painel.component.vm.luau")).unwrap();
+        let linhas: Vec<&str> = saida.lines().collect();
+        assert!(linhas[2].contains("require(\"../"), "{saida}");
+        assert!(linhas[2].ends_with("views/scripts/s\")"), "{saida}");
+        assert!(linhas[3].contains("return { state"), "{saida}");
+        let _ = std::fs::remove_dir_all(&base);
+    }
+
+    #[test]
+    fn props_do_gv_com_e_sem_tipo() {
+        let src = "props {\n  prop(name = id, type = string)\n  prop(name = linhas, type = list, default = [])\n  prop(name = solta)\n}\n";
+        assert_eq!(
+            props_do_gv(src),
+            vec![
+                ("id".to_string(), Some("string".to_string())),
+                ("linhas".to_string(), Some("list".to_string())),
+                ("solta".to_string(), None),
+            ]
+        );
+        assert_eq!(tipo_luau_de_prop(Some("list")), "{ any }");
+        assert_eq!(tipo_luau_de_prop(None), "any");
     }
 }

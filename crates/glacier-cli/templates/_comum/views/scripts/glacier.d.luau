@@ -395,6 +395,11 @@ declare storage: {
 -- ── ViewModel (`.vm.luau`) ───────────────────────────────────────────────────
 -- Estado, derivados, validação e comandos de UMA instância de componente
 -- (`resources { viewmodel(src = "x.vm.luau") }`). `vm.<campo>` lê e grava o estado.
+-- O `glacier check --tipos` gera, no `ctx.d.luau`, um tipo por ViewModel
+-- (`service/domains/domains.vm.luau` → `ServiceDomainsVm`) com o `state`, os
+-- campos do `store`, os `computed` e as `props`: anote o parâmetro
+-- (`add = function(vm: ServiceDomainsVm) … end`) e o luau-lsp confere cada
+-- `vm.x`. `ViewModel` abaixo é a forma genérica, sem conferência de campo.
 export type ViewModel = {
     [string]: any,
     props: { [string]: any },
@@ -421,7 +426,15 @@ declare function viewmodel(decl: ViewModelDecl): any
 -- Lê-se por `Store.campo`; grava-se só por `Store.set { campo = v }`,
 -- `Store.set("campo", v)` (nil = padrão), `Store.reset()` ou `Store.reset("campo")`.
 -- `Store.campo = v` é erro; `set` e `reset` são nomes reservados.
-declare function app_store<T>(name: string, defaults: T): any
+-- O tipo é o dos padrões, mais `set`/`reset`: o luau-lsp confere a leitura
+-- (`Stores.login.busy` é boolean) e acusa campo que não existe. Uma lista de
+-- stores de tipos diferentes (`store = { A, B }`) não tipa como tabela literal:
+-- monte-a por uma função (`function M.of(...: unknown): { unknown }`).
+export type Store<T> = T & {
+    set: <U>(fields: U, value: unknown?) -> (),
+    reset: (field: string?) -> (),
+}
+declare function app_store<T>(name: string, defaults: T): Store<T>
 
 -- ── Testes (`glacier test`): só existem em arquivos *.test.luau ──────────────
 -- Um teste é uma função global `test_*`; o `---` acima dela é a documentação.

@@ -1,0 +1,23 @@
+// Laço com vínculo no item: `::value = @linha.nome` grava no item da lista.
+component {
+  viewmodel {
+    return {
+      state = { linhas = json.array({}) },
+      commands = {
+        limpar = function(vm)
+          vm.linhas = json.array({})
+        end,
+      },
+    }
+  }
+
+  column {
+    each @linhas as linha (key = nome) {
+      row {
+        textinput(::value = @linha.nome)
+        checkbox(label = "ativo", ::checked = @linha.ativo)
+      }
+    }
+    button("Limpar", on_click = limpar())
+  }
+}

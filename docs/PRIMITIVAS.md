@@ -132,6 +132,19 @@ pixel.
 4. **Área importa mais que quantidade.** Vinte crachás pequenos são baratos; um
    painel pintado do tamanho da tela, não.
 
+O `glacier check` aponta a regra cujo `background` é a cor do tema. Quando é de
+propósito — uma caixa recuada com o fundo da janela **dentro** de um cartão de
+outra cor, onde o fundo é o que a separa —, diga isso na própria regra e o
+aviso some (0.185):
+
+```gss
+.copy-row__value {
+  /* glacier: fundo-proposital */
+  background: var(--bg);
+  border_width: 1;
+}
+```
+
 Isto não é limitação do motor — o mesmo custo aparece em `iced` puro com o mesmo
 estilo. Numa GPU moderna, some. Vale medir antes de reescrever estilo: os dois
 interruptores abaixo dizem em trinta segundos se é este o seu caso.

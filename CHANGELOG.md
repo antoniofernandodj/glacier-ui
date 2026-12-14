@@ -6,6 +6,35 @@ O crate está em **0.x**: pela convenção do Cargo, um bump de *minor* (`0.40` 
 `0.41`) **pode quebrar API**, e é o que este projeto usa para mudanças
 incompatíveis. Toda quebra vem listada em **Quebras** com o que fazer para migrar.
 
+## glacier-ui 0.185.0 / glacier-cli 0.39.0 — 2026-12-14
+
+### Adicionado
+- **Vínculo no item de um `each`.** `::value = @linha.nome` (e `::checked`) dentro de
+  `each @linhas as linha` grava no item da lista — o vínculo vira
+  `<lista>.<i>.nome` e a escrita entra no JSON. Antes gravava uma chave plana que
+  ninguém lia. Exemplo novo em `examples/viewmodel/linhas.component.gv`.
+- **Tipos dos ViewModels.** `glacier check --tipos` escreve um `export type
+  <Caminho>Vm` por ViewModel no `ctx.d.luau` (state, campos de store, computed,
+  props tipadas, `reset`/`valid`), para anotar `function(vm: ServiceDadosVm)`.
+- **`glacier check --vm-inline <pasta>`** extrai cada `viewmodel { … }` dos `.gv`
+  para `.luau` (mesmas linhas, `require` relativo reapontado), para o luau-lsp.
+- **`check`: prop `type = action` com ação solta** (`action = nav_docker`) é aviso;
+  `glacier fmt --migrate` acrescenta os parênteses.
+- **`check`: nome solto em expressão** (`t("k", n = contagem)`, `if = aberto`,
+  `:text = ligado ? …`, `if visivel {`) é aviso: escreva `@contagem`.
+- **`/* glacier: fundo-proposital */`** numa regra do `.gss` cala o aviso de fundo
+  igual ao do tema (caixa recuada dentro de cartão de outra cor).
+- **Política de estabilidade da sintaxe** (`docs/LINGUAGEM.md`) e os `.gv` fixos de
+  `tests/sintaxe_estavel/`, conferidos pela CI.
+- `glacier.d.luau` do template: `app_store` devolve `Store<T>` (os campos com tipo,
+  `set` e `reset`).
+
+### Corrigido
+- `check`: classes que os componentes embutidos usam (`.field-label` do `field`)
+  não são mais "definida e nenhum `.gv` a usa" quando o app as repinta.
+- `check`: `nome = function` dentro de um construtor de tabela não é mais
+  "handler que nenhum `.gv` chama".
+
 ## glacier-ui 0.184.0 / glacier-cli 0.38.0 — 2026-12-13
 
 ### Adicionado

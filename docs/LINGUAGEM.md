@@ -479,3 +479,49 @@ avisados `@x == "true"` (é uma comparação válida de texto) e o embutido do m
 alvo entre aspas. Para carregar um app enquanto ele não foi migrado:
 `GLACIER_FORMAS_ANTIGAS=aviso` (ou `glacier_ui::gv::set_formas_antigas_erro(false)`).
 Os templates embutidos em Rust (`Template::Inline`) não passam pela regra.
+
+## Estabilidade da sintaxe (0.185)
+
+A sintaxe do `.gv` mudou muito entre a 0.150 e a 0.184 — cada mudança veio com
+migração, mas um app grande pagava o retrabalho a cada rodada. Desde a 0.185, a
+escrita de hoje tem uma régua e uma regra:
+
+- **A régua.** Os `.gv` de `tests/sintaxe_estavel/` (ações, expressões, laço com
+  vínculo no item) estão na escrita atual. O teste `sintaxe_estavel` da CI os
+  parseia e confere que o `glacier fmt --migrate` não reescreve nada neles. Uma
+  mudança que quebre um deles é quebra de sintaxe.
+- **A regra.** Quebra de sintaxe só com: (1) uma versão menor **inteira** em que a
+  forma velha é aviso do `glacier check`, com a escrita nova na mensagem; (2) o
+  `glacier fmt --migrate` reescrevendo a forma velha; (3) nota em **Quebras** no
+  CHANGELOG. Só na versão menor seguinte o aviso vira erro de parse.
+
+O que está no período de aviso agora (vira erro na 0.186):
+
+| Aviso do `glacier check` | Escrita nova | `fmt --migrate` |
+|---|---|---|
+| `NavItem(action = nav_docker)` numa prop `type = action` | `action = nav_docker()` | sim |
+| nome solto numa expressão: `t("k", n = contagem)`, `if = aberto`, `:text = ligado ? …`, `if visivel {` | `@contagem`, `@aberto`… | não (o nome pode ser literal; conferir à mão) |
+
+### Vínculo dentro de `each` (0.185)
+
+`::value = @linha.nome` dentro de `each @linhas as linha` grava **no item** da lista:
+o motor reescreve o vínculo para `linhas.<i>.nome` (a chave real da lista, a do
+`state` da instância quando ela é de um ViewModel) e a escrita entra no JSON da
+lista. Vale para `textinput`, `textarea`, `checkbox`/`toggle` e os demais widgets
+de `::value`/`::checked`. A lista precisa já estar gravada (o padrão do `state`
+semeado na montagem conta); um índice que não existe não grava nada.
+
+### `glacier check --vm-inline <pasta>` (0.185)
+
+O `viewmodel { … }` escrito dentro do `.gv` não é arquivo `.luau`, então o
+luau-lsp não o via. `--vm-inline` o escreve em `<pasta>/<caminho do .gv>.vm.luau`,
+com as linhas de antes em branco (o erro aponta a linha do `.gv`) e o `require`
+relativo reapontado para o arquivo de verdade. Rode o luau-lsp na pasta depois.
+
+### O tipo de cada ViewModel no `ctx.d.luau` (0.185)
+
+`glacier check --tipos` também escreve, para cada ViewModel (arquivo `.vm.luau` ou
+`viewmodel { … }`), um `export type <Caminho>Vm` com o `state`, os campos das
+stores, os `computed`, as `props` (com o tipo declarado no `.gv`) e `reset`/
+`valid`. Anote o parâmetro: `function(vm: ServiceDadosVm)`. O nome vem do caminho
+(`service/dados/dados.vm.luau` → `ServiceDadosVm`).

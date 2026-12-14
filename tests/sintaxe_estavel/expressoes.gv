@@ -1,0 +1,36 @@
+// Expressões: `@chave`, `::` liga, `:` é uma via, `if`/`else`, `match`, `??`.
+component {
+  state {
+    nome = ""
+    ativo = false
+    total = 0
+  }
+
+  column {
+    textinput(::value = @nome)
+    text(t("comum.ola", nome = @nome))
+    text(:content = @ativo ? "ligado" : "desligado")
+    text("oi", class = [titulo, titulo--grande])
+    text("tem", if = @total > 0 && !@ativo)
+    text("nada", else)
+    if @nome == "a" {
+      text("A")
+    } else if @nome is empty {
+      text("vazio")
+    } else {
+      text("outro")
+    }
+    match @nome {
+      "a" {
+        text("é a")
+      }
+      "b", "c" {
+        text("b ou c")
+      }
+      else {
+        text("outro nome")
+      }
+    }
+    text("{@total ?? 'nenhum'}")
+  }
+}

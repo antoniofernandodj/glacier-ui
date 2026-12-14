@@ -73,6 +73,9 @@ pub(crate) struct Declaracao {
     /// Os derivados que vêm de um `store`, com a chave de cada um: são os que aceitam
     /// vínculo de widget.
     pub chaves: Vec<(String, String)>,
+    /// Os campos dos stores com o padrão e o tipo (o `glacier check --tipos` gera o
+    /// tipo do `vm` com eles).
+    pub campos_store: Vec<Campo>,
     pub validadores: Vec<String>,
     pub comandos: Vec<Comando>,
     /// Nomes de prop que, mudando, devolvem o estado ao padrão.
@@ -354,6 +357,7 @@ fn declaracoes(
         estado: Vec::new(),
         derivados: Vec::new(),
         chaves: Vec::new(),
+        campos_store: Vec::new(),
         validadores: Vec::new(),
         comandos: Vec::new(),
         reset_on: Vec::new(),
@@ -376,6 +380,16 @@ fn declaracoes(
         let (nome, valor) = par?;
         if let Value::String(chave) = valor {
             d.chaves.push((nome, chave.to_string_lossy()));
+        }
+    }
+    for par in pares(&modulo, "__padroes_store", arquivo)? {
+        let (nome, valor) = par?;
+        if let Some((default, tipo)) = padrao_do_valor(lua, &valor) {
+            d.campos_store.push(Campo {
+                nome,
+                default,
+                tipo: tipo.to_string(),
+            });
         }
     }
     nomes(&mut d.validadores, &modulo, "validate", arquivo)?;
@@ -434,6 +448,7 @@ fn declaracoes(
     // sair igual entre duas rodadas do mesmo arquivo.
     d.estado.sort_by(|a, b| a.nome.cmp(&b.nome));
     d.derivados.sort();
+    d.campos_store.sort_by(|a, b| a.nome.cmp(&b.nome));
     d.validadores.sort();
     d.comandos.sort_by(|a, b| a.nome.cmp(&b.nome));
     d.reset_on.sort();

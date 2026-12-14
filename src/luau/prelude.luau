@@ -1846,7 +1846,7 @@ end
 -- em execução) — as duas com este prelúdio, para o `require` do topo resolver
 -- igual nos dois lados.
 
-local __vm_campos = { state = true, reset_on = true, init = true, computed = true, validate = true, commands = true, store = true, __chaves = true }
+local __vm_campos = { state = true, reset_on = true, init = true, computed = true, validate = true, commands = true, store = true, __chaves = true, __padroes_store = true }
 local __vm_de_tabela = { state = true, reset_on = true, computed = true, validate = true, commands = true }
 
 -- Os stores do app (ver `app_store`): o proxy → os padrões declarados.
@@ -1862,6 +1862,9 @@ local function __vm_expande(decl)
     local lista = if __lojas[decl.store] then { decl.store } else decl.store
     local computados = decl.computed or {}
     local chaves = decl.__chaves or {}
+    -- O padrão de cada campo de store: o `glacier check --tipos` tira dele o tipo
+    -- que o `vm` declara para o campo.
+    local padroes_store = decl.__padroes_store or {}
     for _, loja in ipairs(lista) do
         local info = __lojas[loja]
         local padroes = info and info.padroes
@@ -1874,6 +1877,7 @@ local function __vm_expande(decl)
             end
             if computados[campo] == nil then
                 chaves[campo] = info.prefixo .. campo
+                padroes_store[campo] = padroes[campo]
                 computados[campo] = function()
                     local valor = loja[campo]
                     -- Texto, não tabela: uma tabela seria "diferente" a cada passada.
@@ -1887,6 +1891,7 @@ local function __vm_expande(decl)
     end
     decl.computed = computados
     decl.__chaves = chaves
+    decl.__padroes_store = padroes_store
     return decl
 end
 

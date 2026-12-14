@@ -356,10 +356,19 @@ pub fn ferramenta(e: &Estilo, qual: Ferramenta, argv: Vec<String>) -> io::Result
     let features = cfg.features(&["test"]);
     let mut dir = raiz.join("views");
     let mut envs: Vec<(&str, String)> = Vec::new();
+    // `--vm-inline <pasta>`: o argumento seguinte é a pasta de saída.
+    let mut vm_inline = false;
     for arg in argv {
+        if vm_inline {
+            let pasta = std::env::current_dir()?.join(&arg);
+            envs.push(("GLACIER_CHECK_VM_INLINE", pasta.to_string_lossy().into_owned()));
+            vm_inline = false;
+            continue;
+        }
         match (&qual, arg.as_str()) {
             (Ferramenta::Check, "--strict") => envs.push(("GLACIER_CHECK_STRICT", "1".into())),
             (Ferramenta::Check, "--sem-ctx") => envs.push(("GLACIER_CHECK_SEM_CTX", "1".into())),
+            (Ferramenta::Check, "--vm-inline") => vm_inline = true,
             (Ferramenta::Check, "--tipos") => envs.push(("GLACIER_CHECK_TIPOS", "1".into())),
             (Ferramenta::Check, "--tipos-check") => {
                 envs.push(("GLACIER_CHECK_TIPOS", "1".into()));
@@ -373,6 +382,9 @@ pub fn ferramenta(e: &Estilo, qual: Ferramenta, argv: Vec<String>) -> io::Result
             }
             (_, caminho) => dir = std::env::current_dir()?.join(caminho),
         }
+    }
+    if vm_inline {
+        return Err(invalido("`--vm-inline` pede a pasta de saída".to_string()));
     }
     let (var, nome) = match qual {
         Ferramenta::Check => ("GLACIER_CHECK", "glacier check"),

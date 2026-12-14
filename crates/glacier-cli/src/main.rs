@@ -193,7 +193,9 @@ fn ajuda(e: &Estilo) {
                                   tipo de cada chave do ctx para o luau-lsp;
                                   --tipos-check só confere (falha se desatualizado);
                                   --sem-ctx acusa todo uso do ctx global (Luau
-                                  e leitura de .gv sem dono)
+                                  e leitura de .gv sem dono);
+                                  --vm-inline <pasta> extrai cada viewmodel {{…}}
+                                  dos .gv para .luau (mesmas linhas) p/ o luau-lsp
     glacier fmt [pasta]           --migrate reescreve as formas depreciadas
                                   (inclusive nos blocos ```gv de .md);
                                   --migrate-color passa à cor do CSS; --check só lista

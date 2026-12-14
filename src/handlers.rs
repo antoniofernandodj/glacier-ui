@@ -105,7 +105,7 @@ fn eh_ident(c: char) -> bool {
 
 /// Tira comentários e strings de um `.luau`, **mantendo as quebras de linha**: é
 /// assim que a linha de uma função bate com a linha do arquivo.
-fn limpo(src: &str) -> String {
+pub(crate) fn limpo(src: &str) -> String {
     let cs: Vec<char> = src.chars().collect();
     let mut out = String::with_capacity(src.len());
     let mut i = 0;
@@ -370,7 +370,7 @@ fn params_da_lista(s: &str) -> (Vec<(String, Option<Tipo>)>, bool, usize) {
 }
 
 /// Divide por `sep` fora de `<…>`, `(…)` e `{…}`.
-fn split_top(s: &str, sep: char) -> Vec<String> {
+pub(crate) fn split_top(s: &str, sep: char) -> Vec<String> {
     let mut out = Vec::new();
     let mut atual = String::new();
     let mut ang = 0i32;
