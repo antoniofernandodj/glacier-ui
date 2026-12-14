@@ -6,6 +6,23 @@ O crate está em **0.x**: pela convenção do Cargo, um bump de *minor* (`0.40` 
 `0.41`) **pode quebrar API**, e é o que este projeto usa para mudanças
 incompatíveis. Toda quebra vem listada em **Quebras** com o que fazer para migrar.
 
+## glacier-ui 0.185.1 — 2026-12-14
+
+### Corrigido
+- **Ação de widget dentro de um componente ia para a tela errada.** Um
+  `dropdownbutton(on_click = deploy())`, `inputgroup(on_action = …)`, `toolbutton`,
+  `buttonbox` ou `alert(on_close = …)` usado **dentro de um componente com
+  script/ViewModel** mandava a ação para a tela de fora (o `app:` do widget tirava
+  também o dono de quem a escreveu): o clique principal do split button não fazia
+  nada, enquanto o `menuitem` do slot funcionava. E `roundbutton`, `commandlink`,
+  `chip` e `wizard`, que repassam com `@on_click`, entregavam a ação ao próprio
+  widget. Agora uma prop `on_*` leva o dono de quem a escreveu, e uma ação que já
+  tem dono (`Nome::…`, `Nome@@inst::…`) não ganha outro por cima. Na tela raiz nada
+  muda. Testes: `test_acao_de_widget_dentro_de_componente_chega_no_componente`.
+- **Muda para quem repassava ação de propósito para o próprio componente**: um
+  componente seu com `button(on_click = @on_click)` usado dentro de OUTRO
+  componente agora entrega a ação a quem a escreveu (o de fora), não a ele mesmo.
+
 ## glacier-ui 0.185.0 / glacier-cli 0.39.0 — 2026-12-14
 
 ### Adicionado

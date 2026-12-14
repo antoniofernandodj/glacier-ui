@@ -2960,6 +2960,18 @@ fn chave_selecionavel(texto: &str) -> String {
     format!("{PREFIXO_SELECIONAVEL}{:016x}", h.finish())
 }
 
+/// A ação já começa pelo dono: `Nome::…` ou `Nome@@instância::…`, com `Nome` sem
+/// espaço, parêntese, aspas nem `:`. Um argumento com `::` (`abrir("a::b")`) não
+/// conta, porque o trecho antes dele tem o `(`.
+fn tem_dono(action: &str) -> bool {
+    action.split_once("::").is_some_and(|(dono, _)| {
+        !dono.is_empty()
+            && dono
+                .chars()
+                .all(|c| c.is_alphanumeric() || matches!(c, '_' | '-' | '@' | '.' | '/'))
+    })
+}
+
 fn namespace_action(action: String, owner: Option<&str>) -> String {
     // `app::nome` chama uma função do SCRIPT DO APP (ver `route_to_owner`) e já é um
     // roteamento completo: passa intacto, sem dono e sem o escape logo abaixo —
@@ -2972,6 +2984,12 @@ fn namespace_action(action: String, owner: Option<&str>) -> String {
     // não é dele, então nem o dono nem os prefixos built-in se aplicam.
     if let Some(bare) = action.strip_prefix(APP_ACTION_PREFIX) {
         return bare.trim().to_string();
+    }
+    // Já tem dono (`Servico::deploy`, `Cartao@@3f2a::bater`): veio de quem a
+    // escreveu, como prop de ação de um componente, e o widget que a repassa não
+    // vira dono dela.
+    if tem_dono(&action) {
+        return action;
     }
     match owner {
         Some(name)
@@ -3667,6 +3685,18 @@ fn eval_no(
                 .and_then(|d| d.iter().find(|p| &p.name == key))
                 .and_then(|p| p.tipo);
             let (valor, tag) = pelo_contrato(tipo, resolve_tipado(val_template, context));
+            // Uma ação passada a um componente (`on_click`, `on_action`…) é de
+            // QUEM A ESCREVEU: leva o dono daqui, do uso. Lá dentro, o widget a
+            // repassa com `app:{on_click}` (que tira o dono DELE) ou com
+            // `@on_click` (e o `namespace_action` não põe um segundo dono por
+            // cima de uma ação que já tem). Sem isto, um `dropdownbutton` usado
+            // dentro de um componente com ViewModel mandava o clique principal
+            // para a tela de fora, que não o conhece — e nada acontecia.
+            let valor = if key.starts_with("on_") && owner.is_some() && !valor.is_empty() {
+                namespace_action(valor, owner)
+            } else {
+                valor
+            };
             layer.set(key.clone(), valor, tag);
         }
 
@@ -5811,6 +5841,25 @@ mod tests {
     #[test]
     fn namespace_action_leaves_top_level_actions_untouched() {
         assert_eq!(namespace_action("connect".to_string(), None), "connect");
+    }
+
+    #[test]
+    fn namespace_action_keeps_an_action_that_already_has_an_owner() {
+        // A prop de ação chega ao widget já com o dono de quem a escreveu; o widget
+        // que a repassa (`@on_click`) não vira um segundo dono.
+        assert_eq!(
+            namespace_action("Servico::deploy".to_string(), Some("roundbutton")),
+            "Servico::deploy"
+        );
+        assert_eq!(
+            namespace_action("Cartao@@3f2a::bater".to_string(), Some("chip")),
+            "Cartao@@3f2a::bater"
+        );
+        // `::` dentro de um argumento não é dono.
+        assert_eq!(
+            namespace_action(r#"abrir("a::b")"#.to_string(), Some("Login")),
+            r#"Login::abrir("a::b")"#
+        );
     }
 
     #[test]

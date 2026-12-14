@@ -8240,3 +8240,122 @@ fn test_textinput_readonly_e_menu_disabled_por_chave() {
     let ev = motor.evaluated("t_ro").unwrap().clone();
     assert_eq!(ev.children[2].children[0].disabled, Some(false));
 }
+
+// --- ação de widget DENTRO de um componente (0.185.1) -----------------------
+//
+// `dropdownbutton`, `inputgroup`, `toolbutton`… repassam a ação de quem os usa
+// com `app:{on_click}`, que tira o dono do widget. Até a 0.185.0 isso também
+// tirava o dono de QUEM ESCREVEU a ação: usado dentro de um componente com
+// script/ViewModel, o clique do botão principal ia para a tela de fora, que não
+// conhece a ação, e nada acontecia — enquanto o `menuitem` do slot (avaliado no
+// escopo de quem usou) chegava certo. Visto no Deploy do rustploy-gui.
+
+struct ServicoComAcoes;
+impl Component for ServicoComAcoes {
+    fn name(&self) -> &str {
+        "ServicoComAcoes"
+    }
+    fn template(&self) -> Template {
+        Template::Inline(
+            r#"column {
+  dropdownbutton(label = Deploy, on_click = deploy()) {
+    menuitem(label = Rebuild, on_click = rebuild())
+  }
+  inputgroup(action = Copiar, on_action = copiar()) {
+    textinput(::value = @url)
+  }
+  roundbutton(text = "+", on_click = mais())
+}"#
+            .to_string(),
+        )
+    }
+    fn update(&mut self, action: &str, _v: Option<&str>, ctx: &mut Context) {
+        let antes = ctx.get("servico_recebeu").cloned().unwrap_or_default();
+        ctx.set("servico_recebeu", format!("{antes}{action};"));
+    }
+}
+
+struct TelaDeFora;
+impl Component for TelaDeFora {
+    fn name(&self) -> &str {
+        "tela_de_fora"
+    }
+    fn template(&self) -> Template {
+        Template::Inline("column { ServicoComAcoes }".to_string())
+    }
+    fn update(&mut self, action: &str, _v: Option<&str>, ctx: &mut Context) {
+        let antes = ctx.get("tela_recebeu").cloned().unwrap_or_default();
+        ctx.set("tela_recebeu", format!("{antes}{action};"));
+    }
+}
+
+#[test]
+fn test_acao_de_widget_dentro_de_componente_chega_no_componente() {
+    let mut motor = GlacierUI::new();
+    motor.register(Box::new(ServicoComAcoes)).unwrap();
+    motor.register(Box::new(TelaDeFora)).unwrap();
+    motor.set_initial_screen("tela_de_fora");
+
+    let mut acoes = Vec::new();
+    fn anda(n: &UiNode, out: &mut Vec<String>) {
+        match &n.kind {
+            NodeType::Menu {
+                on_click: Some(a), ..
+            }
+            | NodeType::MenuItem {
+                on_click: Some(a), ..
+            }
+            | NodeType::Button {
+                on_click: Some(a), ..
+            } => out.push(a.clone()),
+            _ => {}
+        }
+        for f in &n.children {
+            anda(f, out);
+        }
+    }
+    anda(motor.evaluated("tela_de_fora").unwrap(), &mut acoes);
+    acoes.sort();
+    assert_eq!(
+        acoes,
+        vec![
+            "ServicoComAcoes::copiar".to_string(),
+            "ServicoComAcoes::deploy".to_string(),
+            "ServicoComAcoes::mais".to_string(),
+            "ServicoComAcoes::rebuild".to_string(),
+        ],
+        "toda ação escrita no componente leva o dono dele, com widget no meio ou não"
+    );
+
+    for acao in &acoes {
+        let _ = motor.dispatch(&EngineMessage::UiClick(acao.clone()));
+    }
+    assert_eq!(
+        motor.context().get("servico_recebeu").map(String::as_str),
+        Some("copiar;deploy;mais;rebuild;"),
+        "os quatro cliques chegam no componente"
+    );
+    assert_eq!(
+        motor.context().get("tela_recebeu"),
+        None,
+        "nenhum cai na tela de fora"
+    );
+}
+
+#[test]
+fn test_acao_de_widget_na_tela_continua_da_tela() {
+    // Sem componente no meio nada muda: a ação principal do split button sai sem
+    // dono e vai para a tela, como sempre.
+    let mut motor = GlacierUI::new();
+    let ev = tela_gpui(
+        &mut motor,
+        "t_dd_tela_raiz",
+        r#"dropdownbutton(label = Deploy, on_click = deploy()) {
+  menuitem(label = Rebuild, on_click = rebuild())
+}"#,
+    );
+    match &ev.children[0].kind {
+        NodeType::Menu { on_click, .. } => assert_eq!(on_click.as_deref(), Some("deploy")),
+        outro => panic!("esperava o menu, veio {outro:?}"),
+    }
+}
