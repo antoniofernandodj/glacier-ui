@@ -1,0 +1,35 @@
+// Uma lista editável no lugar: cada linha liga o campo do item (`::value = @linha.nome`).
+component {
+  viewmodel {
+    --!strict
+    return {
+      state = {
+        linhas = json.array({
+          { nome = "api", ativo = true },
+          { nome = "site", ativo = false },
+        }),
+      },
+      commands = {
+        acrescentar = function(vm)
+          -- Copiar item a item: a lista lida do estado é protegida.
+          local linhas = {}
+          for _, linha in vm.linhas do
+            table.insert(linhas, { nome = linha.nome, ativo = linha.ativo })
+          end
+          table.insert(linhas, { nome = "", ativo = false })
+          vm.linhas = json.array(linhas)
+        end,
+      },
+    }
+  }
+
+  column(class = tela) {
+    each @linhas as linha {
+      row {
+        textinput(::value = @linha.nome)
+        checkbox(label = "ativo", ::checked = @linha.ativo)
+      }
+    }
+    button("Acrescentar", on_click = acrescentar())
+  }
+}

@@ -1,6 +1,7 @@
 screen {
   resources {
     link(rel = import, href = "dominios.component.gv", as = Dominios)
+    link(rel = import, href = "linhas.component.gv", as = Linhas)
     // A VM desta tela é a que roda os ViewModels dela.
     script(src = "scripts/principal.luau")
   }
@@ -8,5 +9,6 @@ screen {
   column(class = tela) {
     Dominios(servico = "api")
     Dominios(servico = "site")
+    Linhas()
   }
 }

@@ -2486,7 +2486,9 @@ impl GlacierUI {
             EngineMessage::ContextPatchTyped(pairs) => {
                 for (k, v, kind) in pairs {
                     let tag = kind.and_then(|kd| kd.tag_para(v));
-                    self.context_data.insert_tagged(k.clone(), v.clone(), tag);
+                    if !self.context_data.insert_no_caminho(k, v, tag) {
+                        self.context_data.insert_tagged(k.clone(), v.clone(), tag);
+                    }
                 }
                 let _ = self.reevaluate_all();
                 return iced::Task::none();
@@ -2542,7 +2544,9 @@ impl GlacierUI {
             }
             EngineMessage::ContextPatch(pairs) => {
                 for (k, v) in pairs {
-                    self.context_data.insert(k.clone(), v.clone());
+                    if !self.context_data.insert_no_caminho(k, v, None) {
+                        self.context_data.insert(k.clone(), v.clone());
+                    }
                 }
                 let _ = self.reevaluate_all();
                 return iced::Task::none();
@@ -3118,7 +3122,7 @@ impl GlacierUI {
                 if text == prev {
                     return iced::Task::none();
                 }
-                self.context_data.insert(binding.clone(), text.clone());
+                self.grava_vinculo(binding, text.clone());
                 self.editor_synced.insert(binding.clone(), text.clone());
                 if on_change.is_empty() {
                     let _ = self.reevaluate_all();
@@ -4728,6 +4732,15 @@ impl GlacierUI {
         content.text()
     }
 
+    /// Grava o valor de um widget ligado: no campo do item da lista quando o
+    /// vínculo foi feito dentro de um `each` (`lista.3.nome`, ver
+    /// [`ContextMap::insert_no_caminho`]), senão na chave.
+    fn grava_vinculo(&mut self, binding: &str, valor: String) {
+        if !self.context_data.insert_no_caminho(binding, &valor, None) {
+            self.context_data.insert(binding.to_string(), valor);
+        }
+    }
+
     /// Sincroniza `context_data` + `editor_synced` com `text` e propaga a
     /// mudança: reavalia (sem `on_change`) ou entrega ao componente dono.
     fn after_field_change(
@@ -4736,7 +4749,7 @@ impl GlacierUI {
         on_change: &str,
         text: String,
     ) -> iced::Task<EngineMessage> {
-        self.context_data.insert(binding.to_string(), text.clone());
+        self.grava_vinculo(binding, text.clone());
         self.editor_synced.insert(binding.to_string(), text.clone());
         if on_change.is_empty() {
             let _ = self.reevaluate_all();
@@ -4755,7 +4768,7 @@ impl GlacierUI {
         on_change: &str,
         value: String,
     ) -> iced::Task<EngineMessage> {
-        self.context_data.insert(binding.to_string(), value.clone());
+        self.grava_vinculo(binding, value.clone());
         if on_change.is_empty() {
             let _ = self.reevaluate_all();
             return iced::Task::none();
@@ -5361,7 +5374,11 @@ impl GlacierUI {
         for b in &bindings {
             let ctx_val = match fixos.get(b.as_str()) {
                 Some(texto) => (*texto).to_string(),
-                None => self.context_data.get(b).cloned().unwrap_or_default(),
+                // Por caminho: o vínculo feito dentro de um `each` é o campo do
+                // item (`lista.3.nome`), que não existe como chave plana.
+                None => crate::ctx_path::get(&self.context_data, b)
+                    .map(|v| v.into_owned())
+                    .unwrap_or_default(),
             };
             let last = self.editor_synced.get(b);
             if !self.editors.contains_key(b) || last != Some(&ctx_val) {

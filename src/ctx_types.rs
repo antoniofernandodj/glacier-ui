@@ -268,6 +268,73 @@ impl ContextMap {
         self.m.insert(k, Entrada { texto, tag }).map(|e| e.texto)
     }
 
+    /// Grava `texto` num campo de uma lista ou objeto JSON pelo caminho
+    /// (`linhas.2.nome`): é a escrita de um vínculo de widget feito dentro de um
+    /// `each` ([`crate::eval`], `chave_de_vinculo`). Só quando a chave exata NÃO
+    /// existe e um prefixo dela (o maior) guarda um JSON de lista ou objeto; o
+    /// item e o campo têm de existir. `false` = nada gravado (quem chama grava a
+    /// chave plana, como antes). A folha leva o tipo de `tag` (bool, número) ou
+    /// fica texto.
+    pub(crate) fn insert_no_caminho(&mut self, k: &str, texto: &str, tag: Option<Tag>) -> bool {
+        if self.m.contains_key(k) {
+            return false;
+        }
+        let mut corte = k.len();
+        while let Some(ponto) = k[..corte].rfind('.') {
+            let (prefixo, resto) = (&k[..ponto], &k[ponto + 1..]);
+            corte = ponto;
+            let Some(e) = self.m.get(prefixo) else {
+                continue;
+            };
+            let inicio = e.texto.trim_start().as_bytes().first().copied();
+            if !matches!(inicio, Some(b'[' | b'{')) {
+                return false;
+            }
+            let Ok(mut raiz) = serde_json::from_str::<serde_json::Value>(&e.texto) else {
+                return false;
+            };
+            let mut alvo = &mut raiz;
+            for seg in resto.split('.') {
+                let proximo = match alvo {
+                    serde_json::Value::Array(a) => {
+                        seg.parse::<usize>().ok().and_then(|i| a.get_mut(i))
+                    }
+                    serde_json::Value::Object(o) => o.get_mut(seg),
+                    _ => None,
+                };
+                let Some(p) = proximo else {
+                    return false;
+                };
+                alvo = p;
+            }
+            *alvo = match tag {
+                Some(Tag::Bool) => serde_json::Value::Bool(texto == "true"),
+                Some(Tag::Number) => texto
+                    .parse::<f64>()
+                    .ok()
+                    .and_then(serde_json::Number::from_f64)
+                    .map_or_else(
+                        || serde_json::Value::String(texto.to_string()),
+                        serde_json::Value::Number,
+                    ),
+                _ => serde_json::Value::String(texto.to_string()),
+            };
+            let Ok(novo) = serde_json::to_string(&raiz) else {
+                return false;
+            };
+            let tag_da_lista = e.tag;
+            self.m.insert(
+                prefixo.to_string(),
+                Entrada {
+                    texto: novo,
+                    tag: tag_da_lista,
+                },
+            );
+            return true;
+        }
+        false
+    }
+
     /// Grava um valor com o tipo dele. `false` (nada gravado) para um número sem
     /// texto (`NaN`, `±inf`).
     pub fn insert_value(&mut self, k: String, v: impl Into<Value>) -> bool {
@@ -517,6 +584,31 @@ pub(crate) fn texto_para_numero(texto: &str) -> Option<f64> {
 
 #[cfg(test)]
 mod tests {
+
+    /// O vínculo feito dentro de `each` grava no item da lista (F4.1).
+    #[test]
+    fn insert_no_caminho_grava_no_item_da_lista() {
+        let mut m = ContextMap::new();
+        m.insert_tagged(
+            "lista".into(),
+            r#"[{"nome":"a","ativo":true},{"nome":"b","ativo":false}]"#.into(),
+            Some(Tag::Json),
+        );
+        assert!(m.insert_no_caminho("lista.1.nome", "novo", None));
+        assert!(m.insert_no_caminho("lista.0.ativo", "false", Some(Tag::Bool)));
+        assert_eq!(
+            m.get("lista").map(String::as_str),
+            Some(r#"[{"ativo":false,"nome":"a"},{"ativo":false,"nome":"novo"}]"#)
+        );
+        assert_eq!(m.tag("lista"), Some(Tag::Json));
+        // Item que não existe, chave exata presente e prefixo que não é JSON: nada.
+        assert!(!m.insert_no_caminho("lista.5.nome", "x", None));
+        m.insert("plana.x".into(), "1".into());
+        assert!(!m.insert_no_caminho("plana.x", "2", None));
+        m.insert("texto".into(), "abc".into());
+        assert!(!m.insert_no_caminho("texto.0", "z", None));
+    }
+
     use super::*;
 
     #[test]

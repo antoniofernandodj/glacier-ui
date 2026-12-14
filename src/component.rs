@@ -923,6 +923,10 @@ impl<'a> Context<'a> {
     /// checkbox, `3` de um slider), ou como texto se o widget não tem tipo.
     pub fn set_input(&mut self, key: &str, value: &str) {
         let tag = self.input_hint;
+        // Dentro de um `each`, o vínculo é o campo do item (`lista.3.nome`).
+        if self.data.insert_no_caminho(key, value, tag) {
+            return;
+        }
         self.set_tagged(key, value.to_string(), tag);
     }
 

@@ -528,6 +528,11 @@ struct ItemVars<'a> {
     /// O item inteiro (`{item}`, o que um `spread=` repassa a um componente),
     /// serializado só se for lido.
     inteiro: (&'a serde_json::Value, OnceCell<String>),
+    /// A chave da lista e a posição do item nela: é o que faz um vínculo
+    /// `::value = @linha.campo` gravar no item da lista (`lista.3.campo`), e não
+    /// numa chave solta `linha.campo` que ninguém lê. `None` onde a posição não é
+    /// a da lista (linhas ordenadas de um `tableview`).
+    origem: Option<(String, usize)>,
 }
 
 impl ItemVars<'_> {
@@ -1031,6 +1036,47 @@ impl<'a> EvalCtx<'a> {
 }
 
 impl EvalCtx<'_> {
+    /// A chave de um vínculo de widget (`::value = @x`) vista de dentro de um
+    /// `each`: `linha.campo` vira `<lista>.<i>.campo`, o caminho do campo no item
+    /// da lista, que o widget lê por [`crate::ctx_path`] e o motor grava no JSON
+    /// da lista ([`crate::ContextMap::insert_no_caminho`]). Fora de laço, a chave
+    /// como veio.
+    /// A chave real de um nome de estado de instância visto pela camada
+    /// (`linhas` → `__estado.<inst>.linhas`); o nome como veio se não for estado.
+    fn chave_do_estado<'s>(&'s self, nome: &'s str) -> &'s str {
+        let mut camada = self.layer();
+        while let Some(l) = camada {
+            if let Some((_, chave)) = l.estado.iter().find(|(n, _)| n == nome) {
+                return chave;
+            }
+            camada = l.outer;
+        }
+        nome
+    }
+
+    pub(crate) fn chave_de_vinculo(&self, nome: String) -> String {
+        let mut camada = self.layer();
+        while let Some(l) = camada {
+            if let Some(item) = &l.item
+                && let Some((lista, i)) = &item.origem
+            {
+                // A lista de um `state` chega pelo nome (`linhas`); a escrita vai
+                // à chave real da instância (`__estado.<inst>.linhas`).
+                if nome == item.var {
+                    return format!("{}.{i}", self.chave_do_estado(lista));
+                }
+                if let Some(resto) = nome
+                    .strip_prefix(item.var)
+                    .and_then(|r| r.strip_prefix('.'))
+                {
+                    return format!("{}.{i}.{resto}", self.chave_do_estado(lista));
+                }
+            }
+            camada = l.outer;
+        }
+        nome
+    }
+
     /// Abre um quadro de leituras para a subárvore que vem a seguir (no-op se
     /// não há rastreamento).
     fn push_frame(&self) {
@@ -1208,6 +1254,7 @@ fn item_layer<'b>(
     var: &'b str,
     reorder_key: Option<&str>,
     context: &EvalCtx<'b>,
+    origem: Option<(String, usize)>,
 ) -> (Layer<'b>, Option<String>) {
     let mut layer = Layer::new(context.layer());
 
@@ -1230,6 +1277,7 @@ fn item_layer<'b>(
             _ => Vec::new(),
         },
         inteiro: (item, OnceCell::new()),
+        origem,
     });
 
     // Drag highlight: expõe se ESTE item é o que está sendo arrastado, para o
@@ -1313,7 +1361,7 @@ fn expand_table(
     crate::widget::ordena_tabela(&mut linhas, context.get(sort_var).as_deref());
 
     for (i, linha) in linhas.iter().enumerate() {
-        let (layer, _) = item_layer(linha, row_var, None, context);
+        let (layer, _) = item_layer(linha, row_var, None, context, None);
         let passo = mix(node.node_id, i as u64);
         let linha_ctx = context.with(&layer, passo).identificado(passo);
         for coluna in &colunas {
@@ -2251,7 +2299,13 @@ fn expand_children(
                 for (index, item) in arr.iter().enumerate() {
                     // Variáveis do item numa CAMADA sobre o contexto, sem
                     // clonar a base (ver `EvalCtx`).
-                    let (layer, this_key) = item_layer(item, var, reorder_key.as_deref(), context);
+                    let (layer, this_key) = item_layer(
+                        item,
+                        var,
+                        reorder_key.as_deref(),
+                        context,
+                        Some((items_evaluated.clone(), index)),
+                    );
                     let (ident, passo, chave_unica) = passos_do_item(
                         child.node_id,
                         index,
@@ -2459,8 +2513,13 @@ fn expand_children(
                     for (index, item) in arr.iter().enumerate() {
                         // Variáveis do item numa CAMADA sobre o contexto, sem
                         // clonar a base (ver `EvalCtx`).
-                        let (layer, this_key) =
-                            item_layer(item, var, reorder_key.as_deref(), context);
+                        let (layer, this_key) = item_layer(
+                            item,
+                            var,
+                            reorder_key.as_deref(),
+                            context,
+                            Some((items_evaluated.clone(), index)),
+                        );
                         let (ident, passo, chave_unica) = passos_do_item(
                             child.node_id,
                             index,
@@ -4122,7 +4181,7 @@ fn eval_no(
             readonly,
         } => NodeType::TextInput {
             placeholder: process_tpl(placeholder, context),
-            value_var: process_tpl(value_var, context),
+            value_var: context.chave_de_vinculo(process_tpl(value_var, context)),
             on_change: namespace_action(process_tpl(on_change, context), owner),
             secure: *secure,
             autofocus: *autofocus,
@@ -4167,7 +4226,7 @@ fn eval_no(
             fixo: None,
         } => NodeType::TextArea {
             placeholder: process_tpl(placeholder, context),
-            value_var: process_tpl(value_var, context),
+            value_var: context.chave_de_vinculo(process_tpl(value_var, context)),
             on_change: namespace_action(process_tpl(on_change, context), owner),
             readonly: *readonly,
             menu_class: menu_class.clone(),
@@ -4227,7 +4286,7 @@ fn eval_no(
             tristate,
         } => NodeType::Checkbox {
             label: process_tpl(label, context),
-            checked_var: process_tpl(checked_var, context),
+            checked_var: context.chave_de_vinculo(process_tpl(checked_var, context)),
             on_toggle: namespace_action(process_tpl(on_toggle, context), owner),
             tristate: *tristate,
         },
@@ -4237,7 +4296,7 @@ fn eval_no(
             on_toggle,
         } => NodeType::Toggle {
             label: process_tpl(label, context),
-            checked_var: process_tpl(checked_var, context),
+            checked_var: context.chave_de_vinculo(process_tpl(checked_var, context)),
             on_toggle: namespace_action(process_tpl(on_toggle, context), owner),
         },
         NodeType::Rule { horizontal } => NodeType::Rule {
@@ -4251,7 +4310,7 @@ fn eval_no(
             show_value,
             color,
         } => NodeType::ProgressBar {
-            value_var: process_tpl(value_var, context),
+            value_var: context.chave_de_vinculo(process_tpl(value_var, context)),
             min: *min,
             max: *max,
             vertical: *vertical,
@@ -4274,7 +4333,7 @@ fn eval_no(
             min,
             max,
         } => NodeType::DateTimeEdit {
-            value_var: process_tpl(value_var, context),
+            value_var: context.chave_de_vinculo(process_tpl(value_var, context)),
             date: *date,
             time: *time,
             seconds: *seconds,
@@ -4300,7 +4359,7 @@ fn eval_no(
             day_names,
             on_change,
         } => NodeType::Calendar {
-            value_var: process_tpl(value_var, context),
+            value_var: context.chave_de_vinculo(process_tpl(value_var, context)),
             end_var: process_tpl(end_var, context),
             month_var: process_tpl(month_var, context),
             today: process_tpl(today, context),
@@ -4322,7 +4381,7 @@ fn eval_no(
             on_change,
             dots,
         } => NodeType::Pagination {
-            value_var: process_tpl(value_var, context),
+            value_var: context.chave_de_vinculo(process_tpl(value_var, context)),
             total: process_tpl(total, context),
             window: *window,
             ends: *ends,
@@ -4342,7 +4401,7 @@ fn eval_no(
             cancel_label,
             show_header,
         } => NodeType::WizardNav {
-            value_var: process_tpl(value_var, context),
+            value_var: context.chave_de_vinculo(process_tpl(value_var, context)),
             steps: process_tpl(steps, context),
             titles: process_tpl(titles, context),
             valid: process_tpl(valid, context),
@@ -4362,7 +4421,7 @@ fn eval_no(
             on_change,
             readonly,
         } => NodeType::ColorWheel {
-            value_var: process_tpl(value_var, context),
+            value_var: context.chave_de_vinculo(process_tpl(value_var, context)),
             size: *size,
             on_change: namespace_action(process_tpl(on_change, context), owner),
             readonly: *readonly,
@@ -4377,7 +4436,7 @@ fn eval_no(
             readonly,
             on_change,
         } => NodeType::Rating {
-            value_var: process_tpl(value_var, context),
+            value_var: context.chave_de_vinculo(process_tpl(value_var, context)),
             max: process_tpl(max, context),
             filled: process_tpl(filled, context),
             empty: process_tpl(empty, context),
@@ -4414,7 +4473,7 @@ fn eval_no(
             on_change,
             on_release,
         } => NodeType::Dial {
-            value_var: process_tpl(value_var, context),
+            value_var: context.chave_de_vinculo(process_tpl(value_var, context)),
             min: *min,
             max: *max,
             step: *step,
@@ -4475,7 +4534,7 @@ fn eval_no(
             threshold,
             on_change,
         } => NodeType::SwipeView {
-            value_var: process_tpl(value_var, context),
+            value_var: context.chave_de_vinculo(process_tpl(value_var, context)),
             threshold: *threshold,
             on_change: namespace_action(process_tpl(on_change, context), owner),
         },
@@ -4510,7 +4569,7 @@ fn eval_no(
             size,
             on_change,
         } => NodeType::Tumbler {
-            value_var: process_tpl(value_var, context),
+            value_var: context.chave_de_vinculo(process_tpl(value_var, context)),
             items: process_tpl(items, context),
             visible: *visible,
             row: *row,
@@ -4546,7 +4605,7 @@ fn eval_no(
             placeholder,
             on_change,
         } => NodeType::ShortcutInput {
-            value_var: process_tpl(value_var, context),
+            value_var: context.chave_de_vinculo(process_tpl(value_var, context)),
             placeholder: process_tpl(placeholder, context),
             on_change: namespace_action(process_tpl(on_change, context), owner),
         },
@@ -4559,7 +4618,7 @@ fn eval_no(
             on_change,
             on_complete,
         } => NodeType::OtpInput {
-            value_var: process_tpl(value_var, context),
+            value_var: context.chave_de_vinculo(process_tpl(value_var, context)),
             length: process_tpl(length, context),
             mode: process_tpl(mode, context),
             secure: *secure,
@@ -4587,7 +4646,7 @@ fn eval_no(
             unit,
             label,
         } => NodeType::Gauge {
-            value_var: process_tpl(value_var, context),
+            value_var: context.chave_de_vinculo(process_tpl(value_var, context)),
             min: *min,
             max: *max,
             size: *size,
@@ -4615,7 +4674,7 @@ fn eval_no(
             pad_zeros,
             ghost,
         } => NodeType::LcdNumber {
-            value_var: process_tpl(value_var, context),
+            value_var: context.chave_de_vinculo(process_tpl(value_var, context)),
             digits: *digits,
             size: *size,
             color: cor_ou_classe(color),
@@ -4695,7 +4754,7 @@ fn eval_no(
             placeholder,
             on_change,
         } => NodeType::MaskedInput {
-            value_var: process_tpl(value_var, context),
+            value_var: context.chave_de_vinculo(process_tpl(value_var, context)),
             // A máscara também interpola, e o resultado volta a passar pelos
             // presets: `mask="{formato}"` com `formato="cpf"` funciona.
             mask: crate::parser::mascara_preset(&process_tpl(mask, context)),
@@ -4712,7 +4771,7 @@ fn eval_no(
             trigger,
             on_close,
         } => NodeType::Popover {
-            value_var: process_tpl(value_var, context),
+            value_var: context.chave_de_vinculo(process_tpl(value_var, context)),
             placement: *placement,
             align: *align,
             offset: *offset,
@@ -4731,7 +4790,7 @@ fn eval_no(
             on_change,
             on_select,
         } => NodeType::Autocomplete {
-            value_var: process_tpl(value_var, context),
+            value_var: context.chave_de_vinculo(process_tpl(value_var, context)),
             items_var: process_tpl(items_var, context),
             placeholder: process_tpl(placeholder, context),
             min_chars: *min_chars,
@@ -4794,7 +4853,7 @@ fn eval_no(
             NodeType::TableView {
                 items_var: process_tpl(items_var, context),
                 columns_var: process_tpl(columns_var, context),
-                value_var: process_tpl(value_var, context),
+                value_var: context.chave_de_vinculo(process_tpl(value_var, context)),
                 multi: *multi,
                 sort_var: process_tpl(sort_var, context),
                 widths_var: process_tpl(widths_var, context),
@@ -4828,7 +4887,7 @@ fn eval_no(
             on_select,
         } => NodeType::TreeView {
             items_var: process_tpl(items_var, context),
-            value_var: process_tpl(value_var, context),
+            value_var: context.chave_de_vinculo(process_tpl(value_var, context)),
             open_var: process_tpl(open_var, context),
             indent: *indent,
             on_select: namespace_action(process_tpl(on_select, context), owner),
@@ -4840,7 +4899,7 @@ fn eval_no(
             on_select,
         } => NodeType::ColumnView {
             items_var: process_tpl(items_var, context),
-            value_var: process_tpl(value_var, context),
+            value_var: context.chave_de_vinculo(process_tpl(value_var, context)),
             column_width: *column_width,
             on_select: namespace_action(process_tpl(on_select, context), owner),
         },
@@ -4868,7 +4927,7 @@ fn eval_no(
             vertical,
             color,
         } => NodeType::Slider {
-            value_var: process_tpl(value_var, context),
+            value_var: context.chave_de_vinculo(process_tpl(value_var, context)),
             on_change: namespace_action(process_tpl(on_change, context), owner),
             on_release: on_release
                 .as_ref()
@@ -4968,7 +5027,7 @@ fn eval_no(
             color,
         } => NodeType::Select {
             options: process_tpl(options, context),
-            value_var: process_tpl(value_var, context),
+            value_var: context.chave_de_vinculo(process_tpl(value_var, context)),
             on_change: namespace_action(process_tpl(on_change, context), owner),
             placeholder: process_tpl(placeholder, context),
             label_field: label_field.clone(),
@@ -4986,7 +5045,7 @@ fn eval_no(
             color,
         } => NodeType::ComboEdit {
             options: process_tpl(options, context),
-            value_var: process_tpl(value_var, context),
+            value_var: context.chave_de_vinculo(process_tpl(value_var, context)),
             on_change: namespace_action(process_tpl(on_change, context), owner),
             on_select: namespace_action(process_tpl(on_select, context), owner),
             placeholder: process_tpl(placeholder, context),

@@ -5069,7 +5069,10 @@ pub fn render_node<'a>(
             menu_class,
             ..
         } => {
-            let current_value = context.get(value_var).map(|s| s.as_str()).unwrap_or("");
+            // Por caminho: dentro de um `each`, `value_var` é o campo do item
+            // (`lista.3.nome`), que não existe como chave plana.
+            let lido = crate::ctx_path::get(context, value_var);
+            let current_value: &str = lido.as_deref().unwrap_or("");
             // Sem `disabled`, sem handler: o próprio iced reporta o
             // `Status::Disabled` (não editável, cursor não pisca) sem o motor
             // precisar rastrear isso à parte — mesmo truque do botão.
