@@ -1,14 +1,7 @@
 // Laço com vínculo no item: `::value = @linha.nome` grava no item da lista.
 component {
-  viewmodel {
-    return {
-      state = { linhas = json.array({}) },
-      commands = {
-        limpar = function(vm)
-          vm.linhas = json.array({})
-        end,
-      },
-    }
+  state {
+    linhas = []
   }
 
   column {
