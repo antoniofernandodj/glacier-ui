@@ -8342,6 +8342,96 @@ fn test_acao_de_widget_dentro_de_componente_chega_no_componente() {
     );
 }
 
+// --- `on_press`/`on_double_click` levam o dono (0.185.2) ---------------------
+
+struct CartaoComAperto;
+impl Component for CartaoComAperto {
+    fn name(&self) -> &str {
+        "CartaoComAperto"
+    }
+    fn template(&self) -> Template {
+        Template::Inline(
+            r#"column {
+  row(on_press = escolher("a"), on_double_click = abrir()) { text("a") }
+  row(on_press = window.drag(), on_double_click = window.maximize()) { text("b") }
+}"#
+            .to_string(),
+        )
+    }
+    fn update(&mut self, action: &str, _v: Option<&str>, ctx: &mut Context) {
+        let antes = ctx.get("cartao_recebeu").cloned().unwrap_or_default();
+        ctx.set("cartao_recebeu", format!("{antes}{action};"));
+    }
+}
+
+struct TelaComCartao;
+impl Component for TelaComCartao {
+    fn name(&self) -> &str {
+        "tela_com_cartao"
+    }
+    fn template(&self) -> Template {
+        Template::Inline(
+            r#"column {
+  CartaoComAperto
+  row(on_press = da_tela()) { text("c") }
+}"#
+            .to_string(),
+        )
+    }
+    fn update(&mut self, action: &str, _v: Option<&str>, ctx: &mut Context) {
+        let antes = ctx.get("tela_recebeu").cloned().unwrap_or_default();
+        ctx.set("tela_recebeu", format!("{antes}{action};"));
+    }
+}
+
+#[test]
+fn test_on_press_dentro_de_componente_chega_no_componente() {
+    let mut motor = GlacierUI::new();
+    motor.register(Box::new(CartaoComAperto)).unwrap();
+    motor.register(Box::new(TelaComCartao)).unwrap();
+    motor.set_initial_screen("tela_com_cartao");
+
+    fn anda(n: &UiNode, out: &mut Vec<String>) {
+        out.extend(n.on_press().map(str::to_string));
+        out.extend(n.on_double_click().map(str::to_string));
+        for f in &n.children {
+            anda(f, out);
+        }
+    }
+    let mut acoes = Vec::new();
+    anda(motor.evaluated("tela_com_cartao").unwrap(), &mut acoes);
+    assert_eq!(acoes.len(), 5, "{acoes:?}");
+    assert!(
+        acoes[0].starts_with("CartaoComAperto::escolher"),
+        "{acoes:?}"
+    );
+    assert_eq!(
+        acoes[1..],
+        [
+            "CartaoComAperto::abrir",
+            "window:drag",
+            "window:maximize",
+            "da_tela"
+        ],
+        "os embutidos e as ações da tela seguem sem dono"
+    );
+
+    for acao in [&acoes[0], &acoes[1], &acoes[4]] {
+        let _ = motor.dispatch(&EngineMessage::UiClick(acao.clone()));
+    }
+    let cartao = motor.context().get("cartao_recebeu").cloned();
+    assert!(
+        cartao
+            .as_deref()
+            .is_some_and(|r| r.starts_with("escolher") && r.ends_with("abrir;")),
+        "{cartao:?}"
+    );
+    assert_eq!(
+        motor.context().get("tela_recebeu").map(String::as_str),
+        Some("da_tela;")
+    );
+}
+
 #[test]
 fn test_acao_de_widget_na_tela_continua_da_tela() {
     // Sem componente no meio nada muda: a ação principal do split button sai sem

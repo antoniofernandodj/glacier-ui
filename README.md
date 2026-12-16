@@ -1751,7 +1751,8 @@ end
 ```
 
 Roda só quando a janela é descartada de verdade (não ao recolher para a bandeja)
-e só para a tela atual; `ctx` não é mais desenhado, mas `fetch` ainda vale.
+e só para a tela atual; `ctx` não é mais desenhado, mas `fetch` ainda vale, e um
+`broadcast(…)` chega às outras janelas (0.185.2).
 
 **Ciclo de vida de tela.** Por padrão um stream vive até a janela fechar, mesmo
 que o usuário saia da tela que o abriu. Para prendê-lo à tela, `scope = "screen"`,

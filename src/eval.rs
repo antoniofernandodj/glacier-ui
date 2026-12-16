@@ -5232,8 +5232,14 @@ fn eval_no(
     let text_align_eval = resolve(node.text_align(), &style.text_align);
     // `on_press` is behavior, not a style field; interpolate it directly so
     // actions like `onPress="window:{cmd}"` can bind context values.
-    let on_press_eval = node.on_press().map(|s| process_tpl(s, context));
-    let on_double_click_eval = node.on_double_click().map(|s| process_tpl(s, context));
+    // Leva o dono de quem a escreveu, como o `on_click`: sem ele, a ação de um
+    // componente ia para a tela de fora e sumia.
+    let on_press_eval = node
+        .on_press()
+        .map(|s| namespace_action(process_tpl(s, context), owner));
+    let on_double_click_eval = node
+        .on_double_click()
+        .map(|s| namespace_action(process_tpl(s, context), owner));
     let cursor_eval = resolve(node.cursor(), &style.cursor);
     // No modo CSS, o `color` inline de um `button` (& cia.) é o do rótulo.
     let text_color_eval = if css_proprio && node.text_color().is_none() {

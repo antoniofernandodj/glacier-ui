@@ -6,6 +6,21 @@ O crate está em **0.x**: pela convenção do Cargo, um bump de *minor* (`0.40` 
 `0.41`) **pode quebrar API**, e é o que este projeto usa para mudanças
 incompatíveis. Toda quebra vem listada em **Quebras** com o que fazer para migrar.
 
+## glacier-ui 0.185.2 — 2026-12-16
+
+### Corrigido
+- **`on_press` e `on_double_click` dentro de um componente iam para a tela errada.**
+  Eram as únicas ações de um nó comum que não levavam o dono de quem as escreveu:
+  num componente com script/ViewModel, a ação caía na tela de fora, que não a
+  conhece, e sumia. Agora seguem a regra do `on_click`. Os embutidos
+  (`window.drag()`) e as ações da tela não mudam. Teste:
+  `test_on_press_dentro_de_componente_chega_no_componente`.
+- **O `broadcast` feito no `on_destroy` se perdia.** Numa janela fechada pelo
+  sistema (Alt+F4), o motor era descartado com o broadcast ainda na fila. Agora as
+  outras janelas o recebem. Teste: `broadcast_do_on_destroy_chega_nas_outras_janelas`.
+- **Muda para quem contava com o `on_press` de um componente com script chegando à
+  tela**: escreva `on_press = "app:acao()"`, que tira o dono.
+
 ## glacier-ui 0.185.1 — 2026-12-14
 
 ### Corrigido

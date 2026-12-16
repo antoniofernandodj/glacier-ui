@@ -1214,18 +1214,25 @@ impl Runtime {
                 // bandeja, a última janela fechada encerra o app (como sempre).
                 // `on_destroy` roda com o motor ainda inteiro; a Task dele (um
                 // `fetch` de despedida) segue viva mesmo com a janela já fora.
-                let destroy = self.windows.remove(&id).map(|mut engine| {
-                    engine
-                        .destroy()
-                        .map(move |m| DaemonMessage::Ui { id, msg: m })
-                });
+                // Um `broadcast` feito no `on_destroy` é entregue aqui: este motor
+                // não passa mais pelo `route`, que é quem drena os dos outros.
+                let mut tasks = Vec::new();
+                if let Some(mut engine) = self.windows.remove(&id) {
+                    tasks.push(
+                        engine
+                            .destroy()
+                            .map(move |m| DaemonMessage::Ui { id, msg: m }),
+                    );
+                    let broadcasts = engine.take_pending_broadcasts();
+                    tasks.extend(self.deliver_broadcasts(id, &broadcasts));
+                }
                 self.titles.remove(&id);
                 self.base_titles.remove(&id);
                 self.sized_by.remove(&id);
                 if self.windows.is_empty() && self.tray.is_none() {
                     iced::exit()
                 } else {
-                    destroy.unwrap_or_else(Task::none)
+                    Task::batch(tasks)
                 }
             }
             // A WM pediu para fechar (Alt+F4, botão da barra, fim de sessão).
@@ -1476,21 +1483,7 @@ impl Runtime {
             .get_mut(&id)
             .map(|e| e.take_pending_broadcasts())
             .unwrap_or_default();
-        if !broadcasts.is_empty() {
-            let others: Vec<window::Id> =
-                self.windows.keys().copied().filter(|w| *w != id).collect();
-            for b in &broadcasts {
-                for &oid in &others {
-                    if let Some(engine) = self.windows.get_mut(&oid) {
-                        tasks.push(
-                            engine
-                                .deliver_broadcast(&b.event, &b.payload)
-                                .map(move |m| DaemonMessage::Ui { id: oid, msg: m }),
-                        );
-                    }
-                }
-            }
-        }
+        tasks.extend(self.deliver_broadcasts(id, &broadcasts));
 
         // 4. se o motor pediu para fechar a própria janela (`close_window()` na
         // Lua), fecha — pela mesma porta do botão da titlebar, para o gancho
@@ -1509,6 +1502,25 @@ impl Runtime {
         tasks.push(self.sync_window_meta(id));
 
         Task::batch(tasks)
+    }
+
+    /// Entrega os broadcasts emitidos pela janela `from` a todas as outras.
+    fn deliver_broadcasts(
+        &mut self,
+        from: window::Id,
+        broadcasts: &[crate::component::BroadcastMessage],
+    ) -> Vec<Task<DaemonMessage>> {
+        let mut tasks = Vec::new();
+        for b in broadcasts {
+            for (&oid, engine) in self.windows.iter_mut().filter(|(w, _)| **w != from) {
+                tasks.push(
+                    engine
+                        .deliver_broadcast(&b.event, &b.payload)
+                        .map(move |m| DaemonMessage::Ui { id: oid, msg: m }),
+                );
+            }
+        }
+        tasks
     }
 
     /// Reacerta a janela `id` com o que a **tela ativa** declara no `screen`.
@@ -2420,6 +2432,45 @@ text(content = x)
         assert_eq!(
             b.get_data("rx").map(String::as_str),
             Some("ping:{\"v\":\"1\"}")
+        );
+    }
+
+    /// Uma filha que se despede no `on_destroy` (Alt+F4 não passa por ação
+    /// nenhuma): a principal precisa receber o broadcast, uma vez só.
+    #[test]
+    fn broadcast_do_on_destroy_chega_nas_outras_janelas() {
+        struct Filha;
+        impl Component for Filha {
+            fn name(&self) -> &str {
+                "filha"
+            }
+            fn template(&self) -> Template {
+                Template::Inline("text(content = x)".to_string())
+            }
+            fn update(&mut self, _a: &str, _v: Option<&str>, _c: &mut Context) {}
+            fn on_destroy(&mut self, ctx: &mut Context) {
+                ctx.broadcast("fechou", "{\"app\":\"infra\"}");
+            }
+        }
+
+        let (mut rt, main_id) = runtime_de_teste(false);
+        let mut principal = GlacierUI::new();
+        principal.register(Box::new(Receptor)).unwrap();
+        principal.set_initial_screen("receptor");
+        rt.windows.insert(main_id, principal);
+
+        let (filha_id, _open) = window::open(window::Settings::default());
+        let mut filha = GlacierUI::new();
+        filha.register(Box::new(Filha)).unwrap();
+        filha.set_initial_screen("filha");
+        rt.windows.insert(filha_id, filha);
+
+        let _ = rt.update(DaemonMessage::Closed(filha_id));
+
+        assert!(!rt.windows.contains_key(&filha_id), "a filha saiu");
+        assert_eq!(
+            rt.windows[&main_id].get_data("rx").map(String::as_str),
+            Some("fechou:{\"app\":\"infra\"}")
         );
     }
 
