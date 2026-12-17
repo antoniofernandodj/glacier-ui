@@ -140,6 +140,8 @@ pub mod toasts;
 mod transition;
 pub mod tray;
 mod viewmodel;
+#[cfg(target_os = "linux")]
+mod wayland_activation;
 pub mod widget;
 pub mod wizard;
 
@@ -528,6 +530,8 @@ pub struct GlacierUI {
     /// janela (via [`component::Context::close_window`]). O daemon o consome com
     /// [`GlacierUI::take_close_requested`] após cada `dispatch` e fecha a janela.
     pending_close_self: bool,
+    /// Pedido de minimizar ou restaurar a própria janela, consumido pelo daemon.
+    pending_minimize_self: Option<component::MinimizeRequest>,
     /// Dentro de `on_enter`/`on_leave`: pedidos de navegação são ignorados.
     in_lifecycle: bool,
     /// Coalescência de reavaliação para eventos de stream de alta frequência
@@ -853,6 +857,7 @@ impl GlacierUI {
             pending_windows: Vec::new(),
             pending_broadcasts: Vec::new(),
             pending_close_self: false,
+            pending_minimize_self: None,
             in_lifecycle: false,
             pending_reeval: false,
             last_stream_reeval: None,
@@ -3527,6 +3532,7 @@ impl GlacierUI {
             notifications,
             clipboard_writes,
             close_self,
+            minimize_self,
             editor_appends,
             style_req,
         ) = if let Some(comp) = self.components.get_mut(owner) {
@@ -3548,6 +3554,7 @@ impl GlacierUI {
                 ctx.notifications,
                 ctx.clipboard_writes,
                 ctx.close_self,
+                ctx.minimize_self,
                 ctx.editor_appends,
                 ctx.style,
             )
@@ -3570,6 +3577,7 @@ impl GlacierUI {
         // / `take_close_requested`) após o `dispatch`.
         self.pending_broadcasts.extend(broadcasts);
         self.pending_close_self |= close_self;
+        self.pending_minimize_self = minimize_self.or(self.pending_minimize_self.take());
 
         // Notificações nativas do SO (ver Context::notify): entregues fora da
         // thread de UI — o backend é síncrono/bloqueante. São eventos raros e
@@ -3878,6 +3886,13 @@ impl GlacierUI {
     /// `true`, fecha a janela dona deste motor.
     pub fn take_close_requested(&mut self) -> bool {
         std::mem::take(&mut self.pending_close_self)
+    }
+
+    /// Retira e devolve o pedido de minimizar ou restaurar a própria janela (ver
+    /// [`component::Context::minimize_window`]). O runner o consome após cada
+    /// `dispatch`.
+    pub fn take_minimize_requested(&mut self) -> Option<component::MinimizeRequest> {
+        self.pending_minimize_self.take()
     }
 
     /// Entrega um broadcast (`event`, `payload`) ao componente da tela atual

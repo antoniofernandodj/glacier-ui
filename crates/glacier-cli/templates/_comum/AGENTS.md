@@ -4559,6 +4559,7 @@ open_window("ajustes", { size = "420 300", decorations = false })  -- uma tela d
 
 broadcast("item_criado", { id = "42", nome = "api" })     -- para as OUTRAS janelas
 close_window()                                            -- fecha a própria
+toggle_minimize_window()                                  -- minimiza ou restaura a própria
 ```
 
 `broadcast` **não** volta para quem enviou; ele cai no `on_broadcast(evento,

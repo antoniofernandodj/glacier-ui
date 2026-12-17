@@ -56,6 +56,8 @@ impl Component for Painel {
             "nova_rust" => {
                 ctx.open_window_component(Box::new(Painel::new()));
             }
+            // As outras janelas se minimizam ou voltam (`toggle_minimize_window`).
+            "alternar" => ctx.broadcast("alternar", ""),
             // Caminho XML: abre uma janela carregando um template (que tem seu
             // próprio `script` Lua), passando de onde veio via `data`.
             "nova_xml" => {

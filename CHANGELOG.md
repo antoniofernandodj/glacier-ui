@@ -6,6 +6,25 @@ O crate está em **0.x**: pela convenção do Cargo, um bump de *minor* (`0.40` 
 `0.41`) **pode quebrar API**, e é o que este projeto usa para mudanças
 incompatíveis. Toda quebra vem listada em **Quebras** com o que fazer para migrar.
 
+## glacier-ui 0.186.0 — 2026-12-16
+
+### Adicionado
+- **Minimizar e restaurar pelo script:** `minimize_window()`, `restore_window()` e
+  `toggle_minimize_window()` agem sobre a própria janela (em Rust,
+  `Context::minimize_window(MinimizeRequest::…)`). Para outra janela, mande um
+  `broadcast` e chame a função no `on_broadcast` dela: é o que uma barra de tarefas
+  dentro do app precisa.
+- **Restaurar funciona no Wayland**, onde o winit ignora o pedido: o motor usa o
+  `xdg_activation_v1` com o número de série do último clique. Testado no KWin 6.6.
+  Como lá o sistema não diz se a janela está minimizada, vale o que o app pediu: se
+  ela foi minimizada por fora (barra do sistema), o primeiro
+  `toggle_minimize_window()` não faz efeito visível e o segundo a traz de volta.
+
+### Corrigido
+- **Um pedido feito no `on_broadcast` para a própria janela** (`close_window()`) só
+  valia no próximo evento dela, até ~1 s depois. Agora vale na hora. Teste:
+  `pedido_feito_no_on_broadcast_e_atendido_na_hora`.
+
 ## glacier-ui 0.185.2 — 2026-12-16
 
 ### Corrigido

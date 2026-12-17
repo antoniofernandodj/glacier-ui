@@ -130,6 +130,16 @@ pub struct PendingFetch {
     pub(crate) max_bytes: Option<u64>,
 }
 
+/// O que uma janela pede para si mesma ([`Context::minimize_window`]).
+#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+pub enum MinimizeRequest {
+    Minimize,
+    /// Desfaz o minimizar e traz a janela para a frente.
+    Restore,
+    /// Restaura se estiver minimizada; senão, minimiza.
+    Toggle,
+}
+
 /// Qual lado da transferência um [`Progress`] mede.
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]
 pub enum ProgressPhase {
@@ -735,6 +745,8 @@ pub struct Context<'a> {
     /// o expõe via `take_close_requested` e o daemon/runtime fecha a janela dona
     /// deste motor após o `update` (o motor isolado não conhece o próprio `Id`).
     pub(crate) close_self: bool,
+    /// Pedido de minimizar ou restaurar a **própria** janela; o último vence.
+    pub(crate) minimize_self: Option<MinimizeRequest>,
     /// Appends incrementais a `textarea`s pedidos via [`Context::append_textarea`]
     /// (`(binding, text)`); o motor os aplica ao `text_editor::Content` após o
     /// `update`, sem recriar o buffer. Ver `append_textarea` no prelúdio Lua.
@@ -870,6 +882,7 @@ impl<'a> Context<'a> {
             notifications: Vec::new(),
             clipboard_writes: Vec::new(),
             close_self: false,
+            minimize_self: None,
             editor_appends: Vec::new(),
             style: None,
             viewport: (0.0, 0.0),
@@ -1162,6 +1175,12 @@ impl<'a> Context<'a> {
     /// para dispensar uma janela auxiliar (ex.: um formulário) ao concluir.
     pub fn close_window(&mut self) {
         self.close_self = true;
+    }
+
+    /// Pede para minimizar, restaurar ou alternar a **própria** janela após o
+    /// `update`. Quem o faz é o daemon, como em [`Context::close_window`].
+    pub fn minimize_window(&mut self, request: MinimizeRequest) {
+        self.minimize_self = Some(request);
     }
 
     /// Anexa `text` ao fim do buffer do `textarea` ligado a `binding` (ver

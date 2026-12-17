@@ -21,7 +21,7 @@
 //! }
 //! ```
 
-use std::collections::HashMap;
+use std::collections::{HashMap, HashSet};
 use std::path::PathBuf;
 use std::rc::Rc;
 use std::sync::Arc;
@@ -31,7 +31,7 @@ use iced::window;
 use iced::{Element, Font, Point, Size, Subscription, Task};
 
 use crate::asset_source::{AssetSource, DiskAssets};
-use crate::component::{WindowSource, WindowSpec};
+use crate::component::{MinimizeRequest, WindowSource, WindowSpec};
 use crate::parser::{TrayItemDecl, TrayItemKind};
 use crate::tray::{TrayActions, TrayConfig, TrayHandle, TrayItem, TrayMsg, TrayRequest};
 use crate::{EngineMessage, GlacierUI};
@@ -1031,6 +1031,12 @@ pub enum DaemonMessage {
     /// [`WINDOW_MAXIMIZED_KEY`] — só quando muda, para um arrasto no canto não
     /// custar um re-eval por pixel.
     Maximized(window::Id, bool),
+    /// Uma janela ganhou o foco: ela não está minimizada, e é ela quem pode
+    /// trazer outra para a frente no Wayland.
+    Focused(window::Id),
+    /// Alternar o minimizado da janela, já com a resposta de
+    /// `window::is_minimized` (`None` no Wayland, que não a informa).
+    ToggleMinimize(window::Id, Option<bool>),
 }
 
 /// Converte o `iced::theme::Mode` (preferência do SO) no enum do motor, sem
@@ -1045,6 +1051,11 @@ fn mode_to_appearance(mode: iced::theme::Mode) -> crate::widget::SystemAppearanc
 
 /// Estado do daemon: um motor por janela + seus títulos.
 struct Runtime {
+    /// As janelas que este app minimizou e que ainda não voltaram ao foco. Só
+    /// decide no Wayland, onde não há como perguntar.
+    minimized: HashSet<window::Id>,
+    /// A última janela a ganhar o foco.
+    focused: Option<window::Id>,
     windows: HashMap<window::Id, GlacierUI>,
     titles: HashMap<window::Id, String>,
     /// O título de cada janela **sem** o que o `screen` diz: o do builder, para
@@ -1120,6 +1131,8 @@ impl Runtime {
         assets: Arc<dyn AssetSource>,
     ) -> Self {
         Self {
+            minimized: HashSet::default(),
+            focused: None,
             windows: HashMap::default(),
             titles: HashMap::default(),
             base_titles: HashMap::default(),
@@ -1198,7 +1211,24 @@ impl Runtime {
                     )]),
                 )
             }
+            DaemonMessage::Focused(id) => {
+                self.forget_minimized(id);
+                self.focused = Some(id);
+                Task::none()
+            }
+            DaemonMessage::ToggleMinimize(id, minimized) => {
+                let request = if minimized.unwrap_or_else(|| self.minimized.contains(&id)) {
+                    MinimizeRequest::Restore
+                } else {
+                    MinimizeRequest::Minimize
+                };
+                self.minimize(id, request)
+            }
             DaemonMessage::Closed(id) => {
+                self.forget_minimized(id);
+                if self.focused == Some(id) {
+                    self.focused = None;
+                }
                 // A janela PRINCIPAL fechando com bandeja: não encerra nem
                 // descarta o motor — **destaca-o** (headless), mantendo SSE +
                 // login vivos para as notificações continuarem chegando. Só o
@@ -1393,6 +1423,55 @@ impl Runtime {
         open.map(DaemonMessage::Opened)
     }
 
+    /// A janela `id` não está mais minimizada.
+    fn forget_minimized(&mut self, id: window::Id) {
+        let _was_minimized = self.minimized.remove(&id);
+        #[cfg(target_os = "linux")]
+        if _was_minimized && self.minimized.is_empty() {
+            crate::wayland_activation::drain_clicks(false);
+        }
+    }
+
+    /// Minimiza, restaura ou alterna a janela `id`.
+    fn minimize(&mut self, id: window::Id, request: MinimizeRequest) -> Task<DaemonMessage> {
+        match request {
+            MinimizeRequest::Minimize => {
+                self.minimized.insert(id);
+                #[cfg(target_os = "linux")]
+                {
+                    let watch = window::run(id, crate::wayland_activation::watch_clicks);
+                    Task::batch([watch.discard(), window::minimize(id, true)])
+                }
+                #[cfg(not(target_os = "linux"))]
+                window::minimize(id, true)
+            }
+            // Continua em `minimized` até ganhar o foco: se o compositor negar o
+            // pedido, o próximo clique tenta de novo em vez de minimizar.
+            MinimizeRequest::Restore => {
+                let native = Task::batch([window::minimize(id, false), window::gain_focus(id)]);
+                #[cfg(target_os = "linux")]
+                {
+                    // Só a janela em foco consegue um token que o compositor aceite.
+                    let requester = self.focused.unwrap_or(self.main_id);
+                    let wayland = window::run(requester, crate::wayland_activation::request_token)
+                        .then(move |token| match token {
+                            Some(token) => window::run(id, move |window| {
+                                crate::wayland_activation::activate(window, token)
+                            })
+                            .discard(),
+                            None => Task::none(),
+                        });
+                    Task::batch([native, wayland])
+                }
+                #[cfg(not(target_os = "linux"))]
+                native
+            }
+            MinimizeRequest::Toggle => {
+                window::is_minimized(id).map(move |m| DaemonMessage::ToggleMinimize(id, m))
+            }
+        }
+    }
+
     /// Fecha a janela `id`. Na principal, quando algo precisa da geometria ao
     /// fechar — um gancho `on_close` OU a persistência nativa ligada por
     /// [`GlacierDaemon::remember_window_geometry`] —, primeiro **consulta** a
@@ -1430,6 +1509,7 @@ impl Runtime {
         {
             return match cmd {
                 "close" => self.close(id),
+                "minimize" => self.minimize(id, MinimizeRequest::Minimize),
                 _ => window_control(id, cmd),
             };
         }
@@ -1485,23 +1565,33 @@ impl Runtime {
             .unwrap_or_default();
         tasks.extend(self.deliver_broadcasts(id, &broadcasts));
 
-        // 4. se o motor pediu para fechar a própria janela (`close_window()` na
-        // Lua), fecha — pela mesma porta do botão da titlebar, para o gancho
-        // `on_close` da principal também valer aqui.
-        if self
-            .windows
-            .get_mut(&id)
-            .map(|e| e.take_close_requested())
-            .unwrap_or(false)
-        {
-            tasks.push(self.close(id));
-        }
+        // 4. o que o motor pediu para a própria janela (`close_window()`,
+        // `toggle_minimize_window()`).
+        tasks.push(self.apply_self_requests(id));
 
         // 5. a tela pode ter mudado (navegação) ou o arquivo pode ter sido salvo
         //    (hot-reload): reacerta o que a janela mostra do que a tela declara.
         tasks.push(self.sync_window_meta(id));
 
         Task::batch(tasks)
+    }
+
+    /// Cumpre o que o motor da janela `id` pediu para ela mesma: fechar — pela
+    /// mesma porta do botão da titlebar, para o gancho `on_close` da principal
+    /// também valer —, minimizar ou restaurar.
+    fn apply_self_requests(&mut self, id: window::Id) -> Task<DaemonMessage> {
+        let Some(engine) = self.windows.get_mut(&id) else {
+            return Task::none();
+        };
+        let close = engine.take_close_requested();
+        let minimize = engine.take_minimize_requested();
+        if close {
+            return self.close(id);
+        }
+        match minimize {
+            Some(request) => self.minimize(id, request),
+            None => Task::none(),
+        }
     }
 
     /// Entrega os broadcasts emitidos pela janela `from` a todas as outras.
@@ -1518,6 +1608,19 @@ impl Runtime {
                         .deliver_broadcast(&b.event, &b.payload)
                         .map(move |m| DaemonMessage::Ui { id: oid, msg: m }),
                 );
+            }
+        }
+        // Um `on_broadcast` pode pedir algo para a própria janela: sem isto, o
+        // pedido só valeria no próximo evento dela.
+        if !broadcasts.is_empty() {
+            let others: Vec<_> = self
+                .windows
+                .keys()
+                .copied()
+                .filter(|w| *w != from)
+                .collect();
+            for id in others {
+                tasks.push(self.apply_self_requests(id));
             }
         }
         tasks
@@ -1726,6 +1829,10 @@ impl Runtime {
                 crate::shortcut_from_event(e, s, id).map(|msg| DaemonMessage::Ui { id, msg })
             }),
             window::close_events().map(DaemonMessage::Closed),
+            iced::event::listen_with(|e, _, id| {
+                matches!(e, iced::Event::Window(window::Event::Focused))
+                    .then_some(DaemonMessage::Focused(id))
+            }),
             window::resize_events().map(|(id, _)| DaemonMessage::Resized(id)),
             // O pedido de fechar da WM (Alt+F4, botão da barra, logout) — chega
             // ANTES do fechamento, que é o único momento em que ainda dá para
@@ -1742,6 +1849,15 @@ impl Runtime {
                 )))
             }),
         ];
+
+        // Ver `wayland_activation`: sem janela minimizada, nada é escutado.
+        #[cfg(target_os = "linux")]
+        if !self.minimized.is_empty() {
+            subs.push(iced::event::listen_with(|_, _, _| {
+                crate::wayland_activation::drain_clicks(true);
+                None
+            }));
+        }
 
         // O movimento do mouse só é escutado quando alguma janela tem menu em
         // jogo. Cada evento vira mensagem, e no `iced` cada mensagem vira um
@@ -2244,7 +2360,6 @@ fn window_control(id: window::Id, cmd: &str) -> Task<DaemonMessage> {
         };
     }
     match cmd {
-        "minimize" => window::minimize(id, true),
         "maximize" | "toggle_maximize" => window::toggle_maximize(id),
         "drag" => window::drag(id),
         _ => Task::none(),
@@ -2472,6 +2587,68 @@ text(content = x)
             rt.windows[&main_id].get_data("rx").map(String::as_str),
             Some("fechou:{\"app\":\"infra\"}")
         );
+    }
+
+    /// No Wayland o sistema não diz se a janela está minimizada: vale o que o app
+    /// pediu, até ela voltar ao foco.
+    #[test]
+    fn alternar_minimizado_sem_resposta_do_sistema_usa_o_que_o_app_pediu() {
+        let (mut rt, main_id) = runtime_de_teste(false);
+        let (filha, _open) = window::open(window::Settings::default());
+
+        let _ = rt.update(DaemonMessage::ToggleMinimize(filha, None));
+        assert!(rt.minimized.contains(&filha));
+        // Pedir de volta não basta: só o foco prova que ela voltou.
+        let _ = rt.update(DaemonMessage::ToggleMinimize(filha, None));
+        assert!(rt.minimized.contains(&filha));
+        let _ = rt.update(DaemonMessage::Focused(filha));
+        assert!(!rt.minimized.contains(&filha));
+
+        // Quando o sistema responde, é ele quem manda.
+        let _ = rt.update(DaemonMessage::ToggleMinimize(filha, Some(true)));
+        assert!(!rt.minimized.contains(&filha));
+
+        let _ = rt.update(DaemonMessage::Focused(main_id));
+        assert_eq!(rt.focused, Some(main_id));
+        let _ = rt.update(DaemonMessage::Closed(main_id));
+        assert_eq!(rt.focused, None);
+    }
+
+    /// O pedido feito dentro do `on_broadcast` vale na hora, sem esperar o
+    /// próximo evento da janela.
+    #[test]
+    fn pedido_feito_no_on_broadcast_e_atendido_na_hora() {
+        struct Filha;
+        impl Component for Filha {
+            fn name(&self) -> &str {
+                "filha"
+            }
+            fn template(&self) -> Template {
+                Template::Inline("text(content = x)".to_string())
+            }
+            fn update(&mut self, _a: &str, _v: Option<&str>, _c: &mut Context) {}
+            fn on_broadcast(&mut self, _e: &str, _p: &str, ctx: &mut Context) {
+                ctx.minimize_window(MinimizeRequest::Minimize);
+            }
+        }
+
+        let (mut rt, main_id) = runtime_de_teste(false);
+        let mut principal = GlacierUI::new();
+        principal.register(Box::new(Emissor)).unwrap();
+        principal.set_initial_screen("emissor");
+        rt.windows.insert(main_id, principal);
+        let (filha_id, _open) = window::open(window::Settings::default());
+        let mut filha = GlacierUI::new();
+        filha.register(Box::new(Filha)).unwrap();
+        filha.set_initial_screen("filha");
+        rt.windows.insert(filha_id, filha);
+
+        let _ = rt.update(DaemonMessage::Ui {
+            id: main_id,
+            msg: EngineMessage::UiClick("enviar".into()),
+        });
+        assert!(rt.minimized.contains(&filha_id));
+        assert!(!rt.minimized.contains(&main_id));
     }
 
     #[test]

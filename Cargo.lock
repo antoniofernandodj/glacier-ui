@@ -1839,7 +1839,7 @@ version = "0.39.0"
 
 [[package]]
 name = "glacier-ui"
-version = "0.185.2"
+version = "0.186.0"
 dependencies = [
  "accesskit",
  "accesskit_unix",
@@ -1880,6 +1880,9 @@ dependencies = [
  "tray-icon",
  "wasm-bindgen",
  "wasmtimer",
+ "wayland-backend",
+ "wayland-client",
+ "wayland-protocols",
  "web-sys",
  "windows-sys 0.59.0",
  "winit",

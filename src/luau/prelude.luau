@@ -424,6 +424,20 @@ function close_window()
     })
 end
 
+-- Minimiza, restaura ou alterna a PRÓPRIA janela. NÃO suspendem. Para agir sobre
+-- outra janela, mande um `broadcast` e chame isto no `on_broadcast` dela.
+function minimize_window()
+    return coroutine.yield({ __glacier_window_minimize = "minimize" })
+end
+
+function restore_window()
+    return coroutine.yield({ __glacier_window_minimize = "restore" })
+end
+
+function toggle_minimize_window()
+    return coroutine.yield({ __glacier_window_minimize = "toggle" })
+end
+
 -- Anexa `text` ao FIM do textarea ligado a `binding` (a chave usada no seu
 -- `value`), de forma INCREMENTAL: o motor faz um insert no fim do buffer do
 -- text_editor em vez de recriá-lo, então o scroll é preservado e o custo é

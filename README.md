@@ -1671,8 +1671,13 @@ funções do prelúdio coordenam janelas (nenhuma suspende a corrotina):
   o próprio `window::Id`; quem fecha é o daemon). Comum logo após um `broadcast`,
   no padrão "janela auxiliar devolve um resultado e some".
 
+- **`minimize_window()` / `restore_window()` / `toggle_minimize_window()`** —
+  minimiza, restaura ou alterna a **própria** janela. Para agir sobre outra, mande um
+  `broadcast` e chame a função no `on_broadcast` dela. No Wayland, restaurar depende
+  de o compositor aceitar `xdg_activation_v1` e de o pedido vir de um clique.
+
 Do lado Rust, os equivalentes são `Context::open_window` / `Context::broadcast`
-/ `Context::close_window` e o método `Component::on_broadcast`. Veja
+/ `Context::close_window` / `Context::minimize_window` e o método `Component::on_broadcast`. Veja
 [`examples/janelas_glacier`](examples/janelas_glacier).
 
 Quando a janela principal é só um `.gv`, `main_template` poupa o `setup`: ele

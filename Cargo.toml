@@ -1,6 +1,6 @@
 [package]
 name = "glacier-ui"
-version = "0.185.2"
+version = "0.186.0"
 edition = "2024"
 description = "Declarative UI engine for Rust: render UI from XML to iced, with hot-reload, data binding, components and .gss stylesheets."
 license = "MIT OR Apache-2.0"
@@ -276,6 +276,11 @@ base64 = "0.22"
 #   em `wasm32-unknown-unknown` sem a feature `js`. Na web, `src/net_web.rs`.
 # - notify-rust, rfd e zip só servem à camada Luau ou ao SO.
 [target.'cfg(target_os = "linux")'.dependencies]
+# Restaurar uma janela minimizada no Wayland (`src/wayland_activation.rs`). Já vinham
+# pelo winit; `dlopen` evita linkar a libwayland, como ele faz.
+wayland-client = "0.31"
+wayland-backend = { version = "0.3", features = ["client_system", "dlopen"] }
+wayland-protocols = { version = "0.32", features = ["client", "staging"] }
 accesskit = { version = "0.25", optional = true }
 accesskit_unix = { version = "0.24", optional = true }
 

@@ -74,8 +74,8 @@ use std::sync::Arc;
 
 use crate::asset_source::{AssetSource, DiskAssets};
 use crate::component::{
-    Component, Context, DialogOutcome, FetchResult, PendingFetch, PendingTimer, StreamCommand,
-    StreamCommandKind, StreamEventKind, StreamKind, StreamRequest, Template,
+    Component, Context, DialogOutcome, FetchResult, MinimizeRequest, PendingFetch, PendingTimer,
+    StreamCommand, StreamCommandKind, StreamEventKind, StreamKind, StreamRequest, Template,
 };
 use crate::ctx_types::{Tag, numero_para_texto, texto_para_numero};
 use crate::error::{GlacierError, Result};
@@ -1610,6 +1610,16 @@ impl LuauComponent {
 
             if req.get::<bool>("__glacier_window_close").unwrap_or(false) {
                 ctx.close_window();
+                args = MultiValue::new();
+                continue;
+            }
+
+            if let Ok(Some(request)) = req.get::<Option<String>>("__glacier_window_minimize") {
+                ctx.minimize_window(match request.as_str() {
+                    "minimize" => MinimizeRequest::Minimize,
+                    "restore" => MinimizeRequest::Restore,
+                    _ => MinimizeRequest::Toggle,
+                });
                 args = MultiValue::new();
                 continue;
             }
@@ -5934,6 +5944,22 @@ mod tests {
         assert!(!ctx.close_self);
         comp.run("sair", None, &mut ctx);
         assert!(ctx.close_self);
+    }
+
+    #[test]
+    fn minimizar_restaurar_e_alternar_a_propria_janela() {
+        for (call, expected) in [
+            ("minimize_window()", MinimizeRequest::Minimize),
+            ("restore_window()", MinimizeRequest::Restore),
+            ("toggle_minimize_window()", MinimizeRequest::Toggle),
+        ] {
+            let source = format!("function acao() {call} end");
+            let comp = LuauComponent::from_source(&source, "t.gv", "c").unwrap();
+            let mut data = crate::ContextMap::default();
+            let mut ctx = Context::new(&mut data);
+            comp.run("acao", None, &mut ctx);
+            assert_eq!(ctx.minimize_self, Some(expected), "{call}");
+        }
     }
 
     #[test]

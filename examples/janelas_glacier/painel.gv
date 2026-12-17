@@ -1,4 +1,4 @@
-screen(title = "Glacier - Janela principal", size = [520, 400]) {
+screen(title = "Glacier - Janela principal", size = [520, 460]) {
   resources {
     link(rel = stylesheet, href = "examples/janelas_glacier/app.gss")
     // O fundo da janela é do TEMA, não de um `background` na raiz: pintar
@@ -14,6 +14,11 @@ screen(title = "Glacier - Janela principal", size = [520, 400]) {
       text(content = "Broadcasts recebidos: @recebidos", class = texto_4)
 
       button(text = Incrementar, on_click = incrementar(), class = botao_4)
+
+      button(
+        text = "Minimizar / restaurar as outras", on_click = alternar(),
+        class = botao_4,
+      )
 
       text(content = "Abrir nova janela:", class = texto_5)
 
