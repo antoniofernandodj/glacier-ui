@@ -6,6 +6,18 @@ O crate está em **0.x**: pela convenção do Cargo, um bump de *minor* (`0.40` 
 `0.41`) **pode quebrar API**, e é o que este projeto usa para mudanças
 incompatíveis. Toda quebra vem listada em **Quebras** com o que fazer para migrar.
 
+## glacier-cli 0.39.3 / extensão glacier-view 0.41.3 — 2026-12-18
+
+(O motor não muda: segue o 0.187.3. A CLI só re-embute a extensão nova.)
+
+### Corrigido
+- **Extensão do `.gv`: Ctrl+Clique/F12 em `media` não ia mais para um `ctx.media`.**
+  O prefixo reservado do viewport — `@media`, `@media.is(…)`, `@media.width` e também
+  o erro comum `{media}` — abre a seção *Responsivo* da referência. O `@` é parte do
+  símbolo clicável, e a resolução de chave/ação só roda depois da trava do prefixo.
+
+---
+
 ## glacier-cli 0.39.2 / extensão glacier-view 0.41.2 — 2026-12-18
 
 ### Corrigido
