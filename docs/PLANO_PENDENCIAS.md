@@ -1,6 +1,8 @@
 # Plano — o que ficou em aberto no `TODO.md` (2026-12-17)
 
-**Estado:** itens 1–4 implementados no motor (2026-12-17); 5 e 6 continuam pendentes. A conferência em janela (5) continua dependendo do dono.
+**Estado:** itens 1–4 implementados no motor (2026-12-17), com o gate de
+publicação do item 3 rodado e registrado (2026-12-18, ver §3). 5 e 6 continuam
+pendentes; a conferência em janela (5) depende do dono.
 **Origem:** os pontos em aberto do `TODO.md` das Frentes 1–11 (tipos, estado, escopo,
 componentes, handlers, sinais, formatação, cor e botão ocupado). A história inteira
 dessa entrega, com o que foi feito e por quê, está arquivada em
@@ -72,8 +74,34 @@ Android; sem ela, o `safearea` ainda precisa ser inofensivo no desktop.
 - [x] **`style` é local ao arquivo por padrão.** O `check` mede quais classes de um
       `style` são usadas fora do arquivo; o `fmt --migrate` marca esses como
       `style(global = true)`. `scoped = true` fica aceito com aviso de redundância.
-- [ ] Antes de publicar: rodar os dois no rustploy-gui (cópia de trabalho) e nos
-      presets, e registrar o que quebrou.
+- [x] Antes de publicar: rodar os dois no rustploy-gui (cópia de trabalho) e nos
+      presets, e registrar o que quebrou. **Feito em 2026-12-17/18**, com o app na
+      0.187 via `[patch]` temporário (revertido; nada disso foi commite no
+      rustploy-gui):
+
+      | Cheque | Resultado na 0.187 |
+      |---|---|
+      | `cargo check --all-targets` | ok (só o aviso pré-existente de `chrono`) |
+      | `glacier check` | **0 achados** |
+      | `glacier check --strict` | **0 achados** — os "65 pré-existentes" do item 6 já foram liquidados |
+      | `glacier check --tipos-check` | `ctx.d.luau` **em dia** |
+      | `glacier test` (Luau) | 519 ✓ / **128 ✗** → corrigido no motor; **647 ✓ / 0 ✗** |
+      | `cargo test --no-fail-fast` | 1 ✗ (`only_the_active_screen_is_evaluated`) |
+      | `tools/check-gui.sh` | ok |
+      | `tests/presets_cli.rs` | ok |
+
+      As 128 eram **bug do motor**, não do app: o runner endereçava a instância
+      pelo nome curto e a chave passou a ser `Nome@arquivo`. Corrigido em
+      `luau::testing::instancia_montada` (CHANGELOG da 0.187).
+
+      A falha restante é **dívida do app**, e é a quebra funcionando: o teste
+      asserta `is_registered("Login")` e `is_registered("Desktop")`, mas quem os
+      importa é `views/main_window/body/body.component.gv` — não o `app.gv`, como
+      diz o comentário dele. Sob import global eles vazavam para o registro do app;
+      sob import local ficam chaveados no arquivo. Passa na 0.186, falha na 0.187.
+      Ficar antes de subir o app: o que se quer provar é que a avaliação é escopada,
+      e a asserção que faz isso é a do `NotEvaluated` — o laço de `is_registered` é
+      um proxy que media justamente o vazamento.
 
 ## 4. Estado de instância alcançável por handler global (Frente 9, reescopado)
 

@@ -907,13 +907,22 @@ impl TestComponent {
 
     /// A `indice`-ésima instância de `componente` na tela, contra o contexto de agora.
     fn instancia_montada(&self, componente: &str, indice: usize) -> mlua::Result<VmChamada> {
-        self.montar_viewmodels()?
-            .into_iter()
-            .filter(|c| c.componente == componente)
+        let montadas = self.montar_viewmodels()?;
+        montadas
+            .iter()
+            .filter(|c| mesmo_componente(&c.componente, componente))
             .nth(indice.saturating_sub(1))
+            .cloned()
             .ok_or_else(|| {
+                // A chave de um import local é `Nome@arquivo`, então um teste que
+                // endereça pelo nome curto não acharia nada. Sem listar o que de
+                // fato montou, a mensagem não diz que foi isso.
+                let mut nomes: Vec<&str> = montadas.iter().map(|c| c.componente.as_str()).collect();
+                nomes.sort_unstable();
+                nomes.dedup();
                 mlua::Error::runtime(format!(
-                    "vm: a tela não montou a instância {indice} de '{componente}'"
+                    "vm: a tela não montou a instância {indice} de '{componente}' (montadas: {})",
+                    nomes.join(", ")
                 ))
             })
     }
@@ -954,6 +963,19 @@ impl TestComponent {
             chamada.componente
         )))
     }
+}
+
+/// O nome com que um teste endereça um componente. Desde que o import local é o
+/// padrão, a chave de registro de um componente importado por `link` é
+/// `Nome@arquivo` (ver `GlacierUI::chave_de_import`); a API do runner
+/// (`tela:vm("Nome")`) sempre foi pelo nome curto, e é assim que os apps escrevem
+/// seus testes. Casa os dois: o nome curto primeiro, e a chave inteira quando há
+/// homônimos em arquivos diferentes e quem escreveu o teste quis distinguir.
+fn mesmo_componente(chave: &str, pedido: &str) -> bool {
+    chave == pedido
+        || chave
+            .split_once('@')
+            .is_some_and(|(nome, _)| nome == pedido)
 }
 
 /// A instância de um ViewModel num teste: `viewmodel_test(...)` ou `tela:vm(...)`.
@@ -1795,6 +1817,52 @@ mod tests {
                    assert_fails(function() c:call('nao_existe') end, 'nao_existe')\n\
                  end",
                 tela.to_str().unwrap()
+            ),
+        )
+        .unwrap();
+        let s = run_file(&file, None, Options::default());
+        assert_eq!((s.passed, s.failed, s.broken_files), (1, 0, 0), "{s:?}");
+        let _ = std::fs::remove_dir_all(&dir);
+    }
+
+    /// Com import local (o padrão desde a 0.187) a chave de registro de um
+    /// componente importado por `link` é `Nome@arquivo`. Um teste que endereça a
+    /// instância pelo nome curto — `tela:vm("Eco")`, que é como os apps escrevem
+    /// — tem de continuar achando. Foi assim que 128 testes do rustploy-gui
+    /// morreram de uma vez ao subir para a 0.187.
+    #[test]
+    fn vm_da_tela_e_achada_pelo_nome_curto_com_import_local() {
+        let dir = std::env::temp_dir().join(format!("glacier_vm_nome_{}", std::process::id()));
+        let _ = std::fs::remove_dir_all(&dir);
+        std::fs::create_dir_all(&dir).unwrap();
+        std::fs::write(
+            dir.join("eco.vm.luau"),
+            "return viewmodel {\n  state = { toques = 0 },\n}\n",
+        )
+        .unwrap();
+        std::fs::write(
+            dir.join("eco.component.gv"),
+            "component {\n  viewmodel(src = \"eco.vm.luau\")\n  column { text(\"{toques}\") }\n}\n",
+        )
+        .unwrap();
+        let app = dir.join("app.gv");
+        std::fs::write(
+            &app,
+            "app(id = casa, imports = local) {\n  resources {\n    \
+             link(rel = import, href = \"eco.component.gv\", as = Eco)\n  }\n  \
+             screen(name = sala, initial = true) {\n    Eco()\n  }\n}\n",
+        )
+        .unwrap();
+        let file = dir.join("t.test.luau");
+        std::fs::write(
+            &file,
+            format!(
+                "function test_vm_por_nome()\n\
+                   local t = component({:?})\n\
+                   local v = t:vm('Eco')\n\
+                   assert_eq(v:get('toques'), 0)\n\
+                 end",
+                app.to_str().unwrap()
             ),
         )
         .unwrap();

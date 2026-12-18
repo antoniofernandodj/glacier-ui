@@ -40,6 +40,13 @@ incompatíveis. Toda quebra vem listada em **Quebras** com o que fazer para migr
   o estilo que os widgets internos usam.
 
 ### Corrigido
+- **`tela:vm("Nome")` acha de novo o componente importado localmente.** Com o
+  import local por padrão, a chave de registro virou `Nome@arquivo`, e o runner de
+  testes comparava pelo nome curto: todo `:vm()` que endereça por nome passou a
+  devolver "a tela não montou a instância". Na conferência do rustploy-gui contra
+  a 0.187 isso derrubou **128 testes** de uma vez. Casa o nome curto e a chave
+  inteira; a mensagem de erro agora lista o que de fato montou. Teste:
+  `vm_da_tela_e_achada_pelo_nome_curto_com_import_local`.
 - **A primeira tela já usa o tamanho real da janela.** O motor só ficava sabendo
   do viewport pelo evento `Resized`, e o iced não emite um para a janela
   recém-criada: a árvore nascia avaliada no default (`1280×800`), então um app
