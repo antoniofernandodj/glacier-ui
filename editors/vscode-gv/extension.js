@@ -3012,12 +3012,13 @@ function classify(document, position) {
   // `@media.width`, `@media.is("mobile")`: nomes do motor, não do app. O laço de
   // interpolação acima não os vê (exige letra depois do `{`), e um atributo
   // `if = @media…` nem é classified como chave — sem esta regra o F12 respondia
-  // "nenhuma definição", como se a escrita estivesse errada.
+  // "nenhuma definição", como se a escrita estivesse errada. O `@` também é parte
+  // do símbolo: clicar nele não pode cair na resolução genérica de chave.
   MEDIA_USE_RE.lastIndex = 0;
   let media;
   while ((media = MEDIA_USE_RE.exec(text)) !== null) {
     if (inRanges(skip, media.index)) continue;
-    if (offset > media.index && offset < media.index + media[0].length) {
+    if (offset >= media.index && offset < media.index + media[0].length) {
       return { kind: "media", name: media[0] };
     }
   }
@@ -3118,6 +3119,13 @@ async function resolveDefinition(document, position) {
   }
 
   if (hit.kind === "action" || hit.kind === "key") {
+    // `{media}` e `media.is(…)` usam um prefixo reservado (o check acusa), e não
+    // uma chave/ação normal. Resolver antes faria o editor navegar para um
+    // `ctx.media = …` que o template nunca vai ler.
+    if (RESERVED_MEDIA.test(hit.name)) {
+      const doc = referenceLocation(RESPONSIVO_HEADING);
+      return doc ? [doc] : undefined;
+    }
     const member = viewModelMember(document.uri, text, hit.name);
     if (member) return [viewModelLocation(member)];
   }
@@ -3202,13 +3210,6 @@ async function resolveDefinition(document, position) {
     // reference doc's explanation is the next best thing.
     if (DIALOG_DRAFT_KEY_RE.test(hit.name)) {
       const doc = referenceLocation(DIALOG_DRAFT_KEY_HEADING);
-      return doc ? [doc] : undefined;
-    }
-    // `@media.width` / `media.is("…")`: o nome é do motor, não do app. Sem esta
-    // regra o F12 procurava `ctx.media.width` no workspace e não achava nada,
-    // exatamente como se a escrita estivesse errada.
-    if (RESERVED_MEDIA.test(hit.name)) {
-      const doc = referenceLocation(RESPONSIVO_HEADING);
       return doc ? [doc] : undefined;
     }
     return undefined;
@@ -3552,6 +3553,10 @@ async function resolveAtName(document, position) {
   const range = document.getWordRangeAtPosition(position, /@[A-Za-z_][\w]*(\.[\w]+)*/);
   if (!range) return undefined;
   const name = document.getText(range).slice(1);
+  if (RESERVED_MEDIA.test(name)) {
+    const doc = referenceLocation(RESPONSIVO_HEADING);
+    return doc ? [doc] : undefined;
+  }
   const xml = adaptDocument(document).getText();
   const member = viewModelMember(document.uri, xml, name);
   if (member) return [viewModelLocation(member)];
