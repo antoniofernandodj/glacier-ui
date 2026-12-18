@@ -6,6 +6,24 @@ O crate está em **0.x**: pela convenção do Cargo, um bump de *minor* (`0.40` 
 `0.41`) **pode quebrar API**, e é o que este projeto usa para mudanças
 incompatíveis. Toda quebra vem listada em **Quebras** com o que fazer para migrar.
 
+## glacier-ui 0.187.3 — 2026-12-18
+
+### Corrigido
+- **`glacier check` acusava os breakpoints padrão de não existir.** Sem nenhum
+  `@breakpoints` declarado, o motor cai em `mobile`/`tablet`/`desktop`
+  (`breakpoints_ativas` → `breakpoints_padrao`), mas a lista que o check compara era
+  montada **só** com o que a folha declara — e no ramo do `.gv` faltava ainda a guarda
+  que o ramo do `.gss` tinha. Resultado: um `@media.is("mobile")` perfeitamente válido
+  virava "o breakpoint 'mobile' não existe em `@breakpoints`" em qualquer app que não
+  escreve a folha. Era falso positivo do aviso que já existia desde a 0.187, não dos
+  dois novos.
+  - Agora a lista do check é semeada com os três padrões quando nada é declarado, o
+    que também unifica os dois ramos (o `tem_bps` desapareceu): nome que não está na
+    folha nem nos padrões continua acusado.
+  - Achado ao plantar um caso conhecido no gate do rustploy-gui — app que não declara
+    `@breakpoints` nenhum. Teste:
+    `media_check_nao_acusa_os_breakpoints_padrao_sem_folha`.
+
 ## glacier-ui 0.187.2 — 2026-12-18
 
 ### Corrigido

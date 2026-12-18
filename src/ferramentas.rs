@@ -555,8 +555,20 @@ fn verificar_media(
     breakpoints: Vec<String>,
 ) -> Vec<Achado> {
     let mut out = Vec::new();
+    // O motor cai nos três padrões (`breakpoints_ativas` → `breakpoints_padrao`)
+    // quando nenhum `.gss` declara `@breakpoints`, então um `@media.is("mobile")`
+    // sem a folha é válido e não pode ser achado. A lista vinha só do que estava
+    // declarado — e no ramo do `.gv` isso acusava `mobile`, `tablet` e `desktop`
+    // em qualquer app que não escreveu `@breakpoints`.
+    let breakpoints = if breakpoints.is_empty() {
+        crate::stylesheet::breakpoints_padrao()
+            .into_iter()
+            .map(|b| b.name)
+            .collect()
+    } else {
+        breakpoints
+    };
     let bps: std::collections::HashSet<&str> = breakpoints.iter().map(String::as_str).collect();
-    let tem_bps = !bps.is_empty();
 
     for p in gsss {
         let nome = p.display().to_string();
@@ -568,7 +580,7 @@ fn verificar_media(
         let src = sem_comentarios(&src);
         for c in re!(r"@media\s*\([^)]*\bbreakpoint\s*:\s*([^)\s]+)\s*\)").captures_iter(&src) {
             let nome_bp = c[1].trim().trim_matches(['"', '\'']);
-            if tem_bps && !bps.contains(nome_bp) {
+            if !bps.contains(nome_bp) {
                 out.push(Achado {
                     arquivo: nome.clone(),
                     linha: linha_de(&src, c.get(1).unwrap().start()),
@@ -4744,6 +4756,43 @@ mod tests {
         assert!(
             !msgs.iter().any(|m| m.contains("velho")),
             "breakpoint citado em comentário de bloco não é achado: {msgs:?}"
+        );
+        std::fs::remove_dir_all(&d).ok();
+    }
+
+    /// Sem `@breakpoints` declarado o motor cai nos três padrões
+    /// (`breakpoints_ativas` → `breakpoints_padrao`), então `@media.is("mobile")` é
+    /// escrito correta e não achado. Era falso positivo em qualquer app que não
+    /// declara a folha — revelado pelo gate do rustploy-gui, que não tem
+    /// `@breakpoints` algum.
+    #[test]
+    fn media_check_nao_acusa_os_breakpoints_padrao_sem_folha() {
+        let d = std::env::temp_dir().join(format!("glacier_media_padrao_{}", std::process::id()));
+        std::fs::create_dir_all(&d).unwrap();
+        let gss = d.join("app.gss");
+        std::fs::write(&gss, ".a { padding: 1; }\n").unwrap();
+        let gv = d.join("tela.gv");
+        std::fs::write(
+            &gv,
+            "if @media.is(\"mobile\") { text(\"a\") }\nelse if @media.is(\"tablet\") { text(\"b\") }\nelse { text(\"c\") }\nif @media.is(\"celular\") { text(\"d\") }\n",
+        )
+        .unwrap();
+        let achados = verificar_media(
+            std::slice::from_ref(&gv),
+            std::slice::from_ref(&gss),
+            &[],
+            vec![],
+        );
+        let msgs: Vec<&str> = achados.iter().map(|a| a.msg.as_str()).collect();
+        for padrao in ["mobile", "tablet", "desktop"] {
+            assert!(
+                !msgs.iter().any(|m| m.contains(padrao)),
+                "o padrão `{padrao}` sem `@breakpoints` não é achado: {msgs:?}"
+            );
+        }
+        assert!(
+            msgs.iter().any(|m| m.contains("celular")),
+            "nome que não existe nem na folha nem nos padrões continua acusado: {msgs:?}"
         );
         std::fs::remove_dir_all(&d).ok();
     }
