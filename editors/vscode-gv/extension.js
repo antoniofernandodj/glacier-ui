@@ -50,6 +50,8 @@ const gvTyping = require("./gv-typing");
 // native tag into the bundled reference doc.
 const NATIVE_TAGS = {
   Container: ["container"],
+  // `safearea` é um container cujo padding são os insets do sistema (0.187).
+  SafeArea: ["safearea"],
   Column: ["column"],
   Row: ["row"],
   Text: ["text", "span"],
@@ -327,6 +329,8 @@ const ACTION_ATTRS = new Set(
     "on_message",
     "on_error",
     "on_close",
+    // `on_app_event = acao()` — escuta o `app.emit("acao")` da própria janela (0.187)
+    "on_app_event",
   ].map((s) => s.toLowerCase())
 );
 

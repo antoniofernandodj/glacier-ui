@@ -596,6 +596,70 @@ atributo — `equals`, `not_equals`, `one_of`, `contains`, `empty`, `not_empty`
 (use a expressão: `==`, `!=`, `in`, `is empty`). O `for_each = x, var = v` sem
 `:` e a tag `foreach` ainda funcionam, mas a forma canônica é o `each`.
 
+### Responsivo: o tamanho decide
+
+`media` é **prefixo reservado** do template, como o `app` de `@app.x`. O viewport
+entra nas expressões por ele, e vale nos mesmos lugares que qualquer expressão — o
+`if` de bloco, o `if =` curto, qualquer atributo:
+
+| escrita | valor |
+|---|---|
+| `@media.width` / `@media.height` | a janela, em px lógicos |
+| `@media.between(a, b)` | bool; faixa **meio aberta** `[a, b)` — aos 600, `between(0,600)` é falso |
+| `@media.is("mobile")` | bool; a faixa nomeada do `@breakpoints` do `.gss` |
+| `@media.portrait` | bool; altura maior que largura |
+| `@media.platform` | `"desktop"`, `"web"` ou `"android"` |
+
+```gv
+if @media.is("mobile") {
+  column { Menu() Conteudo() }
+} else if @media.is("tablet") {
+  row { MenuIcones() Conteudo() }
+} else {
+  row { Menu() Conteudo() Painel() }
+}
+
+PainelDetalhe(if = !@media.is("mobile"))
+grid(:columns = @media.width < 600 ? 1 : 3) { … }
+```
+
+**A ordem de uso é a regra:** `flow` primeiro, o `.gss` depois, o `if @media` por
+último. Três cartões que viram pilha quando falta largura são o `flow`, o
+`direction` ou o `columns` da folha — a mesma árvore, rearranjada. O `if` é para
+quando a **estrutura** muda de verdade (barra lateral × gaveta com hambúrguer,
+mestre-detalhe × pilha), porque o `.gss` não troca a árvore. Escrever o mesmo
+conteúdo um ramo por faixa é fabricar três cópias de cada correção, e os ramos se
+separam com o tempo: é a família "passa no teste, aparece vazio".
+
+**Trocar de ramo destrói estado.** Ao cruzar a fronteira, o ramo sai da árvore
+inteira: o texto digitado num campo solto, o scroll, o foco, a aba aberta de um
+`tabs` sem `::value`. Não há como mover estado de widget entre árvores diferentes.
+O que precisa sobreviver mora numa chave (`::value = @x`, `state { … }`). Dois ramos
+com um componente de mesmo nome **não** são a mesma instância — o `state` é por
+caminho do nó; dê `key` à instância, ou não separe em ramos.
+
+**Leitura crua custa caro.** `@media.width` fora de comparação (`<`, `>`, `between`,
+`is`) não tem limiar a vigiar, então o motor reavalia a cada pixel arrastado.
+Funciona, e o `check` acusa com `arquivo:linha` — prefira `between`/`is`. Uma
+etiqueta de status que mostra a largura é o caso em que o custo é o desejado.
+
+**Plataforma não é tamanho.** `@media.platform` decide o que é **da plataforma**
+(gaveta nativa, área segura, cromo de janela); tablet Android e janela estreita no
+desktop são casos de **tamanho**. Os valores são `desktop`, `web` e `android` — não
+há apelido `mobile`, que é nome de breakpoint. E a omissão é silenciosa: um
+`platform = "android "` com espaço, ou mal grafado, faz o nó **desaparecer** da
+árvore como se nunca tivesse existido, sem aviso do `check`.
+
+**Conferir sem abrir janela:**
+
+```bash
+glacier test --layout 400x800,768x900,1280x820
+```
+
+mede o layout nas três larguras e avisa o nó colapsado; com `--strict` o colapso
+reprova. Como o `if @media` lê o mesmo viewport, cada medida exercita um ramo.
+Exemplo completo em `examples/responsivo/`.
+
 ## A anatomia do projeto
 
 ```
@@ -1355,6 +1419,8 @@ na tabela de cada widget:
 | `x`, `y`, `anchor` | só num filho de `stack` — ver Sobreposição |
 | `form_control` | liga o campo à `form` que o envolve; com `rules="…"`, `msg="…"`, `pattern="…"` o motor valida esse campo no envio (ver "Validação declarada no próprio `form`") |
 | `if`, `else`, `else_if`, `each`, `slot` | diretivas; ver "Estrutura de template" (`for_each`/`var` são a forma antiga do `each`) |
+| `platform` | `desktop`, `web` ou `android`: não batendo com a plataforma do app, o nó **desaparece** da árvore (como `import`/`link` ausentes) — sem aviso. Combina com `if` no mesmo nó. Ver "Responsivo: o tamanho decide" |
+| `on_app_event` | ação chamada quando o script da janela faz `app.emit("acao")` — é como um componente entrega um comando sobre o **próprio `state`** a quem não é dono dele. Só escuta quem está no ramo avaliado; várias instâncias da mesma ação recebem todas. Ver "Alcançar o estado de uma instância" |
 
 Cor sempre em hexadecimal — não há `rgb()`, nem nome de cor, nem `transparent`
 (o equivalente é `#00000000`).
@@ -1425,6 +1491,22 @@ eixo transversal.
 `max_width` fazem efeito de verdade; uma `column` também aceita, mas o
 container é o nó que existe para isso. Com mais de um filho, só o primeiro
 aparece.
+
+**`safearea(top = true, bottom = true)`** — um `container` cujo `padding` são os
+**insets reais do sistema** (barra de status, botões ou gesto de navegação, recorte
+do notch, teclado) nos lados nomeados. Existe porque o app android é desenhado **por
+trás** das barras; a alternativa de antes — padding fixo escrito à mão — erra em
+aparelho com notch, em rotação e com o teclado aberto.
+
+| atributo | default | o que faz |
+|---|---|---|
+| `top` / `right` / `bottom` / `left` | `false` | **escolhe os lados** que recebem o inset. Nenhum ligado é nenhum padding: a tag fica um container neutro |
+
+Fora do Android os insets são zero, então a tag é **inofensiva** — o mesmo markup
+serve as três plataformas, e o `glacier test --layout` não vê diferença. No `.gss`
+os mesmos valores aparecem como `--safe-top`, `--safe-right`, `--safe-bottom`,
+`--safe-left`, já resolvidos (`padding: var(--safe-top)` sem declarar nada); uma
+declaração sua no `:root` sobrepõe.
 
 **`grid(columns = "…")`** — grade real: a largura de uma coluna é medida em
 **todas** as células dela, não só na primeira linha.
@@ -3587,6 +3669,8 @@ novas, é o mesmo campo com o nome do domínio.
 | `cursor` | `cursor_icon` | ver a tabela de `cursor` acima |
 | `max_width` | `max_width` | número |
 | `max_height` | `max_height` | número |
+| `direction` | — | `row` \| `column` — **troca o eixo** de um `row`/`column` (0.187). Só nessas duas tags; noutro nó é propriedade ignorada. Os atributos do eixo **não** acompanham: `align_x` continua `align_x`. Escrever `direction =` no nó trava a prop para a folha |
+| `columns` | — | número ou trilha — o `columns` de um `grid` (0.187). O atributo inline no nó **vence** a folha: um grid responsivo não escreve `columns =` no markup |
 | `hidden` | — | `true`/`false` — **depreciado**, use `display: none`/`display: flex` |
 
 `letter_spacing` é **erro com o motivo**: o iced 0.14 não desenha espaçamento
@@ -3670,16 +3754,21 @@ folha.
 @media (min-width: 900) and (min-height: 600) { … }
 ```
 
-As features são: `min-width`, `max_width`, `min-height`, `max_height`,
-`breakpoint`, `platform` e `portrait`,
-medidas em pixels da **janela** (o sufixo `px` é tolerado e ignorado). Todas as
-condições de uma consulta são combinadas com E — o `and` é opcional na escrita, e
-não existe `or`, `not` nem `only screen`. Uma feature fora dessas quatro é erro
-de parse, com o nome dela na mensagem.
+As features são **sete**: `min-width`, `max-width`, `min-height`, `max-height`,
+`breakpoint`, `platform` e `portrait`, medidas em pixels da **janela** (o sufixo
+`px` é tolerado e ignorado). Todas as condições de uma consulta são combinadas com
+E — o `and` é opcional na escrita, e não existe `or`, `not` nem `only screen`. Uma
+feature fora dessas sete é erro de parse, com o nome dela na mensagem.
 
 **Dentro de `@media` só a forma com hífen é aceita** nas features numéricas de
-CSS — `max_width` ali é erro de parse, porque o nome é uma feature de CSS, não
-uma propriedade do motor. É a única exceção à regra do sublinhado neste projeto.
+CSS — `max_width` ali é **erro de parse** (`Unsupported @media feature`), porque o
+nome é uma feature de CSS, não uma propriedade do motor. É a única exceção à regra
+do sublinhado neste projeto.
+
+**As pontas diferem de propósito.** `min/max-*` são as do CSS: **inclusivas**
+(`@media (max-width: 600)` casa aos 600). `breakpoint` é a faixa nomeada, e as
+faixas são `[min, max)`: quem usa `@breakpoints` dos dois lados não escreve número
+nenhum e não discorda do `.gv` na fronteira.
 
 Breakpoints com nome:
 
@@ -3690,13 +3779,26 @@ Breakpoints com nome:
   desktop: 1024;
 }
 
-@media (breakpoint: mobile) { .shell { direction: column; } }
+@media (breakpoint: mobile) {
+  .shell   { direction: column; }   /* a barra lateral desce: mesma árvore */
+  .cartoes { columns: 1; }          /* a grade 3→2→1 */
+}
+
+@media (platform: android) { .titulo { size: 20; } }
 ```
 
-Sem o bloco valem `mobile: 0 600`, `tablet: 600 1024` e `desktop: 1024`. As faixas
-são `[min, max)`, o mesmo conjunto alimenta `@media.is("mobile")` e o Luau
-(`media.is("mobile")`). `direction: row|column` rearranja um `row`/`column` e
-`columns: 3` rearranja um `grid` pelo viewport.
+Sem o bloco valem `mobile: 0 600`, `tablet: 600 1024` e `desktop: 1024`. Declarar
+**substitui o conjunto inteiro**. As faixas são `[min, max)`, e o mesmo conjunto
+alimenta `@media.is("mobile")` no `.gv` e `media.is("mobile")` no Luau; nome não
+declarado é falso, e o `glacier check` acusa. `platform` aceita `desktop`, `web` e
+`android`.
+
+**Onde rearranjar pelo `.gss`, onde trocar a árvore no `.gv`:** mesma árvore em
+ordem diferente é folha de estilo (`direction`, `columns`, `display: none`, ou o
+`flow` que quebra sozinho); estrutura de verdade diferente — barra lateral ×
+gaveta, mestre-detalhe × pilha — é `if @media.is("mobile")` no `.gv`, porque o
+`.gss` não troca a árvore. Duplicar markup por faixa de tamanho é o caminho para
+fazer cada correção três vezes. Ver *Responsivo: o tamanho decide*.
 
 ### Cor: a regra do CSS
 
@@ -4576,6 +4678,7 @@ open_window({ component = "perfil", title = "Perfil" })   -- já registrado
 open_window("ajustes", { size = "420 300", decorations = false })  -- uma tela do `app`, sem moldura
 
 broadcast("item_criado", { id = "42", nome = "api" })     -- para as OUTRAS janelas
+app.emit("fechar_painel", { id = "42" })                  -- para ESTA janela
 close_window()                                            -- fecha a própria
 toggle_minimize_window()                                  -- minimiza ou restaura a própria
 ```
@@ -4584,6 +4687,16 @@ toggle_minimize_window()                                  -- minimiza ou restaur
 carga)` de cada outra janela. Uma tabela vira JSON na ida e chega decodificada
 do outro lado. O par `broadcast` + `close_window` é como uma janela auxiliar
 (um formulário) avisa e se dispensa.
+
+**Estado de instância do lado de fora: `app.emit`.** Um `state { … }` é da
+instância, e um handler global não escreve nele — a ponte é o evento, em que **quem
+tem o estado escuta**: um nó do componente declara `on_app_event = fechar()`, e o
+script de quem quer mexer nele faz `app.emit("fechar")`. O pai não precisa conhecer
+as chaves internas do filho, e o filho decide o que aceita. Só escuta quem está no
+ramo avaliado, e todas as instâncias que declaram a ação recebem. Com payload, ele
+chega como o `value` da ação. Um script que prefira o gancho define
+`function on_app_event(evento, carga)` — é o mesmo caminho do `on_broadcast`, e quem
+só tem `on_broadcast` continua a receber. Em Rust, `Component::on_app_event`.
 
 `decorations = false` abre a filha sem a moldura do sistema, para uma titlebar
 própria com `window:drag`/`window:close`. Em Rust,
@@ -4603,6 +4716,7 @@ as define:
 | `on_back()` | Backspace, `Alt+←` ou o botão "voltar" do mouse, com a pilha de telas **vazia** | para apps de tela única, que guardam o caminho em chaves do `ctx`; com histórico o motor volta sozinho e o gancho não roda |
 | `on_destroy()` | a janela é fechada de verdade | só a tela atual; `ctx` já não é desenhado, mas `fetch` ainda vale; não roda ao recolher a janela principal para a bandeja |
 | `on_broadcast(evento, carga)` | outra janela chamou `broadcast` | uma tabela chega decodificada |
+| `on_app_event(evento, carga)` | **esta** janela chamou `app.emit` | sem ele cai no `on_broadcast` (compatibilidade); o markup declara o mesmo gancho com `on_app_event = acao()` |
 | `on_error(msg)` | um erro estourou em qualquer função do script | sem ele, o motor mostra um toast de erro |
 
 **Ganchos de nome livre** — você escolhe o nome e aponta para ele no markup ou
@@ -4980,9 +5094,19 @@ mês = 28/02, não 03/03), e `compare` funciona entre formas diferentes
 
 ```lua
 viewport()                              -- { width, height } da janela agora
+media.width                             -- o mesmo viewport, em px lógicos
+media.height
+media.platform                          -- "desktop" | "web" | "android"
+media.is("mobile")                      -- a faixa do `@breakpoints` do .gss
+media.breakpoints                       -- {{ name, min, max? }, …} na ordem da folha
 append_textarea("meus_logs", linha)     -- acrescenta ao `textarea` ligado à chave
 print("depurando", valor)               -- vai para o terminal
 ```
+
+`media` é a mesma fonte do `@media` do `.gv` e do `@breakpoints` do `.gss` — um
+handler que precisa decidir pelo tamanho (abrir gaveta × painel) lê daqui, não de uma
+constante copiada. Só leitura. Não há `media.portrait`: derive de
+`media.height > media.width`. Nome de breakpoint não declarado é `false`.
 
 `append_textarea` é **incremental**: o motor insere no fim do buffer em vez de
 recriá-lo, então o scroll é preservado e o custo é do texto novo, não do
@@ -5290,6 +5414,9 @@ cancelar depois.
   publica renderiza **vazio**, sem aviso.
 - Nenhum `width="fill"` dentro de um ancestral `shrink` **declarado**, e nenhum
   `height="fill"` dentro de um `scrollable` (`glacier test --layout` confere).
+- Se a tela se reorganiza por tamanho: `glacier test --layout 400x800,768x900,1280x820`
+  passa nas três medidas, e o que precisa sobreviver à troca de ramo está numa chave
+  (`::value = @x`, `state { … }`) — não solto num widget.
 - Toda tela que pode crescer tem `scrollable`.
 - O estilo está no `.gss`, não inline (as três exceções estão na seção de
   convenções).

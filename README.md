@@ -92,6 +92,11 @@ function decrementar() ctx.contador = ctx.contador - 1 end
   - [Estilos `.gss`](#estilos-gss)
     - [Pseudo-estados: `:hover` / `:focus` / `:active` / `:disabled`](#pseudo-estados-hover--focus--active--disabled)
     - [Aninhamento, `@theme` e modo estrito (0.169)](#aninhamento-theme-e-modo-estrito-0169)
+  - [Responsivo: a tela se reorganiza](#responsivo-a-tela-se-reorganiza)
+    - [Rearranjo no `.gss`](#rearranjo-no-gss)
+    - [Faixas com nome: `@breakpoints`](#faixas-com-nome-breakpoints)
+    - [Estrutura no `.gv`: `@media`](#estrutura-no-gv-media)
+    - [Plataforma e área segura](#plataforma-e-área-segura)
   - [`link(rel = "…")` e temas](#link-rel-e-temas)
   - [Toasts e diálogos (em Rust)](#toasts-e-diálogos-em-rust)
   - [Drag-and-drop: listas reordenáveis](#drag-and-drop-listas-reordenáveis)
@@ -118,6 +123,7 @@ function decrementar() ctx.contador = ctx.contador - 1 end
 - **Componentes** — encapsulam UI + comportamento + estado num único tipo Rust, compostos por `import`, referência por nome ou `children()`.
 - **Assíncrono sem travar a UI** — `fetch` (HTTP), `sse`/`websocket` (streams) na camada Luau; `ctx.perform` e `Component::subscription` na camada Rust.
 - **Estilos reutilizáveis** — classes `.gss` (CSS-like) globais ou com escopo por componente, com a precedência do CSS e pseudo-estados (`:hover`/`:focus`/`:active`/`:disabled`).
+- **Responsivo** — `direction` e `columns` rearranjam a mesma árvore pelo `.gss`, `@breakpoints` nomeia as faixas uma vez, e `if @media.is("mobile")` troca a estrutura quando ela é outra de verdade. Ver [Responsivo](#responsivo-a-tela-se-reorganiza).
 - **Renderiza com `iced`** — widgets nativos, multiplataforma, tema configurável.
 
 ---
@@ -344,6 +350,7 @@ Todas as tags e atributos se escrevem em `snake_case`, em minúsculas.
 | Tag | Aliases | Descrição |
 |---|---|---|
 | `container` | — | caixa única (1 filho lógico); base para cartões/painéis. |
+| `safearea` | — | `container` cujo padding são os **insets reais do sistema** nos lados nomeados (`top`/`right`/`bottom`/`left`); zero fora do Android. Ver [Plataforma e área segura](#plataforma-e-área-segura). |
 | `column` | — | empilha os filhos verticalmente. |
 | `row` | — | dispõe os filhos horizontalmente. |
 | `scrollable` | `scroll` | viewport rolável de 1 filho; `direction`: `vertical` (padrão), `horizontal`, `both`. |
@@ -1667,6 +1674,25 @@ funções do prelúdio coordenam janelas (nenhuma suspende a corrotina):
       if event == "project_created" then ctx.ultimo = payload.name end
   end
   ```
+- **`app.emit(event, payload)`** — entrega um evento a **esta** janela (o
+  `broadcast` vai às outras). Serve para alcançar o estado **de uma instância** de fora
+  dela: um `state { … }` é da instância e um handler global não escreve nele, então quem
+  tem o estado **escuta** e quem quer mexer nele emite.
+  ```gv
+  component(name = Painel) {
+    state { aberto = true }
+    script """
+      function fechar() ctx.aberto = false end
+    """
+    column(class = painel, on_app_event = fechar()) { … }
+  }
+  ```
+  ```lua
+  app.emit("fechar")           -- de qualquer script da janela, sem o pai conhecer o state
+  ```
+  Só escuta um nó do ramo avaliado; várias instâncias que declaram a mesma ação recebem
+  todas, e o `payload` chega como o `value` da ação. Um script que prefira o gancho
+  define `function on_app_event(event, payload)`. Em Rust, `Component::on_app_event`.
 - **`close_window()`** — fecha a **própria** janela (o motor isolado não conhece
   o próprio `window::Id`; quem fecha é o daemon). Comum logo após um `broadcast`,
   no padrão "janela auxiliar devolve um resultado e some".
@@ -1891,6 +1917,16 @@ conteúdo de slot tem o **uso** como pai (`Caixa(class = c) { text }` →
 **Seletores estruturais e funcionais (0.169):** `:first-child`, `:last-child`,
 `:only-child`, `:nth-child(an+b)`, `:not(composto, …)` e `:is(a, b)`.
 
+**`@media` no `.gss`.** As sete features aceitas são `min-width`, `max-width`,
+`min-height`, `max-height`, `breakpoint`, `platform` e `portrait`; as condições de uma
+consulta se combinam com E (o `and` é opcional), e não há `or`, `not` nem
+`only screen`. Dentro de `@media` **só a forma com hífen** vale nas numéricas —
+`max_width` ali é erro de parse, porque o nome é feature de CSS, não propriedade do
+motor. `breakpoint` exige o bloco `@breakpoints`, e `platform` aceita `desktop`, `web`
+e `android` (o Android era `"desktop"` até a 0.186). As propriedades que uma folha pode
+mudar por faixa incluem `direction` e `columns` — ver
+[Responsivo: a tela se reorganiza](#responsivo-a-tela-se-reorganiza).
+
 Fora da gramática, e **erro** de parse em vez de regra ignorada, com o motivo e
 a alternativa: os combinadores de irmão (`+`, `~`), `[atributo]` (use uma
 classe condicional no `.gv`), `::pseudo-elemento` e `:focus` num ancestral
@@ -2037,6 +2073,133 @@ Veja [`examples/pseudo_estados`](examples/pseudo_estados).
   `glacier fmt --migrate-color` converte.
 
 Exemplo: [`examples/linguagem_gss`](examples/linguagem_gss).
+
+---
+
+## Responsivo: a tela se reorganiza
+
+Desde a 0.187 a janela muda o layout, e há **duas ferramentas para dois casos**.
+Usar a errada é o que faz um app responsivo ter três cópias do mesmo conteúdo.
+
+| caso | ferramenta | onde |
+|---|---|---|
+| **mesma árvore, rearranjada** — cartões lado a lado viram pilha, a barra lateral desce, uma grade 3→2→1 | `flow`, `direction`, `columns`, `display: none` | `.gss` |
+| **estrutura diferente de verdade** — barra lateral × gaveta com hambúrguer, mestre-detalhe × pilha | `if @media.is("mobile")` | `.gv` |
+
+A ordem de uso é essa: **`flow` primeiro, o `.gss` depois, o `if` por último.** O
+`.gss` não troca a árvore — quem precisa de outra árvore escreve no `.gv`; quem
+precisa só de outra ordem duplica markup à toa, e os ramos se separam com o tempo.
+
+### Rearranjo no `.gss`
+
+```gss
+.shell   { direction: row; spacing: 16; }
+.cartoes { columns: 3; spacing: 12; }
+
+@media (max-width: 720)  { .shell { direction: column; } }
+@media (max-width: 1024) { .cartoes { columns: 2; } }
+@media (max-width: 600)  { .cartoes { columns: 1; } }
+```
+
+`direction: row|column` troca o eixo de um `row`/`column` (só neles). `columns` é o
+`columns` de um `grid`. **O atributo inline no nó vence a folha**, então um grid que
+quer ser responsivo não escreve `columns =` no markup — e os atributos presos ao eixo
+não acompanham a troca: `align_x` continua `align_x`, como no CSS.
+
+### Faixas com nome: `@breakpoints`
+
+Os limites moram num lugar só, e não se repetem em cada `if`:
+
+```gss
+@breakpoints {
+  mobile:  0 600;
+  tablet:  600 1024;
+  desktop: 1024;
+}
+
+@media (breakpoint: mobile) { .shell { direction: column; } }
+```
+
+Sem o bloco, valem esses três (`mobile`/`tablet`/`desktop`, 600 e 1024). Declarar
+**substitui** o conjunto inteiro. As faixas são `[min, max)` — 600 pertence ao
+`tablet`, nunca aos dois. O mesmo conjunto alimenta o `.gv`, o Luau e a folha, então
+`.gv` e `.gss` não discordam na fronteira.
+
+### Estrutura no `.gv`: `@media`
+
+`media` é prefixo reservado (como o `app` de `@app.x`), e entra em qualquer expressão:
+
+| escrita | valor |
+|---|---|
+| `@media.width` / `@media.height` | a janela, em px lógicos |
+| `@media.between(a, b)` | bool; faixa `[a, b)` |
+| `@media.is("mobile")` | bool; a faixa do `@breakpoints` |
+| `@media.portrait` | bool; altura maior que largura |
+| `@media.platform` | `"desktop"`, `"web"` ou `"android"` |
+
+```gv
+if @media.is("mobile") {
+  column { Menu() Conteudo() }
+} else if @media.is("tablet") {
+  row { MenuIcones() Conteudo() }
+} else {
+  row { Menu() Conteudo() Painel() }
+}
+
+PainelDetalhe(if = !@media.is("mobile"))
+grid(:columns = @media.width < 600 ? 1 : 3) { … }
+```
+
+Redimensionar **não** reavalia a cada pixel: o motor só refaz a árvore quando a
+mudança cruza um limiar — os do `.gss` e os extraídos das expressões do próprio
+`.gv`. Uma leitura crua (`text("{@media.width} px")`) não tem limiar a vigiar, então
+reavalia a cada resize; o `glacier check` acusa com `arquivo:linha` e sugere
+`between`/`is`.
+
+Duas coisas que a troca de ramo leva embora:
+
+- **Estado de widget solto.** O ramo sai da árvore inteira: texto digitado num campo
+  sem vínculo, scroll, foco, aba aberta. O que precisa sobreviver mora numa chave
+  (`::value = @x`, `state { … }`).
+- **Identidade de instância.** Um componente que aparece nos dois ramos com o mesmo
+  nome **não** é a mesma instância — o `state` é por caminho do nó. Dê `key`.
+
+### Plataforma e área segura
+
+Plataforma decide o que é **da plataforma**; tamanho decide o rearranjo. Um tablet
+Android e uma janela estreita no desktop são casos de tamanho.
+
+```gss
+@media (platform: android) { .titulo { size: 20; } }
+```
+
+`platform = "desktop"|"web"|"android"` vale em qualquer nó do `.gv`, e `@media.platform`
+vale em expressão; no Luau, `media.platform`. Antes da 0.187 o Android caía em
+`"desktop"` e herdava o cromo de desktop.
+
+O app android é desenhado **por trás** das barras do sistema. A tag resolve isso com
+os insets reais (status, navegação ou gesto, notch, teclado — atualizados em rotação):
+
+```gv
+safearea(top = true, bottom = true) {
+  column(class = shell) { … }
+}
+```
+
+`top`/`right`/`bottom`/`left` escolhem os lados que recebem o inset; nenhum ligado é
+nenhum padding. Fora do Android os insets são zero, então a tag é inofensiva e o mesmo
+markup serve as três plataformas. No `.gss`, os mesmos valores saem de
+`--safe-top`/`--safe-right`/`--safe-bottom`/`--safe-left` sem declarar nada.
+
+**Conferir sem abrir janela** — várias medidas numa corrida só:
+
+```bash
+glacier test --layout 400x800,768x900,1280x820
+```
+
+Exemplo completo (shell que empilha, grade 3→2→1, `safearea`, um campo ligado que
+sobrevive à troca): [`examples/responsivo`](examples/responsivo). A referência da
+linguagem está em [`docs/LINGUAGEM.md`](docs/LINGUAGEM.md), seção *Responsivo*.
 
 ---
 
@@ -2334,6 +2497,8 @@ pub enum EngineMessage {
 | `after(ms, fn)` | timer único, devolve handle `{ :cancel() }` | não |
 | `every(ms, fn)` | timer repetitivo, devolve handle `{ :cancel() }` | não |
 | `viewport()` | `{ width, height }` | não |
+| `media.width` / `.height` / `.platform` / `media.is(nome)` / `.breakpoints` | o viewport e as faixas do `@breakpoints` — a mesma fonte do `@media` do `.gv` (só leitura) | — |
+| `app.emit(evento, carga?)` | entrega a **esta** janela; um nó escuta com `on_app_event = acao()` | não |
 | `toast(opts)` | notificação efêmera | não |
 | `confirm(opts)` | diálogo modal | não |
 | `navigate(tela)` / `navigate_back()` | navegação | não |
@@ -2424,6 +2589,7 @@ Todos em [`examples/`](examples), rodáveis com `cargo run --example nome`.
 | `derivados` | `each … (key = id)` com `state` por item, `match` e `computed`. |
 | `linguagem_frentes` | a linguagem da 0.170: `:`/`::` (uma via e vínculo), ação sempre chamada, `state` por instância num componente importado, slot com reserva, botão ocupado com `submit` e `busy_release = toast`, contexto tipado. |
 | `linguagem_gss` | GSS da 0.169: aninhamento com `&`, `:not()`/`:is()`, `font_weight`, `line_height`, `box_shadow`, `@theme` e `gss_strict`. |
+| `responsivo` | a 0.187 inteira: shell que empilha pelo `direction` do `.gss`, grade 3→2→1 por `@breakpoints`, `if @media.is(…)` com estrutura diferente por faixa, `safearea`, e um campo ligado que sobrevive à troca de ramo. |
 | `gpui_kit_luau` | a fase gpui-kit em Luau: `command` (paleta com Ctrl+K, filtro por palavras, `on_select`), `alert` dirigido pelo script com "×", `descriptionlist` da ficha do serviço e `kbd` nos atalhos. |
 
 ---

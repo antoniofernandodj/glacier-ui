@@ -321,6 +321,41 @@ instância. A identidade é a posição na árvore; dentro de um `each … (key 
 **item** — reordenar a lista leva o estado junto dele. Sem `key`, o estado fica com a
 posição.
 
+### Alcançar o estado de uma instância de fora: `app.emit` / `on_app_event`
+
+Um `state { … }` é da instância, e um handler global não tem como escrever nele — a
+ponte é um evento da própria janela: **quem tem o estado escuta, quem quer mexer
+nele emite.** O pai não precisa conhecer as chaves internas do filho.
+
+```gv
+component(name = Painel) {
+  state { aberto = true }
+  script """
+    function fechar() ctx.aberto = false end
+  """
+  column(class = painel, on_app_event = fechar()) {
+    text("Painel", if = @aberto)
+  }
+}
+```
+
+```lua
+app.emit("fechar")                        -- só nesta janela; para as outras, broadcast()
+app.emit("selecionar", { id = "42" })     -- tabela vira JSON, e volta tabela
+```
+
+- `on_app_event = acao()` vale em **qualquer nó**, e só nos do ramo avaliado: um nó
+  fora do `if` ativo não escuta nada. A ação vai para o **dono do nó** que a
+  escreveu — o mesmo roteamento de `on_click` — com o payload como valor
+  (`comp.update("acao", Some(payload), ctx)`). Vários nós escutando a mesma ação
+  recebem todos.
+- O script pode preferir o gancho, que conhece o evento pelo nome:
+  `function on_app_event(event, payload)`. Em Rust é `Component::on_app_event`.
+  Um componente que só implementa `on_broadcast` continua a receber o evento
+  (compatibilidade com a 0.185).
+- `app.emit` é da janela; `broadcast` é das **outras** janelas. Os dois cedem o
+  pedido ao motor e retomam no mesmo turno.
+
 ### Import local ao arquivo
 
 **Local é o padrão** (quebra do comportamento antigo): o nome dado por `link(rel = import, href = …, as = X)` vale
@@ -407,8 +442,14 @@ if @media.is("mobile") {
 
 Trocar de ramo destrói o estado de widget que não está numa chave (`::value = @x`,
 `state { … }`); campo solto em ramo que aparece nos dois lados não é a mesma
-instância. `glacier check` acusa texto cru de `@media.width` e campo sem vínculo
-dentro do ramo.
+instância — dê `key` à instância se ela precisa sobreviver. O `glacier check`
+acusa texto cru de `@media.width`/`height` (a comparação extrai o limiar, o texto
+não), faixa vazia (`between(a, b)` com `a >= b`) e breakpoint não declarado. O
+campo sem vínculo dentro de ramo ainda **não** é avisado: confira à mão.
+
+Fora de comparação, a leitura do tamanho não tem limiar a vigiar, então
+redimensionar reavalia a cada pixel. É correto e caro — `text("{@media.width} px")`
+num rodapé é o caso bom; num app inteiro, não.
 
 ### Breakpoints com nome
 
@@ -428,11 +469,20 @@ check).
 ### Plataforma e área segura
 
 `@media.platform` (e `platform = "desktop"|"web"|"android"` em qualquer nó) decide
-o que é **da plataforma**; tamanho decide rearranjo. Em Android, `safearea { … }`
-reserva os insets reais do sistema: `top`, `right`, `bottom` e `left` escolhem os
-lados. Fora do Android é um container neutro. As variáveis de nível (`--safe-top`
-e companheiras) já podem ser usadas por `padding: var(--safe-top)`; em Android elas
-lem os insets reais do backend.
+o que é **da plataforma**; tamanho decide rearranjo. Um tablet Android e uma janela
+estreita no desktop são casos de **tamanho**. No `.gss`, a mesma porta é
+`@media (platform: android) { … }`; no Luau, `media.platform`. Não há apelido
+`mobile` — os três valores são esses, e `mobile` é nome de breakpoint. O gate é por
+omissão: um `platform` que não bate faz o nó **desaparecer** da árvore (como um
+`import` ausente), sem aviso.
+
+Em Android, `safearea { … }` reserva os insets reais do sistema — status, navegação
+(botões ou gesto), recorte do notch e teclado, atualizados em rotação. `top`,
+`right`, `bottom` e `left` **escolhem os lados**: nenhum ligado é nenhum padding.
+Fora do Android os insets são zero, então é um container neutro e o mesmo markup
+serve as três plataformas. As variáveis de nível (`--safe-top` e companheiras) já
+podem ser usadas por `padding: var(--safe-top)` sem declarar nada; uma declaração
+sua no `:root` sobrepõe.
 
 ## `.gss`
 
@@ -529,6 +579,18 @@ tipo de cada chave que a árvore conhece — `boolean` do que um `.luau` gravou 
 bool, `string` de um `prop(type = string)`, `table` de uma lista, `any` do que só o
 markup lê. É o que faz o editor saber o que o motor injeta; a reserva
 `[string]: any` no fim pode ser tirada para fechar o contrato.
+
+`glacier test --layout [LxA]` mede o layout sem janela, a cada render, e avisa o
+nó colapsado; com `--strict` o colapso reprova. Aceita **várias medidas de uma
+vez**, separadas por vírgula — é assim que um teste exercita as faixas do
+responsivo:
+
+```bash
+glacier test --layout 400x800,768x900,1280x820
+```
+
+O viewport de cada medida entra no `.gv` também: um `if @media.between(…)` é
+avaliado em cada uma das larguras pedidas.
 
 ## Formas antigas: erro desde a 0.171
 

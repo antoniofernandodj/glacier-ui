@@ -86,6 +86,43 @@ svg(:src = @maximizada ? "restaurar.svg" : "maximizar.svg")
 - `if =` na raiz de um componente vale.
 - `matches = @busca` (filtro por palavras, sem caixa) continua sendo atributo ao lado de um `if =`: a expressão não tem equivalente.
 
+### Responsivo: o tamanho da janela (0.187)
+
+`media` é **prefixo reservado** (como o `app` de `@app.x`) e entra em qualquer expressão:
+
+| escrita | valor |
+|---|---|
+| `@media.width` / `@media.height` | a janela, em px lógicos |
+| `@media.between(a, b)` | bool; faixa **meio aberta** `[a, b)` — aos 600, `between(0,600)` é falso |
+| `@media.is("mobile")` | bool; a faixa nomeada do `@breakpoints` do `.gss` |
+| `@media.portrait` | bool; altura maior que largura |
+| `@media.platform` | `"desktop"`, `"web"` ou `"android"` |
+
+```gv
+if @media.is("mobile") {
+  column { Menu() Conteudo() }
+} else if @media.is("tablet") {
+  row { MenuIcones() Conteudo() }
+} else {
+  row { Menu() Conteudo() Painel() }
+}
+
+PainelDetalhe(if = !@media.is("mobile"))
+grid(:columns = @media.width < 600 ? 1 : 3) { … }
+```
+
+**A ordem de uso é a regra:** rearranjo da **mesma árvore** é do `.gss` — `flow` (que
+quebra linha sozinho), `direction: row|column` e `columns: 3` no `@media` da folha. O
+`if @media` do `.gv` é só para quando a **estrutura** muda de verdade (barra lateral ×
+gaveta, mestre-detalhe × pilha), porque a folha não troca a árvore. Um ramo por faixa de
+tamanho é fabricar três cópias de cada correção.
+
+- **As faixas moram num lugar só**, no `.gss`: `@breakpoints { mobile: 0 600; tablet: 600 1024; desktop: 1024; }`. Sem o bloco valem esses três; declarar substitui o conjunto inteiro. Alimentam `@media.is("…")`, `@media (breakpoint: mobile)` e o Luau `media.is("…")`. Nome não declarado é falso, e o `glacier check` acusa.
+- **Trocar de ramo destrói estado**: o ramo sai da árvore inteira, então texto digitado num campo sem vínculo, scroll, foco e aba aberta somem. O que precisa sobreviver mora numa chave (`::value = @x`, `state { … }`). Componente de mesmo nome nos dois ramos **não** é a mesma instância — dê `key`.
+- **Leitura crua custa**: `@media.width` fora de comparação (`<`, `>`, `between`, `is`) reavalia a cada pixel arrastado; o `check` acusa com a linha. Dentro de comparação o motor só invalida ao cruzar o limiar.
+- **Plataforma não é tamanho**: `@media.platform` e `platform = "…"` (em qualquer nó, e a folha com `@media (platform: android)`) decidem o que é da plataforma — gaveta nativa, área segura, cromo de janela. Tablet Android e janela estreita no desktop são casos de tamanho.
+- **Conferir sem janela**: `glacier test --layout 400x800,768x900,1280x820` (várias medidas numa corrida; `--strict` reprova o nó colapsado).
+
 ### Classe condicional
 
 `class:nome = expr` acrescenta a classe `nome` quando a expressão é verdadeira; convive com o `class =` fixo:
@@ -153,11 +190,34 @@ superior-esquerdo, superior-direito, inferior-direito, inferior-esquerdo:
 `"0 6 6 0"`, ou `"6 0"` (diagonais). Vale no atributo e no `.gss`, em qualquer
 caixa, no `button` e nos campos de texto.
 
+### `safearea`
+Um `container` cujo `padding` são os **insets reais do sistema** — barra de status, botões ou gesto de navegação, recorte do notch, teclado — nos lados nomeados (0.187). Existe porque o app android é desenhado *por trás* das barras; o padding fixo escrito à mão erra em aparelho com notch, em rotação e com o teclado aberto.
+
+```gv
+safearea(top = true, bottom = true) {
+  column(class = shell) { … }
+}
+```
+
+| prop | default | o que faz |
+| --- | --- | --- |
+| `top` / `right` / `bottom` / `left` | `false` | **escolhe os lados** que recebem o inset. Nenhum ligado é nenhum padding: a tag fica um container neutro |
+
+- **Fora do Android os insets são zero**, então a tag é inofensiva e o mesmo markup serve as três plataformas (`glacier test --layout` não vê diferença).
+- No `.gss`, os mesmos valores saem como `--safe-top`, `--safe-right`, `--safe-bottom`, `--safe-left` — `padding: var(--safe-top)` funciona sem declarar a variável; uma declaração sua no `:root` sobrepõe.
+- Em rotação e com o teclado o inset muda, e o próximo `safearea` já lê o novo.
+
 ### `column`
 Empilha filhos na vertical. Atributos: `spacing`, `align` (eixo cruzado = X), `width`, `height`.
 
 ### `row`
 Empilha filhos na horizontal. Atributos: `spacing`, `align` (eixo cruzado = Y).
+
+**As duas trocam de eixo pelo `.gss`** (0.187): `direction: row|column` dentro de um
+`@media` rearranja a mesma árvore sem duplicar markup — é o caso "três cartões viram
+pilha". Vale só nessas duas tags, os atributos presos ao eixo **não** acompanham
+(`align_x` continua `align_x`), e escrever `direction =` no nó trava a prop para a
+folha. Para quebrar a linha quando falta largura sem regra nenhuma, o `flow`.
 
 ### `text` (`span`)
 Texto. Conteúdo via `content="…"` ou filho `Text("…")`. Atributos: `size`, `bold`, `color`.
@@ -545,6 +605,7 @@ grid("…", columns = "140 fill 80", spacing = 12, row_spacing = 6, width = fill
 - **Uma `row` de `column`s não resolve**: cada coluna mede só os próprios filhos, e a segunda linha sai desalinhada da primeira no primeiro texto longo. A medição precisa ser bidimensional.
 - Uma coluna medida cujas células declarem `width="fill"` vira flexível sozinha.
 - **Sem `colspan`** — o consumidor que a motivou (a tabela) não usa.
+- **`columns` também vem do `.gss`** (0.187): `columns: 2` dentro de um `@media` rearranja a grade pelo viewport (o grid 3→2→1 clássico). Um grid responsivo **não** escreve `columns =` no markup — o inline vence a folha.
 
 ### `flow` (`wrap`)
 A fileira que **quebra linha** quando não cabe — o campo de tags, a nuvem de chips.
@@ -1018,6 +1079,18 @@ Raiz que declara o título (e, num arquivo avulso, os metadados da **janela**) e
 A mesma casca do `screen` para um `.gv` que é pedaço de tela (importado por outro template), não janela. Agrupa declarações igual e **não leva atributo nenhum** — `title`/`size` ali seriam promessa sem efeito, e viram erro de parse com a explicação.
 
 `state { aberto = false, toques = 0 }` declara o estado **de cada instância** do componente (0.170): `@aberto` lê o da instância, `::checked = @aberto` grava nele e o `ctx.aberto` do script do componente é o dela. Num `each … (key = id)` a identidade é o item. `@app.x` lê o global.
+
+**Alcançar esse estado de fora: `on_app_event` (0.187).** Um handler global não escreve num `state` de instância — a ponte é um evento da própria janela, em que **quem tem o estado escuta**: um nó do componente declara `on_app_event = fechar()` e qualquer script da janela faz `app.emit("fechar")`. O pai não precisa conhecer as chaves internas do filho.
+
+```gv
+column(class = painel, on_app_event = fechar()) { … }
+```
+```lua
+app.emit("fechar")                      -- só ESTA janela; broadcast() vai às outras
+app.emit("selecionar", { id = "42" })   -- tabela vira JSON, e volta tabela
+```
+
+A ação vai para o **dono do nó** que a escreveu, como um `on_click` (o payload chega como o `value`); só escuta quem está no ramo avaliado, e todas as instâncias com a mesma ação recebem. Um script que prefira o gancho define `function on_app_event(evento, carga)` — sem ele cai no `on_broadcast` (compatibilidade). Em Rust, `Component::on_app_event`. É o avesso de `prop(type = action)`, que é o pai passando um comando para dentro.
 
 ### `resources`
 Dentro do cabeçalho, agrupa o que a tela precisa e não aparece: `style`, `script`, `link`, `import` e `component(name = "…")`. O que estiver fora dele (ainda dentro do cabeçalho) é o layout. É opcional — com uma ou duas declarações, elas podem ficar soltas dentro do cabeçalho.
