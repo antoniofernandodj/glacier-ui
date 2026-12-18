@@ -6,12 +6,21 @@ O crate está em **0.x**: pela convenção do Cargo, um bump de *minor* (`0.40` 
 `0.41`) **pode quebrar API**, e é o que este projeto usa para mudanças
 incompatíveis. Toda quebra vem listada em **Quebras** com o que fazer para migrar.
 
-## glacier-ui 0.187.1 — 2026-12-18
+## glacier-ui 0.187.1 / glacier-cli 0.39.1 / extensão glacier-view 0.41.1 — 2026-12-18
 
 Fecha as lacunas da frente responsiva que ficaram entre o motor e as ferramentas:
 o motor entregou tudo na 0.187, mas dois avisos do plano nunca saíram do papel, o
 `media` do Luau não tinha tipo, e a frente não existia no `README.md` nem na
 referência que vai dentro do `.vsix`.
+
+**Por que a CLI vai junto, e não só o motor:** os dois artefatos alcançam o usuário
+por caminhos diferentes. O `glacier check` é um `cargo run` do app de quem usa —
+quem define o motor testado é o `Cargo.toml` dele —, então os cinco avisos chegam
+com o `glacier-ui 0.187.1` no crates.io. Mas o `glacier.d.luau` do preset e a
+extensão do `.gv` estão **dentro do binário da CLI** (`glacier-cli` declara
+`[dependencies]` vazio, não linka o motor): sem a 0.39.1, o programador recebe o
+aviso novo no check e continua com o editor marcando `media.width` como global
+desconhecido.
 
 ### Adicionado
 - **`glacier check` — os dois avisos que faltavam do plano responsivo**
