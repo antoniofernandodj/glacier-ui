@@ -80,7 +80,7 @@ impl Component for Avatar {
         Template::Inline(
             r##"
                 container {
-                  style {
+                  style(global = true) {
                                         .avatar-fallback { background: #8080803d; }
                                         .avatar-initials { color: #cdd6f4; }
                                     }

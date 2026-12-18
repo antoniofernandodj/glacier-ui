@@ -90,7 +90,7 @@ impl Component for TabBar {
         Template::Inline(
             r##"
                 row(spacing = "{spacing|2}", align_y = center, width = "{width|fill}") {
-                  style {
+                  style(global = true) {
                                         .tab {
                                             background: #00000000;
                                             color: #80868d;

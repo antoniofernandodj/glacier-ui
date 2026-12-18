@@ -75,6 +75,7 @@ fn app_com_chip(nome: &str, tela: &str) -> GlacierUI {
     std::fs::write(
         dir.join("grupo.gv"),
         r#"component {
+  link(rel = import, href = "chip.gv", as = Chip)
   props { prop(name = nome) prop(name = itens) }
   column {
     each @itens as i {

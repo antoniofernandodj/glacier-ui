@@ -104,7 +104,7 @@ impl Component for SplashScreen {
         Template::Inline(
             r##"
                 stack(width = "{width|fill}", height = "{height|fill}") {
-                  style {
+                  style(global = true) {
                                         .splash-panel { background: #1e1e2e; }
                                     }
                   slot

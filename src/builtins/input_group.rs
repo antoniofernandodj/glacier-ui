@@ -90,7 +90,7 @@ impl Component for InputGroup {
         Template::Inline(
             r##"
                 row(class = inputgroup, spacing = 0, align_y = center, width = "{width|fill}") {
-                  style {
+                  style(global = true) {
                                         .inputgroup {
                                             border_width: 1;
                                             border_color: #80808059;

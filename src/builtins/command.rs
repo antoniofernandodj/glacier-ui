@@ -87,7 +87,7 @@ impl Component for Command {
         Template::Inline(
             r##"
                 column(spacing = 6, width = "{width|fill}") {
-                  style {
+                  style(global = true) {
                                         .command-item {
                                             background: #00000000;
                                             color: #cdd6f4;

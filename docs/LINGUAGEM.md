@@ -323,7 +323,7 @@ posição.
 
 ### Import local ao arquivo
 
-`app(imports = local)`: o nome dado por `link(rel = import, href = …, as = X)` vale
+**Local é o padrão** (quebra do comportamento antigo): o nome dado por `link(rel = import, href = …, as = X)` vale
 **só no arquivo que importou** — duas telas podem importar arquivos diferentes com o
 mesmo nome, e um arquivo que usa `X` sem importar não carrega (a mensagem diz o
 `link` que falta). Nome do app inteiro só com `global = true`, e só no `resources`
@@ -341,11 +341,10 @@ app(id = painel, imports = local) {
 }
 ```
 
-Sem a marca vale o registro de sempre (o nome é do app, vence quem importou
-primeiro). Antes de ligar: `glacier fmt --migrate` acrescenta a cada arquivo os
-imports que ele usava de carona, e o `glacier check` aponta o que sobrar. Um nome
-de componente passado como **valor** (`render(component = @x)`, prop
-`component`) não é reescrito: use um `global = true` para ele.
+`app(imports = global)` é o opt-out depreciado do registro de sempre (o nome é do
+app, vence quem importou primeiro). Um nome de componente passado como **valor**
+(`render(component = @x)`, prop `component`) continua podendo precisar de
+`global = true`.
 
 ### Verdade com tipo
 
@@ -379,6 +378,62 @@ fica desabilitado, um segundo disparo da mesma ação é descartado, o `type = s
 `busy.release()` explícito) libera antes de ela terminar. `spinner(if =
 @__busy.salvar)` lê o bool tipado. `busy = false` num nó desliga a guarda dele.
 
+## Responsivo: o tamanho decide o layout
+
+A ordem de uso é `flow` primeiro, `.gss` depois, `if @media` por último: rearranjo
+da **mesma árvore** não é motivo para duplicar markup.
+
+### Estrutura no `.gv`
+
+O viewport entra nas expressões pelo prefixo reservado `@media`:
+
+| Escrita | Valor |
+|---|---|
+| `@media.width` / `@media.height` | viewport em px lógicos |
+| `@media.between(a, b)` | bool; `[min, max)` — em 600, `between(0,600)` é falso |
+| `@media.is("mobile")` | bool; faixa nomeada de `@breakpoints` |
+| `@media.portrait` | bool; altura maior que largura |
+| `@media.platform` | `"desktop"`, `"web"` ou `"android"` |
+
+```gv
+if @media.is("mobile") {
+  column { Menu() Conteudo() }
+} else if @media.is("tablet") {
+  row { MenuIcones() Conteudo() }
+} else {
+  row { Menu() Conteudo() Painel() }
+}
+```
+
+Trocar de ramo destrói o estado de widget que não está numa chave (`::value = @x`,
+`state { … }`); campo solto em ramo que aparece nos dois lados não é a mesma
+instância. `glacier check` acusa texto cru de `@media.width` e campo sem vínculo
+dentro do ramo.
+
+### Breakpoints com nome
+
+```gss
+@breakpoints {
+  mobile: 0 600;
+  tablet: 600 1024;
+  desktop: 1024;
+}
+```
+
+Sem o bloco valem esses três. O mesmo conjunto alimenta `@media.is("…")`, o Luau
+(`media.is("…")`) e `@media (breakpoint: mobile)`. As faixas são `[min, max)`;
+declarar substitui o conjunto inteiro. Nome desconhecido é falso (com aviso no
+check).
+
+### Plataforma e área segura
+
+`@media.platform` (e `platform = "desktop"|"web"|"android"` em qualquer nó) decide
+o que é **da plataforma**; tamanho decide rearranjo. Em Android, `safearea { … }`
+reserva os insets reais do sistema: `top`, `right`, `bottom` e `left` escolhem os
+lados. Fora do Android é um container neutro. As variáveis de nível (`--safe-top`
+e companheiras) já podem ser usadas por `padding: var(--safe-top)`; em Android elas
+lem os insets reais do backend.
+
 ## `.gss`
 
 ### Dentro de um `.gv`: `style { … }`
@@ -393,6 +448,9 @@ screen {
   }
 }
 ```
+
+O bloco `style` é **local ao arquivo** (quebra). `style(global = true)` é o opt-out
+para o comportamento antigo; `scoped = true` segue aceito, só redundante.
 
 O CSS vai num bloco, lido cru (sem `@nome`, sem escape). O bloco termina no `}` que
 equilibra o seu `{`; chaves em comentário ou em string não contam. Um `}` esquecido
@@ -429,7 +487,7 @@ Fora, com o motivo no erro: `+`/`~`, `:focus`/`:disabled`/`:invalid` num ancestr
 
 ### Propriedades
 
-Layout: `width height padding spacing align_x align_y max_width max_height`.
+Layout: `width height padding spacing align_x align_y max_width max_height direction columns`.
 Caixa: `background gradient border_radius border_width border_color box_shadow opacity`.
 Texto: `color size font font_family bold font_weight font_style line_height text_align`.
 Outros: `cursor transition display` (e `hidden`, depreciado).
@@ -439,6 +497,9 @@ Outros: `cursor transition display` (e `hidden`, depreciado).
 - `font: mono` é a mono do app (`app(mono_font = "…")`) ou, sem ela, a do sistema.
 - `bold`/`font_weight` mudam só o peso da família da regra.
 - `line_height: 1.4` (fator) ou `20px`. `box_shadow: x y desfoque cor`.
+- `direction: row|column` troca o eixo de um `row`/`column` pela folha; os
+  atributos que dependem do eixo não são trocados (`align_x` continua `align_x`).
+  `columns: 3` controla um `grid` (o inline vence).
 - `letter_spacing` é erro: o iced 0.14 não o desenha.
 
 ### Cor

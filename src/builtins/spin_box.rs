@@ -185,7 +185,7 @@ impl Component for SpinBox {
         Template::Inline(
             r##"
                 row(spacing = 0, align_y = center) {
-                  style {
+                  style(global = true) {
                                         .spinbox-step {
                                             background: #8080801f;
                                             color: #80868d;

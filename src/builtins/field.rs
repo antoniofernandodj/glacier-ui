@@ -89,7 +89,7 @@ impl Component for Field {
         Template::Inline(
             r##"
                 column(spacing = "{spacing|6}", width = "{width|fill}") {
-                  style {
+                  style(global = true) {
                                         .field-label { size: 13; }
                                         .field-required { color: #F38BA8; }
                                         .field-description { size: 12; color: #80868d; }

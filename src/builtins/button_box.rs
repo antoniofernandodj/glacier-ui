@@ -116,7 +116,7 @@ impl Component for ButtonBox {
         Template::Inline(
             r##"
 row(spacing = "{spacing|8}", align_y = center, width = "{width|fill}") {
-  style {
+  style(global = true) {
     .bbox-accept {
       background: #89b4fa;
       color: #11111b;

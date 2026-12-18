@@ -2382,11 +2382,9 @@ pub enum NodeType {
     /// An inline stylesheet, e.g. `style.card { padding: 16; }`. The
     /// body is `.gss` source (the same grammar as a linked `.gss` file).
     ///
-    /// By default (`scoped: false`) it is promoted to the **global** sheet
-    /// set, exactly like `link(rel = stylesheet)` — the only difference is
-    /// the source is inline instead of an external file. Marking it
-    /// `style(scoped = true)` keeps the old behavior: applied only inside the
-    /// declaring component's subtree, layered on top of the global sheets.
+    /// Local ao arquivo é o padrão: o bloco entra nas folhas com escopo do
+    /// componente que o declarou. `style(global = true)` é opt-out do
+    /// comportamento antigo; `scoped = true` segue aceito, só redundante.
     /// Processed at registration time and stripped before rendering.
     Style {
         css: String,
@@ -4336,6 +4334,12 @@ pub struct UiNode {
     /// a interatividade. Só existe como atributo inline (sem `.classe { }`
     /// equivalente, ao contrário de `hidden`).
     pub disabled: Option<bool>,
+    /// `direction`/`columns` escritos no markup. Só eles impedem que o `.gss`
+    /// troque o eixo/número de colunas — o inline vence a folha.
+    pub direction_inline: bool,
+    pub columns_inline: bool,
+    /// `on_app_event = fechar()` — escuta `app.emit("fechar")` na janela.
+    pub on_app_event: Option<String>,
     // Structural directives as attributes (Vue/Angular style)
     /// `empty`/`not_empty` (bare, como `else` — ver `normalize_bare_directives`
     /// em `eval.rs`) — `cond` já é o JSON cru de uma lista no contexto
@@ -5238,7 +5242,7 @@ impl UiNode {
         // Parse standard layout/style attributes
         let width = Self::get_attr(&node, &["width", "w"]);
         let height = Self::get_attr(&node, &["height", "h"]);
-        let padding = Self::get_attr(&node, &["padding"]);
+        let mut padding = Self::get_attr(&node, &["padding"]);
         let align_x = Self::get_attr(&node, &["align_x"]);
         let align_y = Self::get_attr(&node, &["align_y"]);
         let mut numeric_templates: Vec<(NumAttr, String)> = Vec::new();
@@ -5362,6 +5366,10 @@ impl UiNode {
         let if_empty = node.has_attribute("empty");
         let if_not_empty = node.has_attribute("not_empty");
         let if_platform = Self::get_attr(&node, &["platform"]);
+        let direction_inline =
+            matches!(tag, "row" | "column") && Self::get_attr(&node, &["direction"]).is_some();
+        let columns_inline = tag == "grid" && Self::get_attr(&node, &["columns", "cols"]).is_some();
+        let on_app_event = Self::get_attr(&node, &["on_app_event"]);
         let is_else = !is_template_tag && (node.has_attribute("else"));
         let else_if_cond = if is_template_tag {
             None
@@ -5389,6 +5397,18 @@ impl UiNode {
 
         let kind = match tag {
             "container" => NodeType::Container,
+            "safearea" => {
+                let sides = [
+                    Self::get_attr_bool(&node, &["top"]),
+                    Self::get_attr_bool(&node, &["right"]),
+                    Self::get_attr_bool(&node, &["bottom"]),
+                    Self::get_attr_bool(&node, &["left"]),
+                ];
+                if sides.iter().any(|s| *s) {
+                    padding = Some(crate::safearea::current().padding(sides));
+                }
+                NodeType::Container
+            }
             "column" => NodeType::Column,
             "row" => NodeType::Row,
             "stack" => NodeType::Stack,
@@ -6647,7 +6667,16 @@ impl UiNode {
                         .filter(|c| c.is_text())
                         .filter_map(|c| c.text())
                         .collect::<String>();
-                    let scoped = Self::get_attr_bool(&node, &["scoped"]);
+                    let global = Self::get_attr_bool(&node, &["global"]);
+                    let scoped_pedida = Self::get_attr_bool(&node, &["scoped"]);
+                    if global && scoped_pedida {
+                        eprintln!(
+                            "glacier-ui: style(scoped = true) é redundante com global = true"
+                        );
+                    }
+                    // Decisão do dono: local por arquivo é o padrão. O global
+                    // antigo agora precisa `style(global = true)`.
+                    let scoped = !global;
                     // Linha do `style` no arquivo, para posicionar erros do
                     // `.gss` inline (o pré-processamento preserva linhas).
                     let line = node.document().text_pos_at(node.range().start).row;
@@ -6753,6 +6782,9 @@ impl UiNode {
             max_height,
             hidden,
             disabled,
+            direction_inline,
+            columns_inline,
+            on_app_event,
             if_empty,
             if_not_empty,
             is_else,
@@ -6879,8 +6911,16 @@ impl UiNode {
                 .as_deref()
                 .and_then(parse_bool_value)
                 .unwrap_or(false),
-            imports_local: Self::get_attr(node, APP_IMPORTS_ATTRS)
-                .is_some_and(|v| matches!(v.trim(), "local" | "locais")),
+            // Decisão do dono: local é o padrão. `global` é opt-out depreciado;
+            // existe para app antigo enquanto `fmt --migrate` não roda.
+            imports_local: Self::get_attr(node, APP_IMPORTS_ATTRS).is_none_or(|v| {
+                if matches!(v.trim(), "global" | "globais") {
+                    eprintln!("glacier-ui: app(imports = global) é depreciado; o padrão é local");
+                    false
+                } else {
+                    matches!(v.trim(), "local" | "locais" | "")
+                }
+            }),
             busy_release_toast: Self::get_attr(node, APP_BUSY_RELEASE_ATTRS)
                 .is_some_and(|v| v.trim() == "toast"),
             gss_strict: Self::get_attr(node, APP_GSS_STRICT_ATTRS)
@@ -8161,6 +8201,9 @@ pub(crate) fn empty_node(kind: NodeType, children: Vec<UiNode>) -> UiNode {
         max_height: None,
         hidden: None,
         disabled: None,
+        direction_inline: false,
+        columns_inline: false,
+        on_app_event: None,
         if_empty: false,
         if_not_empty: false,
         is_else: false,

@@ -52,7 +52,7 @@ impl Component for StatusBar {
         Template::Inline(
             r##"
                 column(spacing = 0, width = "{width|fill}") {
-                  style {
+                  style(global = true) {
                                         .statusbar { background: #8080801f; }
                                         .statusbar-message { color: #80868d; }
                                     }

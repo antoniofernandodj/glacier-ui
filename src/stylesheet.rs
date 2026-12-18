@@ -20,6 +20,75 @@ use std::collections::HashMap;
 
 use crate::error::{Diagnostic, GlacierError, Result};
 
+/// `direction: row|column` em um `row`/`column` (ver o plano responsivo).
+#[derive(Debug, Clone, Copy, PartialEq)]
+pub enum Direction {
+    Row,
+    Column,
+}
+
+impl Direction {
+    pub fn parse(value: &str) -> Option<Self> {
+        match value.trim().to_ascii_lowercase().as_str() {
+            "row" | "linha" => Some(Self::Row),
+            "column" | "coluna" => Some(Self::Column),
+            _ => None,
+        }
+    }
+
+    /// O eixo oposto, que é a semântica de trocar um `row` por `column`.
+    pub fn flip(self) -> Self {
+        match self {
+            Self::Row => Self::Column,
+            Self::Column => Self::Row,
+        }
+    }
+}
+
+/// Uma faixa nomeada declarada em `@breakpoints { mobile: 0 600; }`.
+/// As pontas são `[min, max)`: o primeiro breakpoint começa em 0 e encosta no
+/// seguinte sem que os dois casem na fronteira.
+#[derive(Debug, Clone, PartialEq)]
+pub struct Breakpoint {
+    pub name: String,
+    pub min: f32,
+    pub max: Option<f32>,
+}
+
+impl Breakpoint {
+    pub fn matches(&self, width: f32) -> bool {
+        width >= self.min && self.max.is_none_or(|max| width < max)
+    }
+}
+
+/// Os breakpoints padrão quando o app não declara `@breakpoints`.
+pub fn breakpoints_padrao() -> Vec<Breakpoint> {
+    vec![
+        Breakpoint {
+            name: "mobile".into(),
+            min: 0.0,
+            max: Some(600.0),
+        },
+        Breakpoint {
+            name: "tablet".into(),
+            min: 600.0,
+            max: Some(1024.0),
+        },
+        Breakpoint {
+            name: "desktop".into(),
+            min: 1024.0,
+            max: None,
+        },
+    ]
+}
+
+/// Procura `name` em uma lista de breakpoints; nome desconhecido é falso.
+pub fn breakpoint_casa(breakpoints: &[Breakpoint], name: &str, width: f32) -> bool {
+    breakpoints
+        .iter()
+        .any(|b| b.name == name && b.matches(width))
+}
+
 /// The set of style fields a single `.class { ... }` rule may carry.
 ///
 /// Mirrors the style-bearing fields of [`crate::parser::UiNode`] (plus the
@@ -81,6 +150,11 @@ pub struct StyleRule {
     pub line_height: Option<String>,
     /// `box_shadow: 0 2 8 #00000066` — deslocamento x, y, desfoque e cor.
     pub box_shadow: Option<String>,
+    /// `direction: row|column` — rearranjo do mesmo nó por viewport. Vale em
+    /// `row`/`column` e é ignorado nos outros nós.
+    pub direction: Option<Direction>,
+    /// `columns: 3` de um `grid` — o markup vence quando declara a prop.
+    pub columns: Option<f32>,
     /// Valores numéricos que citam `var()` (`spacing: var(--gap)`), guardados como
     /// `(propriedade, valor)` até as variáveis existirem — ver
     /// [`StyleRule::resolve_var_refs`]. Os campos numéricos correspondentes ficam
@@ -176,6 +250,12 @@ impl StyleRule {
         if other.box_shadow.is_some() {
             self.box_shadow = other.box_shadow.clone();
         }
+        if other.direction.is_some() {
+            self.direction = other.direction;
+        }
+        if other.columns.is_some() {
+            self.columns = other.columns;
+        }
         // Um valor numérico concreto de `other` apaga o `var()` pendente de `self`
         // para a mesma propriedade, e um pendente de `other` apaga o concreto: vale
         // sempre o mais recente, como nos demais campos.
@@ -200,6 +280,7 @@ impl StyleRule {
             ("max-width", self.max_width),
             ("max-height", self.max_height),
             ("opacity", self.opacity),
+            ("columns", self.columns),
         ] {
             if let Some(n) = o {
                 v.push((k, n));
@@ -217,6 +298,7 @@ impl StyleRule {
             "max-width" => self.max_width = None,
             "max-height" => self.max_height = None,
             "opacity" => self.opacity = None,
+            "columns" => self.columns = None,
             _ => {}
         }
     }
@@ -230,6 +312,7 @@ impl StyleRule {
             "max-width" => self.max_width = Some(n),
             "max-height" => self.max_height = Some(n),
             "opacity" => self.opacity = Some(n.clamp(0.0, 1.0)),
+            "columns" => self.columns = Some(n.max(1.0)),
             _ => {}
         }
     }
@@ -545,15 +628,35 @@ pub struct MediaCondition {
     pub max_width: Option<f32>,
     pub min_height: Option<f32>,
     pub max_height: Option<f32>,
+    /// `breakpoint: mobile` ou sintética de `@media.is("mobile")`.
+    pub breakpoint: Option<String>,
+    /// `portrait` — `altura > largura`.
+    pub portrait: bool,
+    /// `between(a, b)` usa ponta superior exclusiva; o CSS `max-width` não.
+    pub max_exclusive: bool,
 }
 
 impl MediaCondition {
     /// `true` se o viewport `(w, h)` satisfaz todas as features declaradas.
     pub fn matches(&self, w: f32, h: f32) -> bool {
         self.min_width.is_none_or(|v| w >= v)
-            && self.max_width.is_none_or(|v| w <= v)
+            && self
+                .max_width
+                .is_none_or(|v| if self.max_exclusive { w < v } else { w <= v })
             && self.min_height.is_none_or(|v| h >= v)
             && self.max_height.is_none_or(|v| h <= v)
+            && (!self.portrait || h > w)
+    }
+
+    /// Igual a [`Self::matches`], mas uma faixa nomeada só casa se existir e
+    /// o `breakpoint` dela casar. O default é falso (não a faixa inteira).
+    pub fn matches_com_breakpoints(&self, w: f32, h: f32, breakpoints: &[Breakpoint]) -> bool {
+        self.breakpoint.as_deref().is_none_or(|name| {
+            if let Some(platform) = name.strip_prefix("__platform:") {
+                return platform == crate::eval::current_platform();
+            }
+            breakpoint_casa(breakpoints, name, w)
+        }) && self.matches(w, h)
     }
 }
 
@@ -579,6 +682,25 @@ pub struct MediaQuery {
     /// Seletores compostos/combinados declarados dentro deste `@media` (ver
     /// [`StyleSheet::complex`]).
     pub complex: Vec<ComplexRule>,
+}
+
+impl MediaQuery {
+    /// O `.gss` aceita tanto a sintaxe CSS inclusiva quanto breakpoints com
+    /// nome, e a lista com nome vem do sheet onde o bloco vive.
+    pub fn matches(&self, w: f32, h: f32, breakpoints: &[Breakpoint]) -> bool {
+        self.condition.matches_com_breakpoints(w, h, breakpoints)
+    }
+}
+
+/// O conjunto de breakpoints em vigor: a última folha que declarou o bloco
+/// `@breakpoints` substitui o conjunto inteiro; sem declaração, os três padrões.
+pub fn breakpoints_ativas(sheets: &[&StyleSheet]) -> Vec<Breakpoint> {
+    sheets
+        .iter()
+        .rev()
+        .find(|s| !s.breakpoints.is_empty())
+        .map(|s| s.breakpoints.clone())
+        .unwrap_or_else(breakpoints_padrao)
 }
 
 /// Um elemento da árvore avaliada, visto por um seletor: as tags que ele
@@ -917,6 +1039,9 @@ pub struct StyleSheet {
     /// próprio `.gss`, para ela não morar em dois lugares (`theme.json` e
     /// `:root`). Valores crus; o `var()` é resolvido por quem instala o tema.
     pub theme: Option<HashMap<String, String>>,
+    /// `@breakpoints { mobile: 0 600; }` — uma fonte só para `is("mobile")`
+    /// no template, no Luau e em `@media (breakpoint: mobile)` no `.gss`.
+    pub breakpoints: Vec<Breakpoint>,
 }
 
 impl StyleSheet {
@@ -1062,7 +1187,7 @@ pub fn resolve_classes_in(
         if let Some((w, h)) = viewport {
             for sheet in sheets {
                 for mq in &sheet.media {
-                    if mq.condition.matches(w, h)
+                    if mq.matches(w, h, &breakpoints_ativas(sheets))
                         && let Some(rule) = mq.tags.get(tag)
                     {
                         merged.merge_from(rule);
@@ -1086,7 +1211,7 @@ pub fn resolve_classes_in(
         for name in classes.split_whitespace() {
             for sheet in sheets {
                 for mq in &sheet.media {
-                    if mq.condition.matches(w, h)
+                    if mq.matches(w, h, &breakpoints_ativas(sheets))
                         && let Some(rule) = mq.rules.get(name)
                     {
                         merged.merge_from(rule);
@@ -1108,7 +1233,7 @@ pub fn resolve_classes_in(
         if let Some((w, h)) = viewport {
             for sheet in sheets {
                 for mq in &sheet.media {
-                    if mq.condition.matches(w, h)
+                    if mq.matches(w, h, &breakpoints_ativas(sheets))
                         && let Some(rule) = mq.ids.get(id)
                     {
                         merged.merge_from(rule);
@@ -1122,12 +1247,7 @@ pub fn resolve_classes_in(
     // vence — assim uma paleta declarada uma vez (ex.: no `app.gss` global)
     // resolve `var(--x)` em qualquer regra, inclusive de sheets com escopo.
     // Substituição no fim (já com a regra mesclada), uma única vez.
-    let mut vars: HashMap<String, String> = HashMap::default();
-    for sheet in sheets {
-        for (k, v) in &sheet.variables {
-            vars.insert(k.clone(), v.clone());
-        }
-    }
+    let vars = variables_ativas(sheets);
     // Sempre resolve (o método só toca campos que contêm `var(`): mesmo sem
     // nenhuma variável, um `var(--x, fallback)` deve cair no fallback.
     merged.resolve_var_refs(&vars);
@@ -1182,7 +1302,7 @@ pub fn resolve_state_classes_in(
         if let Some((w, h)) = viewport {
             for sheet in sheets {
                 for mq in &sheet.media {
-                    if mq.condition.matches(w, h)
+                    if mq.matches(w, h, &breakpoints_ativas(sheets))
                         && let Some(by_state) = mq.tag_states.get(tag)
                     {
                         for (state, rule) in by_state {
@@ -1208,7 +1328,7 @@ pub fn resolve_state_classes_in(
         for name in classes.split_whitespace() {
             for sheet in sheets {
                 for mq in &sheet.media {
-                    if mq.condition.matches(w, h)
+                    if mq.matches(w, h, &breakpoints_ativas(sheets))
                         && let Some(by_state) = mq.states.get(name)
                     {
                         for (state, rule) in by_state {
@@ -1232,7 +1352,7 @@ pub fn resolve_state_classes_in(
         if let Some((w, h)) = viewport {
             for sheet in sheets {
                 for mq in &sheet.media {
-                    if mq.condition.matches(w, h)
+                    if mq.matches(w, h, &breakpoints_ativas(sheets))
                         && let Some(by_state) = mq.id_states.get(id)
                     {
                         for (state, rule) in by_state {
@@ -1244,18 +1364,35 @@ pub fn resolve_state_classes_in(
         }
     }
     apply(&mut out, 3);
-    let mut vars: HashMap<String, String> = HashMap::default();
-    for sheet in sheets {
-        for (k, v) in &sheet.variables {
-            vars.insert(k.clone(), v.clone());
-        }
-    }
+    let vars = variables_ativas(sheets);
     out.hover.resolve_var_refs(&vars);
     out.focus.resolve_var_refs(&vars);
     out.active.resolve_var_refs(&vars);
     out.disabled.resolve_var_refs(&vars);
     out.invalid.resolve_var_refs(&vars);
     out
+}
+
+/// Tokens de todas as folhas ativas mais os quatro insets do Android. Um app
+/// pode usar `padding: var(--safe-top)` sem declarar a variável; `safearea`
+/// continua a forma de markup.
+fn variables_ativas(sheets: &[&StyleSheet]) -> HashMap<String, String> {
+    let mut vars: HashMap<String, String> = HashMap::default();
+    for sheet in sheets {
+        for (k, v) in &sheet.variables {
+            vars.insert(k.clone(), v.clone());
+        }
+    }
+    let insets = crate::safearea::current();
+    for (k, v) in [
+        ("--safe-top", insets.top),
+        ("--safe-bottom", insets.bottom),
+        ("--safe-left", insets.left),
+        ("--safe-right", insets.right),
+    ] {
+        vars.entry(k.to_string()).or_insert_with(|| v.to_string());
+    }
+    vars
 }
 
 /// As regras compostas de `sheets` que casam o nó, repartidas pelas quatro
@@ -1299,7 +1436,7 @@ fn complex_hits<'s>(
         colhe(&sheet.complex, false, folha);
         if let Some((w, h)) = viewport {
             for mq in &sheet.media {
-                if mq.condition.matches(w, h) {
+                if mq.matches(w, h, &breakpoints_ativas(sheets)) {
                     colhe(&mq.complex, true, folha);
                 }
             }
@@ -1591,6 +1728,68 @@ pub fn parse_gss_in(input: &str, file: Option<&str>, line_offset: u32) -> Result
                 pares.insert(k.to_string(), v.trim().to_string());
             }
             sheet.theme = Some(pares);
+            continue;
+        }
+
+        // `@breakpoints { mobile: 0 600; tablet: 600 1024; desktop: 1024; }`.
+        if selector == "@breakpoints" {
+            sheet.breakpoints = body
+                .split(';')
+                .map(str::trim)
+                .filter(|d| !d.is_empty())
+                .map(|decl| {
+                    let (name, range) = decl.split_once(':').ok_or_else(|| {
+                        err(Diagnostic::new(
+                            sel_line,
+                            sel_col,
+                            format!("declaração inválida '{decl}' no @breakpoints"),
+                        ))
+                    })?;
+                    let mut nums = range.split_whitespace();
+                    let min = nums
+                        .next()
+                        .ok_or_else(|| {
+                            err(Diagnostic::new(
+                                sel_line,
+                                sel_col,
+                                format!("faixa vazia para '{name}' no @breakpoints"),
+                            ))
+                        })?
+                        .trim_end_matches("px")
+                        .parse::<f32>()
+                        .map_err(|_| {
+                            err(Diagnostic::new(
+                                sel_line,
+                                sel_col,
+                                format!("'{name}' no @breakpoints espera um número"),
+                            ))
+                        })?;
+                    let max = nums
+                        .next()
+                        .map(|v| {
+                            v.trim_end_matches("px").parse::<f32>().map_err(|_| {
+                                err(Diagnostic::new(
+                                    sel_line,
+                                    sel_col,
+                                    format!("'{name}' no @breakpoints espera um número"),
+                                ))
+                            })
+                        })
+                        .transpose()?;
+                    if nums.next().is_some() {
+                        return Err(err(Diagnostic::new(
+                            sel_line,
+                            sel_col,
+                            format!("'{name}' no @breakpoints aceita `min max` ou só `min`"),
+                        )));
+                    }
+                    Ok(Breakpoint {
+                        name: name.trim().to_string(),
+                        min,
+                        max,
+                    })
+                })
+                .collect::<Result<Vec<_>>>()?;
             continue;
         }
 
@@ -2198,6 +2397,23 @@ fn parse_media_condition(selector: &str) -> std::result::Result<MediaCondition, 
             .split_once(':')
             .ok_or_else(|| format!("Invalid @media feature '{}'", feature))?;
         let key = key.trim();
+        if key == "breakpoint" {
+            cond.breakpoint = Some(value.trim().trim_matches(['"', '\'']).to_string());
+            s = &s[close + 1..];
+            continue;
+        }
+        if key == "portrait" {
+            cond.portrait = value.trim().is_empty() || value.trim() == "true";
+            s = &s[close + 1..];
+            continue;
+        }
+        if key == "platform" {
+            // `@media (platform: android)` é um gate de plataforma, não uma
+            // media query de tamanho; o avaliador a filtra como `platform=`.
+            cond.breakpoint = Some(format!("__platform:{}", value.trim()));
+            s = &s[close + 1..];
+            continue;
+        }
         let val = value
             .trim()
             .trim_end_matches("px")
@@ -2306,6 +2522,7 @@ fn parse_rule_body(
             "max_width" => Some("max-width"),
             "max_height" => Some("max-height"),
             "opacity" => Some("opacity"),
+            "columns" => Some("columns"),
             _ => None,
         };
         if let Some(canon) = canon_numerica
@@ -2366,6 +2583,35 @@ fn parse_rule_body(
             "text_color" => rule.text_color = Some(value),
             "max_width" => rule.max_width = Some(parse_f32(&value)?),
             "max_height" => rule.max_height = Some(parse_f32(&value)?),
+            "direction" => {
+                let dir = Direction::parse(&value).ok_or_else(|| {
+                    ctx.err(
+                        Diagnostic::new(
+                            line,
+                            col,
+                            format!("'direction' em '{selector}': '{value}' não é um eixo"),
+                        )
+                        .with_hint("`direction: row` ou `direction: column`"),
+                    )
+                })?;
+                rule.direction = Some(dir);
+            }
+            "columns" => {
+                let n = parse_f32(&value)?;
+                if n < 1.0 || n > 255.0 || n.fract() != 0.0 {
+                    return Err(ctx.err(
+                        Diagnostic::new(
+                            line,
+                            col,
+                            format!(
+                                "'columns' em '{selector}': '{value}' não é um número de colunas"
+                            ),
+                        )
+                        .with_hint("`columns: 3` — de 1 a 255"),
+                    ));
+                }
+                rule.columns = Some(n);
+            }
             // `hidden: true|false` ou `display: none|flex|block` (só `none`
             // esconde; qualquer outro valor de `display` = visível).
             "opacity" => {
@@ -2601,6 +2847,8 @@ const KNOWN_PROPERTIES: &[&str] = &[
     "font_style",
     "line_height",
     "box_shadow",
+    "direction",
+    "columns",
 ];
 
 /// `font_weight`: `100`…`900` (de cem em cem), `normal` (400) ou `bold` (700).
@@ -2805,6 +3053,8 @@ mod diagnostic_tests {
                 "font_style" => "italic",
                 "line_height" => "1.4",
                 "box_shadow" => "0 2 8 #00000066",
+                "direction" => "row",
+                "columns" => "3",
                 _ => "#123456",
             };
             let sheet = parse_gss(&format!(".x {{ {prop}: {valor}; }}")).unwrap();

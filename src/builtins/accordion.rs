@@ -153,7 +153,7 @@ reveal(open = %ABERTO%, duration = "{duration|180}", width = fill) {
     Template::Inline(
         r##"
 column(spacing = 0, width = "{width|fill}") {
-  style {
+  style(global = true) {
     .accordion-head {
       background: #8080801f;
       color: #cdd6f4;

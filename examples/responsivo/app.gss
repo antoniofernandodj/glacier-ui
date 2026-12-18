@@ -1,0 +1,46 @@
+@breakpoints {
+  mobile: 0 640;
+  tablet: 640 960;
+  desktop: 960;
+}
+
+:root {
+  --fundo: #12141c;
+  --superficie: #1b1f2b;
+  --texto: #e8eaf0;
+  --fraco: #a9b0c3;
+  --primario: #4f8cff;
+  --sucesso: #67d18b;
+}
+
+.tela { background: var(--fundo); }
+.titulo { size: 24; bold: true; color: var(--texto); }
+.rotulo { size: 12; color: var(--fraco); }
+.botao { background: var(--primario); text_color: white; border_radius: 8; padding: 8 14; }
+.menu { spacing: 8; width: 180; }
+.conteudo { spacing: 12; width: fill; }
+.caixa { background: var(--superficie); border_radius: 10; padding: 12; spacing: 8; }
+.cartao { background: var(--superficie); border_radius: 12; padding: 12; spacing: 6; }
+.cartao_titulo { size: 14; bold: true; color: var(--texto); }
+
+// A mesma shell muda de direção pelo viewport; nada de duplicar markup. Uma
+// vez empilhada, o menu deixa de ser uma coluna de 180 px.
+.shell { direction: row; spacing: 16; }
+@media (breakpoint: mobile) {
+  .shell { direction: column; }
+  .menu { width: fill; }
+}
+
+// O `columns` do grid também é responsivo no `.gss`.
+.cartoes { columns: 3; spacing: 12; }
+@media (breakpoint: tablet) {
+  .cartoes { columns: 2; }
+}
+@media (breakpoint: mobile) {
+  .cartoes { columns: 1; }
+}
+
+// Plataforma é decisão de plataforma, não de tamanho.
+@media (platform: android) {
+  .titulo { size: 20; }
+}

@@ -15,7 +15,6 @@ pub fn run() -> glacier_ui::iced::Result {
     let daemon = daemon.assets(std::sync::Arc::new(glacier_ui::embed_assets![
         "views/app.gv",
         "views/components/contador.gv",
-        "views/components/safe-area.gv",
         "views/styles/app.gss",
         "views/styles/theme.json",
     ]));

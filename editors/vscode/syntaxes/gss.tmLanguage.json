@@ -7,6 +7,7 @@
     { "comment": "`&` — o seletor de fora numa regra aninhada (`&:hover`, `&--primario`).", "match": "&", "name": "entity.name.tag.nesting.gss" },
     { "comment": "`@theme { background: …; }` — a paleta do tema tirada do próprio .gss.", "match": "@theme\\b", "name": "keyword.control.at-rule.theme.gss" },
     { "include": "#comments" },
+    { "include": "#at-breakpoints" },
     { "include": "#at-media" },
     { "include": "#root-block" },
     { "include": "#rule" }
@@ -23,6 +24,29 @@
           "name": "comment.block.gss",
           "begin": "/\\*",
           "end": "\\*/"
+        }
+      ]
+    },
+
+    "at-breakpoints": {
+      "name": "meta.at-rule.breakpoints.gss",
+      "begin": "(@breakpoints)\\s*(?=\\{)",
+      "beginCaptures": {
+        "1": { "name": "keyword.control.at-rule.breakpoints.gss" }
+      },
+      "end": "(?<=\\})",
+      "patterns": [
+        { "include": "#comments" },
+        {
+          "name": "meta.breakpoint-range.gss",
+          "begin": "\\{",
+          "beginCaptures": { "0": { "name": "punctuation.section.block.begin.gss" } },
+          "end": "\\}",
+          "endCaptures": { "0": { "name": "punctuation.section.block.end.gss" } },
+          "patterns": [
+            { "include": "#comments" },
+            { "include": "#numbers" }
+          ]
         }
       ]
     },
@@ -49,7 +73,7 @@
           "patterns": [
             {
               "name": "support.type.media-feature.gss",
-              "match": "\\b(min-width|max-width|min-height|max-height)\\b"
+              "match": "\\b(min-width|max-width|min-height|max-height|breakpoint|platform|portrait)\\b"
             },
             { "name": "punctuation.separator.key-value.gss", "match": ":" },
             { "include": "#numbers" }
@@ -161,7 +185,7 @@
       "patterns": [
         { "include": "#comments" },
         {
-          "match": "\\b(width|height|padding|spacing|align_x|align_y|background|border_radius|border_width|border_color|stroke|stroke_width|fill|color|size|bold|font|font_family|gradient|text_align|cursor|text_color|max_width|max_height|opacity|transition|hidden|display|font_weight|font_style|line_height|box_shadow)\\b(?=\\s*:)",
+          "match": "\\b(width|height|padding|spacing|align_x|align_y|background|border_radius|border_width|border_color|stroke|stroke_width|fill|color|size|bold|font|font_family|gradient|text_align|cursor|text_color|max_width|max_height|opacity|transition|hidden|display|font_weight|font_style|line_height|box_shadow|direction|columns)\\b(?=\\s*:)",
           "name": "support.type.property-name.gss"
         },
         {
@@ -188,7 +212,7 @@
         { "include": "#numbers" },
         {
           "name": "support.constant.property-value.gss",
-          "match": "\\b(fill|shrink|fill-portion|none|flex|block|true|false|auto)\\b"
+          "match": "\\b(fill|shrink|fill-portion|none|flex|block|true|false|auto|row|column)\\b"
         },
         {
           "name": "support.constant.alignment.gss",

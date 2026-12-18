@@ -88,7 +88,7 @@ impl Component for Card {
         Template::Inline(
             r##"
                 container(class = card-surface, padding = "{padding|16}", width = "{width|fill}") {
-                  style {
+                  style(global = true) {
                                         .card-surface {
                                             background: #8080801f;
                                             border_width: 1;

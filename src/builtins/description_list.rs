@@ -66,7 +66,7 @@ impl Component for DescriptionList {
         Template::Inline(
             r##"
                 column(spacing = "{spacing|8}", width = "{width|fill}") {
-                  style {
+                  style(global = true) {
                                         .dl-label { color: #80868d; }
                                     }
                   template(:for_each = "{items}", var = par) {

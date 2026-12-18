@@ -112,7 +112,7 @@ impl Component for ListView {
         Template::Inline(
             r##"
                 scrollable(width = "{width|fill}", height = "{height|240}") {
-                  style {
+                  style(global = true) {
                                         .listview-item {
                                             background: #00000000;
                                             color: #cdd6f4;

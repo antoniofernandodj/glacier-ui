@@ -106,7 +106,7 @@ impl Component for GroupBox {
         Template::Inline(
             r##"
                 column(spacing = 6, width = "{width|fill}") {
-                  style {
+                  style(global = true) {
                                         .groupbox-frame {
                                             border_width: 1;
                                             border_color: #80808059;

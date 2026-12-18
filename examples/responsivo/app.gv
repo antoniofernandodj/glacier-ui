@@ -1,0 +1,84 @@
+// O padrão de imports é local: `Cartao` abaixo só existe neste arquivo. Se este
+// app fosse migrado de volta para o comportamento antigo, escreveria `global`.
+app(id = responsivo, imports = local, size = [760, 620]) {
+  resources {
+    link(rel = stylesheet, href = "examples/responsivo/app.gss")
+    link(rel = import, href = "examples/responsivo/painel.gv", as = Painel)
+    link(rel = import, href = "examples/responsivo/cartao.gv", as = Cartao)
+
+    // Estado do app e handler global. `app.emit("fechar_painel")` alcança a
+    // instância de `Painel` sem o pai escrever no `state` interno dela.
+    script """
+      function init()
+        ctx.notas = 6
+      end
+
+      function emitir()
+        app.emit("fechar_painel")
+      end
+    """
+  }
+
+  screen(name = tela, initial = true, title = "Responsivo") {
+    safearea(top = true, bottom = true) {
+      // Local por padrão desde a mudança de escopo: nada aqui vai para telas
+      // de outro arquivo.
+      style {
+        .tela { background: var(--fundo); padding: 16; spacing: 16; }
+        .titulo { size: 24; bold: true; color: var(--texto); }
+        .rotulo { size: 12; color: var(--fraco); }
+        .botao { background: var(--primario); text_color: white; border_radius: 8; }
+      }
+
+      column(class = tela) {
+        text("Responsivo", class = titulo)
+        text(
+          "{@media.width}×{@media.height} • {@media.platform}{@media.portrait ? ' • portrait' : ''}",
+          class = rotulo,
+        )
+        text(
+          @media.is("mobile") ? "faixa: mobile"
+            : (@media.is("tablet") ? "faixa: tablet" : "faixa: desktop"),
+          class = rotulo,
+        )
+        // A shell é o caso do `.gss`: a MESMA árvore, eixo trocado pela faixa.
+        // `.shell` nasce `row` e vira `column` em `mobile` (ver app.gss) — sem
+        // duplicar markup. `Painel` e a grade vão no conteúdo, o botão no menu.
+        row(class = shell) {
+          column(class = menu) {
+            button(text = "Fechar painel", on_click = "app::emitir()", class = botao)
+            text("Largura fixa no desktop, pilha no celular.", class = rotulo)
+          }
+
+          column(class = conteudo) {
+            Painel()
+
+            // As colunas vêm do `.gss`: 3 → 2 → 1 conforme o breakpoint. O
+            // inline (`columns =`) venceria a folha; por isso o grid não o
+            // declara.
+            grid(class = cartoes) {
+              Cartao(nome = "Nota 1")
+              Cartao(nome = "Nota 2")
+              Cartao(nome = "Nota 3")
+              Cartao(nome = "Nota 4")
+              Cartao(nome = "Nota 5")
+              Cartao(nome = "Nota 6")
+            }
+
+            // Quando o markup muda, use o media diretamente. O `TextInput` é
+            // vinculado: ao cruzar a faixa, o texto sobrevive à troca de ramo.
+            if @media.between(0, 640) {
+              column(class = caixa) {
+                textinput(placeholder = "Nota rápida", ::value = @nota)
+              }
+            } else {
+              row(class = caixa) {
+                textinput(placeholder = "Nota rápida", ::value = @nota)
+              }
+            }
+          }
+        }
+      }
+    }
+  }
+}

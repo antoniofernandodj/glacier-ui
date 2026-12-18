@@ -415,6 +415,18 @@ function broadcast(event, payload)
     })
 end
 
+-- Emite um evento para ESTA janela. Um componente pode escutar com
+-- `on_app_event = acao()` ou com `function on_app_event(event, payload) … end`.
+-- `app.emit("env_aplicado")` fecha um painel cujo estado é interno.
+app = app or {}
+function app.emit(event, payload)
+    return coroutine.yield({
+        __glacier_app_event = true,
+        event = event,
+        payload = payload,
+    })
+end
+
 -- Fecha a PRÓPRIA janela. NÃO suspende: cede um pedido, o daemon fecha a janela
 -- dona deste motor após o turno. Útil logo após um `broadcast(...)` para
 -- dispensar uma janela auxiliar (ex.: um formulário) ao concluir.
@@ -508,6 +520,22 @@ end
 function viewport()
     return { width = __glacier_viewport.width, height = __glacier_viewport.height }
 end
+
+-- Viewport e breakpoints com nome, a mesma fonte do `.gv`/`.gss`.
+-- O motor atualiza `__glacier_media` a cada turno; `media` é o mesmo objeto.
+__glacier_media.is = function(nome)
+  for _, b in __glacier_media.breakpoints do
+    if b.name == nome then
+      local dentro = __glacier_media.width >= b.min
+      if b.max then
+        return dentro and __glacier_media.width < b.max
+      end
+      return dentro
+    end
+  end
+  return false
+end
+media = __glacier_media
 
 -- WebSocket. Igual ao `sse` na abertura e nos callbacks; o handle devolvido
 -- também tem `:send(texto)`, que escreve na conexão viva.

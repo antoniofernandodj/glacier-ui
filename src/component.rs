@@ -736,6 +736,9 @@ pub struct Context<'a> {
     /// as drena para `pending_broadcasts` e o daemon/runtime as entrega ao
     /// [`Component::on_broadcast`] das demais janelas após o `update`.
     pub(crate) broadcasts: Vec<BroadcastMessage>,
+    /// Eventos do próprio app (`app.emit("...")`): chegam de volta a
+    /// `on_app_event`/`on_broadcast` nesta janela antes da reavaliação.
+    pub(crate) app_events: Vec<BroadcastMessage>,
     /// Notificações **nativas do SO** pedidas via [`Context::notify`]; o motor as
     /// drena após o `update` e as entrega ao SO (via `notify-rust`, fora da
     /// thread de UI). Ver [`NotificationSpec`].
@@ -879,6 +882,7 @@ impl<'a> Context<'a> {
             timers: Vec::new(),
             windows: Vec::new(),
             broadcasts: Vec::new(),
+            app_events: Vec::new(),
             notifications: Vec::new(),
             clipboard_writes: Vec::new(),
             close_self: false,
@@ -1139,6 +1143,16 @@ impl<'a> Context<'a> {
     /// ```
     pub fn broadcast(&mut self, event: impl Into<String>, payload: impl Into<String>) {
         self.broadcasts.push(BroadcastMessage {
+            event: event.into(),
+            payload: payload.into(),
+        });
+    }
+
+    /// Emite um evento para o componente da própria janela. O corpo de um
+    /// componente pode declarar `on_app_event = acao()`; um handler global pode
+    /// usar `app.emit("fechar")` para fechá-lo sem escrever no estado interno.
+    pub fn emit_app_event(&mut self, event: impl Into<String>, payload: impl Into<String>) {
+        self.app_events.push(BroadcastMessage {
             event: event.into(),
             payload: payload.into(),
         });
@@ -1416,6 +1430,11 @@ pub trait Component {
     /// `payload` já decodificado de JSON para uma tabela Lua —, que pode escrever
     /// em `ctx` como qualquer ação (montar um card, exibir um toast, etc.).
     fn on_broadcast(&mut self, _event: &str, _payload: &str, _ctx: &mut Context) {}
+
+    /// Evento emitido pelo próprio app (`app.emit("...")` na camada Lua).
+    /// Ação declarada em markup (`on_app_event = acao()`) é processada na
+    /// avaliação; um componente Rust também pode reagir aqui.
+    fn on_app_event(&mut self, _event: &str, _payload: &str, _ctx: &mut Context) {}
 
     /// Chamado uma única vez quando a janela dona deste componente está sendo
     /// **descartada** (fechada de verdade — não ao recolher para a bandeja, em

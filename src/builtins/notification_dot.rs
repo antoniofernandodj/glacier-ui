@@ -53,7 +53,7 @@ impl Component for NotificationDot {
         Template::Inline(
             r##"
                 stack {
-                  style {
+                  style(global = true) {
                                         .notification-dot { background: #F38BA8; }
                                     }
                   slot

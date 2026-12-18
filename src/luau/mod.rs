@@ -185,6 +185,9 @@ pub struct LuauComponent {
     /// chamadas), atualizada em [`Self::sync_to_luau`] com o viewport atual do
     /// motor — é o que o `viewport()` do prelúdio lê.
     viewport_table: Table,
+    /// Tabela `__glacier_media` persistente, atualizada em [`Self::sync_to_luau`]
+    /// para `media.width`/`height`/`platform`/`is(...)` no prelúdio.
+    media_table: Table,
     /// Componente Rust opcional que este `script` **complementa**: por
     /// ação, a função Lua de mesmo nome vence se existir; senão o hook
     /// correspondente de `inner` roda (ver [`Self::dispatch`]). `None` no
@@ -364,6 +367,35 @@ impl LuauComponent {
     ) -> std::result::Result<Self, String> {
         let luau = Lua::new();
         crate::perf::registra_vm(&name, &luau);
+        // As tabelas de viewport/media têm de existir ANTES do prelúdio: ele as
+        // indexa em afirmação de topo (`__glacier_media.is = function…`,
+        // `media = __glacier_media`), não dentro de corpo de função. É a
+        // exceção à regra de que o prelúdio só lê global do motor por dentro de
+        // função (`viewport()`, linha 519) porque ele é carregado primeiro.
+        // Populadas a cada execução em `sync_to_luau`.
+        let viewport_table = luau
+            .create_table()
+            .map_err(|e| format!("Erro ao criar tabela de viewport: {}", e))?;
+        viewport_table.set("width", 0.0).ok();
+        viewport_table.set("height", 0.0).ok();
+        luau.globals()
+            .set("__glacier_viewport", &viewport_table)
+            .map_err(|e| format!("Erro ao registrar __glacier_viewport: {}", e))?;
+        let media_table = luau
+            .create_table()
+            .map_err(|e| format!("Erro ao criar tabela de media: {}", e))?;
+        media_table.set("width", 0.0).ok();
+        media_table.set("height", 0.0).ok();
+        media_table
+            .set("platform", crate::eval::current_platform())
+            .ok();
+        let breakpoints = luau
+            .create_table()
+            .map_err(|e| format!("Erro ao criar breakpoints de media: {}", e))?;
+        media_table.set("breakpoints", breakpoints).ok();
+        luau.globals()
+            .set("__glacier_media", &media_table)
+            .map_err(|e| format!("Erro ao registrar __glacier_media: {}", e))?;
         luau.load(PRELUDE)
             .set_name("<glacier prelude>")
             .exec()
@@ -405,16 +437,6 @@ impl LuauComponent {
         // topo já poder usá-las.
         install_app_extensions(&luau)
             .map_err(|e| format!("Erro ao instalar extensão Lua do app: {}", e))?;
-        // Tabela persistente que `viewport()` (prelúdio) lê — populada a cada
-        // execução em `sync_to_luau`.
-        let viewport_table = luau
-            .create_table()
-            .map_err(|e| format!("Erro ao criar tabela de viewport: {}", e))?;
-        viewport_table.set("width", 0.0).ok();
-        viewport_table.set("height", 0.0).ok();
-        luau.globals()
-            .set("__glacier_viewport", &viewport_table)
-            .map_err(|e| format!("Erro ao registrar __glacier_viewport: {}", e))?;
         // A tabela `ctx` precisa existir ANTES de rodar o script do usuário: o
         // corpo de topo pode referenciá-la (ex.: `Console.new(ctx)`). Ela é o
         // mesmo objeto entre chamadas (só limpa/repopulada em `sync_to_luau`),
@@ -453,6 +475,7 @@ impl LuauComponent {
             progress_handlers: RefCell::new(HashMap::default()),
             next_id: Cell::new(1),
             viewport_table,
+            media_table,
             inner: None,
         })
     }
@@ -529,6 +552,23 @@ impl LuauComponent {
         }
         self.viewport_table.set("width", ctx.viewport.0)?;
         self.viewport_table.set("height", ctx.viewport.1)?;
+        if let Some(m) = crate::eval::media_atual() {
+            self.media_table.set("width", m.width)?;
+            self.media_table.set("height", m.height)?;
+            self.media_table
+                .set("platform", crate::eval::current_platform())?;
+            let bps = self.media_table.get::<mlua::Table>("breakpoints")?;
+            bps.clear()?;
+            for (i, b) in m.breakpoints.iter().enumerate() {
+                let bp = self.luau.create_table()?;
+                bp.set("name", b.name.as_str())?;
+                bp.set("min", b.min)?;
+                if let Some(max) = b.max {
+                    bp.set("max", max)?;
+                }
+                bps.raw_set(i + 1, bp)?;
+            }
+        }
         Ok(())
     }
 
@@ -1608,6 +1648,18 @@ impl LuauComponent {
                 continue;
             }
 
+            if req.get::<bool>("__glacier_app_event").unwrap_or(false) {
+                let event: String = req.get("event")?;
+                let payload = match req.get::<Value>("payload")? {
+                    Value::Nil => String::new(),
+                    Value::String(s) => s.to_string_lossy(),
+                    other => luau_value_to_string(&self.luau, &other).unwrap_or_default(),
+                };
+                ctx.emit_app_event(event, payload);
+                args = MultiValue::new();
+                continue;
+            }
+
             if req.get::<bool>("__glacier_window_close").unwrap_or(false) {
                 ctx.close_window();
                 args = MultiValue::new();
@@ -2151,6 +2203,18 @@ impl Component for LuauComponent {
             }
         } else if let Some(inner) = &self.inner {
             inner.borrow_mut().on_broadcast(event, payload, ctx);
+        }
+    }
+
+    fn on_app_event(&mut self, event: &str, payload: &str, ctx: &mut Context) {
+        if self.luau.globals().get::<Function>("on_app_event").is_ok() {
+            if let Err(e) = self.on_broadcast_inner(event, payload, ctx) {
+                self.report_error(&format!("on_app_event '{event}'"), e, ctx);
+            }
+        } else {
+            // Compat: um componente que só conhece o gancho de broadcast
+            // continua a receber o evento.
+            self.on_broadcast(event, payload, ctx);
         }
     }
 

@@ -1231,7 +1231,7 @@ app(id = meu-app, single_instance = true, remember_geometry = true, size = [960,
 | `reload_period` / `toast_period` | período do hot-reload e da expiração de toasts, em **milissegundos** inteiros positivos |
 | `busy_buttons` | `true`: todo `button` com `on_click` (e o `type = submit` de um `form`) fica desabilitado enquanto o handler está suspenso (num `fetch`, num diálogo) — ver "Botão ocupado automático" |
 | `busy_release` | `toast`: o primeiro `toast` da ação libera o botão (a resposta chegou), sem esperar o handler terminar |
-| `imports` | `local`: o `as = X` de um `link(rel = import)` vale só no arquivo que importou; nome do app inteiro só com `global = true` no `app.gv` |
+| `imports` | local é o **padrão**: o `as = X` de um `link(rel = import)` vale só no arquivo que importou; `global` é o opt-out depreciado, e nome do app inteiro só com `global = true` no `app.gv` |
 | `gss_strict` | `true`: propriedade desconhecida no `.gss` é **erro**, não aviso |
 | `gss_color` | `legacy` (depreciado): volta ao sentido antigo, em que o `color` de `button` é o fundo. Sem ele vale o CSS (o padrão): `background` é o fundo e `color` a cor do conteúdo em **todo** widget |
 | `mono_font` | a família que `font: mono` resolve (sem ela, a mono do sistema) |
@@ -2927,7 +2927,7 @@ formas, uma semântica") vale no bloco e no atributo curto, em **qualquer** tag:
 | `if = @papel in ["admin", "editor"]` | pertence à lista (literal, array JSON da chave ou texto separado por vírgula/espaço) |
 | `if = @itens is empty` / `is not empty` | ausente, `null`, `""`, lista ou objeto vazio |
 | `if = @a && !@b` | combina (`&&`, `||`, `!`, ternário) |
-| `platform="desktop"` | `desktop` ou `web` — não são nomes de sistema operacional |
+| `platform="desktop"` | `desktop`, `web` ou `android` — não são nomes de sistema operacional |
 
 `else_if` e `else` encadeiam com o `if` **imediatamente anterior**, no mesmo
 nível — no bloco e na forma curta. Na curta, um irmão sem `if =` no meio é
@@ -3670,15 +3670,33 @@ folha.
 @media (min-width: 900) and (min-height: 600) { … }
 ```
 
-As features são quatro: `min-width`, `max_width`, `min-height`, `max_height`,
+As features são: `min-width`, `max_width`, `min-height`, `max_height`,
+`breakpoint`, `platform` e `portrait`,
 medidas em pixels da **janela** (o sufixo `px` é tolerado e ignorado). Todas as
 condições de uma consulta são combinadas com E — o `and` é opcional na escrita, e
 não existe `or`, `not` nem `only screen`. Uma feature fora dessas quatro é erro
 de parse, com o nome dela na mensagem.
 
-**Dentro de `@media` só a forma com hífen é aceita** — `max_width` ali é erro de
-parse, porque o nome é uma feature de CSS, não uma propriedade do motor. É a
-única exceção à regra do sublinhado neste projeto.
+**Dentro de `@media` só a forma com hífen é aceita** nas features numéricas de
+CSS — `max_width` ali é erro de parse, porque o nome é uma feature de CSS, não
+uma propriedade do motor. É a única exceção à regra do sublinhado neste projeto.
+
+Breakpoints com nome:
+
+```gss
+@breakpoints {
+  mobile: 0 600;
+  tablet: 600 1024;
+  desktop: 1024;
+}
+
+@media (breakpoint: mobile) { .shell { direction: column; } }
+```
+
+Sem o bloco valem `mobile: 0 600`, `tablet: 600 1024` e `desktop: 1024`. As faixas
+são `[min, max)`, o mesmo conjunto alimenta `@media.is("mobile")` e o Luau
+(`media.is("mobile")`). `direction: row|column` rearranja um `row`/`column` e
+`columns: 3` rearranja um `grid` pelo viewport.
 
 ### Cor: a regra do CSS
 

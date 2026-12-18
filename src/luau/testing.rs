@@ -1297,16 +1297,36 @@ fn verificar_layout(
     let Ok(spec) = std::env::var(ENV_LAYOUT) else {
         return Ok(());
     };
-    let (l, a) = viewport.unwrap_or_else(|| tamanho_de(&spec).unwrap_or((1280.0, 820.0)));
-    let colapsos =
-        c.ui.layout_collapses(&c.name, iced::Size::new(l, a))
-            .map_err(|e| mlua::Error::runtime(e.to_string()))?;
+    // `--layout 400x800,1280x820`: um teste responsivo pode exercitar as faixas
+    // de uma vez. Sem lista, é um tamanho só.
+    let medidas: Vec<(f32, f32)> = if spec.contains(',') {
+        spec.split(',').filter_map(tamanho_de).collect()
+    } else {
+        vec![viewport.unwrap_or_else(|| tamanho_de(&spec).unwrap_or((1280.0, 820.0)))]
+    };
+    let medidas = if medidas.is_empty() {
+        vec![(1280.0, 820.0)]
+    } else {
+        medidas
+    };
+    let mut colapsos = Vec::new();
+    for (l, a) in &medidas {
+        let achados =
+            c.ui.layout_collapses(&c.name, iced::Size::new(*l, *a))
+                .map_err(|e| mlua::Error::runtime(e.to_string()))?;
+        colapsos.extend(achados);
+    }
     if colapsos.is_empty() {
         return Ok(());
     }
     let linhas: Vec<String> = colapsos.iter().map(|x| format!("  {x}")).collect();
+    let medidas_texto = medidas
+        .iter()
+        .map(|(l, a)| format!("{l}×{a}"))
+        .collect::<Vec<_>>()
+        .join(", ");
     let msg = format!(
-        "layout de {path} em {l}×{a}: {} nó(s) sem área\n{}\n  dica: um contêiner que agrupa controles leva `width = fill`; ver PRIMITIVAS.md, \"A armadilha do `Length::Fill`\"",
+        "layout de {path} em {medidas_texto}: {} nó(s) sem área\n{}\n  dica: um contêiner que agrupa controles leva `width = fill`; ver PRIMITIVAS.md, \"A armadilha do `Length::Fill`\"",
         colapsos.len(),
         linhas.join("\n")
     );

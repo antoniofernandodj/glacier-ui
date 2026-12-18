@@ -804,6 +804,13 @@ impl GlacierDaemon {
                 &mut main_settings,
                 &mut main_title,
             );
+            // Semeia o viewport com o tamanho real de abertura. O motor só
+            // ficaria sabendo pelo `Resized`, e o iced não emite um para a
+            // janela recém-criada: sem isto a primeira tela de um app
+            // responsivo é avaliada no default (1280×800) e abre na faixa errada.
+            let (seed_w, seed_h) =
+                effective_size.unwrap_or((main_settings.size.width, main_settings.size.height));
+            engine.set_viewport(seed_w, seed_h);
             let sized_by_screen = initial_screen.zip(effective_size);
             if let Some(meta) = window_meta.as_ref() {
                 apply_window_icon(meta, &mut main_settings, assets.as_ref());
@@ -1412,6 +1419,12 @@ impl Runtime {
             let mut e = GlacierUI::new().with_asset_source(self.assets.clone());
             apply_style(&mut e, self.style.as_ref());
             (self.main_setup)(&mut e);
+            // Motor do zero: sem o seed, a reapertura avaliaria em 1280×800 até
+            // o primeiro resize (ver `GlacierUI::set_viewport`).
+            e.set_viewport(
+                self.main_settings.size.width,
+                self.main_settings.size.height,
+            );
             e
         });
         let (id, open) = window::open(self.main_settings.clone());
@@ -1703,7 +1716,7 @@ impl Runtime {
             data,
             tipados,
         } = spec;
-        let (engine, fallback_title) = build_engine_with(
+        let (mut engine, fallback_title) = build_engine_with(
             source,
             &data,
             &tipados,
@@ -1718,6 +1731,9 @@ impl Runtime {
         // Quem abre a janela ainda manda: sabe do contexto que o arquivo não sabe
         // ("Editando nginx"). O `screen` é o padrão de quando não disseram nada.
         let (w, h) = size.or(meta.size).unwrap_or((640.0, 480.0));
+        // Mesma razão da janela principal: a filha nasce com tamanho conhecido,
+        // e o motor não recebe `Resized` de abertura.
+        engine.set_viewport(w, h);
         let mut settings = window::Settings {
             size: Size::new(w, h),
             resizable: resizable && meta.resizable.unwrap_or(true),

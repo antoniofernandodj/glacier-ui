@@ -54,7 +54,7 @@ impl Component for FontSelect {
         Template::Inline(
             r##"
                 column(spacing = 8, width = "{width|fill}", class = @class) {
-                  style {
+                  style(global = true) {
                                         .fontselect-item {
                                             background: #00000000;
                                             color: #cdd6f4;

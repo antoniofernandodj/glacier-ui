@@ -308,6 +308,7 @@ pub fn check(raiz: &Path, estrito: bool) -> std::io::Result<Vec<Achado>> {
     let gsss = arquivos(raiz, &["gss"]);
     let mut usadas: Vec<(String, String, u32)> = Vec::new();
     let mut definidas: Vec<(String, String, u32)> = Vec::new();
+    let mut breakpoints: Vec<String> = Vec::new();
     let mut tema_fundo: Option<String> = None;
 
     for p in &gvs {
@@ -351,6 +352,7 @@ pub fn check(raiz: &Path, estrito: bool) -> std::io::Result<Vec<Achado>> {
         let src = std::fs::read_to_string(p)?;
         match crate::stylesheet::StyleSheet::parse_in(&src, Some(&nome), 1) {
             Ok(sheet) => {
+                breakpoints.extend(sheet.breakpoints.iter().map(|b| b.name.clone()));
                 if let Some(t) = &sheet.theme
                     && let Some(bg) = t.get("background")
                 {
@@ -445,12 +447,88 @@ pub fn check(raiz: &Path, estrito: bool) -> std::io::Result<Vec<Achado>> {
     achados.extend(verificar_sombra(&gvs, &pan));
     achados.extend(verificar_conflitos(&pan));
     achados.extend(verificar_cor(&gvs, &gsss));
+    achados.extend(verificar_media(&gvs, &gsss, breakpoints));
     if std::env::var(ENV_CHECK_SEM_CTX).is_ok_and(|v| v == "1") {
         achados.extend(verificar_sem_ctx(raiz, &gvs)?);
     }
 
     crate::stylesheet::set_estrito(false);
     Ok(achados)
+}
+
+/// Media responsiva: breakpoint desconhecido, faixa invalida (`between` com a
+/// esquerda >= direita) e leitura de tamanho que não tem limiar extraível.
+fn verificar_media(gvs: &[PathBuf], gsss: &[PathBuf], breakpoints: Vec<String>) -> Vec<Achado> {
+    let mut out = Vec::new();
+    let bps: std::collections::HashSet<&str> = breakpoints.iter().map(String::as_str).collect();
+    let tem_bps = !bps.is_empty();
+
+    for p in gsss {
+        let nome = p.display().to_string();
+        let Ok(src) = std::fs::read_to_string(p) else {
+            continue;
+        };
+        for c in re!(r"@media\s*\([^)]*\bbreakpoint\s*:\s*([^)\s]+)\s*\)").captures_iter(&src) {
+            let nome_bp = c[1].trim().trim_matches(['"', '\'']);
+            if tem_bps && !bps.contains(nome_bp) {
+                out.push(Achado {
+                    arquivo: nome.clone(),
+                    linha: linha_de(&src, c.get(1).unwrap().start()),
+                    msg: format!("o breakpoint '{nome_bp}' não existe em `@breakpoints`"),
+                });
+            }
+        }
+    }
+
+    for p in gvs {
+        let nome = p.display().to_string();
+        let Ok(src) = std::fs::read_to_string(p) else {
+            continue;
+        };
+        for c in re!(r#"@media\.is\s*\(\s*["']([^"']+)["']"#).captures_iter(&src) {
+            let nome_bp = c[1].trim();
+            if !bps.contains(nome_bp) {
+                out.push(Achado {
+                    arquivo: nome.clone(),
+                    linha: linha_de(&src, c.get(1).unwrap().start()),
+                    msg: format!("o breakpoint '{nome_bp}' não existe em `@breakpoints`"),
+                });
+            }
+        }
+        for c in re!(r"@media\.between\s*\(\s*([^,\s)]+)\s*,\s*([^)\s]+)\s*\)").captures_iter(&src)
+        {
+            if let (Ok(a), Ok(b)) = (c[1].parse::<f32>(), c[2].parse::<f32>())
+                && a >= b
+            {
+                out.push(Achado {
+                    arquivo: nome.clone(),
+                    linha: linha_de(&src, c.get(0).unwrap().start()),
+                    msg: format!("`@media.between({a}, {b})` é vazia: a faixa é `[min, max)`"),
+                });
+            }
+        }
+        // Uma comparação simples tem limiar extraível. O resto (texto, soma,
+        // igualdade) reavalia a cada resize; ainda funciona, mas o check avisa.
+        for c in re!(r"@media\.(?:width|height)").find_iter(&src) {
+            let ini = c.start();
+            let fim = (ini + 160).min(src.len());
+            let janela = &src[ini..fim];
+            let tem_limiar = janela.contains(['<', '>']);
+            if !tem_limiar {
+                out.push(Achado {
+                    arquivo: nome.clone(),
+                    linha: linha_de(&src, ini),
+                    msg: "`@media.width`/`height` fora de `<`/`>` reavalia a cada resize; use `@media.between` ou uma comparação simples".into(),
+                });
+            }
+        }
+    }
+    out
+}
+
+/// Offset em bytes → linha (1-based), para os achados por regex.
+fn linha_de(src: &str, offset: usize) -> u32 {
+    src[..offset.min(src.len())].matches('\n').count() as u32 + 1
 }
 
 /// `--sem-ctx`: o `ctx` global não é mais lugar de estado. Acusa (1) todo `ctx`
@@ -4119,6 +4197,46 @@ mod tests {
             .map(|(_, k)| k)
             .collect();
         assert_eq!(lidas, ["solta", "contagem_global"], "{lidas:?}");
+        std::fs::remove_dir_all(&d).ok();
+    }
+
+    #[test]
+    fn media_check_acusa_faixa_vazia_breakpoint_desconhecido_e_leitura_crua() {
+        let d = std::env::temp_dir().join(format!("glacier_media_check_{}", std::process::id()));
+        std::fs::create_dir_all(&d).unwrap();
+        let gss = d.join("app.gss");
+        std::fs::write(
+            &gss,
+            "@breakpoints { mobile: 0 600; tablet: 600 1024; desktop: 1024; }\n.a { padding: 1; }\n",
+        )
+        .unwrap();
+        let gv = d.join("tela.gv");
+        std::fs::write(
+            &gv,
+            "text(\"x\", if = @media.between(600, 600))\ntext(\"y\", if = @media.is(\"celular\"))\ntext(\"{@media.width}\")\n",
+        )
+        .unwrap();
+        let achados = verificar_media(
+            std::slice::from_ref(&gv),
+            std::slice::from_ref(&gss),
+            vec!["mobile".into(), "tablet".into(), "desktop".into()],
+        );
+        assert!(
+            achados.iter().any(|a| a.msg.contains("é vazia")),
+            "{achados:?}"
+        );
+        assert!(
+            achados
+                .iter()
+                .any(|a| a.msg.contains("breakpoint 'celular'")),
+            "{achados:?}"
+        );
+        assert!(
+            achados
+                .iter()
+                .any(|a| a.msg.contains("reavalia a cada resize")),
+            "{achados:?}"
+        );
         std::fs::remove_dir_all(&d).ok();
     }
 

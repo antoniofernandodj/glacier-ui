@@ -2735,15 +2735,15 @@ fn test_link_stylesheet_is_global() {
 }
 
 #[test]
-fn test_inline_style_block_default_is_global() {
+fn test_inline_style_block_default_is_local() {
     let mut motor = GlacierUI::new();
     std::fs::create_dir_all("templates").ok();
 
     let global_gss = "templates/test_istyle_global.gss";
     std::fs::write(global_gss, ".box { padding: 5; color: #111111; }").unwrap();
 
-    // A declares a plain (unscoped) inline <style>, which is global by
-    // default — it overrides `.box` and adds `.inlined` for every component.
+    // A declares a plain inline style, now local: it overrides the global
+    // `.box` and adds `.inlined` only inside A.
     let a_path = "templates/test_istyle_a.xml";
     std::fs::write(
         a_path,
@@ -2759,7 +2759,7 @@ fn test_inline_style_block_default_is_global() {
     )
     .unwrap();
 
-    // B declares nothing, but should see A's plain <style> anyway.
+    // B declares nothing, and must not see A's local <style>.
     let b_path = "templates/test_istyle_b.xml";
     std::fs::write(
         b_path,
@@ -2785,16 +2785,16 @@ fn test_inline_style_block_default_is_global() {
         "inline class color applies in A"
     );
 
-    // B: A's plain inline <style> reaches it too, since it's global by default.
+    // B: the global sheet still reaches it; A's local rules do not.
     assert_eq!(
         b.padding.as_deref(),
-        Some("9"),
-        "B sees A's unscoped inline <style> too"
+        Some("5"),
+        "B keeps the global padding and does not inherit A's local override"
     );
     assert_eq!(
         text_color(&b.kind).as_deref(),
-        Some("#abcabc"),
-        "B sees A's unscoped inline class color too"
+        Some("#111111"),
+        "B does not see A's local class color"
     );
 
     std::fs::remove_file(global_gss).ok();
@@ -5485,7 +5485,7 @@ fn spinbox_repassa_field_class_e_form_control() {
         p,
         envolve(
             r#"
-        <style>
+        <style global="true">
         .campo_num { background: #123456; }
         .moldura   { border_radius: 9; }
         </style>
@@ -5793,7 +5793,7 @@ fn builtins_aceitam_classe_nos_nos_de_dentro() {
             Template::Inline(
                 r##"
 component {
-  style {
+  style(global = true) {
         .linha       { background: #101010; }
         .linha_ativa { background: #202020; }
         .titulo_card { color: #303030; }
@@ -5897,7 +5897,7 @@ fn atributo_vazio_cai_na_classe() {
         p,
         envolve(
             r##"
-        <style>
+        <style global="true">
         .painel { background: #0a0a0a; }
         </style>
         <column>

@@ -47,7 +47,7 @@ impl Component for CommandLink {
         Template::Inline(
             r##"
                 button(on_click = @on_click, width = "{width|fill}") {
-                  style {
+                  style(global = true) {
                                         .commandlink-title { color: #cdd6f4; }
                                         .commandlink-desc { color: #7f849c; }
                                         .commandlink-arrow { color: #7f849c; }

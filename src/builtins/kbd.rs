@@ -50,7 +50,7 @@ impl Component for Kbd {
         Template::Inline(
             r##"
                 container(class = kbd-cap, padding = "2 6") {
-                  style {
+                  style(global = true) {
                                         .kbd-cap {
                                             background: #8080801f;
                                             border_width: 1;

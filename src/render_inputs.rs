@@ -34,7 +34,7 @@
 use std::collections::HashMap;
 
 use crate::parser::UiNode;
-use crate::stylesheet::StyleSheet;
+use crate::stylesheet::{Breakpoint, MediaCondition, StyleSheet, breakpoints_ativas};
 
 /// Ver o [módulo](self).
 pub struct RenderInputs {
@@ -47,6 +47,11 @@ pub struct RenderInputs {
     component_stylesheets: HashMap<String, Vec<StyleSheet>>,
     /// Templates parseados, por nome.
     templates: HashMap<String, UiNode>,
+    /// `@media` sintéticas dos templates (limiares de `@media.between`,
+    /// breakpoints de `is(...)`, comparações com width/height e portrait).
+    template_media: Vec<MediaCondition>,
+    /// `true` quando um template lê o tamanho cru; reavalia a cada resize.
+    template_media_crua: bool,
     /// Viewport atual, em px lógicos (avalia as `@media`).
     viewport: (f32, f32),
     /// Contador de mudanças. Qualquer mutação daqui o incrementa; o cache de
@@ -61,6 +66,8 @@ impl Default for RenderInputs {
             stylesheet_paths: Vec::new(),
             component_stylesheets: HashMap::default(),
             templates: HashMap::default(),
+            template_media: Vec::new(),
+            template_media_crua: false,
             viewport: (1280.0, 800.0),
             epoch: 0,
         }
@@ -108,6 +115,16 @@ impl RenderInputs {
 
     pub fn viewport(&self) -> (f32, f32) {
         self.viewport
+    }
+
+    /// O conjunto de breakpoints em vigor (a última folha que declara `@breakpoints`).
+    pub fn breakpoints(&self) -> Vec<Breakpoint> {
+        let sheets: Vec<&StyleSheet> = self
+            .stylesheets
+            .iter()
+            .chain(self.component_stylesheets.values().flatten())
+            .collect();
+        breakpoints_ativas(&sheets)
     }
 
     /// `true` se alguma folha (global ou de escopo) declara seletor de **tag** —
@@ -163,13 +180,25 @@ impl RenderInputs {
     /// `true` se mover o viewport de `old` para `new` ativa ou desativa alguma
     /// `@media` — o que decide se vale reavaliar num resize.
     pub fn media_set_changes(&self, old: (f32, f32), new: (f32, f32)) -> bool {
-        let sheets = self
+        let sheets: Vec<&StyleSheet> = self
             .stylesheets
             .iter()
-            .chain(self.component_stylesheets.values().flatten());
-        sheets
-            .flat_map(|s| &s.media)
-            .any(|mq| mq.condition.matches(old.0, old.1) != mq.condition.matches(new.0, new.1))
+            .chain(self.component_stylesheets.values().flatten())
+            .collect();
+        let breakpoints = breakpoints_ativas(&sheets);
+        let mudou_folha = sheets.iter().flat_map(|s| &s.media).any(|mq| {
+            mq.condition
+                .matches_com_breakpoints(old.0, old.1, &breakpoints)
+                != mq
+                    .condition
+                    .matches_com_breakpoints(new.0, new.1, &breakpoints)
+        });
+        mudou_folha
+            || self.template_media.iter().any(|c| {
+                c.matches_com_breakpoints(old.0, old.1, &breakpoints)
+                    != c.matches_com_breakpoints(new.0, new.1, &breakpoints)
+            })
+            || self.template_media_crua
     }
 
     // ── Mutação (cada uma avança a época) ───────────────────────────────────
@@ -215,6 +244,10 @@ impl RenderInputs {
     }
 
     pub fn insert_template(&mut self, name: String, ast: UiNode) {
+        let media = crate::eval::media_do_template(&ast);
+        self.template_media.retain(|_| false);
+        self.template_media.extend(media.condicoes);
+        self.template_media_crua = media.crua;
         self.templates.insert(name, ast);
         self.touch();
     }

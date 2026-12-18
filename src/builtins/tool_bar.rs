@@ -52,7 +52,7 @@ impl Component for ToolBar {
         Template::Inline(
             r##"
                 column(spacing = 0, width = "{width|fill}") {
-                  style {
+                  style(global = true) {
                                         .toolbar { background: #8080801f; }
                                     }
                   container(class = "toolbar {bar_class}", padding = "{padding|6 8}", width = "{width|fill}") {

@@ -6,6 +6,59 @@ O crate está em **0.x**: pela convenção do Cargo, um bump de *minor* (`0.40` 
 `0.41`) **pode quebrar API**, e é o que este projeto usa para mudanças
 incompatíveis. Toda quebra vem listada em **Quebras** com o que fazer para migrar.
 
+## glacier-ui 0.187.0 — 2026-12-17
+
+### Adicionado
+- **Layout responsivo no `.gss`:** `direction: row|column` troca o eixo de um
+  `row`/`column` e `columns: 3` troca o número de colunas de um `grid` em
+  `@media`; o inline continua vencendo a folha.
+- **Breakpoints com nome:** `@breakpoints { mobile: 0 600; … }` alimenta
+  `@media (breakpoint: mobile)` no `.gss`, `@media.is("mobile")` no `.gv`, e
+  `media.is("mobile")` no Luau. Sem o bloco, valem `mobile`, `tablet` e
+  `desktop` com 600 e 1024.
+- **`@media` no template:** `@media.width`, `@media.height`,
+  `@media.between(a, b)` (`[min, max)`), `@media.is("nome")`,
+  `@media.portrait` e `@media.platform`. Redimensionar invalida o template
+  quando cruza um limiar do próprio `.gv`; leitura crua reavalia a cada resize.
+- **`@media (platform: …)`** e `@media.platform` com `desktop`, `web` e
+  `android`; `current_platform()` agora distingue o alvo Android.
+- **`safearea { … }`** com `top`/`right`/`bottom`/`left`. Fora do Android é
+  neutro; o backend pode injetar os insets reais (`safearea::set(Insets)`).
+- **Evento do app para estado de instância:** `app.emit("…")` no Luau e
+  `on_app_event = acao()` no markup alcançam a instância sem o pai escrever no
+  `state` interno; um componente Rust também recebe `Component::on_app_event`.
+- `glacier test --layout 400x800,1280x820` mede várias faixas no mesmo teste.
+
+### Quebras
+- **Import local é o padrão.** `link(rel = import, …, as = X)` vale só no arquivo
+  que importou. `app(imports = global)` é o opt-out depreciado. Migre cada
+  arquivo com `link(rel = import, href = "…", as = X)`; um nome de valor ainda
+  pode precisar de `global = true`.
+- **`style` é local ao arquivo por padrão.** Um bloco que antes era global passa
+  a precisar `style(global = true)`. `scoped = true` segue aceito, redundante.
+- Os builtins da lib foram migrados para `style(global = true)` para não perder
+  o estilo que os widgets internos usam.
+
+### Corrigido
+- **A primeira tela já usa o tamanho real da janela.** O motor só ficava sabendo
+  do viewport pelo evento `Resized`, e o iced não emite um para a janela
+  recém-criada: a árvore nascia avaliada no default (`1280×800`), então um app
+  responsivo abria na faixa errada — uma janela de 500 px vinha em linha, com a
+  grade de três colunas e `@media.width` mentindo — e só se corrigia no primeiro
+  resize. O daemon agora semeia o viewport com o tamanho que ele mesmo pediu ao
+  abrir (`GlacierUI::set_viewport`), na principal, nas filhas de
+  `open_window{ size = … }` e na reapertura. Testes:
+  `viewport_semeado_decide_a_primeira_tela`,
+  `exemplo_empilha_a_shell_pelo_direction_do_gss`.
+- **O prelúdio Luau carrega de novo.** `media` é injetado como afirmação de topo
+  no prelúdio, que roda antes dos globais do motor — toda VM de componente com
+  `script` morria em "attempt to index nil with 'is'", derrubando o `script`, o
+  ViewModel e o `glacier test`. As tabelas de viewport/media passaram a ser
+  criadas antes do prelúdio.
+- O template reavalia quando o viewport cruza media queries só dele.
+- O runtime usa o tipo de `@media.portrait`; um `false` não é mais lido como
+  texto verdadeiro numa condição.
+
 ## glacier-ui 0.186.0 — 2026-12-16
 
 ### Adicionado

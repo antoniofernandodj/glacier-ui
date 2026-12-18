@@ -21,6 +21,8 @@ use std::sync::OnceLock;
 /// que o desktop usa (`~/.local/share/<id>`) não serve — o `storage`, a sessão e o
 /// `__data_dir` do Luau ficavam sem onde gravar.
 static DADOS: OnceLock<PathBuf> = OnceLock::new();
+/// O `AndroidApp` para ler `content_rect()`/janela na hora de avaliar `safearea`.
+static APP: OnceLock<AndroidApp> = OnceLock::new();
 
 /// O diretório de dados do app, se o `AndroidApp` já foi registrado.
 pub fn diretorio_de_dados() -> Option<PathBuf> {
@@ -44,7 +46,27 @@ pub fn init(app: AndroidApp, tag: &str) {
         }
         None => log::warn!("sem internal_data_path: o app não terá onde gravar arquivos"),
     }
+    let _ = APP.set(app.clone());
     iced_winit::android::set_android_app(app);
+}
+
+/// Insets reais em px lógicos, lidos do `NativeActivity` na hora da avaliação.
+/// `content_rect()` muda em rotação e com o teclado; o próximo `safearea`
+/// avaliado vê o novo valor.
+pub fn insets_reais() -> Option<crate::safearea::Insets> {
+    let app = APP.get()?;
+    let janela = app.native_window()?;
+    let rect = app.content_rect();
+    let densidade = app.config().density().unwrap_or(160).max(1) as f32 / 160.0;
+    let f = |v: i32| v.max(0) as f32 / densidade;
+    let w = janela.width().max(0) as f32;
+    let h = janela.height().max(0) as f32;
+    Some(crate::safearea::Insets {
+        left: f(rect.left),
+        top: f(rect.top),
+        right: ((w - rect.right.max(rect.left) as f32) / densidade).max(0.0),
+        bottom: ((h - rect.bottom.max(rect.top) as f32) / densidade).max(0.0),
+    })
 }
 
 /// O `run()` do app terminou com erro: no Android não há terminal, então o

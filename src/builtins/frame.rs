@@ -81,7 +81,7 @@ impl Component for Frame {
         Template::Inline(
             r##"
                 container(width = "{width|fill}") {
-                  style {
+                  style(global = true) {
                                         .frame-box {
                                             border_width: 1;
                                             border_color: #80808059;

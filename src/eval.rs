@@ -827,6 +827,18 @@ impl<'a> EvalCtx<'a> {
     /// (`@msg.ola`, ver [`crate::ctx_path`]). A profundidade do resultado é a do
     /// prefixo que o deu — é o que mantém o rastreamento de dependências correto.
     fn lookup(&self, key: &str) -> (Option<std::borrow::Cow<'_, str>>, u32) {
+        if let Some(campo) = key.strip_prefix("media.") {
+            let valor = match campo {
+                "width" => media_width().map(|v| v.to_string()),
+                "height" => media_atual().map(|m| m.height.to_string()),
+                "portrait" => media_atual().map(|m| (m.height > m.width).to_string()),
+                "platform" => Some(current_platform().to_string()),
+                _ => None,
+            };
+            if let Some(v) = valor {
+                return (Some(std::borrow::Cow::Owned(v)), 0);
+            }
+        }
         if let Some((v, d)) = self.exata(key) {
             return (Some(std::borrow::Cow::Borrowed(v)), d);
         }
@@ -922,6 +934,13 @@ impl<'a> EvalCtx<'a> {
     /// a mesma ordem de busca dele.
     fn tipado(&self, key: &str, texto: String) -> crate::expr::Valor {
         use crate::expr::Valor;
+        if let Some(campo) = key.strip_prefix("media.") {
+            return match campo {
+                "width" | "height" => Valor::Num(texto.parse::<f64>().unwrap_or_default()),
+                "portrait" => Valor::Bool(texto == "true"),
+                _ => Valor::Texto(texto),
+            };
+        }
         if let Some(v) = self.layer.and_then(|l| l.valor(key)) {
             return v;
         }
@@ -2095,12 +2114,180 @@ pub fn current_platform() -> &'static str {
     {
         "web"
     }
-    #[cfg(not(target_arch = "wasm32"))]
+    #[cfg(all(target_os = "android", not(target_arch = "wasm32")))]
+    {
+        "android"
+    }
+    #[cfg(all(not(target_os = "android"), not(target_arch = "wasm32")))]
     {
         "desktop"
     }
 }
 
+/// O viewport e os breakpoints que o **template** vê em `@media.*`.
+#[derive(Debug, Clone, PartialEq)]
+pub struct MediaAtual {
+    pub width: f32,
+    pub height: f32,
+    pub breakpoints: Vec<crate::stylesheet::Breakpoint>,
+}
+
+thread_local! {
+    static MEDIA: std::cell::RefCell<Option<MediaAtual>> = const { std::cell::RefCell::new(None) };
+}
+
+/// Instala o `@media` atual para a avaliação chamada depois. O motor chama isto
+/// em `evaluate_template`/`evaluate_node`; os testes também podem injetar.
+pub fn set_media_atual(width: f32, height: f32, breakpoints: Vec<crate::stylesheet::Breakpoint>) {
+    MEDIA.with(|m| {
+        *m.borrow_mut() = Some(MediaAtual {
+            width,
+            height,
+            breakpoints,
+        });
+    });
+}
+
+pub fn media_atual() -> Option<MediaAtual> {
+    MEDIA.with(|m| m.borrow().clone())
+}
+
+pub(crate) fn media_width() -> Option<f32> {
+    media_atual().map(|m| m.width)
+}
+
+pub(crate) fn media_is(nome: &str) -> bool {
+    match media_atual() {
+        Some(m) => crate::stylesheet::breakpoint_casa(&m.breakpoints, nome, m.width),
+        None => false,
+    }
+}
+
+/// Resultado da coleta estática de `@media` de um template.
+#[derive(Debug, Default, PartialEq)]
+pub struct MediaTemplate {
+    /// Limiares que viram media queries sintéticas (invalidação barata).
+    pub condicoes: Vec<crate::stylesheet::MediaCondition>,
+    /// Leitura de tamanho que não tem limiar extraível: reavalia a cada resize.
+    pub crua: bool,
+}
+
+/// Coleta as media queries sintéticas de um template já lido. Percorre o Debug
+/// porque as expressões moram em campos de `NodeType` muito diferentes; a busca
+/// é só de texto, mas o AST é a fonte, e cada template só é lido na carga.
+pub fn media_do_template(node: &UiNode) -> MediaTemplate {
+    let fonte = format!("{node:?}");
+    let mut out = MediaTemplate::default();
+    let cs: Vec<char> = fonte.chars().collect();
+    let mut i = 0usize;
+
+    while i < cs.len() {
+        let rest: String = cs[i..].iter().take(24).collect();
+        if rest.starts_with("@media.between") {
+            if let Some(close) = cs[i..].iter().position(|c| *c == ')') {
+                let args: String = cs[i + "@media.between(".len()..i + close].iter().collect();
+                let mut nums = args.split(',');
+                if let (Some(a), Some(b)) = (nums.next(), nums.next())
+                    && let (Ok(a), Ok(b)) = (a.trim().parse::<f64>(), b.trim().parse::<f64>())
+                {
+                    out.condicoes.push(crate::stylesheet::MediaCondition {
+                        min_width: Some(a as f32),
+                        max_width: Some(b as f32),
+                        max_exclusive: true,
+                        ..Default::default()
+                    });
+                }
+                i += close + 1;
+                continue;
+            }
+        } else if rest.starts_with("@media.is") {
+            if let Some(close) = cs[i..].iter().position(|c| *c == ')') {
+                let args: String = cs[i + "@media.is(".len()..i + close].iter().collect();
+                let nome = args
+                    .trim()
+                    .trim_matches(['"', '\''])
+                    .trim()
+                    .trim_start_matches('@')
+                    .to_string();
+                if !nome.is_empty() {
+                    out.condicoes.push(crate::stylesheet::MediaCondition {
+                        breakpoint: Some(nome),
+                        ..Default::default()
+                    });
+                }
+                i += close + 1;
+                continue;
+            }
+        } else if rest.starts_with("@media.portrait") {
+            out.condicoes.push(crate::stylesheet::MediaCondition {
+                portrait: true,
+                ..Default::default()
+            });
+            i += "@media.portrait".len();
+            continue;
+        } else if rest.starts_with("@media.width") || rest.starts_with("@media.height") {
+            let width = rest.starts_with("@media.width");
+            let (cond, usou) = limiar_lado(&cs, i, width);
+            if let Some(c) = cond {
+                out.condicoes.push(c);
+            }
+            out.crua |= usou == 0;
+            i += "@media.".len() + if width { 5 } else { 6 };
+            continue;
+        } else if rest.starts_with("@media.platform") {
+            i += "@media.platform".len();
+            continue;
+        }
+        i += 1;
+    }
+    out
+}
+
+/// Tenta extrair `@media.width (<|<=|>|>=) n`. Sem operador, a leitura é crua.
+fn limiar_lado(
+    cs: &[char],
+    ini: usize,
+    width: bool,
+) -> (Option<crate::stylesheet::MediaCondition>, usize) {
+    let fim = cs
+        .iter()
+        .skip(ini)
+        .take(120)
+        .position(|c| matches!(c, '}' | ')' | ',' | '"' | '\''))
+        .map(|n| ini + n)
+        .unwrap_or(cs.len().min(ini + 120));
+    let texto: String = cs[ini..fim].iter().collect();
+    let depois = texto
+        .trim_start_matches("@media.width")
+        .trim_start_matches("@media.height");
+    let operador = ["<=", ">=", "<", ">"]
+        .iter()
+        .find(|op| depois.starts_with(*op));
+    let Some(op) = operador else { return (None, 0) };
+    let num: String = depois[op.len()..]
+        .trim()
+        .chars()
+        .take_while(|c| c.is_ascii_digit() || *c == '.')
+        .collect();
+    let Ok(n) = num.parse::<f32>() else {
+        return (None, 0);
+    };
+    let cond = if op.starts_with('<') {
+        crate::stylesheet::MediaCondition {
+            max_width: width.then_some(n),
+            max_height: (!width).then_some(n),
+            ..Default::default()
+        }
+    } else {
+        crate::stylesheet::MediaCondition {
+            min_width: width.then_some(n),
+            min_height: (!width).then_some(n),
+            ..Default::default()
+        }
+    };
+    let usado = "@media.".len() + if width { 5 } else { 6 } + op.len() + num.chars().count();
+    (Some(cond), usado)
+}
 /// The stylesheets in effect during evaluation, split by scope.
 ///
 /// `global` sheets apply everywhere: loaded via `GlacierUI::load_stylesheet`,
@@ -2794,6 +2981,16 @@ pub fn evaluate_node(
     // sobre o [`EvalCtx`] em camadas, para não clonar a base por item de lista.
     // Sem cache nem rastreamento — é a avaliação avulsa, para quem só quer a
     // árvore uma vez. O motor usa [`evaluate_template`].
+    let folhas = styles
+        .global
+        .iter()
+        .chain(styles.by_component.values().flatten())
+        .collect::<Vec<_>>();
+    if let Some((w, h)) = styles.viewport {
+        set_media_atual(w, h, crate::stylesheet::breakpoints_ativas(&folhas));
+    } else {
+        MEDIA.with(|m| *m.borrow_mut() = None);
+    }
     let ctx = EvalCtx::new(context);
     let mut cache = EvalCache::default();
     eval_owned(
@@ -2816,6 +3013,16 @@ pub fn evaluate_template(
     scope: Option<&str>,
     cache: &mut EvalCache,
 ) -> Result<(UiNode, Deps)> {
+    let folhas = styles
+        .global
+        .iter()
+        .chain(styles.by_component.values().flatten())
+        .collect::<Vec<_>>();
+    if let Some((w, h)) = styles.viewport {
+        set_media_atual(w, h, crate::stylesheet::breakpoints_ativas(&folhas));
+    } else {
+        MEDIA.with(|m| *m.borrow_mut() = None);
+    }
     let reads = Reads::default();
     reads.push(0);
     let ctx = EvalCtx::tracked(context, &reads);
@@ -4135,7 +4342,7 @@ fn eval_no(
     };
 
     // Evaluate current node attributes
-    let kind_eval = match &node.kind {
+    let mut kind_eval = match &node.kind {
         NodeType::Container => NodeType::Container,
         NodeType::Column => NodeType::Column,
         NodeType::Row => NodeType::Row,
@@ -5174,6 +5381,36 @@ fn eval_no(
         | NodeType::App(_)
         | NodeType::Tray(_) => NodeType::Container,
     };
+    // Parte A do plano responsivo: o `.gss` rearranja a MESMA árvore. O
+    // inline vence a folha, então só troca quando o markup não cravou a prop.
+    if !node.direction_inline
+        && let Some(direction) = style.direction
+        && matches!(kind_eval, NodeType::Row | NodeType::Column)
+    {
+        kind_eval = match direction {
+            crate::stylesheet::Direction::Row => NodeType::Row,
+            crate::stylesheet::Direction::Column => NodeType::Column,
+        };
+    }
+    if !node.columns_inline
+        && let Some(columns) = style.columns
+        && let NodeType::Grid {
+            columns: atual,
+            row_spacing,
+        } = kind_eval
+    {
+        let _ = atual;
+        kind_eval = NodeType::Grid {
+            columns: columns.to_string(),
+            row_spacing,
+        };
+    }
+    // Ações de evento do app passam pelo mesmo roteamento de dono das ações
+    // de widget: `on_app_event` num componente pertence ao componente.
+    let on_app_event = node
+        .on_app_event
+        .as_deref()
+        .map(|a| namespace_action(process_tpl(a, context), owner));
 
     // For each style field, the node's inline attribute wins; a `class` value
     // (if any) fills in only where the inline attribute is absent — or onde ele
@@ -5430,6 +5667,9 @@ fn eval_no(
         max_height: max_height_eval,
         hidden: hidden_eval,
         disabled: disabled_eval,
+        direction_inline: false,
+        columns_inline: false,
+        on_app_event,
         if_empty: false,
         if_not_empty: false,
         is_else: false,

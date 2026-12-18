@@ -81,7 +81,7 @@ impl Component for ToolButton {
         Template::Inline(
             r##"
                 button(class = toolbutton, on_click = "app:{on_click}", padding = "{padding|6 8}", tooltip = @tooltip) {
-                  style {
+                  style(global = true) {
                                         .toolbutton {
                                             background: #00000000;
                                             border_width: 0;

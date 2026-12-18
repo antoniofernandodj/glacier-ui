@@ -128,6 +128,7 @@ pub mod pointer;
 pub mod prose;
 pub mod render_inputs;
 pub mod reveal;
+pub mod safearea;
 pub mod shapes;
 mod single_instance;
 mod smooth_scroll;
@@ -526,6 +527,8 @@ pub struct GlacierUI {
     /// [`GlacierUI::take_pending_broadcasts`] após cada `dispatch` e os entrega
     /// às outras janelas.
     pending_broadcasts: Vec<component::BroadcastMessage>,
+    /// `app.emit(...)` desta janela, entregue antes da reavaliação.
+    pending_app_events: Vec<component::BroadcastMessage>,
     /// `true` quando um componente deste motor pediu para fechar a própria
     /// janela (via [`component::Context::close_window`]). O daemon o consome com
     /// [`GlacierUI::take_close_requested`] após cada `dispatch` e fecha a janela.
@@ -856,6 +859,7 @@ impl GlacierUI {
             engine_id: NEXT_ENGINE_ID.fetch_add(1, std::sync::atomic::Ordering::Relaxed),
             pending_windows: Vec::new(),
             pending_broadcasts: Vec::new(),
+            pending_app_events: Vec::new(),
             pending_close_self: false,
             pending_minimize_self: None,
             in_lifecycle: false,
@@ -886,6 +890,24 @@ impl GlacierUI {
     pub fn with_asset_source(mut self, assets: Arc<dyn AssetSource>) -> Self {
         self.assets = assets;
         self
+    }
+
+    /// Semeia o viewport desta janela **antes** da primeira renderização.
+    ///
+    /// O motor só fica sabendo do tamanho pelo evento `Resized` (o listener
+    /// `viewport_from_event`, ligado pelo daemon), que o iced não emite para a
+    /// janela recém-criada. Sem isto, a primeira tela de um app responsivo é
+    /// avaliada no default do `RenderInputs` (1280×800) seja qual for o tamanho
+    /// declarado no `app`/`screen` ou lembrado da sessão anterior: a faixa errada
+    /// fica visível até o primeiro resize, e quem abre uma janela de 500 px
+    /// recebe o layout de desktop. Quem conhece o tamanho de abertura é o daemon
+    /// — ele monta as `window::Settings` antes de o motor renderizar.
+    ///
+    /// Um `Resized` posterior ainda manda: aqui só se elimina o frame errado.
+    pub fn set_viewport(&mut self, width: f32, height: f32) {
+        if self.inputs.set_viewport((width, height)) {
+            let _ = self.reevaluate_all();
+        }
     }
 
     /// Registra os componentes que a lib traz embutidos (ver [`crate::builtins`])
@@ -3529,6 +3551,7 @@ impl GlacierUI {
             timers,
             windows,
             broadcasts,
+            app_events,
             notifications,
             clipboard_writes,
             close_self,
@@ -3551,6 +3574,7 @@ impl GlacierUI {
                 ctx.timers,
                 ctx.windows,
                 ctx.broadcasts,
+                ctx.app_events,
                 ctx.notifications,
                 ctx.clipboard_writes,
                 ctx.close_self,
@@ -3576,6 +3600,11 @@ impl GlacierUI {
         // acumulados aqui; o daemon/runtime os consome (`take_pending_broadcasts`
         // / `take_close_requested`) após o `dispatch`.
         self.pending_broadcasts.extend(broadcasts);
+        self.pending_app_events.extend(app_events);
+        let mut app_task = iced::Task::none();
+        while let Some(event) = self.pending_app_events.pop() {
+            app_task = self.deliver_app_event(&event.event, &event.payload);
+        }
         self.pending_close_self |= close_self;
         self.pending_minimize_self = minimize_self.or(self.pending_minimize_self.take());
 
@@ -3780,6 +3809,7 @@ impl GlacierUI {
         }
 
         tasks.extend(nav_tasks);
+        tasks.push(app_task);
         iced::Task::batch(tasks)
     }
 
@@ -3907,6 +3937,30 @@ impl GlacierUI {
         self.run_on_owner(&owner, false, |comp, ctx| {
             comp.on_broadcast(event, payload, ctx)
         })
+    }
+
+    /// Entrega `app.emit(...)` ao componente da tela atual (na própria janela).
+    /// Markup `on_app_event = acao()` é processado na avaliação; Luau usa
+    /// `on_app_event(event, payload)`.
+    pub fn deliver_app_event(&mut self, event: &str, payload: &str) -> iced::Task<EngineMessage> {
+        let Some(owner) = self.current_screen.clone() else {
+            return iced::Task::none();
+        };
+        let mut tarefas = Vec::new();
+        for action in self
+            .evaluated_templates
+            .get(&owner)
+            .map(acoes_app_event)
+            .unwrap_or_default()
+        {
+            tarefas.push(self.route_to_owner(&action, |comp, action, ctx| {
+                comp.update(action, Some(payload), ctx);
+            }));
+        }
+        tarefas.push(self.run_on_owner(&owner, false, |comp, ctx| {
+            comp.on_app_event(event, payload, ctx)
+        }));
+        iced::Task::batch(tarefas)
     }
 
     /// Avisa o componente da tela atual que este motor está sendo descartado,
@@ -6753,6 +6807,25 @@ column {
             "a chave exata sombreia o campo da tabela"
         );
     }
+}
+
+/// Recolhe as ações `on_app_event` declaradas em markup na árvore avaliada.
+/// Ações em nós fora do ramo atual não existem; quem emitiu o evento só
+/// encontra quem está na tela agora.
+fn acoes_app_event(raiz: &UiNode) -> Vec<String> {
+    let mut out = Vec::new();
+    fn anda(node: &UiNode, out: &mut Vec<String>) {
+        if let Some(action) = &node.on_app_event
+            && !action.trim().is_empty()
+        {
+            out.push(action.clone());
+        }
+        for child in &node.children {
+            anda(child, out);
+        }
+    }
+    anda(raiz, &mut out);
+    out
 }
 
 #[cfg(test)]

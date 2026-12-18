@@ -432,6 +432,25 @@ fn chama(
 ) -> Valor {
     let primeiro = pos.first().map(String::as_str).unwrap_or("");
     match nome {
+        "media.between" => {
+            let (Some(a), Some(b)) = (pos.first(), pos.get(1)) else {
+                return Valor::Nulo;
+            };
+            let (Ok(a), Ok(b)) = (a.trim().parse::<f64>(), b.trim().parse::<f64>()) else {
+                return Valor::Nulo;
+            };
+            Valor::Bool(
+                a <= b
+                    && crate::eval::media_width()
+                        .is_some_and(|w| (a as f32..b as f32).contains(&w)),
+            )
+        }
+        "media.is" => {
+            let Some(nome) = pos.first() else {
+                return Valor::Nulo;
+            };
+            Valor::Bool(crate::eval::media_is(nome))
+        }
         "t" | "num" | "date" => {
             Valor::Texto(crate::i18n::chama(nome, pos, nomeados, ler).unwrap_or_default())
         }
@@ -447,7 +466,18 @@ fn chama(
 }
 
 /// As funções que a linguagem conhece — o resto de `nome(` não é chamada.
-pub const FUNCOES: &[&str] = &["t", "num", "date", "len", "lower", "upper", "trim", "json"];
+pub const FUNCOES: &[&str] = &[
+    "t",
+    "num",
+    "date",
+    "len",
+    "lower",
+    "upper",
+    "trim",
+    "json",
+    "media.between",
+    "media.is",
+];
 
 // ───────────────────────────── parse ─────────────────────────────
 
@@ -811,6 +841,15 @@ impl<'s> Leitor<'s> {
                 let nome = self.caminho();
                 if nome.is_empty() {
                     return Err(self.erro("esperava o nome de uma chave depois do `@`"));
+                }
+                // `@media.between(...)` e `@media.is(...)` são chamadas do
+                // namespace de media, não chaves com o nome literal completo.
+                if nome.starts_with("media.")
+                    && FUNCOES.contains(&nome.as_str())
+                    && self.peek() == Some('(')
+                {
+                    self.i += 1;
+                    return self.chamada(nome);
                 }
                 Ok(Expr::Ref(nome))
             }

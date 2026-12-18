@@ -1,0 +1,30 @@
+// Um painel com estado da instância. O pai não tem como escrever `aberto` de
+// fora: em vez disso, o componente escuta um evento do app.
+component {
+  state {
+    aberto = true,
+  }
+
+  script """
+    function fechar()
+      ctx.aberto = false
+    end
+  """
+
+  style {
+    .painel { background: var(--superficie); padding: 12; border_radius: 10; spacing: 8; }
+    .painel_titulo { size: 16; bold: true; color: var(--texto); }
+    .painel_aberto { color: var(--sucesso); size: 12; }
+    .painel_fechado { color: var(--fraco); size: 12; }
+  }
+
+  column(class = painel, on_app_event = fechar()) {
+    if @aberto {
+      text("Painel de instância", class = painel_titulo)
+      text("Aberto", class = painel_aberto)
+      button(text = "Fechar", on_click = fechar())
+    } else {
+      text("Painel fechado por evento", class = painel_fechado)
+    }
+  }
+}

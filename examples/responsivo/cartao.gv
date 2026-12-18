@@ -1,0 +1,11 @@
+// Componente local deste app. Sem `imports = local` no app.gv, o mesmo nome
+// valeria para todas as telas — exatamente o comportamento que o novo padrão
+// troca.
+component {
+  props {
+    prop(name = nome, type = string)
+  }
+  column(class = cartao) {
+    text("{@nome}", class = cartao_titulo)
+  }
+}
