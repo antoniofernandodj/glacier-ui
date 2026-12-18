@@ -116,3 +116,51 @@ Do `PLANO_LINGUAGEM_GV_GSS.md` (a referência completa está em `docs/LINGUAGEM.
 - **Cor CSS** (o padrão desde a 0.171; `app(gss_color = legacy)` volta ao antigo): `background` é fundo e `color` é conteúdo em
   todo widget, inclusive `button`/`select`/`comboedit`/`menu`.
 
+## 0.187: o `.gss` rearranja a tela (direção, colunas, faixas com nome)
+
+Do `PLANO_LAYOUT_RESPONSIVO.md` (a referência completa está em `docs/LINGUAGEM.md`, seção *Responsivo*):
+
+- **`direction: row|column`** — troca o eixo de um `row`/`column` pela folha, dentro
+  de um `@media`. É o caso "três cartões lado a lado viram pilha", sem duplicar
+  markup e sem trocar a árvore. Vale só nessas duas tags — noutro nó é propriedade
+  ignorada com aviso. Os atributos presos ao eixo **não** acompanham: `align_x`
+  continua `align_x` (como no CSS). Escrever `direction =` no nó trava a prop, e a
+  folha não passa mais por cima.
+- **`columns: N`** — o `columns` de um `grid` pelo `.gss`, para a grade 3→2→1. O
+  atributo inline no nó vence a folha, então um grid responsivo **não** declara
+  `columns =` no markup.
+- **`@breakpoints { mobile: 0 600; tablet: 600 1024; desktop: 1024; }`** — as faixas
+  moram num lugar só e alimentam as três superfícies: `@media (breakpoint: mobile)` na
+  folha, `@media.is("mobile")` no `.gv` e `media.is("mobile")` no Luau. Sem o bloco
+  valem esses três; **declarar substitui o conjunto inteiro**; nome não declarado é
+  falso no runtime e aviso no `glacier check`.
+- **As duas pontas, e por que são diferentes.** `min-width`/`max-width`/`min-height`/
+  `max-height` são o CSS: **inclusivas** nas duas pontas. Uma faixa de `@breakpoints` é
+  `[min, max)`: aos 600 px o `mobile` (`0 600`) solta e o `tablet` (`600 1024`) pega.
+  Não mudamos o `max-width` — é a semântica do CSS, e quebraria app. A consequência é
+  que `@media (max-width: 600)` e `@media.is("mobile")` discordam exatamente aos 600;
+  quem usa breakpoint com nome dos dois lados não escreve número nenhum e não tem como
+  discordar.
+- **`@media (platform: android)`** e **`@media (portrait: …)`** — as duas features que
+  faltavam além das numéricas. As sete aceitas são `min-width`, `max-width`,
+  `min-height`, `max-height`, `breakpoint`, `platform`, `portrait`; dentro de `@media`
+  **só a forma com hífen vale** nas numéricas (`max_width` ali é erro de parse, porque
+  o nome é feature de CSS, não propriedade do motor).
+- **Os tokens da área segura já vêm resolvidos**: `--safe-top`, `--safe-right`,
+  `--safe-bottom`, `--safe-left` existem sem declarar nada, com os insets reais no
+  Android e zero fora dele — `padding: var(--safe-top)` funciona num `.gss` que nunca
+  viu o `safearea { … }`. Uma declaração sua no `:root` sobrepõe.
+- **Invalidação por limiar, não por pixel**: redimensionar só reavalia quando o
+  conjunto de `@media` que casam **muda** (`RenderInputs::set_viewport` +
+  `media_set_changes`), e os limiares do `.gv` entram na mesma conta. Uma leitura crua
+  (`text("{@media.width}")`) não tem limiar extraível e reavalia a cada resize — o
+  `check` acusa com a linha.
+
+Verificado na árvore avaliada, não em chave lida de volta
+(`tests/linguagem_responsivo.rs`): `direction_do_gss_troca_row_column`,
+`columns_do_gss_vao_ao_grid_e_o_inline_vence`, `breakpoint_tambem_vale_no_gss`,
+`exemplo_empilha_a_shell_pelo_direction_do_gss`, `media_no_template_invalida_sem_gss`,
+`leitura_crua_reavalia_todo_resize`. Exemplo rodável: `examples/responsivo`
+(`WGPU_BACKEND=gl cargo run --example responsivo`), e
+`glacier test --layout 400x800,768x900,1280x820` mede as faixas sem abrir janela.
+

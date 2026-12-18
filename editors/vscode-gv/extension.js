@@ -534,6 +534,16 @@ const DIALOG_DRAFT_KEY_RE = /^__dialog\.[A-Za-z_]\w*$/;
 // The reference doc heading explaining that convention.
 const DIALOG_DRAFT_KEY_HEADING = /^####\s*Chaves de rascunho `__dialog/m;
 
+// A referência do prefixo reservado `media` (`@media.width`, `@media.is("…")`):
+// nada no app define essas chaves — quem as preenche é o motor, a cada turno.
+const RESPONSIVO_HEADING = /^###\s*Responsivo: o tamanho da janela/m;
+// `@media.width`, `@media.is("…")`, `media.is("…")`: exige o `@` (com ponto ou não)
+// ou o ponto direto, senão a palavra "media" em texto comum (uma prop `media`, um
+// rótulo) seria sequestrada. E exclui `@media (` — no `style { … }` embutido de um
+// `.gv` isso é a at-rule do CSS, e o `embeddedRanges` só cobre a forma `<style>`.
+const MEDIA_USE_RE = /@media(?!\s*\()(?:\.\w+)?|\bmedia\.\w+/g;
+const RESERVED_MEDIA = /^media(?:\.|$)/;
+
 // `on*`/`ao*` attributes that name something other than a handler.
 const NOT_ACTION_ATTRS = new Set(["oneof", "one_of"]);
 
@@ -2978,6 +2988,7 @@ async function provideDocumentLinks(document) {
  *   { kind: "tag", name, canonical } — a tag name
  *   { kind: "class"|"styleId", name } — a token in class="…" / id="…"
  *   { kind: "cssVar", name }         — o `--nome` de um `var(--nome)`
+ *   { kind: "media", name }          — `@media` / `media.width`: prefixo reservado do motor
  * or null.
  */
 function classify(document, position) {
@@ -2995,6 +3006,19 @@ function classify(document, position) {
     if (inRanges(skip, interp.index)) continue;
     if (offset > interp.index && offset < interp.index + interp[0].length) {
       return { kind: "key", name: interp[1], offset: interp.index };
+    }
+  }
+
+  // `@media.width`, `@media.is("mobile")`: nomes do motor, não do app. O laço de
+  // interpolação acima não os vê (exige letra depois do `{`), e um atributo
+  // `if = @media…` nem é classified como chave — sem esta regra o F12 respondia
+  // "nenhuma definição", como se a escrita estivesse errada.
+  MEDIA_USE_RE.lastIndex = 0;
+  let media;
+  while ((media = MEDIA_USE_RE.exec(text)) !== null) {
+    if (inRanges(skip, media.index)) continue;
+    if (offset > media.index && offset < media.index + media[0].length) {
+      return { kind: "media", name: media[0] };
     }
   }
 
@@ -3088,6 +3112,11 @@ async function resolveDefinition(document, position) {
     return decl ? [new vscode.Location(decl.uri, decl.position)] : undefined;
   }
 
+  if (hit.kind === "media") {
+    const doc = referenceLocation(RESPONSIVO_HEADING);
+    return doc ? [doc] : undefined;
+  }
+
   if (hit.kind === "action" || hit.kind === "key") {
     const member = viewModelMember(document.uri, text, hit.name);
     if (member) return [viewModelLocation(member)];
@@ -3173,6 +3202,13 @@ async function resolveDefinition(document, position) {
     // reference doc's explanation is the next best thing.
     if (DIALOG_DRAFT_KEY_RE.test(hit.name)) {
       const doc = referenceLocation(DIALOG_DRAFT_KEY_HEADING);
+      return doc ? [doc] : undefined;
+    }
+    // `@media.width` / `media.is("…")`: o nome é do motor, não do app. Sem esta
+    // regra o F12 procurava `ctx.media.width` no workspace e não achava nada,
+    // exatamente como se a escrita estivesse errada.
+    if (RESERVED_MEDIA.test(hit.name)) {
+      const doc = referenceLocation(RESPONSIVO_HEADING);
       return doc ? [doc] : undefined;
     }
     return undefined;

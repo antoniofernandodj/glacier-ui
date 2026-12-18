@@ -306,6 +306,7 @@ pub fn check(raiz: &Path, estrito: bool) -> std::io::Result<Vec<Achado>> {
     let mut achados = Vec::new();
     let gvs = arquivos(raiz, &["gv"]);
     let gsss = arquivos(raiz, &["gss"]);
+    let lus = arquivos(raiz, &["luau"]);
     let mut usadas: Vec<(String, String, u32)> = Vec::new();
     let mut definidas: Vec<(String, String, u32)> = Vec::new();
     let mut breakpoints: Vec<String> = Vec::new();
@@ -447,7 +448,7 @@ pub fn check(raiz: &Path, estrito: bool) -> std::io::Result<Vec<Achado>> {
     achados.extend(verificar_sombra(&gvs, &pan));
     achados.extend(verificar_conflitos(&pan));
     achados.extend(verificar_cor(&gvs, &gsss));
-    achados.extend(verificar_media(&gvs, &gsss, breakpoints));
+    achados.extend(verificar_media(&gvs, &gsss, &lus, breakpoints));
     if std::env::var(ENV_CHECK_SEM_CTX).is_ok_and(|v| v == "1") {
         achados.extend(verificar_sem_ctx(raiz, &gvs)?);
     }
@@ -456,9 +457,25 @@ pub fn check(raiz: &Path, estrito: bool) -> std::io::Result<Vec<Achado>> {
     Ok(achados)
 }
 
+/// Widgets cujo texto digitado mora no próprio widget enquanto não há `::value`:
+/// trocado o ramo do `if @media`, o que a pessoa escreveu some com ele. Alternância
+/// de regex, na grafia do parser (`src/parser.rs`).
+const CAMPOS_DE_TEXTO: &str = "textinput|input|textarea|texteditor|editor|maskedinput|comboedit|editablecombo|autocomplete|completer|otpinput";
+
+/// Os campos que `@media.` resolve. Outro nome depois do ponto não é o viewport:
+/// cai no contexto como a chave literal `media.<nome>` e lê vazio.
+const CAMPOS_DO_MEDIA: &[&str] = &["width", "height", "portrait", "platform", "is", "between"];
+
 /// Media responsiva: breakpoint desconhecido, faixa invalida (`between` com a
-/// esquerda >= direita) e leitura de tamanho que não tem limiar extraível.
-fn verificar_media(gvs: &[PathBuf], gsss: &[PathBuf], breakpoints: Vec<String>) -> Vec<Achado> {
+/// esquerda >= direita), leitura de tamanho que não tem limiar extraível, chave de
+/// contexto chamada `media` (o prefixo é reservado) e campo de texto sem vínculo
+/// dentro de um ramo que depende do viewport.
+fn verificar_media(
+    gvs: &[PathBuf],
+    gsss: &[PathBuf],
+    lus: &[PathBuf],
+    breakpoints: Vec<String>,
+) -> Vec<Achado> {
     let mut out = Vec::new();
     let bps: std::collections::HashSet<&str> = breakpoints.iter().map(String::as_str).collect();
     let tem_bps = !bps.is_empty();
@@ -522,8 +539,274 @@ fn verificar_media(gvs: &[PathBuf], gsss: &[PathBuf], breakpoints: Vec<String>) 
                 });
             }
         }
+        // `media` é prefixo reservado, como o `app` de `@app.x`: uma chave de
+        // contexto com esse nome não é lida pelo template (`@media.width` resolve
+        // no viewport), e `@media.<outra-coisa>` cai no contexto como a chave
+        // literal `media.<outra-coisa>` — quase sempre um typo silencioso.
+        //
+        // Os blocos `style { … }` do `.gv` ficam de fora: ali dentro o texto é CSS,
+        // e `@media (max-width: 600)` é a at-rule, não o prefixo do template.
+        let estilos = blocos_style(&src);
+        let em_css = |off: usize| estilos.iter().any(|b| b.corpo.contains(&off));
+        // O crate `regex` não tem lookahead: casa o `@media` com o byte seguinte e
+        // decide em código. Letra/dígito/_ é outro nome (não é a chave `media`);
+        // `.` é o prefixo do viewport (o campo desconhecido tem aviso próprio);
+        // `(` é uma chamada.
+        for c in re!(r"@media(.)?").captures_iter(&src) {
+            if let Some(antes) = c.get(1) {
+                let ch = antes.as_str().chars().next().unwrap_or(' ');
+                if ch.is_alphanumeric() || ch == '_' || ch == '.' || ch == '(' {
+                    continue;
+                }
+            }
+            if em_css(c.get(0).unwrap().start()) {
+                continue;
+            }
+            out.push(Achado {
+                arquivo: nome.clone(),
+                linha: linha_de(&src, c.get(0).unwrap().start()),
+                msg: "`@media` aqui é uma chave de contexto, e `media` é prefixo reservado do viewport: o nome solto ainda é lido, mas `@media.width` não — renomeie a chave de contexto".into(),
+            });
+        }
+        for c in re!(r"\{media\}").find_iter(&src) {
+            out.push(Achado {
+                arquivo: nome.clone(),
+                linha: linha_de(&src, c.start()),
+                msg: "`{media}` lê uma chave de contexto chamada `media`, que é prefixo reservado — renomeie".into(),
+            });
+        }
+        for c in re!(r#"\bctx\.media\b|\bctx\[\s*["']media["']\s*\]"#).find_iter(&src) {
+            out.push(Achado {
+                arquivo: nome.clone(),
+                linha: linha_de(&src, c.start()),
+                msg:
+                    "`ctx.media` não é lido pelo template: `media` é prefixo reservado do viewport"
+                        .into(),
+            });
+        }
+        for c in re!(r"@media\.([a-zA-Z_][\w]*)").captures_iter(&src) {
+            let campo = c.get(1).unwrap().as_str();
+            if em_css(c.get(0).unwrap().start()) {
+                continue;
+            }
+            if !CAMPOS_DO_MEDIA.contains(&campo) {
+                out.push(Achado {
+                    arquivo: nome.clone(),
+                    linha: linha_de(&src, c.get(1).unwrap().start()),
+                    msg: format!(
+                        "`@media.{campo}` não existe — os campos são {}; se é uma chave sua, o nome colide com o prefixo reservado",
+                        CAMPOS_DO_MEDIA[..4].join("`, `")
+                    ),
+                });
+            }
+        }
+        // Um ramo que depende do viewport recria os nós de dentro, e o texto
+        // digitado num campo sem `::value` vive no próprio widget: troca o ramo,
+        // troca a instância do iced, some o que a pessoa escreveu. Vale também na
+        // forma curta (`textinput(if = @media…, …)`), que é o mesmo decision point.
+        let ramos = ramos_media_em(&src);
+        for (off, tag, ini_a, fim_a) in campos_de_texto(&src) {
+            let attrs = &src[ini_a..fim_a];
+            if attrs.contains("::") {
+                continue;
+            }
+            let dentro = ramos.iter().any(|(i, f)| off >= *i && off < *f);
+            let curto = re!(r"(?i)(?:^|[,(\s])(?:if|else_if)\s*=\s*[^)]*@media").is_match(attrs);
+            if dentro || curto {
+                out.push(Achado {
+                    arquivo: nome.clone(),
+                    linha: linha_de(&src, off),
+                    msg: format!(
+                        "`{tag}` sem vínculo dentro de um ramo de `@media`: trocar de ramo destrói o que foi digitado — ligue a chave (`::value = @nome`)"
+                    ),
+                });
+            }
+        }
+    }
+
+    // Um módulo `.luau` que grava `ctx.media` também perde a chave para o template:
+    // o prefixo é do motor. Os `.d.luau` ficam fora — ali o nome é declarado, não
+    // escrito.
+    for p in lus {
+        let nome = p.display().to_string();
+        if nome.ends_with(".d.luau") {
+            continue;
+        }
+        let Ok(src) = std::fs::read_to_string(p) else {
+            continue;
+        };
+        for c in re!(r#"\bctx\.media\b|\bctx\[\s*["']media["']\s*\]"#).find_iter(&src) {
+            out.push(Achado {
+                arquivo: nome.clone(),
+                linha: linha_de(&src, c.start()),
+                msg:
+                    "`ctx.media` não é lido pelo template: `media` é prefixo reservado do viewport"
+                        .into(),
+            });
+        }
     }
     out
+}
+
+/// As chamadas de campo de texto de um `.gv`: `(offset da tag, offset do primeiro
+/// atributo, offset do `)`)`. A lista de nomes é a dos widgets cujo valor digitado
+/// mora no widget enquanto não há vínculo.
+fn campos_de_texto(src: &str) -> Vec<(usize, String, usize, usize)> {
+    static RE: std::sync::LazyLock<Regex> = std::sync::LazyLock::new(|| {
+        Regex::new(&format!(r"(?mi)(?:^|[,({{\s])({CAMPOS_DE_TEXTO})\s*\(")).unwrap()
+    });
+    let mut out = Vec::new();
+    for c in RE.captures_iter(src) {
+        let nome = c[1].to_string();
+        let ini = c.get(1).unwrap().start();
+        // O `(` é o último byte do achado.
+        let abre = c.get(0).unwrap().end() - 1;
+        let Some(fim) = fecha_parentes(src, abre) else {
+            continue;
+        };
+        out.push((ini, nome, abre + 1, fim));
+    }
+    out
+}
+
+/// O `)` que fecha o `(` em `abre`, em offsets de bytes.
+///
+/// Não reusa [`fecha_parentese`] nem [`fecha_parentese_em`]: os dois alternam a
+/// aspa a cada `"`, então um `l"""…"""` no meio da lista (é como
+/// `examples/texto_rico` escreve o corpo do `markdown`, e o `textarea` aceita o
+/// mesmo) faz eles fecharem cedo — e o `::value` que vem depois deixaria de ser
+/// visto. Os comentários são por via das dúvidas: um `//` entre atributos é aceito
+/// pela gramática, mas não achei nenhum no repo. Os chamados do migrador dependem
+/// do comportamento atual daqueles dois, então a variante estrita fica aqui em vez
+/// de alterar os dois.
+fn fecha_parentes(src: &str, abre: usize) -> Option<usize> {
+    let b = src.as_bytes();
+    let (mut i, mut prof) = (abre, 0u32);
+    while i < b.len() {
+        match b[i] {
+            // Um `(` ou `)` dentro de comentário truncaria a lista de atributos.
+            b'/' if b.get(i + 1) == Some(&b'*') => {
+                i += src.get(i + 2..)?.find("*/")? + 4;
+                continue;
+            }
+            b'/' if b.get(i + 1) == Some(&b'/') => {
+                while i < b.len() && b[i] != b'\n' {
+                    i += 1;
+                }
+                continue;
+            }
+            q @ (b'"' | b'\'') => {
+                if q == b'"' && b.get(i + 1) == Some(&b'"') && b.get(i + 2) == Some(&b'"') {
+                    i += src.get(i + 3..)?.find("\"\"\"")? + 6;
+                    continue;
+                }
+                i += 1;
+                while i < b.len() && b[i] != q {
+                    if b[i] == b'\\' {
+                        i += 1;
+                    }
+                    i += 1;
+                }
+            }
+            b'(' => prof += 1,
+            b')' => {
+                prof -= 1;
+                if prof == 0 {
+                    return Some(i);
+                }
+            }
+            _ => {}
+        }
+        i += 1;
+    }
+    None
+}
+
+/// Os corpos de todo `if @media …{ … }` de um `.gv`, com a cadeia `else`/
+/// `else if` que o segue (quem cai no `else` também é decidido pelo viewport).
+/// Devolve offsets `[início_do_corpo, fim)` no texto.
+fn ramos_media_em(src: &str) -> Vec<(usize, usize)> {
+    let mut out = Vec::new();
+    for c in re!(r"(?m)(?:^|[\s{}])(?:else\s+)?if\s+[^{;]*@media[^{]*\{").find_iter(src) {
+        let abre = c.end() - 1;
+        let Some(fim) = fecha_chave_gv(src, abre) else {
+            continue;
+        };
+        let mut ultimo = fim;
+        // `} else { … }` e `} else if … { … }` encadeados, mesmo que a condição do
+        // degrau seguinte não cite `@media`: o ramo é um só decision point.
+        loop {
+            let depois = &src[ultimo + 1..];
+            let Some(pos_else) = depois.find("else") else {
+                break;
+            };
+            let antes = &depois[..pos_else];
+            if !antes
+                .chars()
+                .all(|ch| ch.is_whitespace() || ch == '/' || ch == '*')
+            {
+                break;
+            }
+            let ate_chave = match depois[pos_else..].find('{') {
+                Some(k) => pos_else + k,
+                None => break,
+            };
+            let Some(fim_seguinte) = fecha_chave_gv(src, ultimo + 1 + ate_chave) else {
+                break;
+            };
+            ultimo = fim_seguinte;
+        }
+        out.push((abre + 1, ultimo));
+    }
+    out
+}
+
+/// A posição do `}` que fecha a chave aberta em `abre` num `.gv`. Diferente de
+/// [`fecha_css`]: aqui o perigo é o `"""` de um `script`/`style` embutido (três
+/// aspas viram uma string só, não uma vazia seguida de uma aberta).
+fn fecha_chave_gv(src: &str, abre: usize) -> Option<usize> {
+    let b = src.as_bytes();
+    let (mut i, mut prof) = (abre, 0u32);
+    while i < b.len() {
+        match b[i] {
+            b'/' if b.get(i + 1) == Some(&b'*') => {
+                i += src.get(i + 2..)?.find("*/")? + 4;
+                continue;
+            }
+            b'/' if b.get(i + 1) == Some(&b'/') => {
+                while i < b.len() && b[i] != b'\n' {
+                    i += 1;
+                }
+                continue;
+            }
+            b'"' => {
+                // `"""` (e o `l"""`/`s"""` com prefixo, que cai aqui mesmo) é
+                // string de bloco: vai até o próximo `"""`.
+                if b.get(i + 1) == Some(&b'"') && b.get(i + 2) == Some(&b'"') {
+                    i += src.get(i + 3..)?.find("\"\"\"")? + 6;
+                    continue;
+                }
+                i += 1;
+                while i < b.len() && b[i] != b'"' && b[i] != b'\n' {
+                    if b[i] == b'\\' {
+                        i += 1;
+                    }
+                    i += 1;
+                }
+                continue;
+            }
+            b'{' => prof += 1,
+            b'}' => {
+                prof -= 1;
+                if prof == 0 {
+                    return Some(i);
+                }
+            }
+            _ => {}
+        }
+        i += 1;
+    }
+    None
 }
 
 /// Offset em bytes → linha (1-based), para os achados por regex.
@@ -4219,6 +4502,7 @@ mod tests {
         let achados = verificar_media(
             std::slice::from_ref(&gv),
             std::slice::from_ref(&gss),
+            &[],
             vec!["mobile".into(), "tablet".into(), "desktop".into()],
         );
         assert!(
@@ -4236,6 +4520,90 @@ mod tests {
                 .iter()
                 .any(|a| a.msg.contains("reavalia a cada resize")),
             "{achados:?}"
+        );
+        std::fs::remove_dir_all(&d).ok();
+    }
+
+    /// Os dois avisos que o plano pedia e faltavam: a chave de contexto chamada
+    /// `media` (o prefixo é reservado) e o campo de texto sem vínculo dentro de um
+    /// ramo que depende do viewport. Os casos negativos são a metade que importa —
+    /// um `style { @media (…) }` é CSS, não template, e um campo ligado sobrevive
+    /// à troca de ramo.
+    #[test]
+    fn media_check_acusa_media_reservado_e_campo_solto_em_ramo() {
+        let d = std::env::temp_dir().join(format!("glacier_media_reserva_{}", std::process::id()));
+        std::fs::create_dir_all(&d).unwrap();
+        let gss = d.join("app.gss");
+        std::fs::write(&gss, "@breakpoints { mobile: 0 600; desktop: 600; }\n").unwrap();
+        let gv = d.join("tela.gv");
+        std::fs::write(
+            &gv,
+            r#"screen(tela) {
+  resources {
+    script """
+      function init() ctx.media = "x" end
+    """
+    style {
+      @media (max-width: 600) { .tela { padding: 4; } }
+    }
+  }
+  if @media.is("mobile") {
+    textinput(placeholder = "nome")
+    textinput(::value = @apelido, placeholder = "apelido")
+  }
+  textinput(placeholder = "fora", if = @media.width < 700)
+  text("largura", if = @media)
+  text("{media}")
+  text("@media.largura")
+}
+"#,
+        )
+        .unwrap();
+        let luau = d.join("modulo.luau");
+        std::fs::write(
+            &luau,
+            "--!strict\nlocal p = {}\nfunction p.guardar(ctx: any) ctx.media = \"x\" end\nreturn p\n",
+        )
+        .unwrap();
+        let achados = verificar_media(
+            std::slice::from_ref(&gv),
+            std::slice::from_ref(&gss),
+            &[d.join("modulo.luau")],
+            vec!["mobile".into(), "desktop".into()],
+        );
+        let msgs: Vec<&str> = achados.iter().map(|a| a.msg.as_str()).collect();
+
+        assert!(msgs.iter().any(|m| m.contains("ctx.media")), "{msgs:?}");
+        assert!(msgs.iter().any(|m| m.contains("`{media}`")), "{msgs:?}");
+        assert!(
+            msgs.iter().any(|m| m.contains("@media.largura")),
+            "{msgs:?}"
+        );
+
+        // Dois campos soltos: o do ramo e o da forma curta. O ligado por `::value`
+        // não é achado nenhum.
+        let soltos = msgs.iter().filter(|m| m.contains("sem vínculo")).count();
+        assert_eq!(soltos, 2, "{msgs:?}");
+
+        // O módulo `.luau` separado grava no mesmo `ctx` que o markup lê.
+        assert!(
+            achados
+                .iter()
+                .any(|a| a.arquivo.ends_with("modulo.luau") && a.msg.contains("ctx.media")),
+            "{msgs:?}"
+        );
+
+        // O `@media (max-width: 600)` do `style` embutido é a at-rule do CSS. Se a
+        // varredura não encobrir o bloco, ele entra aqui — e o aviso cai na linha
+        // errada, que é o pior tipo de falso positivo: ensina a desconfiar do check.
+        let src = std::fs::read_to_string(&gv).unwrap();
+        let linha_do_bare = |a: &Achado| a.msg.contains("renomeie a chave de contexto");
+        let bare: Vec<&Achado> = achados.iter().filter(|a| linha_do_bare(a)).collect();
+        assert_eq!(bare.len(), 1, "{msgs:?}");
+        assert_eq!(
+            bare[0].linha,
+            linha_de(&src, src.find("if = @media)").unwrap()),
+            "o aviso de `media` reservado tem de apontar o markup, não o CSS"
         );
         std::fs::remove_dir_all(&d).ok();
     }

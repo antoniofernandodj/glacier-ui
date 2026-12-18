@@ -1,7 +1,10 @@
 # Plano — layout responsivo: rearranjo no `.gss`, estrutura no `.gv`
 
-**Estado:** implementado no motor (2026-12-17); conferência em janela continua no
-plano de pendências.
+**Estado:** implementado no motor (2026-12-17). As lacunas de ferramenta do §8
+foram fechadas em 2026-12-18: os cinco avisos do `check` estão em
+`verificar_media`, `media`/`app` têm tipo no `glacier.d.luau` do preset, e a
+extensão do `.gv` realça o prefixo e leva o F12 dele para a referência. A
+conferência em janela (item 5 do `PLANO_PENDENCIAS.md`) continua com o dono.
 **Origem:** pedido do dono — a página se reorganizar em linhas e colunas conforme o
 tamanho da tela, e poder dizer no próprio markup que uma faixa de tamanho tem outra
 estrutura:
@@ -220,17 +223,33 @@ não de plataforma.
 
 ## 8. Ferramentas e documentação
 
-- `glacier check`: leitura crua de `@media.width`, `between` com `a >= b`, breakpoint
-  desconhecido, chave de contexto chamada `media`, campo sem vínculo dentro de ramo de
-  `@media`.
-- `glacier test --layout`: aceitar várias medidas (`--layout 400x800,1280x820`) para
-  um teste exercitar as faixas de uma vez.
-- Extensões do VS Code: `@media.` no completar, `@breakpoints` e `direction` na
-  gramática do `.gss`.
-- `docs/LINGUAGEM.md` (seção nova "Responsivo"), `docs/GSS_MODERNO.md`, o
-  `AGENTS.md` dos presets, CHANGELOG.
-- Exemplo novo `examples/responsivo/`: shell com barra lateral que vira gaveta,
-  grade de cartões 3→2→1 pelo `.gss`, e um campo ligado que sobrevive à troca.
+- [x] `glacier check` (`verificar_media`, em `src/ferramentas.rs`): os cinco —
+  leitura crua de `@media.width`/`height`, `between` com `a >= b`, breakpoint
+  desconhecido, **chave de contexto chamada `media`** (bare `@media`, `{media}`,
+  `ctx.media` no `.gv` e nos `.luau`, `@media.<campo>` que não existe) e **campo de
+  texto sem vínculo dentro de ramo de `@media`** (inclusive na forma curta
+  `textinput(if = @media…)`). Os blocos `style { … }` do `.gv` ficam fora da varredura
+  do prefixo: ali dentro `@media (max-width: 600)` é a at-rule do CSS, e acusá-la era
+  o falso positivo que faria o aviso apontar a linha errada.
+  Testes: `media_check_acusa_faixa_vazia_breakpoint_desconhecido_e_leitura_crua`,
+  `media_check_acusa_media_reservado_e_campo_solto_em_ramo` (com os negativos: campo
+  ligado por `::value` e at-rule dentro de `style`).
+- [x] `glacier test --layout 400x800,1280x820` — várias medidas numa corrida
+  (`src/luau/testing.rs`, `spec.split(',')`).
+- [x] Extensões do VS Code. A do `.gss` levou `@breakpoints`, `direction`, `columns` e
+  as features novas na gramática. A do `.gv` não tem provider de completions — só
+  gramática, F12 e hover —, então o plano se cumpriu assim: `@media` ganha escopo
+  próprio em `glacier-view.tmLanguage.json` e o Ctrl+Clique/hover dele apontam para a
+  seção *Responsivo* da referência embutida (sem isso o F12 procurava `ctx.media.width`
+  no workspace e não achava nada, como se a escrita estivesse errada). Registrar a tag
+  no doc da extensão exige `NATIVE_TAGS`: `safearea` entrou lá, `on_app_event` em
+  `ACTION_ATTRS` — conferido por `tests/extensao_doc.rs`.
+- [x] `docs/LINGUAGEM.md` (seção *Responsivo*), `docs/GSS_MODERNO.md` (0.187), o
+  `AGENTS.md` dos presets, `README.md`, a referência da extensão e o CHANGELOG. As
+  tabelas fechadas do `AGENTS.md` (propriedades, "vale em qualquer tag", catálogo)
+  precisavam de `direction`/`columns`/`platform`/`on_app_event`/`safearea`: ditas
+  exaustivas, elas instruíam quem lê a tratar feature válida como erro.
+- [x] Exemplo `examples/responsivo/`.
 
 ## 9. Ordem
 

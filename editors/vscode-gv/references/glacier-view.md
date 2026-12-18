@@ -519,7 +519,7 @@ A nota por estrelas, com pré-visualização ao passar o mouse.
 ```gv
 rating(::value = @nota)
 rating(::value = @nota, max = 10, size = 15, color = #F9E2AF)
-rating(::value = @media, read_only = true)
+rating(::value = @nota, read_only = true)  // a média de uma lista; nunca `@media` — o prefixo é reservado pelo viewport
 ```
 
 | prop | default | o que faz |

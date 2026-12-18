@@ -442,10 +442,11 @@ if @media.is("mobile") {
 
 Trocar de ramo destrói o estado de widget que não está numa chave (`::value = @x`,
 `state { … }`); campo solto em ramo que aparece nos dois lados não é a mesma
-instância — dê `key` à instância se ela precisa sobreviver. O `glacier check`
-acusa texto cru de `@media.width`/`height` (a comparação extrai o limiar, o texto
-não), faixa vazia (`between(a, b)` com `a >= b`) e breakpoint não declarado. O
-campo sem vínculo dentro de ramo ainda **não** é avisado: confira à mão.
+instância — dê `key` à instância se ela precisa sobreviver. O `glacier check` acusa
+texto cru de `@media.width`/`height` (a comparação extrai o limiar, o texto não),
+faixa vazia (`between(a, b)` com `a >= b`), breakpoint não declarado, campo de texto
+sem vínculo dentro de ramo que depende do viewport, e chave de contexto chamada
+`media` — o prefixo é reservado, como o `app` de `@app.x`.
 
 Fora de comparação, a leitura do tamanho não tem limiar a vigiar, então
 redimensionar reavalia a cada pixel. É correto e caro — `text("{@media.width} px")`

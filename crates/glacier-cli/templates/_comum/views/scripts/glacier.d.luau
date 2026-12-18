@@ -39,6 +39,30 @@ declare value: any
 
 declare function viewport(): Viewport
 
+-- Uma faixa do `@breakpoints` do `.gss`. `max` ausente = vai até o infinito.
+export type Breakpoint = { name: string, min: number, max: number? }
+
+-- Viewport e faixas nomeadas: a MESMA fonte do `@media` do `.gv` e do
+-- `@breakpoints` do `.gss`. Só leitura — o motor atualiza a cada turno. Não há
+-- `portrait` no Luau: derive de `media.height > media.width`.
+export type Media = {
+    width: number,
+    height: number,
+    platform: "desktop" | "web" | "android",
+    breakpoints: { Breakpoint },
+    is: (nome: string) -> boolean,
+}
+declare media: Media
+
+-- `app.emit("evento", payload?)` entrega a ESTA janela: um componente escuta com
+-- `on_app_event = acao()` no markup (ou `function on_app_event(evento, payload)`)
+-- e mexe no próprio `state` — é assim que um handler global alcança o estado de
+-- uma instância sem o pai escrever nas chaves dela. Para as OUTRAS janelas,
+-- use `broadcast`. `payload` pode ser tabela: vira JSON na ida e volta tabela.
+declare app: {
+    emit: (event: string, payload: any?) -> (),
+}
+
 -- `opts`: method, headers, body, body_base64, body_file (caminho: o corpo é o conteúdo cru do arquivo), timeout (ms), response ("base64"),
 -- `max_redirects` (segue até N redirecionamentos; padrão 0), `max_bytes` (teto do corpo da resposta),
 -- `cookies` (false = ignora o jar), `signal` (um `abort_controller()`),

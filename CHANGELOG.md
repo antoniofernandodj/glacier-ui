@@ -6,6 +6,72 @@ O crate está em **0.x**: pela convenção do Cargo, um bump de *minor* (`0.40` 
 `0.41`) **pode quebrar API**, e é o que este projeto usa para mudanças
 incompatíveis. Toda quebra vem listada em **Quebras** com o que fazer para migrar.
 
+## glacier-ui 0.187.1 — 2026-12-18
+
+Fecha as lacunas da frente responsiva que ficaram entre o motor e as ferramentas:
+o motor entregou tudo na 0.187, mas dois avisos do plano nunca saíram do papel, o
+`media` do Luau não tinha tipo, e a frente não existia no `README.md` nem na
+referência que vai dentro do `.vsix`.
+
+### Adicionado
+- **`glacier check` — os dois avisos que faltavam do plano responsivo**
+  (`verificar_media`), completando os cinco:
+  - **chave de contexto chamada `media`** — o prefixo é reservado pelo viewport,
+    como o `app` de `@app.x`. Acusa o `@media` lido como chave, o `{media}`, o
+    `ctx.media` (no `script` do `.gv` **e** nos módulos `.luau`) e um
+    `@media.<campo>` que não existe — este último cai no contexto como a chave
+    literal, ou seja, lia vazio em silêncio.
+  - **campo de texto sem vínculo dentro de ramo de `@media`** — trocar de ramo
+    destrói o que foi digitado, porque o ramo sai da árvore inteira. Vale na
+    forma de bloco (com a cadeia `else` que a segue) e na curta
+    (`textinput(if = @media…, …)`); `::value` no nó resolve.
+  Os blocos `style { … }` de um `.gv` ficam fora da varredura: ali dentro
+  `@media (max-width: 600)` é a at-rule do CSS, e acusá-la punha o aviso na
+  linha errada. Testes:
+  `media_check_acusa_media_reservado_e_campo_solto_em_ramo`.
+- **`media` e `app` no `glacier.d.luau` do preset** — o runtime já injetava os
+  dois desde a 0.187, mas nenhum dos tinha tipo, então em `languageMode: strict`
+  o luau-lsp marcava `media.width` e `app.emit(...)` como global desconhecido: a
+  API existia e o editor dizia que não. Declarados `Media`/`Breakpoint` com
+  `platform` como união dos três valores. Conferido com
+  `luau-lsp analyze --definitions=@glacier=…`: zero achados; sem o arquivo, os
+  mesmos trechos reprovam.
+- **Extensão do `.gv`**: realce de `@media` e dos campos dele na gramática, e
+  F12/hover que levam o prefixo para a seção *Responsivo* da referência embutida
+  (antes o Ctrl+Clique procurava `ctx.media.width` no workspace e respondia "nenhuma
+  definição"). A extensão não tem provider de completions, então o item do plano
+  se cumpriu por gramática + navegação. Registro necessário para o doc valer:
+  `safearea` em `NATIVE_TAGS` e `on_app_event` em `ACTION_ATTRS`.
+
+### Corrigido
+- **A `docs/LINGUAGEM.md` prometia um aviso que o código não emitia** — dizia que
+  o `check` acusa campo sem vínculo dentro de ramo `if @media`. Não acusava. Agora
+  acusa, e a frase descreve o que existe.
+- **O `AGENTS.md` dos presets listava `max_width` como feature de `@media` e dizia
+  "dessas quatro" depois de listar sete.** `parse_media_condition` rejeita
+  `max_width` (`Unsupported @media feature`): a doc ensinava a escrita que dá erro.
+- **As tabelas fechadas do `AGENTS.md` estavam para trás.** "Todas as
+  propriedades — são estas, e só estas; qualquer outra é ignorada com aviso" não
+  tinha `direction` nem `columns`; a de atributos universais não tinha `platform`
+  nem `on_app_event`; o catálogo não tinha `safearea`. Quem lesse era instruído a
+  tratar feature válida como erro de digitação.
+
+### Documentado
+- **`README.md`**: capítulo *Responsivo: a tela se reorganiza* (rearranjo no `.gss`,
+  `@breakpoints`, `@media` no `.gv`, plataforma e área segura), `safearea` na
+  tabela de tags, `app.emit`/`media` nos globais Luau e o exemplo na lista.
+- **`docs/GSS_MODERNO.md`**: seção 0.187 com o porquê das pontas diferentes
+  (`min/max-*` inclusivas, do CSS; faixa de `@breakpoints` é `[min, max)`) e a
+  invalidação por limiar.
+- **`docs/TROUBLESHOOTING.md`**: duas entradas novas — o texto digitado que some ao
+  cruzar a faixa, e a tela que abria na faixa errada até o primeiro resize (o bug
+  de viewport semeado que a 0.187 corrigiu).
+- **`crates/glacier-cli/templates/_comum/AGENTS.md`** e a referência da extensão:
+  a frente responsiva inteira no lado do `.gv`, `safearea` e `app.emit`.
+- Os planos são o ledger: `PLANO_LAYOUT_RESPONSIVO.md` §8 marcado como entregue com
+  as evidências, e no `PLANO_PENDENCIAS.md` a linha dos "65 achados do `--strict`"
+  foi liquidada — a medição da 0.187 já dava zero.
+
 ## glacier-ui 0.187.0 — 2026-12-17
 
 ### Adicionado

@@ -184,6 +184,72 @@ Uma ressalva que continua valendo: `WGPU_BACKEND=gl` **não** ajuda neste caso �
 se o `wgpu` não sobe de jeito nenhum, a escolha de backend não muda nada. Ela
 vale para as duas seções anteriores, não para esta.
 
+## Texto digitado some quando a janela muda de tamanho
+
+### Sintoma
+
+Num app responsivo, o que a pessoa escreveu num campo desaparece no instante em que a
+janela cruza a fronteira de uma faixa: estreitar limpa o `textinput`, a aba aberta de
+um `tabs` volta para a primeira, o `scrollable` sobe ao topo, o foco muda de elemento.
+Fechar e abrir de novo não traz o texto — ele nunca foi para lugar nenhum.
+
+### Causa
+
+O `if @media.is("mobile") { … } else { … }` decide a **árvore**, não o estilo dela.
+Quando o viewport cruza o limiar, um ramo sai inteiro e o outro é montado do zero, e o
+`iced` não tem como mover estado de widget entre árvores diferentes: o texto digitado
+num campo **sem vínculo** vive no widget, e o widget deixou de existir. É a mesma razão
+pela qual um componente chamado nos dois ramos não é a mesma instância — o `state` é
+chaveado pelo caminho do nó, e o caminho mudou.
+
+### Correção
+
+O que precisa sobreviver mora numa chave, não no widget:
+
+```gv
+if @media.is("mobile") {
+  column { Menu() textinput(placeholder = "Nota", ::value = @nota) }
+} else {
+  row { Menu() textinput(placeholder = "Nota", ::value = @nota) Painel() }
+}
+```
+
+`::value = @nota` põe o texto no contexto, que é endereçado por chave e não por
+instância de widget — atravessa a troca de ramo, a reordenação de um `each` e o hot-
+reload. Para o resto (scroll, aba, foco) não existe chave: se aquilo precisa persistir,
+a saída é **não** separar em ramos e rearranjar pelo `.gss` (`direction`, `columns`,
+`display: none`), que mantém a mesma árvore e os mesmos widgets vivos.
+
+O `glacier check` acusa o campo de texto sem vínculo dentro de um ramo de `@media`,
+com arquivo e linha. Uma etiqueta que aparece nos dois ramos com o mesmo nome e precisa
+do próprio estado se resolve dando `key` à instância.
+
+---
+
+## A tela abre na faixa errada e só se corrige no primeiro resize
+
+### Sintoma
+
+Um app responsivo abre numa janela de 500 px e vem **em linha**, com a grade de três
+colunas, como se a janela tivesse 1280 — e só se ajeita quando alguém arrasta uma
+borda. `@media.width` mostra o número errado no primeiro quadro.
+
+### Causa
+
+Até a 0.186 o motor só ficava sabendo do viewport pelo evento `Resized`, e o `iced` não
+emite um para a janela recém-criada: a primeira árvore era avaliada no default interno
+(`1280×800`), não no tamanho que o app pediu.
+
+### Correção
+
+Suba para a 0.187, onde o `daemon` semeia o viewport com o tamanho que ele mesmo pediu
+ao abrir — na janela principal, nas filhas de `open_window{ size = … }` e na
+reabertura. Num app preso a uma versão anterior, o contorno é não decidir nada do
+primeiro quadro pelo viewport: deixe o `flow` rearranjar (ele não precisa do número) e
+trate o resto no `on_enter`. Teste no motor: `viewport_semeado_decide_a_primeira_tela`.
+
+---
+
 ## Painel ou item que "não desliga" desde a 0.172
 
 A verdade vem do tipo: o **texto** `"false"` (ou `"0"`) é um texto não vazio,

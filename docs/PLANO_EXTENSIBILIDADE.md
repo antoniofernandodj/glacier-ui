@@ -1,11 +1,10 @@
 # Plano: bibliotecas de UI (extensibilidade por markup)
 
-**Estado:** proposta (2026-12-17), glacier-ui 0.186.0 publicada / 0.187.0 em
-árvore. **Bloqueio de sequência:** a 0.187.0 está escrita mas não commitada
-(`CHANGELOG.md` e `Cargo.toml` divergem — o changelog já traz a entrada, a
-versão do crate ainda é `0.186.0`, e `HEAD == origin/main == 5ee2ec3`). Pelo
-`AGENTS.md` do agregador, o passo 0 é resolver isso **antes** de abrir
-qualquer feature nova; este plano mira **0.188.0**.
+**Estado:** proposta (2026-12-17), revista 2026-12-18. O **bloqueio de sequência
+deste plano já não existe**: a 0.187.0 foi commiteada e enviada (`ab08ced`, e a
+frente fechada em `c7bbdb4` + 0.187.1), então `Cargo.toml` e `CHANGELOG.md` batem.
+Se ela já está no crates.io é o que resta conferir antes de subir a 0.188 — isto é
+do `AGENTS.md` do agregador, não deste plano. Este plano mira **0.188.0**.
 
 Nasce de um buraco concreto: hoje quem escreve uma biblioteca de componentes
 no GitHub não tem como entregá-la. Não há onde declarar a dependência, não há
@@ -261,7 +260,8 @@ Cada fase fecha com **rodar exemplo em janela real**, não com `cargo test`
 verde — a convenção do `CLAUDE.md` do motor, que já queimou uma vez
 ("widget que passa nos testes e aparece vazio").
 
-**F0 — sequência.** Commit, push e publish da 0.187.0 pendente.
+**F0 — sequência.** Commit e push da 0.187 feitos; o que falta é o **publish**
+(conferir o que está no crates.io antes de abrir a 0.188).
 *Aceitação:* o `diff` com o registry bate nos dois sentidos e o rustploy-gui
 consome a versão nova.
 

@@ -1,8 +1,10 @@
 # Plano — o que ficou em aberto no `TODO.md` (2026-12-17)
 
 **Estado:** itens 1–4 implementados no motor (2026-12-17), com o gate de
-publicação do item 3 rodado e registrado (2026-12-18, ver §3). 5 e 6 continuam
-pendentes; a conferência em janela (5) depende do dono.
+publicação do item 3 rodado e registrado (2026-12-18, ver §3). Do item 6, a
+dívida dos 65 achados do `--strict` está liquidada (ver §6); resta a
+decisão da Frente 6 sobre levar o aviso de handler à carga. O item 5 — as três
+conferências em janela — depende do dono e ninguém mais.
 **Origem:** os pontos em aberto do `TODO.md` das Frentes 1–11 (tipos, estado, escopo,
 componentes, handlers, sinais, formatação, cor e botão ocupado). A história inteira
 dessa entrega, com o que foi feito e por quê, está arquivada em
@@ -139,9 +141,12 @@ captura):
 
 ## 6. Higiene
 
-- [ ] rustploy-gui: os **65 achados pré-existentes** do `glacier check --strict`
-      (classes órfãs, handlers chamados só do Luau). Dívida do app, não do motor;
-      zerar para o `--strict` virar porta de CI lá.
+- [x] rustploy-gui: os **65 achados pré-existentes** do `glacier check --strict`
+      (classes órfãs, handlers chamados só do Luau). **Liquidado sem trabalho:** a
+      tabela do §3 mede **0 achados** no `--strict` contra a 0.187. A linha estava
+      desatualizada desde a conferência de 2026-12-17/18. O que sobra de dívida do app
+      ali é outra: o teste `only_the_active_screen_is_evaluated`, que asserta
+      `is_registered` como proxy do vazamento que a mudança de escopo veio fechar.
 - [ ] Frente 6: o aviso de "handler definido e nunca chamado" só roda no `glacier
       check`, não na carga em desenvolvimento. Confirmar se ainda é assim e decidir se
       vale levar para a carga (custo: varrer os `.gv` a cada hot-reload).

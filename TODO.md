@@ -5,12 +5,18 @@ Os pontos em aberto moram nos planos; aqui fica só a referência.
 - **[`docs/PLANO_LAYOUT_RESPONSIVO.md`](docs/PLANO_LAYOUT_RESPONSIVO.md)**: a
   tela se reorganiza por tamanho. `direction` e `columns` no `.gss`,
   `@breakpoints` com nome, e `if @media.between(…)` / `@media.is("mobile")` no
-  `.gv` para quando a estrutura muda.
+  `.gv` para quando a estrutura muda. Entregue na 0.187, ferramentas e docs
+  fechadas na 0.187.1.
 - **[`docs/PLANO_PENDENCIAS.md`](docs/PLANO_PENDENCIAS.md)**: o que sobrou das
   Frentes 1–11 — plataforma Android no `.gss` e `safearea` nativo,
   `imports`/`style` locais por padrão, estado de instância alcançável por
   handler global, conferências em janela e higiene do rustploy-gui. Os itens
-  1–4 foram entregues; o resto continua lá.
+  1–4 foram entregues; resta o 5 (conferência em janela, que depende do dono)
+  e a decisão do 6 sobre levar o aviso de handler à carga.
+- **[`docs/PLANO_EXTENSIBILIDADE.md`](docs/PLANO_EXTENSIBILIDADE.md)**: o da
+  0.188 — uma biblioteca de UI entregue como **só markup** (`.gv`, `.gss`,
+  `.luau`, locales), com o GitHub como registry e a resolução em build,
+  vendorizada no binário. Sem `impl Component` de terceiro e sem ABI.
 
 As **Frentes 1–11** citadas no código e nas docs ("Frente 4 do `TODO.md`") são as do
 plano concluído, arquivado com a história inteira em
