@@ -6,6 +6,30 @@ O crate está em **0.x**: pela convenção do Cargo, um bump de *minor* (`0.40` 
 `0.41`) **pode quebrar API**, e é o que este projeto usa para mudanças
 incompatíveis. Toda quebra vem listada em **Quebras** com o que fazer para migrar.
 
+## glacier-cli 0.39.2 / extensão glacier-view 0.41.2 — 2026-12-18
+
+### Corrigido
+- **`app_reset()` não tinha tipo no `glacier.d.luau` do preset.** Auditoria entre o
+  prelúdio do motor (os globais que ele injeta) e as declarações do arquivo: depois de
+  `media`/`app` (0.187.1) sobrava só este — global público desde a 0.183.0. Os demais
+  ausentes são os `__glacier_*` internos, que não devem ter tipo de usuário.
+- **A extensão do `.gv` realçava 15 globais do motor contra 76 que o preset declara.**
+  `media.width`, `app.emit`, `app_reset()`, `toast`, `broadcast`, `busy`, `viewport`,
+  `date`, `http`, `zip_*` e mais 30 apareciam dentro do bloco `script` como texto
+  comum — cara de função do app, não de API injetada. A lista de
+  `glacier-luau.tmLanguage.json` foi estendida para os declarados no preset, menos o
+  DSL de teste (`assert_*`, `viewmodel_test`, …), que só existe em `*.test.luau`.
+- Conferido com o `luau-lsp` sobre um trecho usando `media`/`app.emit`/`app_reset`:
+  zero achados, e os casos `open_file` vs `open_files` continuam casando cada um pelo
+  próprio nome (`\b` faz a reescolha na alternância).
+
+### Adicionado
+- **`tests/extensao_globais_luau.rs`:** amarra as duas listas, que descrevem a mesma
+  coisa e divergiam em silêncio porque nada as ligava — o teste exige que todo global
+  tipado no preset (fora o DSL de teste) esteja na lista de realce, com guardas de
+  tamanho para não passar por vacuidade. Controle negativo conferido: tirar um nome da
+  gramática faz reprovar citando aquele nome.
+
 ## glacier-ui 0.187.3 — 2026-12-18
 
 ### Corrigido

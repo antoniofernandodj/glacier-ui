@@ -464,6 +464,11 @@ export type Store<T> = T & {
 }
 declare function app_store<T>(name: string, defaults: T): Store<T>
 
+-- Fim de sessão: apaga todo o estado do app (stores, estado dos ViewModels)
+-- e faz cada ViewModel rodar o `init` de novo na próxima montagem
+-- (glacier-ui 0.183.0).
+declare function app_reset(): ()
+
 -- ── Testes (`glacier test`): só existem em arquivos *.test.luau ──────────────
 -- Um teste é uma função global `test_*`; o `---` acima dela é a documentação.
 export type TestComponent = {
