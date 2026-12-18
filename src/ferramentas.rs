@@ -466,6 +466,84 @@ const CAMPOS_DE_TEXTO: &str = "textinput|input|textarea|texteditor|editor|masked
 /// cai no contexto como a chave literal `media.<nome>` e lê vazio.
 const CAMPOS_DO_MEDIA: &[&str] = &["width", "height", "portrait", "platform", "is", "between"];
 
+/// O texto com `//` e `/* … */` trocados por espaços, um caractere por caractere,
+/// com as quebras preservadas — para as varreduras de `@media` não acusarem o que
+/// está escrito em comentário.
+///
+/// Não reusa [`crate::stylesheet::strip_comments`]: ele não conhece strings, e num
+/// `.gv` um `https://` **dentro de aspas** é texto (sem aspas é que vira comentário
+/// — a armadilha está no `AGENTS.md` dos presets). Engolir a aspa de fechamento
+/// deixaria os balanceadores deste módulo sem par e silenciaria achados verdadeiros
+/// dali em diante no arquivo.
+///
+/// A troca é 1-para-1 em **caracteres**, não em bytes: comentário com acento encolhe
+/// em bytes. Daí a varredura usar só o texto limpo, também no `linha_de` — o offset
+/// do texto limpo não fatia o original.
+fn sem_comentarios(src: &str) -> String {
+    let c: Vec<char> = src.chars().collect();
+    let mut out = String::with_capacity(src.len());
+    let mut i = 0;
+    while i < c.len() {
+        // String de bloco `"""` (o prefixo `l`/`s` cai aqui mesmo): vai literal.
+        if c[i] == '"' && c.get(i + 1) == Some(&'"') && c.get(i + 2) == Some(&'"') {
+            out.push_str("\"\"\"");
+            i += 3;
+            while i < c.len() {
+                if c[i] == '"' && c.get(i + 1) == Some(&'"') && c.get(i + 2) == Some(&'"') {
+                    out.push_str("\"\"\"");
+                    i += 3;
+                    break;
+                }
+                out.push(c[i]);
+                i += 1;
+            }
+            continue;
+        }
+        if c[i] == '"' || c[i] == '\'' {
+            let q = c[i];
+            out.push(q);
+            i += 1;
+            while i < c.len() && c[i] != q && c[i] != '\n' {
+                if c[i] == '\\' && i + 1 < c.len() {
+                    out.push(c[i]);
+                    i += 1;
+                }
+                out.push(c[i]);
+                i += 1;
+            }
+            if i < c.len() && c[i] == q {
+                out.push(c[i]);
+                i += 1;
+            }
+            continue;
+        }
+        if c[i] == '/' && c.get(i + 1) == Some(&'/') {
+            while i < c.len() && c[i] != '\n' {
+                out.push(' ');
+                i += 1;
+            }
+            continue;
+        }
+        if c[i] == '/' && c.get(i + 1) == Some(&'*') {
+            out.push_str("  ");
+            i += 2;
+            while i < c.len() {
+                if c[i] == '*' && c.get(i + 1) == Some(&'/') {
+                    out.push_str("  ");
+                    i += 2;
+                    break;
+                }
+                out.push(if c[i] == '\n' { '\n' } else { ' ' });
+                i += 1;
+            }
+            continue;
+        }
+        out.push(c[i]);
+        i += 1;
+    }
+    out
+}
+
 /// Media responsiva: breakpoint desconhecido, faixa invalida (`between` com a
 /// esquerda >= direita), leitura de tamanho que não tem limiar extraível, chave de
 /// contexto chamada `media` (o prefixo é reservado) e campo de texto sem vínculo
@@ -485,6 +563,9 @@ fn verificar_media(
         let Ok(src) = std::fs::read_to_string(p) else {
             continue;
         };
+        // Comentário de CSS não é consulta de verdade: `/* @media (breakpoint:
+        // velho) */` não casa nada e não deve ser achado.
+        let src = sem_comentarios(&src);
         for c in re!(r"@media\s*\([^)]*\bbreakpoint\s*:\s*([^)\s]+)\s*\)").captures_iter(&src) {
             let nome_bp = c[1].trim().trim_matches(['"', '\'']);
             if tem_bps && !bps.contains(nome_bp) {
@@ -502,6 +583,11 @@ fn verificar_media(
         let Ok(src) = std::fs::read_to_string(p) else {
             continue;
         };
+        // Foi o que o primeiro contato com um app real mostrou: um `// … ver @media`
+        // num `.gv` virava achado, e com `--strict` isso quebra a porta de CI por um
+        // comentário. Toda a varredura abaixo anda no texto limpo, inclusive o
+        // `linha_de` — ver [`sem_comentarios`] sobre os offsets.
+        let src = sem_comentarios(&src);
         for c in re!(r#"@media\.is\s*\(\s*["']([^"']+)["']"#).captures_iter(&src) {
             let nome_bp = c[1].trim();
             if !bps.contains(nome_bp) {
@@ -4604,6 +4690,60 @@ mod tests {
             bare[0].linha,
             linha_de(&src, src.find("if = @media)").unwrap()),
             "o aviso de `media` reservado tem de apontar o markup, não o CSS"
+        );
+        std::fs::remove_dir_all(&d).ok();
+    }
+
+    /// Comentário não é uso. Caso vindo do rustploy-gui em 2026-12-18: um
+    /// `// … (ver @media)` num `.gv` gerava achado, e com `--strict` isso reprova a
+    /// porta de CI por um comentário — exatamente o que se queria evitar.
+    #[test]
+    fn media_check_nao_acusa_o_prefixo_em_comentario() {
+        let d =
+            std::env::temp_dir().join(format!("glacier_media_comentario_{}", std::process::id()));
+        std::fs::create_dir_all(&d).unwrap();
+        let gss = d.join("app.gss");
+        std::fs::write(&gss, "@breakpoints { mobile: 0 600; desktop: 600; }\n").unwrap();
+        let gv = d.join("tela.gv");
+        std::fs::write(
+            &gv,
+            "// Janela estreita: as seções viram abas (ver @media).\n\
+             /* @media (breakpoint: velho) { .a { padding: 1; } } */\n\
+             component {\n  \
+             // url com barra dupla não é comentário, e engolir a aspa de fechamento\n  \
+             // silenciaria tudo o que viesse depois neste arquivo.\n  \
+             button(\"abrir\", on_click = \"https://exemplo.com\")\n  \
+             text(\"largura\", if = @media)\n}\n",
+        )
+        .unwrap();
+        let achados = verificar_media(
+            std::slice::from_ref(&gv),
+            std::slice::from_ref(&gss),
+            &[],
+            vec!["mobile".into(), "desktop".into()],
+        );
+        let msgs: Vec<&str> = achados.iter().map(|a| a.msg.as_str()).collect();
+        // Os dois comentários calam; o `@media` de verdade, não.
+        assert_eq!(
+            achados
+                .iter()
+                .filter(|a| a.msg.contains("renomeie a chave de contexto"))
+                .count(),
+            1,
+            "{msgs:?}"
+        );
+        assert_eq!(
+            achados
+                .iter()
+                .find(|a| a.msg.contains("renomeie a chave de contexto"))
+                .unwrap()
+                .linha,
+            7,
+            "o único achado tem de ser o `if = @media`, na linha 7: {msgs:?}"
+        );
+        assert!(
+            !msgs.iter().any(|m| m.contains("velho")),
+            "breakpoint citado em comentário de bloco não é achado: {msgs:?}"
         );
         std::fs::remove_dir_all(&d).ok();
     }

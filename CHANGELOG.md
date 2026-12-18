@@ -6,6 +6,26 @@ O crate está em **0.x**: pela convenção do Cargo, um bump de *minor* (`0.40` 
 `0.41`) **pode quebrar API**, e é o que este projeto usa para mudanças
 incompatíveis. Toda quebra vem listada em **Quebras** com o que fazer para migrar.
 
+## glacier-ui 0.187.2 — 2026-12-18
+
+### Corrigido
+- **O check acusava o prefixo `@media` escrito em comentário.** Foi o primeiro
+  contato dos avisos novos com um app de verdade (rustploy-gui, 170 `.gv`): um
+  `// Janela estreita: as seções viram abas (ver @media)` gerou achado, e com
+  `--strict` isso reprova a porta de CI **por um comentário** — que é justamente o
+  uso que o item 6 do `PLANO_PENDENCIAS.md` quer fazer do `--strict`. As varreduras
+  de `@media` agora andam sobre o texto com `//` e `/* … */` trocados por espaços,
+  no `.gv` e no `.gss` (um `/* @media (breakpoint: velho) { … } */` também calava um
+  breakpoint que não existe mais).
+  - A variante local (`sem_comentarios`) existe porque o `strip_comments` do
+    `stylesheet.rs` não conhece strings: engolir a aspa de um `"https://…"` deixaria
+    os balanceadores de parêntese/chave do módulo sem par e **silenciaria achados
+    verdadeiros** dali em diante no arquivo. Troca 1-para-1 em *caracteres*, então a
+    varredura inteira — incluindo o `linha_de` — usa só o texto limpo.
+  - Medido no app real: 1 achado antes, **0** depois, nos dois modos. Os outros
+    quatro avisos da frente já davam zero ali.
+  - Teste: `media_check_nao_acusa_o_prefixo_em_comentario`.
+
 ## glacier-ui 0.187.1 / glacier-cli 0.39.1 / extensão glacier-view 0.41.1 — 2026-12-18
 
 Fecha as lacunas da frente responsiva que ficaram entre o motor e as ferramentas:
