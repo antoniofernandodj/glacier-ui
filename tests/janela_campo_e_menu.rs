@@ -135,3 +135,54 @@ fn clique_direito_dentro_do_menu_mantem_o_menu() {
     j.clica(40.0, 45.0);
     assert_eq!(j.ctx("diario"), "a;");
 }
+
+// Um diálogo feito no template: a camada de cima prende o clique (`on_press`).
+// O botão direito por cima dela não pode abrir o menu do que ficou embaixo.
+const DIALOGO: &str = r#"
+component {
+  resources {
+    script """
+      function init() ctx.diario = "" ctx.aberto = true end
+      function marca(qual) ctx.diario = ctx.diario .. qual .. ";" end
+    """
+  }
+  stack(width = fill, height = fill) {
+    contextmenu {
+      container(width = fill, height = fill) { text("tela") }
+      menuitem(label = "Tela", on_click = marca("tela"))
+    }
+    if @aberto {
+      container(width = fill, height = fill, on_press = marca("fora")) {
+        container(width = 200, height = 100, on_press = marca("cartao")) {
+          text("diálogo")
+        }
+      }
+    }
+  }
+}
+"#;
+
+#[test]
+fn com_dialogo_aberto_o_botao_direito_nao_abre_o_menu_de_baixo() {
+    let mut j = Janela::nova("menu_sob_dialogo", &[("tela.gv", DIALOGO)]);
+    // Fora do cartão e no cartão: nenhum menu nasce.
+    j.clica_direito(400.0, 300.0);
+    j.clica(420.0, 325.0);
+    j.clica_direito(50.0, 50.0);
+    j.clica(70.0, 75.0);
+    assert_eq!(j.ctx("diario"), "fora;cartao;");
+}
+
+#[test]
+fn sem_dialogo_o_menu_de_baixo_abre() {
+    let mut j = Janela::nova(
+        "menu_sem_dialogo",
+        &[(
+            "tela.gv",
+            &DIALOGO.replace("ctx.aberto = true", "ctx.aberto = false"),
+        )],
+    );
+    j.clica_direito(400.0, 300.0);
+    j.clica(420.0, 325.0);
+    assert_eq!(j.ctx("diario"), "tela;");
+}

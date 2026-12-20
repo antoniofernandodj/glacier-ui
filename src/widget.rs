@@ -436,7 +436,7 @@ fn font_for(hint: Option<&str>) -> Option<Font> {
 /// Antes cada widget montava `Font { weight: Bold, ..Default::default() }`, que
 /// zera a **família** — o negrito caía na sans do sistema mesmo com
 /// `font: JetBrains Mono` na mesma regra, ou com outra fonte padrão no `app`.
-fn fonte_completa(
+pub(crate) fn fonte_completa(
     hint: Option<&str>,
     bold: bool,
     peso: Option<u16>,
@@ -537,7 +537,7 @@ fn parse_text_align(s: Option<&str>) -> Option<iced::alignment::Horizontal> {
 ///
 /// Forms: `"#a #b"` (top→bottom, 180deg) or `"angle #a #b [#c ...]"` where
 /// `angle` is in degrees (0 = upward). Needs at least two color stops.
-fn parse_gradient(spec: &str) -> Option<Gradient> {
+pub(crate) fn parse_gradient(spec: &str) -> Option<Gradient> {
     let mut tokens = spec.split_whitespace().peekable();
     let mut angle_deg = 180.0_f32;
     // An optional leading numeric token is the angle in degrees.
@@ -1396,7 +1396,7 @@ pub(crate) fn parse_length(s: &Option<String>) -> Length {
 }
 
 /// Helper to parse Padding
-fn parse_padding(s: &Option<String>) -> Padding {
+pub(crate) fn parse_padding(s: &Option<String>) -> Padding {
     if let Some(p_str) = s {
         let parts: Vec<f32> = p_str
             .split_whitespace()
@@ -7906,6 +7906,14 @@ pub fn render_node<'a>(
         }
         if let Some(interaction) = node.cursor().and_then(cursor_interaction) {
             ma = ma.interaction(interaction);
+        } else if node.on_press().is_some() {
+            // Quem prende o clique também tem opinião sobre o cursor: `Idle`, não
+            // `None`. Com `None`, o `Stack` entrega o cursor às camadas de baixo
+            // e o botão direito sobre um diálogo feito no template abria o menu
+            // de contexto da tela embaixo dele. O cursor de um filho (o `Pointer`
+            // de um botão) continua valendo: o `mouse_area` só usa este quando
+            // o conteúdo não tem nenhum.
+            ma = ma.interaction(iced::mouse::Interaction::Idle);
         }
         // Drag-and-drop reordering (see `UiNode::drag_*`, hydrated by the
         // for-each expansion of a reorderable list in `eval.rs`): every item of
@@ -8205,12 +8213,13 @@ fn cursor_interaction(name: &str) -> Option<iced::mouse::Interaction> {
     // Not glob-importing the variants: `Interaction::None` would shadow
     // `Option::None` below.
     use iced::mouse::Interaction::{
-        Crosshair, Grab, Grabbing, Help, Hidden, Move, NotAllowed, Pointer, Progress,
+        Crosshair, Grab, Grabbing, Help, Hidden, Idle, Move, NotAllowed, Pointer, Progress,
         ResizingDiagonallyDown, ResizingDiagonallyUp, ResizingHorizontally, ResizingVertically,
         Text, Wait,
     };
     Some(match name.trim().to_ascii_lowercase().as_str() {
         "pointer" | "hand" => Pointer,
+        "default" | "arrow" => Idle,
         "text" => Text,
         "grab" => Grab,
         "grabbing" => Grabbing,

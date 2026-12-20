@@ -443,6 +443,109 @@ fn papel_de(s: &str) -> Option<ButtonRole> {
     }
 }
 
+/// A pintura de um botão do diálogo, por papel ([`ButtonRole`]).
+#[derive(Debug, Clone)]
+pub struct ButtonPaint {
+    pub background: Background,
+    /// O fundo com o ponteiro em cima; `None` clareia o `background`.
+    pub hover: Option<Background>,
+    pub text: Color,
+    pub radius: f32,
+    pub padding: iced::Padding,
+    pub size: Option<f32>,
+    pub font: Option<iced::Font>,
+    pub border_color: Color,
+    pub border_width: f32,
+}
+
+/// O visual dos diálogos do motor (`confirm`, `prompt`, `open_dialog`…).
+/// [`DialogStyle::from_palette`] é o de sempre; o app troca o que quiser pelo
+/// `.gss`, com classes reservadas (ver `GlacierUI::resolve_dialog_style`):
+/// `.dialog` (o cartão), `.dialog__backdrop` (o fundo e onde o cartão fica),
+/// `.dialog__icon` (`hidden: true` tira o glifo), `.dialog__title`,
+/// `.dialog__message`, `.dialog__detail` e `.dialog__button` com
+/// `--accept`/`--neutral`/`--destructive` e `:hover`. Assim um `confirm` tem a
+/// cara dos diálogos que o app desenha no template, em vez de uma própria.
+#[derive(Debug, Clone)]
+pub struct DialogStyle {
+    pub backdrop: Color,
+    pub backdrop_padding: iced::Padding,
+    pub align_y: Alignment,
+    pub card_bg: Background,
+    pub card_border_color: Color,
+    pub card_border_width: f32,
+    pub card_radius: f32,
+    pub card_padding: iced::Padding,
+    /// Largura fixa do cartão; `None` = a conta de sempre (380/480, alargando
+    /// para os botões caberem).
+    pub card_width: Option<f32>,
+    pub spacing: f32,
+    pub show_icon: bool,
+    pub title_size: f32,
+    pub title_color: Option<Color>,
+    pub title_font: Option<iced::Font>,
+    pub message_size: f32,
+    pub message_color: Option<Color>,
+    pub message_font: Option<iced::Font>,
+    pub detail_bg: Color,
+    pub detail_text: Color,
+    pub accept: ButtonPaint,
+    pub neutral: ButtonPaint,
+    pub destructive: ButtonPaint,
+}
+
+impl DialogStyle {
+    /// O visual histórico, das cores do tema.
+    pub fn from_palette(palette: &iced::theme::palette::Extended) -> Self {
+        let paint = |base: Color, text: Color| ButtonPaint {
+            background: Background::Color(base),
+            hover: None,
+            text,
+            radius: 6.0,
+            padding: iced::Padding::from([8, 16]),
+            size: None,
+            font: None,
+            border_color: Color::TRANSPARENT,
+            border_width: 0.0,
+        };
+        Self {
+            backdrop: Color::from_rgba(0.0, 0.0, 0.0, 0.55),
+            backdrop_padding: iced::Padding::ZERO,
+            align_y: Alignment::Center,
+            card_bg: Background::Color(palette.background.weak.color),
+            card_border_color: palette.background.strong.color,
+            card_border_width: 1.0,
+            card_radius: 8.0,
+            card_padding: iced::Padding::from(20),
+            card_width: None,
+            spacing: 14.0,
+            show_icon: true,
+            title_size: 18.0,
+            title_color: None,
+            title_font: None,
+            message_size: 14.0,
+            message_color: None,
+            message_font: None,
+            detail_bg: palette.background.weak.color,
+            detail_text: palette.background.weak.text,
+            accept: paint(palette.primary.base.color, Color::WHITE),
+            neutral: paint(
+                palette.background.strong.color,
+                palette.background.base.text,
+            ),
+            destructive: paint(palette.danger.base.color, Color::WHITE),
+        }
+    }
+
+    fn paint(&self, role: ButtonRole) -> &ButtonPaint {
+        match role {
+            ButtonRole::Accept => &self.accept,
+            ButtonRole::Neutral => &self.neutral,
+            ButtonRole::Destructive => &self.destructive,
+        }
+    }
+}
+
 /// Renderiza o diálogo como um overlay completo: um fundo semitransparente
 /// cobrindo toda a área disponível (clicável para dispensar, se
 /// `spec.dismissible`) com o cartão do diálogo centralizado por cima. Chame
@@ -461,31 +564,46 @@ fn papel_de(s: &str) -> Option<ButtonRole> {
 pub fn overlay<'a>(
     spec: &'a DialogSpec,
     theme: &iced::Theme,
+    style: &DialogStyle,
     body: Option<Element<'a, EngineMessage>>,
 ) -> Element<'a, EngineMessage> {
     let palette = theme.extended_palette();
 
     let mut header = row![].spacing(10).align_y(Alignment::Center);
-    if spec.icon != DialogIcon::None {
+    if spec.icon != DialogIcon::None && style.show_icon {
         header = header.push(
             text(spec.icon.glyph())
                 .size(22)
                 .color(spec.icon.color(palette)),
         );
     }
-    header = header.push(text(spec.title.as_str()).size(18));
+    let mut title = text(spec.title.as_str()).size(style.title_size);
+    if let Some(c) = style.title_color {
+        title = title.color(c);
+    }
+    if let Some(f) = style.title_font {
+        title = title.font(f);
+    }
+    header = header.push(title);
 
     // Um diálogo com corpo costuma não ter mensagem — o conteúdo já diz o que
     // ele pede. Um `text("")` não é invisível: ele ocupa a altura de uma linha
     // mais o `spacing`, e o buraco entre o título e o formulário denuncia.
-    let mut card = column![header].spacing(14);
+    let mut card = column![header].spacing(style.spacing);
     if !spec.message.is_empty() {
-        card = card.push(text(spec.message.as_str()).size(14));
+        let mut message = text(spec.message.as_str()).size(style.message_size);
+        if let Some(c) = style.message_color {
+            message = message.color(c);
+        }
+        if let Some(f) = style.message_font {
+            message = message.font(f);
+        }
+        card = card.push(message);
     }
 
     if let Some(detail) = &spec.detail {
-        let detail_bg = palette.background.weak.color;
-        let detail_text = palette.background.weak.text;
+        let detail_bg = style.detail_bg;
+        let detail_text = style.detail_text;
         card = card.push(
             container(text(detail.as_str()).size(12).color(detail_text))
                 .padding(8)
@@ -513,7 +631,7 @@ pub fn overlay<'a>(
     // traduções), alinhados à direita — um botão a mais nunca vaza da moldura.
     let mut buttons = row![].spacing(8).width(Length::Fill);
     for b in &spec.buttons {
-        buttons = buttons.push(dialog_button(b, palette));
+        buttons = buttons.push(dialog_button(b, style.paint(b.role).clone()));
     }
     card = card.push(
         buttons
@@ -528,8 +646,10 @@ pub fn overlay<'a>(
     // ele se soma quadro após quadro até o cartão virar um retângulo preto. Um
     // tom mais claro que o fundo da tela, mais a borda, dizem a mesma coisa
     // ("isto flutua") com cores opacas, que não acumulam em driver nenhum.
-    let card_bg = palette.background.weak.color;
-    let card_border = palette.background.strong.color;
+    let card_bg = style.card_bg;
+    let card_border = style.card_border_color;
+    let card_border_width = style.card_border_width;
+    let card_radius = style.card_radius;
     // 380 é a largura de uma frase; um formulário não cabe nela. Com corpo, o
     // cartão vai a 480 — ainda estreito o bastante para ler como modal, largo o
     // bastante para um `form` de duas colunas não quebrar.
@@ -542,15 +662,17 @@ pub fn overlay<'a>(
     // folga. Sem medir o texto (isso é trabalho do layout), a quebra de linha
     // continua lá como último recurso.
     let base: f32 = if spec.body.is_some() { 480.0 } else { 380.0 };
-    let largura = base.max((largura_dos_botoes(&spec.buttons) + 40.0).min(600.0));
+    let largura = style
+        .card_width
+        .unwrap_or_else(|| base.max((largura_dos_botoes(&spec.buttons) + 40.0).min(600.0)));
     let card_box = container(card)
         .width(Length::Fixed(largura))
-        .padding(20)
+        .padding(style.card_padding)
         .style(move |_theme: &iced::Theme| container::Style {
-            background: Some(Background::Color(card_bg)),
+            background: Some(card_bg),
             border: Border {
-                radius: iced::border::Radius::new(8.0),
-                width: 1.0,
+                radius: iced::border::Radius::new(card_radius),
+                width: card_border_width,
                 color: card_border,
             },
             ..Default::default()
@@ -559,14 +681,16 @@ pub fn overlay<'a>(
     let centered = container(card_box)
         .width(Length::Fill)
         .height(Length::Fill)
+        .padding(style.backdrop_padding)
         .align_x(Alignment::Center)
-        .align_y(Alignment::Center);
+        .align_y(style.align_y);
+    let backdrop_color = style.backdrop;
 
     let backdrop = container(Space::new())
         .width(Length::Fill)
         .height(Length::Fill)
-        .style(|_theme: &iced::Theme| container::Style {
-            background: Some(Background::Color(Color::from_rgba(0.0, 0.0, 0.0, 0.55))),
+        .style(move |_theme: &iced::Theme| container::Style {
+            background: Some(Background::Color(backdrop_color)),
             ..Default::default()
         });
 
@@ -604,36 +728,31 @@ fn largura_dos_botoes(botoes: &[DialogButton]) -> f32 {
     soma + 8.0 * botoes.len().saturating_sub(1) as f32 + 4.0
 }
 
-/// Renderiza um botão do diálogo, colorido pelo seu [`ButtonRole`].
-fn dialog_button<'a>(
-    b: &'a DialogButton,
-    palette: &iced::theme::palette::Extended,
-) -> Element<'a, EngineMessage> {
-    let base = match b.role {
-        ButtonRole::Accept => palette.primary.base.color,
-        ButtonRole::Neutral => palette.background.strong.color,
-        ButtonRole::Destructive => palette.danger.base.color,
-    };
-    let text_color = match b.role {
-        ButtonRole::Neutral => palette.background.base.text,
-        _ => Color::WHITE,
-    };
-
-    button(text(b.label.as_str()).color(text_color))
-        .padding([8, 16])
+/// Renderiza um botão do diálogo com a pintura do seu [`ButtonRole`].
+fn dialog_button<'a>(b: &'a DialogButton, paint: ButtonPaint) -> Element<'a, EngineMessage> {
+    let mut label = text(b.label.as_str()).color(paint.text);
+    if let Some(size) = paint.size {
+        label = label.size(size);
+    }
+    if let Some(font) = paint.font {
+        label = label.font(font);
+    }
+    button(label)
+        .padding(paint.padding)
         .style(move |_theme: &iced::Theme, status: button::Status| {
-            let bg = match status {
-                button::Status::Hovered => Color { a: 0.85, ..base },
-                button::Status::Pressed => Color { a: 0.7, ..base },
-                _ => base,
+            let bg = match (status, paint.hover) {
+                (button::Status::Hovered | button::Status::Pressed, Some(h)) => h,
+                (button::Status::Hovered, None) => clareia(paint.background, 0.85),
+                (button::Status::Pressed, None) => clareia(paint.background, 0.7),
+                _ => paint.background,
             };
             button::Style {
-                background: Some(Background::Color(bg)),
-                text_color,
+                background: Some(bg),
+                text_color: paint.text,
                 border: Border {
-                    radius: iced::border::Radius::new(6.0),
-                    width: 0.0,
-                    color: Color::TRANSPARENT,
+                    radius: iced::border::Radius::new(paint.radius),
+                    width: paint.border_width,
+                    color: paint.border_color,
                 },
                 shadow: Shadow::default(),
                 snap: false,
@@ -641,6 +760,15 @@ fn dialog_button<'a>(
         })
         .on_press(EngineMessage::DialogButton(b.action.clone()))
         .into()
+}
+
+/// O realce de sempre sem `:hover` no `.gss`: a cor perde alfa. Um gradiente
+/// fica como está (não há um "mais claro" óbvio dele).
+fn clareia(bg: Background, alfa: f32) -> Background {
+    match bg {
+        Background::Color(c) => Background::Color(Color { a: c.a * alfa, ..c }),
+        outro => outro,
+    }
 }
 
 #[cfg(test)]

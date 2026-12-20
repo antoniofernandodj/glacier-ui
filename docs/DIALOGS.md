@@ -269,6 +269,23 @@ inteira (`color_picker::hex_completo`). Sem isso, a roda leria `#f`, `#ff`,
 O caminho de volta é da própria roda: ela reescreve as **duas** chaves a cada
 gesto, que é o que faz o campo segui-la.
 
+## O visual pelo `.gss` (`0.189`)
+
+O cartão é desenhado em Rust, mas lê classes reservadas da folha de estilo do app.
+Sem nenhuma delas, o diálogo é o de sempre (cores do tema).
+
+| Classe | O que lê |
+|---|---|
+| `.dialog` | `background` ou `gradient`, `border_color`, `border_width`, `border_radius`, `padding`, `width`, `spacing` |
+| `.dialog__backdrop` | `background` (o véu), `padding` e `align_y` (`start` põe o cartão no alto) |
+| `.dialog__icon` | `hidden: true` tira o glifo do título |
+| `.dialog__title`, `.dialog__message` | `size`, `color`, `bold`/`font_weight`/`font` |
+| `.dialog__detail` | `background`, `color` |
+| `.dialog__button` + `--accept`/`--neutral`/`--destructive` | `background`/`gradient`, `color`, `padding`, `border_radius`, `size`, borda e `:hover` |
+
+O papel do botão vem do `confirm` (`destructive = true` → `--destructive`; o
+cancelar é `--neutral`) ou do `role` do `button`/`choice` de um `dialog(name = …)`.
+
 ## Os diálogos suspensivos da camada Luau
 
 Cinco funções do prelúdio param a corrotina no diálogo e voltam com a resposta,

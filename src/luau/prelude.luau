@@ -115,6 +115,16 @@ function notify(opts)
     })
 end
 
+-- O "Cancelar" padrão dos diálogos, no idioma do app: passa pelo catálogo como
+-- um `i18n.tr("Cancelar")` (sem entrada, continua "Cancelar"). Antes o motor
+-- punha o texto fixo, e um app em inglês mostrava "Cancelar" ao lado de "OK".
+function __rotulo_cancelar(): string
+    if i18n ~= nil and i18n.tr ~= nil then
+        return i18n.tr("Cancelar")
+    end
+    return "Cancelar"
+end
+
 -- Diálogo modal de confirmação. SUSPENDE (como `fetch`): cede um pedido, o motor
 -- mostra o diálogo e só retoma quando o usuário escolhe um botão, devolvendo um
 -- booleano — `true` se confirmou, `false` se cancelou/dispensou. Deixa o fluxo
@@ -131,7 +141,7 @@ function confirm(opts)
         title = opts.title,
         message = opts.message,
         confirm_label = opts.confirm_label,
-        cancel_label = opts.cancel_label,
+        cancel_label = opts.cancel_label or __rotulo_cancelar(),
         destructive = opts.destructive,
     })
 end
@@ -172,7 +182,7 @@ function prompt(opts)
         decimals = opts.decimals,
         items = opts.items,
         confirm_label = opts.confirm_label,
-        cancel_label = opts.cancel_label,
+        cancel_label = opts.cancel_label or __rotulo_cancelar(),
     })
 end
 
@@ -195,7 +205,7 @@ function pick_color(opts)
         value = opts.value,
         size = opts.size,
         confirm_label = opts.confirm_label,
-        cancel_label = opts.cancel_label,
+        cancel_label = opts.cancel_label or __rotulo_cancelar(),
     })
 end
 
@@ -220,7 +230,7 @@ function pick_font(opts)
         value = opts.value,
         size = opts.size,
         confirm_label = opts.confirm_label,
-        cancel_label = opts.cancel_label,
+        cancel_label = opts.cancel_label or __rotulo_cancelar(),
     })
 end
 
@@ -254,7 +264,7 @@ function progress(opts)
         max = opts.max,
         busy_label = opts.busy_label,
         on_cancel = opts.on_cancel,
-        cancel_label = opts.cancel_label,
+        cancel_label = opts.cancel_label or __rotulo_cancelar(),
     })
 end
 

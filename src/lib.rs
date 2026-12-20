@@ -69,13 +69,12 @@ pub mod a11y;
 pub mod anchored;
 pub mod animated_toggler;
 pub mod app;
+mod arrasto;
 pub mod asset_source;
 pub mod audio;
 pub mod bindings;
 pub mod builtins;
-mod arrasto;
 mod camada;
-mod surface;
 pub mod canvas;
 pub mod charts;
 pub mod color_picker;
@@ -138,6 +137,7 @@ mod smooth_scroll;
 pub mod spinner;
 pub mod style;
 pub mod stylesheet;
+mod surface;
 pub mod textarea;
 mod timer;
 pub mod toasts;
@@ -1444,7 +1444,7 @@ impl GlacierUI {
             let body = spec.body.as_deref().and_then(|nome| self.render(nome).ok());
             camadas.push(
                 camada::Camada::new(
-                    dialogs::overlay(spec, &self.theme(), body),
+                    dialogs::overlay(spec, &self.theme(), &self.resolve_dialog_style(), body),
                     self.active_menu.is_some(),
                 )
                 .into(),
@@ -4751,6 +4751,144 @@ impl GlacierUI {
                 leaf("Limpar tudo", "__gv_edit:clearall", is_empty),
             ]
         }
+    }
+
+    /// O [`dialogs::DialogStyle`] dos diálogos do motor: parte do tema e troca o
+    /// que as classes reservadas do `.gss` declaram (ver o tipo).
+    fn resolve_dialog_style(&self) -> dialogs::DialogStyle {
+        use crate::widget::{fonte_completa, parse_gradient, parse_hex_color, parse_padding};
+        let mut style = dialogs::DialogStyle::from_palette(self.theme().extended_palette());
+        let sheets: Vec<&stylesheet::StyleSheet> = self.inputs.stylesheets().iter().collect();
+        let vp = Some(self.inputs.viewport());
+        let rule = |class: &str| stylesheet::resolve_classes(None, class, None, &sheets, vp);
+        let fundo = |r: &stylesheet::StyleRule| -> Option<iced::Background> {
+            r.gradient
+                .as_deref()
+                .and_then(parse_gradient)
+                .map(iced::Background::Gradient)
+                .or_else(|| {
+                    r.background
+                        .as_deref()
+                        .and_then(parse_hex_color)
+                        .map(iced::Background::Color)
+                })
+        };
+        let fonte = |r: &stylesheet::StyleRule| {
+            if r.bold.is_none() && r.font_weight.is_none() && r.font.is_none() {
+                return None;
+            }
+            fonte_completa(
+                r.font.as_deref(),
+                r.bold == Some(true),
+                r.font_weight,
+                r.font_style.as_deref() == Some("italic"),
+            )
+        };
+        let cor = |r: &stylesheet::StyleRule| {
+            r.text_color
+                .as_deref()
+                .or(r.color.as_deref())
+                .and_then(parse_hex_color)
+        };
+
+        let backdrop = rule("dialog__backdrop");
+        if let Some(c) = backdrop.background.as_deref().and_then(parse_hex_color) {
+            style.backdrop = c;
+        }
+        if backdrop.padding.is_some() {
+            style.backdrop_padding = parse_padding(&backdrop.padding);
+        }
+        match backdrop.align_y.as_deref() {
+            Some("start" | "top") => style.align_y = iced::Alignment::Start,
+            Some("end" | "bottom") => style.align_y = iced::Alignment::End,
+            _ => {}
+        }
+
+        let card = rule("dialog");
+        if let Some(b) = fundo(&card) {
+            style.card_bg = b;
+        }
+        if let Some(c) = card.border_color.as_deref().and_then(parse_hex_color) {
+            style.card_border_color = c;
+        }
+        if let Some(w) = card.border_width {
+            style.card_border_width = w;
+        }
+        if let Some(r) = card.border_radius {
+            style.card_radius = r;
+        }
+        if card.padding.is_some() {
+            style.card_padding = parse_padding(&card.padding);
+        }
+        if let Some(w) = card
+            .width
+            .as_deref()
+            .and_then(|w| w.trim().parse::<f32>().ok())
+        {
+            style.card_width = Some(w);
+        }
+        if let Some(sp) = card.spacing {
+            style.spacing = sp;
+        }
+
+        if rule("dialog__icon").hidden == Some(true) {
+            style.show_icon = false;
+        }
+        let title = rule("dialog__title");
+        if let Some(sz) = title.size {
+            style.title_size = sz;
+        }
+        style.title_color = cor(&title).or(style.title_color);
+        style.title_font = fonte(&title).or(style.title_font);
+        let message = rule("dialog__message");
+        if let Some(sz) = message.size {
+            style.message_size = sz;
+        }
+        style.message_color = cor(&message).or(style.message_color);
+        style.message_font = fonte(&message).or(style.message_font);
+        let detail = rule("dialog__detail");
+        if let Some(c) = detail.background.as_deref().and_then(parse_hex_color) {
+            style.detail_bg = c;
+        }
+        if let Some(c) = cor(&detail) {
+            style.detail_text = c;
+        }
+
+        for (papel, pintura) in [
+            ("accept", &mut style.accept),
+            ("neutral", &mut style.neutral),
+            ("destructive", &mut style.destructive),
+        ] {
+            let classes = format!("dialog__button dialog__button--{papel}");
+            let r = rule(&classes);
+            if let Some(b) = fundo(&r) {
+                pintura.background = b;
+            }
+            if let Some(c) = cor(&r) {
+                pintura.text = c;
+            }
+            if let Some(raio) = r.border_radius {
+                pintura.radius = raio;
+            }
+            if r.padding.is_some() {
+                pintura.padding = parse_padding(&r.padding);
+            }
+            if let Some(sz) = r.size {
+                pintura.size = Some(sz);
+            }
+            pintura.font = fonte(&r).or(pintura.font);
+            if let Some(c) = r.border_color.as_deref().and_then(parse_hex_color) {
+                pintura.border_color = c;
+            }
+            if let Some(w) = r.border_width {
+                pintura.border_width = w;
+            }
+            let estados = stylesheet::resolve_state_classes(None, &classes, None, &sheets, vp);
+            if let Some(b) = fundo(&estados.hover) {
+                pintura.hover = Some(b);
+            }
+        }
+        style
     }
 
     /// Resolve o [`menu::MenuStyle`] de um menu de campo: parte do default do
@@ -8060,5 +8198,70 @@ mod testes_keyed {
             ("B".into(), Some("b".into())),
         ];
         assert_eq!(achados, esperado);
+    }
+}
+
+#[cfg(test)]
+mod dialog_style_tests {
+    use super::*;
+
+    fn motor(gss: &str) -> GlacierUI {
+        let dir = std::env::temp_dir().join(format!("glacier_dialogo_{}", std::process::id()));
+        std::fs::create_dir_all(&dir).unwrap();
+        let arquivo = dir.join(format!("d{}.gss", gss.len()));
+        std::fs::write(&arquivo, gss).unwrap();
+        let mut m = GlacierUI::new();
+        m.load_stylesheet(arquivo.to_str().unwrap()).unwrap();
+        m
+    }
+
+    #[test]
+    fn sem_classes_o_dialogo_e_o_de_sempre() {
+        let m = motor(".outra { padding: 2; }");
+        let s = m.resolve_dialog_style();
+        assert!(s.show_icon);
+        assert_eq!(s.card_width, None);
+        assert_eq!(s.title_size, 18.0);
+        assert!(s.accept.hover.is_none());
+    }
+
+    #[test]
+    fn as_classes_reservadas_desenham_o_dialogo() {
+        let m = motor(
+            r#"
+            :root { --verde: #238636; }
+            .dialog__backdrop { background: #0D1117CC; padding: 72 0; align_y: start; }
+            .dialog { width: 460; padding: 20; spacing: 16; border_radius: 6;
+                      border_color: #30363D; background: #161B22; }
+            .dialog__icon { hidden: true; }
+            .dialog__title { size: 18; bold: true; color: #E6EDF3; }
+            .dialog__message { size: 13; color: #8B949E; }
+            .dialog__button { padding: 8 15; border_radius: 5; size: 13; background: #21262D; }
+            .dialog__button--accept { background: var(--verde); gradient: #2A9142 #1E7A30; }
+            .dialog__button--accept:hover { background: #2A9142; }
+            .dialog__button--destructive { background: #DA3633; }
+            "#,
+        );
+        let s = m.resolve_dialog_style();
+        assert!(!s.show_icon);
+        assert_eq!(s.card_width, Some(460.0));
+        assert_eq!(s.spacing, 16.0);
+        assert_eq!(s.card_radius, 6.0);
+        assert_eq!(s.align_y, iced::Alignment::Start);
+        assert_eq!(s.backdrop_padding.top, 72.0);
+        assert_eq!(s.message_size, 13.0);
+        assert!(s.title_font.is_some(), "negrito vira fonte");
+        assert!(matches!(s.accept.background, iced::Background::Gradient(_)));
+        assert!(matches!(s.accept.hover, Some(iced::Background::Color(_))));
+        assert_eq!(
+            s.neutral.background,
+            iced::Background::Color(crate::widget::parse_hex_color("#21262D").unwrap())
+        );
+        assert_eq!(
+            s.destructive.background,
+            iced::Background::Color(crate::widget::parse_hex_color("#DA3633").unwrap())
+        );
+        assert_eq!(s.neutral.radius, 5.0);
+        assert_eq!(s.neutral.size, Some(13.0));
     }
 }

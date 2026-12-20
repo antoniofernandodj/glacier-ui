@@ -6,6 +6,26 @@ O crate está em **0.x**: pela convenção do Cargo, um bump de *minor* (`0.40` 
 `0.41`) **pode quebrar API**, e é o que este projeto usa para mudanças
 incompatíveis. Toda quebra vem listada em **Quebras** com o que fazer para migrar.
 
+## glacier-ui 0.189.0 — 2026-12-20
+
+### Adicionado
+- **Diálogos do motor estilizáveis pelo `.gss`.** `confirm`, `prompt` e `open_dialog`
+  leem classes reservadas: `.dialog` (cartão: fundo ou `gradient`, borda, raio,
+  `padding`, `width`, `spacing`), `.dialog__backdrop` (cor do fundo, `padding` e
+  `align_y: start` para o cartão ficar no alto), `.dialog__icon` (`hidden: true` tira o
+  glifo), `.dialog__title`, `.dialog__message`, `.dialog__detail` e `.dialog__button`
+  com `--accept`/`--neutral`/`--destructive` e `:hover`. Sem as classes, nada muda.
+- `cursor = default` (ou `arrow`).
+
+### Corrigido
+- **Clique direito atravessava diálogos feitos no template.** Um nó com `on_press`
+  (a camada de fundo de um diálogo) não tinha opinião sobre o cursor, e o `Stack`
+  entregava o cursor às camadas de baixo: o botão direito abria o menu de contexto da
+  tela embaixo do diálogo. Agora o nó declara o cursor `Idle` (o de um filho, como o
+  `Pointer` de um botão, continua valendo).
+- O "Cancelar" padrão de `confirm`/`prompt`/… passa por `i18n.tr("Cancelar")`: um app
+  com catálogo em inglês mostra "Cancel".
+
 ## glacier-ui 0.188.0 / glacier-cli 0.40.0 / extensão glacier-view 0.42.0 — 2026-12-20
 
 ### Adicionado
