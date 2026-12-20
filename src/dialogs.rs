@@ -443,6 +443,21 @@ fn papel_de(s: &str) -> Option<ButtonRole> {
     }
 }
 
+/// As classes reservadas que [`DialogStyle`] lê do `.gss`. O `glacier check`
+/// as conta como usadas: quem as declara está pintando os diálogos do motor.
+pub const DIALOG_CLASSES: &[&str] = &[
+    "dialog",
+    "dialog__backdrop",
+    "dialog__icon",
+    "dialog__title",
+    "dialog__message",
+    "dialog__detail",
+    "dialog__button",
+    "dialog__button--accept",
+    "dialog__button--neutral",
+    "dialog__button--destructive",
+];
+
 /// A pintura de um botão do diálogo, por papel ([`ButtonRole`]).
 #[derive(Debug, Clone)]
 pub struct ButtonPaint {

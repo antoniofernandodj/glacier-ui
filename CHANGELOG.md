@@ -6,6 +6,12 @@ O crate está em **0.x**: pela convenção do Cargo, um bump de *minor* (`0.40` 
 `0.41`) **pode quebrar API**, e é o que este projeto usa para mudanças
 incompatíveis. Toda quebra vem listada em **Quebras** com o que fazer para migrar.
 
+## glacier-ui 0.189.1 — 2026-12-20
+
+### Corrigido
+- `glacier check` contava as classes reservadas dos diálogos (`.dialog`,
+  `.dialog__title`…) como "definidas e sem uso".
+
 ## glacier-ui 0.189.0 — 2026-12-20
 
 ### Adicionado

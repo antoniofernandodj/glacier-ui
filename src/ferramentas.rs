@@ -412,6 +412,8 @@ pub fn check(raiz: &Path, estrito: bool) -> std::io::Result<Vec<Achado>> {
     // do `field`): essas contam como usadas.
     let das_embutidas = classes_dos_embutidos();
     uso.extend(das_embutidas.iter().map(String::as_str));
+    // E as que os diálogos do motor leem (`confirm`, `open_dialog`…).
+    uso.extend(crate::dialogs::DIALOG_CLASSES.iter().copied());
     let mut vistas = std::collections::HashSet::new();
     for (c, arq, l) in &usadas {
         if !def.contains(c.as_str()) && vistas.insert(("u", c.clone())) {
@@ -5034,6 +5036,21 @@ button("y", on_click = window:drag)"#,
         );
         let nomes: Vec<&str> = d.iter().map(|(n, _)| n.as_str()).collect();
         assert_eq!(nomes, ["a", "b", "c", "e"]);
+    }
+
+    #[test]
+    fn classes_dos_dialogos_do_motor_contam_como_usadas() {
+        let raiz = std::env::temp_dir().join(format!("glacier_check_dialogo_{}", std::process::id()));
+        std::fs::create_dir_all(&raiz).unwrap();
+        std::fs::write(raiz.join("tela.gv"), "screen {\n  text(\"oi\", class = usada)\n}\n").unwrap();
+        std::fs::write(
+            raiz.join("app.gss"),
+            ".usada { size: 1; }\n.dialog { width: 2; }\n.dialog__title { size: 3; }\n.sobra { size: 4; }\n",
+        )
+        .unwrap();
+        let msgs: Vec<String> = check(&raiz, false).unwrap().into_iter().map(|a| a.msg).collect();
+        assert!(msgs.iter().any(|m| m.contains("`sobra`")), "{msgs:?}");
+        assert!(!msgs.iter().any(|m| m.contains("`dialog")), "{msgs:?}");
     }
 }
 
