@@ -469,6 +469,12 @@ declare function app_store<T>(name: string, defaults: T): Store<T>
 -- (glacier-ui 0.183.0).
 declare function app_reset(): ()
 
+-- Carrega um componente declarado com `lazy_import` (ou, com dois argumentos, o do
+-- caminho). Suspende; repetir não carrega de novo. `false, mensagem` num erro
+-- (glacier-ui 0.188.0).
+declare function import_component(target: string, alias: string?): (boolean, string?)
+declare function unload_component(alias: string): ()
+
 -- ── Testes (`glacier test`): só existem em arquivos *.test.luau ──────────────
 -- Um teste é uma função global `test_*`; o `---` acima dela é a documentação.
 export type TestComponent = {

@@ -288,7 +288,7 @@
     },
     "glacier-global": {
       "comment": "Os globais que o motor injeta no script.",
-      "match": "\\b(abort_controller|after|alert|app|app_reset|app_store|append_file|append_textarea|audio|base64|broadcast|busy|clear_cookies|clipboard|close_window|confirm|console|copy|ctx|date|download_file|every|fetch|http|i18n|json|media|minimize_window|navigate|navigate_back|notify|open_dialog|open_file|open_files|open_window|pick_color|pick_folder|pick_font|progress|progress_close|progress_set|prompt|read_file|restore_window|save_download|save_file|set_style|sse|storage|timer|toast|toggle_minimize_window|viewport|websocket|write_file|zip_dir|zip_read|zip_write)\\b(?=\\s*[.:(\\[])",
+      "match": "\\b(abort_controller|after|alert|app|app_reset|app_store|import_component|unload_component|append_file|append_textarea|audio|base64|broadcast|busy|clear_cookies|clipboard|close_window|confirm|console|copy|ctx|date|download_file|every|fetch|http|i18n|json|media|minimize_window|navigate|navigate_back|notify|open_dialog|open_file|open_files|open_window|pick_color|pick_folder|pick_font|progress|progress_close|progress_set|prompt|read_file|restore_window|save_download|save_file|set_style|sse|storage|timer|toast|toggle_minimize_window|viewport|websocket|write_file|zip_dir|zip_read|zip_write)\\b(?=\\s*[.:(\\[])",
       "name": "support.variable.glacier.lua"
     },
     "builtin": {

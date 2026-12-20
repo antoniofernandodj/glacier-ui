@@ -313,7 +313,9 @@ o reset do formulário, sem `on_click` — ver `form`.
 Campo de texto de uma linha. Atributos: `value`, `placeholder`, `on_change`,
 `secure`, `readonly` (seleciona e copia, não edita), `form_control`, `rules`,
 `msg`, `pattern` (os três últimos só valem com `form_control` dentro de um `form`
-— ver `form`).
+— ver `form`), `on_blur` (ação ao sair do campo) e `commit_on_blur` (sair do campo
+envia como o Enter). O sair vem **antes** do clique que o causou; `Esc` e um Enter que
+enviou não contam como sair. Os dois não valem num campo `secure`.
 
 ### `textarea` (`editor`)
 Editor multilinha. Atributos: `value`, `placeholder`, `on_change`, `readonly`. Desenha a
@@ -981,6 +983,8 @@ contextmenu {
 | --- | --- | --- |
 | `items` | — | nome da chave com os itens, em vez dos filhos escritos |
 
+Com um menu aberto, outro clique direito fora dele o troca pelo do novo lugar.
+
 O menu abre **na posição do cursor**, e não ancorado ao layout — é a diferença
 entre ele e o `popover`, que é ancorado de propósito (ver a seção do
 `popover`).
@@ -1044,6 +1048,27 @@ Inclui outro template. Atributo: `src`; demais atributos viram props.
 
 ### `import`
 Registra um componente por nome. Atributos: `name`/`as`, `from`.
+
+### `lazy_import`
+Declara um componente **sem carregá-lo**: o arquivo não é lido, e não há AST nem VM do
+script dele, até um script chamar `import_component`. Atributos: `href` e `as` (o nome
+vale no app inteiro e não pode ser o de outro componente).
+
+```gv
+resources {
+  lazy_import(href = "relatorio.component.gv", as = Relatorio)
+}
+if @relatorio_pronto {
+  render(component = "Relatorio")
+}
+```
+
+```lua
+local ok, message = import_component("Relatorio")
+```
+
+Um `link(rel = import)` dentro de um `if` falso **carrega**: só não desenha. Use o
+`lazy_import` para o que a maioria das sessões não abre.
 
 ---
 
@@ -1914,6 +1939,69 @@ Ele **desenha os alvos** que conhece, e não só a faixa. O `QRubberBand` não f
 isso (lá a faixa é um widget solto sobre uma view) — aqui, na Onda 9, não havia
 "por baixo": o motor ainda não tinha `stack` no markup (chegou só na Onda 11),
 e a geometria ele já tinha desde sempre.
+
+### `surface`
+A grade de **células** (área de trabalho, pasta de ícones): cada filho mora num
+retângulo `(column, row, width, height)`, se arrasta para outra célula e se seleciona.
+
+```gv
+surface(
+  ::items = @itens,
+  cell_width = 96,
+  cell_height = 96,
+  spacing = 8,
+  on_move = moveu(),
+  on_select = selecionou(),
+) {
+  each @itens as item (key = item.key) {
+    Icone(nome = @item.name, marcado = @item.selected)
+  }
+}
+```
+
+| prop | default | o que faz |
+| --- | --- | --- |
+| `items` | — | a lista, **na ordem dos filhos** (um item, um filho): `key`, `column`/`row` (a partir de 1; sem eles, a primeira célula livre), `width`/`height` em células (1), `selected`, `movable` (`true`) e `handle` (px do topo que arrastam; sem ele, o item todo) |
+| `columns` | quantas couberem | número fixo de colunas |
+| `cell_width`, `cell_height` | `96` | medida da célula; `cell_width = 0` reparte a largura (com `columns = 1`, uma lista) |
+| `spacing`, `padding`, `height` | — | vão, recuo e altura. A largura é sempre a disponível |
+| `on_move` | — | ao soltar noutra célula, o último argumento é `{ key, column, row, columns, order, positions }`; `positions[key]` diz onde **cada** item está agora. Sem ele, nada arrasta |
+| `on_select` | — | o último argumento é `{ source, keys, ctrl, shift, order }`; `source` é `click`, `context` (botão direito num item fora da seleção), `rect` (o laço) ou `background`. Sem ele, não há seleção |
+| `color` | `#2F81F7` | o laço e o destino do arrasto |
+
+A `surface` não decide nada: nem a colisão (o arrastado pode cair em cima de outro)
+nem a seleção. O app grava `items` de novo. Um item que não cabe mais (a janela
+encolheu) ou que caiu numa célula ocupada é **desenhado** na primeira livre, sem tocar
+na célula declarada. O arrasto só começa depois de 6 px, então o clique do conteúdo
+continua valendo; com `on_select`, `Ctrl`/`Shift`+clique é da seleção e não chega a
+ele. `Esc`, outro botão do mouse ou soltar fora da grade desistem. Dentro de um
+`scrollable`, o vazio abaixo do último item também é fundo.
+
+### `draggable` e `dropzone`
+Arrasto com **significado**: leva um dado de um lugar da tela a outro que o aceita,
+mesmo em ramos distantes da árvore. (Rearranjar itens é da `surface`.)
+
+```gv
+draggable(kind = banco, data = @item, label = @item.name) {
+  text("@item.name")
+}
+
+dropzone(accepts = "banco fila", on_drop = soltou(@projeto.id)) {
+  text("@projeto.name")
+}
+```
+
+| prop | onde | o que faz |
+| --- | --- | --- |
+| `kind` | `draggable` | o tipo da carga |
+| `data` | `draggable` | a carga; uma tabela chega como tabela |
+| `label` | `draggable` | o texto que segue o ponteiro |
+| `accepts` | `dropzone` | os tipos aceitos, separados por espaço; vazio aceita todos |
+| `on_drop` | `dropzone` | recebe a carga como **último argumento** |
+| `color` | `dropzone` | o contorno do destino válido |
+
+Os dois embrulham o conteúdo sem mudar o tamanho dele: classe e medida vão no filho.
+Num `dropzone` dentro de outro, o de dentro que aceita leva a carga. `Esc` desiste.
 
 ### `pageindicator`
 Os pontinhos de página (`QML PageIndicator`). É **a mesma primitiva** do

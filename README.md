@@ -406,6 +406,9 @@ Todas as tags e atributos se escrevem em `snake_case`, em minúsculas.
 | `pageindicator` | — | os pontinhos de página: `value` (chave, base **0**), `total`, `on_change`. É `pagination` com pontos, e lê a mesma chave de um `swipeview` |
 | `shortcut` | `action` | atalho global de teclado, **declarado no layout** (não desenha nada): `key` (`"ctrl+s"`, `"f5"`; a ordem dos modificadores não importa) e `on_press`. Vale enquanto a tela estiver montada |
 | `otpinput` | — | o código de uso único em caixinhas: `value` (chave), `length` (6), `mode` (`digits` · `alnum`, que grava maiúscula), `secure`, `size` (largura da caixa), `spacing`, `on_change` (vazio = grava sozinho), `on_complete` (recebe o código quando a última caixa enche). Digitar acrescenta, Backspace apaga, Ctrl+V cola o código inteiro; entra na ordem de Tab. Fase gpui-kit |
+| `surface` | — | a grade de **células** com arrasto e seleção por laço: `items` (na ordem dos filhos: `key`, `column`, `row`, `width`, `height`, `selected`, `movable`, `handle`), `columns`, `cell_width`, `cell_height`, `on_move`, `on_select`, `color`. Ver [`docs/PRIMITIVAS.md`](docs/PRIMITIVAS.md#surface-a-grade-de-células) |
+| `draggable` | — | leva um dado até um `dropzone`: `kind`, `data`, `label` |
+| `dropzone` | — | recebe o dado de um `draggable`: `accepts` (tipos), `on_drop` (a carga é o último argumento), `color` |
 | `shortcutinput` | `keysequenceedit` | o campo que captura uma combinação (`QKeySequenceEdit`): `value` (chave), `placeholder`, `on_change`. Clique e tecle; Esc desiste, Backspace limpa |
 | `sizegrip` | — | o canto que redimensiona a janela (`QSizeGrip`), para apps com titlebar própria: `corner` (default `se`, sudeste), `size`. Builtin |
 | `alert` | — | o aviso que **fica** na tela (o `toast()` passa, o `dialog` interrompe): `title` (o texto sem nome — `alert("Salvo")`), `description`, `variant` (`info` · `success` · `warning` · `error`), `icon` (`none` tira), `on_close` (ação da tela no "×"; sem ela, sem "×"). O que vai dentro entra sob a descrição (`slot`). Builtin, fase gpui-kit |
@@ -2570,6 +2573,7 @@ Todos em [`examples/`](examples), rodáveis com `cargo run --example nome`.
 | `timepicker` | `dateedit`/`timeedit`/`datetimeedit`: edição por seções, sem uma linha de código do app. |
 | `data_hora_luau` | os mesmos campos com `on_change`, **inteiramente controlados por Luau** — validação e regras no script (sobre o global `date`), zero lógica em Rust. |
 | `componentes_locais` | `component(name = "…")` no `resources`: declarar um componente na própria tela, com a forma de arquivo (`import`) ao lado para comparar. |
+| `area_de_trabalho` | `surface` (ícones e um bloco na mesma grade, laço, `Ctrl`+clique), `draggable`/`dropzone`, `commit_on_blur` e `lazy_import`. |
 | `onda9` | o ponteiro preso: `splitter` (a alça de coluna aplicada a um container), `rangeslider`, `tumbler`, `swipeview`/`pageindicator`, `delaybutton`, `rubberband`, `sizegrip` e os dois do teclado — `shortcut` e `shortcutinput`. Um habilitador (`src/grip.rs`) e nove widgets. |
 | `onda9_luau` | a **mesma tela** em Luau, e o que ela mostra é uma ausência: nenhuma API nova. A Onda 8 custou quatro globais ao script porque um diálogo *suspende*; um arrasto escreve numa chave, e o Luau já escrevia chaves. |
 | `onda7` | o canvas e os sete que saem dele: `dial`, `gauge`, `lcdnumber`, `sparkline`, `linechart`, `barchart` e `piechart`/`donut`. O `canvas` ficou como **capacidade** do motor, não como tag — o app continua escrevendo markup. |

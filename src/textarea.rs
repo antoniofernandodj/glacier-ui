@@ -72,6 +72,15 @@ where
     last_status: Option<Status>,
     scrollbar: bool,
     autofocus: bool,
+    on_blur: Option<OnBlur<'a, Message>>,
+}
+
+/// O que o campo publica ao perder o foco (ver [`TextArea::on_blur`]).
+struct OnBlur<'a, Message> {
+    publica: Box<dyn Fn() -> Message + 'a>,
+    /// O Enter já confirma o campo (há um `form` em volta): o blur seguinte,
+    /// sem edição no meio, não confirma de novo.
+    enter_confirma: bool,
 }
 
 impl<'a, Message, Theme, Renderer> TextArea<'a, highlighter::PlainText, Message, Theme, Renderer>
@@ -102,6 +111,7 @@ where
             last_status: None,
             scrollbar: true,
             autofocus: false,
+            on_blur: None,
         }
     }
 
@@ -192,6 +202,17 @@ where
         self
     }
 
+    /// Mensagem publicada quando o campo perde o foco: um clique fora (com
+    /// qualquer botão) ou o Tab. Esc não publica, e o Enter só conta como
+    /// confirmação quando `enter_confirma`.
+    pub fn on_blur(mut self, publica: impl Fn() -> Message + 'a, enter_confirma: bool) -> Self {
+        self.on_blur = Some(OnBlur {
+            publica: Box::new(publica),
+            enter_confirma,
+        });
+        self
+    }
+
     pub fn scrollbar(mut self, scrollbar: bool) -> Self {
         self.scrollbar = scrollbar;
         self
@@ -231,6 +252,7 @@ where
             last_status: self.last_status,
             scrollbar: self.scrollbar,
             autofocus: self.autofocus,
+            on_blur: self.on_blur,
         }
     }
 
@@ -459,6 +481,11 @@ pub struct State<Highlighter: text::Highlighter> {
     hscroll: Cell<f32>,
     /// O `autofocus` já foi aplicado a esta instância (só a primeira vez que ela é vista).
     autofocus_done: bool,
+    /// O foco na última passada: é a queda dele que publica o `on_blur`.
+    tinha_foco: bool,
+    /// Esc (desistir) ou Enter (confirmar) já decidiram o campo: o próximo blur
+    /// não publica nada. Qualquer outra tecla volta a valer.
+    blur_resolvido: bool,
     /// Onde o cursor estava na última vez que não havia seleção — a âncora de uma seleção
     /// com Shift+setas ou arrasto, para saber qual ponta dela é o cursor.
     last_caret_x: Cell<f32>,
@@ -502,6 +529,24 @@ impl<Highlighter: text::Highlighter> State<Highlighter> {
     }
 }
 
+/// Publica o `on_blur` se o campo perdeu o foco desde a última passada.
+fn avisa_blur<H: text::Highlighter, Message>(
+    on_blur: Option<&OnBlur<'_, Message>>,
+    state: &mut State<H>,
+    shell: &mut Shell<'_, Message>,
+) {
+    let tem_foco = state.focus.is_some();
+    if state.tinha_foco && !tem_foco {
+        if let Some(b) = on_blur
+            && !state.blur_resolvido
+        {
+            shell.publish((b.publica)());
+        }
+        state.blur_resolvido = false;
+    }
+    state.tinha_foco = tem_foco;
+}
+
 impl<Highlighter: text::Highlighter> operation::Focusable for State<Highlighter> {
     fn is_focused(&self) -> bool {
         self.focus.is_some()
@@ -537,6 +582,8 @@ where
             scroll_drag: None,
             hscroll: Cell::new(0.0),
             autofocus_done: false,
+            tinha_foco: false,
+            blur_resolvido: false,
             last_caret_x: Cell::new(0.0),
             last_theme: RefCell::default(),
             highlighter: RefCell::new(Highlighter::new(&self.highlighter_settings)),
@@ -642,6 +689,33 @@ where
                 .editor
                 .perform(Action::SelectAll);
             shell.request_redraw();
+        }
+
+        // O foco pode ter saído por fora do widget (o Tab é uma `operation`).
+        avisa_blur(self.on_blur.as_ref(), state, shell);
+        if let Some(b) = &self.on_blur
+            && state.focus.is_some()
+        {
+            match event {
+                Event::Keyboard(keyboard::Event::KeyPressed { key, .. }) => {
+                    use keyboard::{Key, key::Named};
+                    state.blur_resolvido = match key {
+                        Key::Named(Named::Escape) => true,
+                        Key::Named(Named::Enter) => b.enter_confirma,
+                        _ => false,
+                    };
+                }
+                // O iced só tira o foco no botão esquerdo; aqui o direito fora do
+                // campo também confirma (ele abre o menu de outro item).
+                Event::Mouse(mouse::Event::ButtonPressed(mouse::Button::Right))
+                    if !cursor.is_over(layout.bounds()) =>
+                {
+                    state.focus = None;
+                    state.drag_click = None;
+                    avisa_blur(Some(b), state, shell);
+                }
+                _ => {}
+            }
         }
 
         // Barra de rolagem: clique/arrasto no thumb e clique na trilha. Vem antes
@@ -889,6 +963,8 @@ where
                 }
             }
         }
+
+        avisa_blur(self.on_blur.as_ref(), state, shell);
 
         let status = {
             let is_disabled = self.on_edit.is_none();

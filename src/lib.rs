@@ -73,6 +73,9 @@ pub mod asset_source;
 pub mod audio;
 pub mod bindings;
 pub mod builtins;
+mod arrasto;
+mod camada;
+mod surface;
 pub mod canvas;
 pub mod charts;
 pub mod color_picker;
@@ -395,6 +398,10 @@ pub struct GlacierUI {
     /// cima de tudo (inclusive diálogo e toasts); [`GlacierUI::dispatch`] o
     /// fecha num clique-fora, Escape, ou ao clicar um `MenuItem` folha.
     active_menu: Option<menu::ActiveMenuState>,
+    /// Os `lazy_import` declarados, por alias (ver [`GlacierUI::importa_lazy`]).
+    lazy_imports: HashMap<String, LazyImport>,
+    /// `import_component` pedido num `init`: atendido com os outros efeitos dele.
+    imports_pendentes: Vec<(String, component::PendingImport)>,
     /// Liga o menu de contexto embutido dos campos de texto (botão direito).
     /// `true` por default; um app o desliga chamando
     /// [`GlacierUI::set_input_context_menu`] no seu `setup` — o que também
@@ -837,6 +844,8 @@ impl GlacierUI {
             dialog_resume: None,
             dialog_body_fixado: None,
             active_menu: None,
+            lazy_imports: HashMap::new(),
+            imports_pendentes: Vec::new(),
             input_context_menu: true,
             last_cursor_pos: iced::Point::ORIGIN,
             toasts: Vec::new(),
@@ -1418,7 +1427,13 @@ impl GlacierUI {
         //
         // Ordem = z: a tela embaixo, depois diálogo, toasts e, por cima de
         // tudo, o menu (o `QMenu` do SO fica acima até de um diálogo modal).
-        let mut camadas: Vec<iced::Element<'_, EngineMessage>> = vec![self.render(name)?];
+        let mut camadas: Vec<iced::Element<'_, EngineMessage>> = vec![
+            camada::Camada::new(
+                self.render(name)?,
+                self.active_menu.is_some() && self.dialog.is_none(),
+            )
+            .into(),
+        ];
 
         if let Some(spec) = &self.dialog {
             // O corpo em markup (Onda 8): o `DialogSpec` guarda o **nome** de um
@@ -1427,7 +1442,13 @@ impl GlacierUI {
             // sempre), em vez de tirar a tela do ar por um `dialog` mal
             // escrito — o erro aparece na validação do template.
             let body = spec.body.as_deref().and_then(|nome| self.render(nome).ok());
-            camadas.push(dialogs::overlay(spec, &self.theme(), body));
+            camadas.push(
+                camada::Camada::new(
+                    dialogs::overlay(spec, &self.theme(), body),
+                    self.active_menu.is_some(),
+                )
+                .into(),
+            );
         }
         if !self.toasts.is_empty() {
             let agora = iced::time::Instant::now();
@@ -1880,6 +1901,8 @@ impl GlacierUI {
             let mut ctx = component::Context::new(&mut self.context_data);
             ctx.set_viewport(self.inputs.viewport());
             comp.init(&mut ctx);
+            self.imports_pendentes
+                .extend(ctx.imports.into_iter().map(|i| (name.to_string(), i)));
             (ctx.streams, ctx.style, ctx.fetches, ctx.timers, ctx.effects)
         };
         let (init_streams, init_style, init_fetches, init_timers, init_efeitos) = init_streams;
@@ -1921,6 +1944,9 @@ impl GlacierUI {
     /// na fila para sempre.
     fn tarefas_do_init(&mut self) -> iced::Task<EngineMessage> {
         let mut tasks = Vec::new();
+        for (owner, pedido) in std::mem::take(&mut self.imports_pendentes) {
+            tasks.push(self.atende_import(&owner, pedido));
+        }
         for (owner, fetches, timers, efeitos) in std::mem::take(&mut self.init_pendente) {
             // `ctx.perform(…)` no `init` de um componente Rust.
             for efeito in efeitos {
@@ -2302,6 +2328,7 @@ impl GlacierUI {
             } => {
                 return self.apply_input_paste(binding, on_change, *flavor, widget_id, text);
             }
+            EngineMessage::Blur(inner) => return self.dispatch_interno(inner),
             EngineMessage::MenuHoverSubmenu { path } => {
                 if let Some(m) = &mut self.active_menu {
                     m.open_path = path.clone();
@@ -3558,6 +3585,7 @@ impl GlacierUI {
             minimize_self,
             editor_appends,
             style_req,
+            imports,
         ) = if let Some(comp) = self.components.get_mut(owner) {
             let mut ctx = component::Context::new(&mut self.context_data);
             ctx.set_viewport(self.inputs.viewport());
@@ -3581,6 +3609,7 @@ impl GlacierUI {
                 ctx.minimize_self,
                 ctx.editor_appends,
                 ctx.style,
+                ctx.imports,
             )
         } else {
             return iced::Task::none();
@@ -3664,6 +3693,9 @@ impl GlacierUI {
         // Dentro de um gancho (`in_lifecycle`) o pedido de navegação é ignorado,
         // para um `nav()` em `on_leave` não encadear ganchos sem fim.
         let mut nav_tasks: Vec<iced::Task<EngineMessage>> = Vec::new();
+        for pedido in imports {
+            nav_tasks.push(self.atende_import(owner, pedido));
+        }
         if let Some(nav) = nav {
             nav_tasks.push(self.navigate_with_hooks(nav));
         }
@@ -4009,6 +4041,119 @@ impl GlacierUI {
         iced::Subscription::batch(subs)
     }
 
+    /// Guarda um `lazy_import`: só o caminho. O alias vale no app inteiro (é o
+    /// nome que `import_component` e `render` usam), então não pode ser o de um
+    /// builtin, de um componente registrado ou de outro arquivo.
+    fn declara_lazy(&mut self, component: &str, alias: &str, path: String) -> Result<()> {
+        let erro = |message: String| GlacierError::Link {
+            component: component.to_string(),
+            message,
+        };
+        let carregado = match self.lazy_imports.get(alias) {
+            Some(d) if d.path == path => return Ok(()),
+            // Hot reload: o mesmo arquivo trocou o `href`.
+            Some(d) if d.declarado_por == component => d.carregado,
+            Some(d) => {
+                return Err(erro(format!(
+                    "lazy_import `{alias}` já aponta para '{}'; use outro `as` para '{path}'",
+                    d.path
+                )));
+            }
+            None if self.inputs.has_template(alias) => {
+                return Err(erro(format!(
+                    "lazy_import `{alias}`: já existe um componente com esse nome; use outro `as`"
+                )));
+            }
+            None => false,
+        };
+        self.lazy_imports.insert(
+            alias.to_string(),
+            LazyImport {
+                path: path.clone(),
+                declarado_por: component.to_string(),
+                carregado,
+            },
+        );
+        if carregado {
+            self.register_component_inner(alias, &path)?;
+        }
+        Ok(())
+    }
+
+    /// Carrega um componente pedido por `import_component` — o AST, os estilos, os
+    /// imports dele e a VM do script só nascem aqui. Idempotente.
+    fn importa_lazy(&mut self, owner: &str, target: &str, alias: Option<&str>) -> Result<()> {
+        let alias = match alias {
+            Some(alias) => {
+                let importador = self.registered_components.get(owner).cloned();
+                let path = self.resolve_import_href(target, importador.as_deref());
+                self.declara_lazy(owner, alias, path)?;
+                alias
+            }
+            None => target,
+        };
+        let Some(d) = self.lazy_imports.get(alias) else {
+            return Err(GlacierError::Link {
+                component: owner.to_string(),
+                message: format!(
+                    "import_component: `{alias}` não foi declarado com `lazy_import(href = …, as = {alias})`"
+                ),
+            });
+        };
+        if d.carregado {
+            return Ok(());
+        }
+        let path = d.path.clone();
+        if let Err(e) = self.register_component_inner(alias, &path) {
+            // Meio registrado é pior que não registrado: a próxima tentativa parte do zero.
+            self.descarrega(alias);
+            return Err(e);
+        }
+        if let Some(d) = self.lazy_imports.get_mut(alias) {
+            d.carregado = true;
+        }
+        Ok(())
+    }
+
+    /// `unload_component`: esquece o que o registro de um lazy import criou. Os
+    /// componentes que ele importou ficam (outra tela pode usá-los).
+    fn descarrega(&mut self, alias: &str) {
+        let Some(d) = self.lazy_imports.get_mut(alias) else {
+            return;
+        };
+        d.carregado = false;
+        self.inputs.remove_template(alias);
+        self.registered_components.remove(alias);
+        self.file_mod_times.remove(alias);
+        self.viewmodels.remove(alias);
+        self.components.remove(alias);
+        self.script_only_components.remove(alias);
+        self.evaluated_templates.remove(alias);
+        self.active_streams.retain(|(dono, _), _| dono != alias);
+    }
+
+    fn atende_import(
+        &mut self,
+        owner: &str,
+        pedido: component::PendingImport,
+    ) -> iced::Task<EngineMessage> {
+        match pedido {
+            component::PendingImport::Unload(alias) => {
+                self.descarrega(&alias);
+                iced::Task::none()
+            }
+            component::PendingImport::Load { id, target, alias } => {
+                let saida = match self.importa_lazy(owner, &target, alias.as_deref()) {
+                    Ok(()) => component::DialogOutcome::Cancelled, // `nil`: sem erro
+                    Err(e) => component::DialogOutcome::Value(e.to_string()),
+                };
+                self.run_on_owner(owner, false, move |comp, ctx| {
+                    comp.resume_dialog(id, saida, ctx);
+                })
+            }
+        }
+    }
+
     /// Parses and stores a component plus its imports, without re-evaluating.
     fn register_component_inner(&mut self, name: &str, path: &str) -> Result<()> {
         let content = asset_source::read_markup(&self.assets, path)
@@ -4129,11 +4274,24 @@ impl GlacierUI {
                         );
                     }
                     let comp_name = self.nome_de_registro(&alias, &resolved, global);
+                    if self.lazy_imports.contains_key(&comp_name) {
+                        return Err(GlacierError::Link {
+                            component: component.to_string(),
+                            message: format!(
+                                "`{alias}` já é o nome de um `lazy_import`; use outro `as`"
+                            ),
+                        });
+                    }
                     let is_builtin = self.builtin_component_names.contains(&comp_name);
                     if !self.inputs.has_template(&comp_name) || is_builtin {
                         self.register_component_inner(&comp_name, &resolved)?;
                         self.builtin_component_names.remove(&comp_name);
                     }
+                }
+                "lazy_import" => {
+                    let alias = name.clone().unwrap_or_else(|| file_stem(href));
+                    let resolved = self.resolve_import_href(href, importer_path.as_deref());
+                    self.declara_lazy(component, &alias, resolved)?;
                 }
                 "data" => {
                     let key = name.clone().ok_or_else(|| GlacierError::Link {
@@ -4161,7 +4319,7 @@ impl GlacierUI {
                         component: component.to_string(),
                         message: format!(
                             "rel=\"{other}\" (href=\"{href}\") não existe; os suportados são \
-                             stylesheet, import, component, data, theme e style"
+                             stylesheet, import, component, lazy_import, data, theme e style"
                         ),
                     });
                 }
@@ -5026,6 +5184,8 @@ impl GlacierUI {
                     self.init_pendente
                         .push((owner.clone(), ctx.fetches, ctx.timers, ctx.effects));
                 }
+                self.imports_pendentes
+                    .extend(ctx.imports.drain(..).map(|i| (owner.clone(), i)));
                 for req in ctx.streams.drain(..) {
                     self.active_streams.insert((owner.clone(), req.id), req);
                 }
@@ -6045,6 +6205,14 @@ fn agora_ms() -> u128 {
         .duration_since(SystemTime::UNIX_EPOCH)
         .map(|d| d.as_millis())
         .unwrap_or(0)
+}
+
+/// Um `lazy_import`: o caminho, e se `import_component` já o carregou.
+struct LazyImport {
+    path: String,
+    /// O componente cujo arquivo o declarou — só ele pode trocar o caminho.
+    declarado_por: String,
+    carregado: bool,
 }
 
 /// Collects the `value` binding of every `TextArea` and plain `TextInput`

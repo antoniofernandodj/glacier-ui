@@ -136,6 +136,10 @@ const NATIVE_TAGS = {
   Tumbler: ["tumbler"],
   DelayButton: ["delaybutton"],
   RubberBand: ["rubberband"],
+  // `src/surface.rs` (a grade de células) e `src/arrasto.rs` (levar um dado).
+  Surface: ["surface"],
+  Draggable: ["draggable"],
+  Dropzone: ["dropzone"],
   ShortcutInput: ["shortcutinput", "keysequenceedit"],
   // Fase gpui-kit (0.164): o código de uso único em caixinhas (src/otp.rs).
   OtpInput: ["otpinput"],
@@ -180,6 +184,7 @@ const NATIVE_TAGS = {
   ContextMenu: ["contextmenu"],
   Include: ["include"],
   Import: ["import"],
+  LazyImport: ["lazy_import"],
   ForEach: ["foreach", "for"],
   If: ["if"],
   ElseIf: [],
@@ -285,6 +290,7 @@ const PATH_ATTRS = {
   Link: ["href", "src", "from"],
   Style: ["href", "src", "from"],
   Import: ["from", "src", "path"],
+  LazyImport: ["href", "src", "from"],
   Include: ["src"],
   Image: ["source", "src"],
   Svg: ["source", "src"],
@@ -1656,6 +1662,9 @@ function* importDecls(documentUri, text) {
     if (canon === "Import") {
       href = attrValue(tag, PATH_ATTRS.Import);
       name = attrValue(tag, ["name", "as"]);
+    } else if (canon === "LazyImport") {
+      href = attrValue(tag, PATH_ATTRS.LazyImport);
+      name = attrValue(tag, ["as", "name"]);
     } else if (canon === "Link") {
       const rel = (attrValue(tag, ["rel"]) || "stylesheet").toLowerCase();
       if (rel !== "import" && rel !== "component") continue;

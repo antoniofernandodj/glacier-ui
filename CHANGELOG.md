@@ -6,6 +6,31 @@ O crate está em **0.x**: pela convenção do Cargo, um bump de *minor* (`0.40` 
 `0.41`) **pode quebrar API**, e é o que este projeto usa para mudanças
 incompatíveis. Toda quebra vem listada em **Quebras** com o que fazer para migrar.
 
+## glacier-ui 0.188.0 / glacier-cli 0.40.0 / extensão glacier-view 0.42.0 — 2026-12-20
+
+### Adicionado
+- **`surface`**: a grade de células. Filhos em `(column, row, width, height)`, arrasto
+  com encaixe (o item todo ou só uma alça), seleção por clique, `Ctrl`/`Shift` e laço.
+  Exemplo: `area_de_trabalho`.
+- **`draggable` e `dropzone`**: arrasto com destino, entre ramos distantes da árvore.
+- **`lazy_import` e `import_component`/`unload_component`**: um componente que só é lido,
+  parseado e ganha VM quando um script pede. Erros voltam como `false, mensagem`. O
+  `glacier check` confere caminhos e nomes; `glacier test` carrega de verdade.
+- **`textinput(on_blur = …)` e `commit_on_blur`**: sair do campo chama uma ação ou envia
+  como o Enter, antes do clique que tirou o foco. `Esc` e um Enter que já enviou não
+  disparam. Não vale para campo `secure`.
+
+### Corrigido
+- **Clique direito com um menu de contexto aberto** troca pelo menu do novo lugar. Antes
+  só fechava o atual.
+- **O resize esquecia os `@media` dos outros templates**: cada registro apagava as
+  condições do anterior, e uma tela só voltava a avaliar se a do último arquivo mudasse.
+
+### Quebras
+- Só para quem casa `NodeType` em Rust: `TextInput` ganhou `on_blur` e `commit_on_blur`.
+
+---
+
 ## glacier-cli 0.39.3 / extensão glacier-view 0.41.3 — 2026-12-18
 
 (O motor não muda: segue o 0.187.3. A CLI só re-embute a extensão nova.)

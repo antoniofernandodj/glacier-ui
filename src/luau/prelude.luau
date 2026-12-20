@@ -309,6 +309,30 @@ function open_dialog(name, data)
     return coroutine.yield({ __glacier_dialog_named = true, name = name })
 end
 
+-- Carrega agora um componente declarado com `lazy_import(href = …, as = X)`: até
+-- aqui o arquivo não foi lido, nem existe VM dele. SUSPENDE o handler até o motor
+-- registrar. Chamar de novo com o componente já carregado não faz nada.
+--   local ok, message = import_component("Desktop")
+-- Com dois argumentos o caminho vem na chamada (relativo ao `.gv` da tela):
+--   local ok, message = import_component("../desktop/desktop.component.gv", "Desktop")
+-- `ok` é false se o nome não foi declarado ou se o arquivo tem erro; `message` diz qual.
+function import_component(target, alias)
+    if type(target) ~= "string" or (alias ~= nil and type(alias) ~= "string") then
+        error("import_component: use import_component(alias) ou import_component(caminho, alias)", 2)
+    end
+    local message = coroutine.yield({ __glacier_import = true, target = target, alias = alias })
+    if message ~= nil then
+        return false, message
+    end
+    return true, nil
+end
+
+-- Esquece um componente carregado por `import_component` (markup, estilos e VM). Tire-o
+-- da tela antes; a declaração fica, e `import_component` o carrega de novo.
+function unload_component(alias)
+    return coroutine.yield({ __glacier_unload = true, alias = tostring(alias) })
+end
+
 -- Fecha o diálogo de progresso (ou qualquer diálogo em exibição).
 function progress_close()
     return coroutine.yield({ __glacier_dialog_close = true })

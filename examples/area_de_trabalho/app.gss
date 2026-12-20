@@ -1,0 +1,13 @@
+.tela { padding: 16; spacing: 12; width: fill; height: fill; }
+.barra { spacing: 10; align_y: center; }
+.conteudo { spacing: 12; width: fill; height: fill; }
+.lado { width: 180; spacing: 8; }
+.origem { padding: 10; background: #23304a; border_radius: 8; width: fill; }
+.icone { width: fill; height: fill; padding: 8; spacing: 6; align_x: center; border_radius: 8; }
+.icone--marcado { background: #24406e; }
+.icone__cor { width: 44; height: 44; border_radius: 10; background: #3b82f6; }
+.bloco { width: fill; height: fill; border_width: 1; border_color: #2a3550; border_radius: 10; }
+.bloco__alca { width: fill; height: 30; padding: 6 10; background: #2a3550; }
+.bloco__corpo { padding: 10; }
+.painel { padding: 12; background: #1c2436; border_radius: 8; }
+.estado { size: 13; color: #9aa5b8; }

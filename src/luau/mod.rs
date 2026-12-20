@@ -1536,6 +1536,26 @@ impl LuauComponent {
                 return Ok(()); // suspende até a resposta do usuário
             }
 
+            if req.get::<bool>("__glacier_import").unwrap_or(false) {
+                // Suspende: quem lê o arquivo, parseia e instala é o motor, que
+                // retoma esta corrotina com `nil` (carregou) ou a mensagem do erro.
+                let id = self.alloc_id();
+                ctx.imports.push(crate::component::PendingImport::Load {
+                    id,
+                    target: req.get("target")?,
+                    alias: req.get("alias")?,
+                });
+                self.pending.borrow_mut().insert(id, thread);
+                return Ok(());
+            }
+
+            if req.get::<bool>("__glacier_unload").unwrap_or(false) {
+                ctx.imports
+                    .push(crate::component::PendingImport::Unload(req.get("alias")?));
+                args = MultiValue::new();
+                continue;
+            }
+
             if req.get::<bool>("__glacier_dialog_close").unwrap_or(false) {
                 ctx.close_dialog();
                 args = MultiValue::new();

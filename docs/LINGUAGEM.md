@@ -381,6 +381,35 @@ app, vence quem importou primeiro). Um nome de componente passado como **valor**
 (`render(component = @x)`, prop `component`) continua podendo precisar de
 `global = true`.
 
+### Import preguiçoso
+
+Declara um componente **sem carregá-lo**: o arquivo não é lido, e não há AST nem VM do
+script dele, até um script chamar `import_component`. Atributos: `href` e `as` (o nome
+vale no app inteiro e não pode ser o de outro componente).
+
+```gv
+resources {
+  lazy_import(href = "relatorio.component.gv", as = Relatorio)
+}
+if @relatorio_pronto {
+  render(component = "Relatorio")
+}
+```
+
+```lua
+local ok, message = import_component("Relatorio")
+```
+
+Um `link(rel = import)` dentro de um `if` falso **carrega**: só não desenha. Use o
+`lazy_import` para o que a maioria das sessões não abre.
+
+- `import_component(alias)` suspende o handler e devolve `ok, message`; repetir com o
+  componente já carregado é sucesso imediato. `import_component(caminho, alias)` dispensa
+  a declaração. Arquivo que falta ou não parseia volta como `false, message`.
+- `unload_component(alias)` solta markup, estilos e VM; a declaração fica.
+- O `glacier check` confere os caminhos e os nomes pedidos; o hot-reload recarrega só o
+  que já foi carregado.
+
 ### Verdade com tipo
 
 A verdade vem do **tipo** do valor (desde a 0.172, sem opção):

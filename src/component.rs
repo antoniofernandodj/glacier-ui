@@ -696,6 +696,19 @@ pub(crate) fn acao_para<'a>(comp: &dyn Component, action: &'a str) -> std::borro
     }
 }
 
+/// Um `import_component`/`unload_component` pedido pela camada Luau.
+#[derive(Debug, Clone)]
+pub(crate) enum PendingImport {
+    /// Carrega o componente e retoma a corrotina `id` com o resultado.
+    Load {
+        id: u64,
+        /// O alias de um `lazy_import` ou, com `alias`, o caminho do `.gv`.
+        target: String,
+        alias: Option<String>,
+    },
+    Unload(String),
+}
+
 /// Acesso restrito ao estado do motor entregue ao componente durante
 /// `init`/`update`. Expõe só o necessário (ler/escrever dados e pedir
 /// navegação), evitando o conflito de borrow que existiria ao passar o
@@ -713,6 +726,8 @@ pub struct Context<'a> {
     pub(crate) effects: Vec<Effect>,
     pub(crate) dialog: Option<DialogAction>,
     pub(crate) toasts: Vec<crate::toasts::ToastSpec>,
+    /// `import_component`/`unload_component` da camada Luau, na ordem pedida.
+    pub(crate) imports: Vec<PendingImport>,
     /// Requisições de rede pedidas via `fetch` na camada Lua, transformadas em
     /// efeitos assíncronos pelo motor após o `update`.
     pub(crate) fetches: Vec<PendingFetch>,
@@ -875,6 +890,7 @@ impl<'a> Context<'a> {
             effects: Vec::new(),
             dialog: None,
             toasts: Vec::new(),
+            imports: Vec::new(),
             fetches: Vec::new(),
             file_dialogs: Vec::new(),
             streams: Vec::new(),

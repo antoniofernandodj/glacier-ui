@@ -86,6 +86,7 @@ const TABELA: &[Linha] = &[
     (&["rangeslider"], &["start", "from", "end", "to"]),
     (&["tumbler"], &["value"]),
     (&["rubberband"], &["selection", "value", "selected"]),
+    (&["surface"], &["items"]),
     (&["shortcutinput", "keysequenceedit"], &["value"]),
     (&["radio", "radiobutton"], &["group", "checked", "selected"]),
     (&["slider"], &["value"]),

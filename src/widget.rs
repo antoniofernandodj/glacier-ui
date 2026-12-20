@@ -1029,6 +1029,10 @@ pub enum EngineMessage {
     OpenContextMenu {
         tree: std::sync::Arc<Vec<crate::menu::MenuNode>>,
     },
+    /// Um campo com `on_blur`/`commit_on_blur` perdeu o foco: despacha o que
+    /// vai dentro. É uma variante própria para a [`crate::camada::Camada`]
+    /// reconhecê-la e pô-la ANTES da mensagem do clique que tirou o foco.
+    Blur(Box<EngineMessage>),
     /// Cursor entrou numa linha de menu enquanto um menu/contexto está
     /// aberto: `path` é a nova cascata de índices abertos (raiz→folha) —
     /// vazio ao pairar uma linha-folha (fecha qualquer submenu mais fundo),
@@ -1128,6 +1132,7 @@ impl EngineMessage {
             Self::Scrolled { .. } => "Scrolled",
             Self::OpenMenuBarDropdown { .. } => "OpenMenuBarDropdown",
             Self::OpenContextMenu { .. } => "OpenContextMenu",
+            Self::Blur(..) => "Blur",
             Self::MenuHoverSubmenu { .. } => "MenuHoverSubmenu",
             Self::MenuItemClick { .. } => "MenuItemClick",
             Self::MenuDismiss { .. } => "MenuDismiss",
@@ -1224,6 +1229,20 @@ fn single_line_editor<'a>(
     let on_change_owned = on_change.to_string();
     let submit = submit_msg.clone();
 
+    // O que perder o foco faz: a ação do `on_blur` ou, com `commit_on_blur`, o
+    // mesmo envio do Enter.
+    let ao_sair: Option<EngineMessage> = match &node.kind {
+        _ if is_disabled => None,
+        NodeType::TextInput { on_blur, .. } if !on_blur.is_empty() => {
+            Some(EngineMessage::UiClick(on_blur.clone()))
+        }
+        NodeType::TextInput {
+            commit_on_blur: true,
+            ..
+        } => submit_msg.clone(),
+        _ => None,
+    };
+
     let mut ed = crate::textarea::TextArea::new(content)
         .scrollbar(false)
         .placeholder(placeholder)
@@ -1248,6 +1267,13 @@ fn single_line_editor<'a>(
                 single_line: true,
             }
         });
+    }
+
+    if let Some(msg) = ao_sair {
+        ed = ed.on_blur(
+            move || EngineMessage::Blur(Box::new(msg.clone())),
+            submit_msg.is_some(),
+        );
     }
 
     // `id` para o Tab/foco de `Form` (`text_editor` implementa `focusable`);
@@ -4794,6 +4820,31 @@ fn filho_do_pai<'a>(
     render_node(child, context, editors, combos, assets, view)
 }
 
+/// A cor do laço e do destino quando o markup não dá uma.
+const COR_DO_GESTO: Color = Color::from_rgb8(0x2F, 0x81, 0xF7);
+
+/// O conteúdo de um invólucro que não muda o tamanho de quem embrulha; com mais
+/// de um filho, empilhados.
+fn um_filho<'a>(
+    node: &'a UiNode,
+    context: &'a ContextMap,
+    editors: &'a EditorMap,
+    combos: &'a ComboMap,
+    assets: &dyn crate::asset_source::AssetSource,
+    view: RenderView<'a>,
+) -> Element<'a, EngineMessage> {
+    let mut filhos: Vec<_> = node
+        .children
+        .iter()
+        .filter(|c| c.hidden != Some(true))
+        .map(|c| render_node(c, context, editors, combos, assets, view))
+        .collect();
+    match filhos.len() {
+        1 => filhos.remove(0),
+        _ => iced::widget::Column::with_children(filhos).into(),
+    }
+}
+
 pub fn render_node<'a>(
     node: &'a UiNode,
     context: &'a ContextMap,
@@ -6669,6 +6720,58 @@ pub fn render_node<'a>(
             on_select,
             color,
         ),
+        NodeType::Surface {
+            items,
+            columns,
+            cell_width,
+            cell_height,
+            on_move,
+            on_select,
+            color,
+        } => {
+            let filhos = node
+                .children
+                .iter()
+                .filter(|c| c.hidden != Some(true))
+                .map(|c| render_node(c, context, editors, combos, assets, view))
+                .collect();
+            let itens = context.get(items.as_str()).map_or(items.as_str(), |s| s);
+            let px = |s: &str| s.trim().parse::<f32>().ok().filter(|n| *n >= 0.0);
+            crate::surface::Surface::new(
+                filhos,
+                crate::surface::itens_de(itens),
+                crate::surface::Opcoes {
+                    colunas: columns.trim().parse().ok().filter(|n| *n > 0),
+                    celula_largura: px(cell_width).unwrap_or(96.0),
+                    celula_altura: px(cell_height).filter(|n| *n > 0.0).unwrap_or(96.0),
+                    vao: node.spacing.unwrap_or(0.0),
+                    padding: parse_padding(&node.padding),
+                    altura: parse_length(&node.height),
+                    cor: parse_hex_color(color).unwrap_or(COR_DO_GESTO),
+                    on_move: on_move.clone(),
+                    on_select: on_select.clone(),
+                },
+            )
+            .into()
+        }
+        NodeType::Draggable { kind, data, label } => crate::arrasto::Draggable {
+            filho: um_filho(node, context, editors, combos, assets, view),
+            tipo: kind.clone(),
+            dado: data.clone(),
+            rotulo: label.clone(),
+        }
+        .into(),
+        NodeType::Dropzone {
+            accepts,
+            on_drop,
+            color,
+        } => crate::arrasto::Dropzone {
+            filho: um_filho(node, context, editors, combos, assets, view),
+            tipos: accepts.clone(),
+            on_drop: on_drop.clone(),
+            cor: parse_hex_color(color).unwrap_or(COR_DO_GESTO),
+        }
+        .into(),
         NodeType::ShortcutInput {
             value_var,
             placeholder,

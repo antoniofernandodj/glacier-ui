@@ -839,3 +839,79 @@ procurar tipos de nó em vez de confiar no contexto.
    `DragEnd` que já existe.
 8. Exemplo em `examples/` + linha no catálogo do `PLANO_WIDGETS.md` (status
    ✅) + linha na tabela de tags do `README.md`.
+
+## `surface`: a grade de células
+
+A grade de **células** (área de trabalho, pasta de ícones): cada filho mora num
+retângulo `(column, row, width, height)`, se arrasta para outra célula e se seleciona.
+
+```gv
+surface(
+  ::items = @itens,
+  cell_width = 96,
+  cell_height = 96,
+  spacing = 8,
+  on_move = moveu(),
+  on_select = selecionou(),
+) {
+  each @itens as item (key = item.key) {
+    Icone(nome = @item.name, marcado = @item.selected)
+  }
+}
+```
+
+| prop | default | o que faz |
+| --- | --- | --- |
+| `items` | — | a lista, **na ordem dos filhos** (um item, um filho): `key`, `column`/`row` (a partir de 1; sem eles, a primeira célula livre), `width`/`height` em células (1), `selected`, `movable` (`true`) e `handle` (px do topo que arrastam; sem ele, o item todo) |
+| `columns` | quantas couberem | número fixo de colunas |
+| `cell_width`, `cell_height` | `96` | medida da célula; `cell_width = 0` reparte a largura (com `columns = 1`, uma lista) |
+| `spacing`, `padding`, `height` | — | vão, recuo e altura. A largura é sempre a disponível |
+| `on_move` | — | ao soltar noutra célula, o último argumento é `{ key, column, row, columns, order, positions }`; `positions[key]` diz onde **cada** item está agora. Sem ele, nada arrasta |
+| `on_select` | — | o último argumento é `{ source, keys, ctrl, shift, order }`; `source` é `click`, `context` (botão direito num item fora da seleção), `rect` (o laço) ou `background`. Sem ele, não há seleção |
+| `color` | `#2F81F7` | o laço e o destino do arrasto |
+
+A `surface` não decide nada: nem a colisão (o arrastado pode cair em cima de outro)
+nem a seleção. O app grava `items` de novo. Um item que não cabe mais (a janela
+encolheu) ou que caiu numa célula ocupada é **desenhado** na primeira livre, sem tocar
+na célula declarada. O arrasto só começa depois de 6 px, então o clique do conteúdo
+continua valendo; com `on_select`, `Ctrl`/`Shift`+clique é da seleção e não chega a
+ele. `Esc`, outro botão do mouse ou soltar fora da grade desistem. Dentro de um
+`scrollable`, o vazio abaixo do último item também é fundo.
+
+### `draggable` e `dropzone`
+
+Arrasto com **significado**: leva um dado de um lugar da tela a outro que o aceita,
+mesmo em ramos distantes da árvore. (Rearranjar itens é da `surface`.)
+
+```gv
+draggable(kind = banco, data = @item, label = @item.name) {
+  text("@item.name")
+}
+
+dropzone(accepts = "banco fila", on_drop = soltou(@projeto.id)) {
+  text("@projeto.name")
+}
+```
+
+| prop | onde | o que faz |
+| --- | --- | --- |
+| `kind` | `draggable` | o tipo da carga |
+| `data` | `draggable` | a carga; uma tabela chega como tabela |
+| `label` | `draggable` | o texto que segue o ponteiro |
+| `accepts` | `dropzone` | os tipos aceitos, separados por espaço; vazio aceita todos |
+| `on_drop` | `dropzone` | recebe a carga como **último argumento** |
+| `color` | `dropzone` | o contorno do destino válido |
+
+Os dois embrulham o conteúdo sem mudar o tamanho dele: classe e medida vão no filho.
+Num `dropzone` dentro de outro, o de dentro que aceita leva a carga. `Esc` desiste.
+
+### Por que são assim (0.188)
+
+1. **O gesto mora no widget.** Arrasto e laço ficam no estado da árvore do `iced`; o
+   app ouve uma vez, ao soltar. A carga de um `draggable` fica numa célula da thread da
+   interface, porque origem e destino não se conhecem.
+2. **Uma camada que responde `mouse_interaction` esconde o ponteiro do que está
+   embaixo** (`UserInterface::update` do `iced_runtime`). A etiqueta que segue o mouse é
+   uma camada e por isso não responde; quem mostra o cursor é o próprio `draggable`.
+3. **Quem recebe pode vir antes ou depois de quem solta na árvore.** A carga só é
+   limpa no evento seguinte ao soltar.

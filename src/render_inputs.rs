@@ -49,9 +49,10 @@ pub struct RenderInputs {
     templates: HashMap<String, UiNode>,
     /// `@media` sintéticas dos templates (limiares de `@media.between`,
     /// breakpoints de `is(...)`, comparações com width/height e portrait).
-    template_media: Vec<MediaCondition>,
-    /// `true` quando um template lê o tamanho cru; reavalia a cada resize.
-    template_media_crua: bool,
+    /// Por template: registrar um não pode apagar as condições dos outros.
+    template_media: HashMap<String, Vec<MediaCondition>>,
+    /// Os templates que leem o tamanho cru; com algum, reavalia a cada resize.
+    template_media_crua: std::collections::HashSet<String>,
     /// Viewport atual, em px lógicos (avalia as `@media`).
     viewport: (f32, f32),
     /// Contador de mudanças. Qualquer mutação daqui o incrementa; o cache de
@@ -66,8 +67,8 @@ impl Default for RenderInputs {
             stylesheet_paths: Vec::new(),
             component_stylesheets: HashMap::default(),
             templates: HashMap::default(),
-            template_media: Vec::new(),
-            template_media_crua: false,
+            template_media: HashMap::default(),
+            template_media_crua: Default::default(),
             viewport: (1280.0, 800.0),
             epoch: 0,
         }
@@ -194,11 +195,11 @@ impl RenderInputs {
                     .matches_com_breakpoints(new.0, new.1, &breakpoints)
         });
         mudou_folha
-            || self.template_media.iter().any(|c| {
+            || self.template_media.values().flatten().any(|c| {
                 c.matches_com_breakpoints(old.0, old.1, &breakpoints)
                     != c.matches_com_breakpoints(new.0, new.1, &breakpoints)
             })
-            || self.template_media_crua
+            || !self.template_media_crua.is_empty()
     }
 
     // ── Mutação (cada uma avança a época) ───────────────────────────────────
@@ -245,10 +246,26 @@ impl RenderInputs {
 
     pub fn insert_template(&mut self, name: String, ast: UiNode) {
         let media = crate::eval::media_do_template(&ast);
-        self.template_media.retain(|_| false);
-        self.template_media.extend(media.condicoes);
-        self.template_media_crua = media.crua;
+        if media.condicoes.is_empty() {
+            self.template_media.remove(&name);
+        } else {
+            self.template_media.insert(name.clone(), media.condicoes);
+        }
+        if media.crua {
+            self.template_media_crua.insert(name.clone());
+        } else {
+            self.template_media_crua.remove(&name);
+        }
         self.templates.insert(name, ast);
+        self.touch();
+    }
+
+    /// Esquece um template e os estilos de escopo dele.
+    pub fn remove_template(&mut self, name: &str) {
+        self.templates.remove(name);
+        self.template_media.remove(name);
+        self.template_media_crua.remove(name);
+        self.component_stylesheets.remove(name);
         self.touch();
     }
 
