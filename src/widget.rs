@@ -1046,6 +1046,9 @@ pub enum EngineMessage {
     /// Clique-fora ou Escape: fecha o menu/cascata aberto sem despachar
     /// nenhuma ação.
     MenuDismiss,
+    /// A tecla Escape: fecha o menu aberto; sem menu, desiste do diálogo
+    /// aberto (o botão de cancelar dele, ou o clique-fora se for dispensável).
+    Escape,
     /// Botão direito sobre um campo de texto (`TextInput`/`TextArea` e os
     /// builtins que geram um): abre o menu de contexto embutido, ancorado na
     /// última posição de cursor conhecida (como `OpenContextMenu`). `binding` é
@@ -1136,6 +1139,7 @@ impl EngineMessage {
             Self::MenuHoverSubmenu { .. } => "MenuHoverSubmenu",
             Self::MenuItemClick { .. } => "MenuItemClick",
             Self::MenuDismiss { .. } => "MenuDismiss",
+            Self::Escape => "Escape",
             Self::OpenInputContextMenu { .. } => "OpenInputContextMenu",
             Self::InputContextPasteResult { .. } => "InputContextPasteResult",
             Self::SystemAppearanceChanged { .. } => "SystemAppearanceChanged",

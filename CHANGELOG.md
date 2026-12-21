@@ -6,6 +6,18 @@ O crate está em **0.x**: pela convenção do Cargo, um bump de *minor* (`0.40` 
 `0.41`) **pode quebrar API**, e é o que este projeto usa para mudanças
 incompatíveis. Toda quebra vem listada em **Quebras** com o que fazer para migrar.
 
+## glacier-ui 0.190.0 — 2026-12-20
+
+### Adicionado
+- Escape desiste do diálogo aberto: aciona o botão neutro dele (Cancelar/Não),
+  ou o clique-fora se ele for dispensável. Com um menu aberto por cima (o de um
+  campo do diálogo), o Escape fecha só o menu. Um progresso sem `on_cancel` e um
+  erro não dispensável não fecham. Nova variante `EngineMessage::Escape`.
+
+### Corrigido
+- Com um diálogo do motor aberto, os `shortcut()` da tela de baixo não disparam
+  mais (já era assim com o "voltar").
+
 ## glacier-ui 0.189.1 — 2026-12-20
 
 ### Corrigido

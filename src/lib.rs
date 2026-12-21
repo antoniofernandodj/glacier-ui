@@ -2007,6 +2007,10 @@ impl GlacierUI {
     }
 
     fn dispatch_interno(&mut self, msg: &EngineMessage) -> iced::Task<EngineMessage> {
+        if let EngineMessage::Escape = msg {
+            let alvo = self.alvo_do_escape();
+            return self.dispatch_interno(&alvo);
+        }
         // A dica de tipo de um widget vale só para ESTA mensagem: um retorno
         // antecipado abaixo não pode deixá-la para o próximo evento.
         self.input_hint = None;
@@ -2335,6 +2339,8 @@ impl GlacierUI {
                 }
                 return iced::Task::none();
             }
+            // Resolvido no começo de `dispatch_interno` (`alvo_do_escape`).
+            EngineMessage::Escape => return iced::Task::none(),
             EngineMessage::MenuDismiss => {
                 // Fechar o overlay troca a raiz da árvore de volta e o iced
                 // descarta o estado da subárvore — se o menu fechado era o de
@@ -2906,6 +2912,12 @@ impl GlacierUI {
                 if *capturado && !combo.contains('+') {
                     return iced::Task::none();
                 }
+                // Um diálogo do motor é modal também para o teclado: os atalhos
+                // da tela de baixo esperam ele fechar (como o "voltar"). O
+                // Escape dele chega por `EngineMessage::Escape`.
+                if self.dialog.is_some() {
+                    return iced::Task::none();
+                }
                 let Some(acao) = self.atalho_para(combo) else {
                     return iced::Task::none();
                 };
@@ -3337,6 +3349,25 @@ impl GlacierUI {
     /// Roda em todo fechamento (botão, dismiss, `dialog:close`, `close_dialog`)
     /// e **depois** de a resposta ter sido lida, nunca antes: quem lê é o
     /// `DialogButton`, e ele lê da chave que esta função apaga.
+    /// O que o Escape faz agora: um menu aberto fecha primeiro (pode ser o de
+    /// um campo dentro do diálogo); sem menu, o diálogo aberto desiste pelo
+    /// seu botão neutro (Cancelar/Não), como o clique nele; sem botão neutro,
+    /// vale o clique-fora (que só fecha se o diálogo for dispensável). Um
+    /// progresso sem `on_cancel` não tem botão neutro nem é dispensável: o
+    /// Escape não o fecha.
+    fn alvo_do_escape(&self) -> EngineMessage {
+        if self.active_menu.is_some() {
+            return EngineMessage::MenuDismiss;
+        }
+        let Some(d) = &self.dialog else {
+            return EngineMessage::MenuDismiss;
+        };
+        match d.buttons.iter().find(|b| b.role == dialogs::ButtonRole::Neutral) {
+            Some(b) => EngineMessage::DialogButton(b.action.clone()),
+            None => EngineMessage::DialogDismiss,
+        }
+    }
+
     fn limpa_rascunho_de_dialogo(&mut self) {
         self.solta_corpo_do_dialogo();
         self.context_data
@@ -6786,9 +6817,9 @@ fn back_key_from_event(
     }
 }
 
-/// Mapeia a tecla Escape para [`EngineMessage::MenuDismiss`] — fecha o menu/
-/// contexto aberto, se houver (`dispatch` já trata isso como no-op quando
-/// `active_menu` é `None`, então é seguro registrar globalmente e sempre).
+/// Mapeia a tecla Escape para [`EngineMessage::Escape`]: fecha o menu aberto
+/// ou, sem menu, desiste do diálogo aberto; sem nenhum dos dois é no-op, então
+/// é seguro registrar globalmente e sempre.
 fn menu_escape_from_event(
     event: iced::Event,
     _status: iced::event::Status,
@@ -6799,7 +6830,7 @@ fn menu_escape_from_event(
         iced::Event::Keyboard(Kbd::KeyPressed {
             key: Key::Named(Named::Escape),
             ..
-        }) => Some(EngineMessage::MenuDismiss),
+        }) => Some(EngineMessage::Escape),
         _ => None,
     }
 }
@@ -8204,6 +8235,68 @@ mod testes_keyed {
 #[cfg(test)]
 mod dialog_style_tests {
     use super::*;
+
+    fn com_confirm() -> GlacierUI {
+        let mut m = GlacierUI::new();
+        m.show_dialog(dialogs::DialogSpec::confirm("Remover?", "sem volta"));
+        m
+    }
+
+    #[test]
+    fn a_tecla_escape_vira_a_mensagem_escape() {
+        use iced::keyboard::{Event as Kbd, Key, Location, Modifiers, key};
+        let tecla = iced::Event::Keyboard(Kbd::KeyPressed {
+            key: Key::Named(key::Named::Escape),
+            modified_key: Key::Named(key::Named::Escape),
+            physical_key: key::Physical::Unidentified(key::NativeCode::Unidentified),
+            location: Location::Standard,
+            modifiers: Modifiers::default(),
+            text: None,
+            repeat: false,
+        });
+        let msg = menu_escape_from_event(
+            tecla,
+            iced::event::Status::Ignored,
+            iced::window::Id::unique(),
+        );
+        assert!(matches!(msg, Some(EngineMessage::Escape)));
+    }
+
+    #[test]
+    fn escape_cancela_o_dialogo_pelo_botao_neutro() {
+        let mut m = com_confirm();
+        assert!(matches!(
+            m.alvo_do_escape(),
+            EngineMessage::DialogButton(ref a) if a == "cancel"
+        ));
+        let _ = m.dispatch(&EngineMessage::Escape);
+        assert!(m.dialog().is_none());
+    }
+
+    #[test]
+    fn com_menu_sobre_o_dialogo_o_escape_fecha_so_o_menu() {
+        let mut m = com_confirm();
+        m.active_menu = Some(menu::ActiveMenuState {
+            tree: std::sync::Arc::new(Vec::new()),
+            anchor: iced::Point::ORIGIN,
+            open_path: Vec::new(),
+            style: menu::MenuStyle::from_palette(iced::Theme::Dark.extended_palette()),
+            input_target: None,
+        });
+        let _ = m.dispatch(&EngineMessage::Escape);
+        assert!(m.active_menu.is_none(), "o menu fechou");
+        assert!(m.dialog().is_some(), "o diálogo ficou");
+        let _ = m.dispatch(&EngineMessage::Escape);
+        assert!(m.dialog().is_none(), "o segundo Escape desiste do diálogo");
+    }
+
+    #[test]
+    fn sem_botao_neutro_e_nao_dispensavel_o_escape_nao_fecha() {
+        let mut m = GlacierUI::new();
+        m.show_dialog(dialogs::DialogSpec::error("Falhou", "x"));
+        let _ = m.dispatch(&EngineMessage::Escape);
+        assert!(m.dialog().is_some());
+    }
 
     fn motor(gss: &str) -> GlacierUI {
         let dir = std::env::temp_dir().join(format!("glacier_dialogo_{}", std::process::id()));

@@ -1091,3 +1091,72 @@ fn largura_do_primeiro_textinput(no: &glacier_ui::UiNode) -> Option<String> {
     }
     no.children.iter().find_map(largura_do_primeiro_textinput)
 }
+
+/// Escape desiste do `confirm{}`: a corrotina volta com `false`, como no
+/// clique em "Cancelar" — não fica presa nem confirma.
+#[test]
+fn escape_cancela_o_confirm() {
+    let mut motor = GlacierUI::new();
+    let caminho = escreve(
+        "onda8_confirm_esc",
+        r##"<screen>
+                <resources>
+                    <script>
+                        function perguntar()
+                            local ok = confirm({ title = "Remover?", message = "sem volta", destructive = true })
+                            ctx.valor = tostring(ok)
+                        end
+                    </script>
+                </resources>
+                <button text="Perguntar" on_click="perguntar" />
+            </screen>"##,
+    );
+    motor.register_component("tela", &caminho).unwrap();
+    motor.navigate_to("tela");
+    let _ = motor.dispatch(&EngineMessage::UiClick("perguntar".into()));
+    assert!(motor.dialog().is_some(), "confirm abriu");
+
+    let _ = motor.dispatch(&EngineMessage::Escape);
+
+    assert!(motor.dialog().is_none(), "Escape fechou o confirm");
+    assert_eq!(motor.get_data("valor").map(String::as_str), Some("false"));
+    std::fs::remove_file(&caminho).ok();
+}
+
+/// Um progresso sem `on_cancel` não tem como ser interrompido: o Escape não o
+/// fecha. Com `on_cancel`, o Escape é o "Cancelar" dele.
+#[test]
+fn escape_no_progresso_so_com_cancelar() {
+    for (nome, args, fecha) in [
+        ("onda8_prog_esc_sem", r#"{ title = "Gravando" }"#, false),
+        ("onda8_prog_esc_com", r#"{ title = "Gravando", on_cancel = "abortar" }"#, true),
+    ] {
+        let mut motor = GlacierUI::new();
+        let caminho = escreve(
+            nome,
+            &format!(
+                r##"<screen>
+                    <resources>
+                        <script>
+                            function ir() progress({args}) end
+                            function abortar() ctx.abortou = "sim" end
+                        </script>
+                    </resources>
+                    <button text="Ir" on_click="ir" />
+                </screen>"##
+            ),
+        );
+        motor.register_component("tela", &caminho).unwrap();
+        motor.navigate_to("tela");
+        let _ = motor.dispatch(&EngineMessage::UiClick("ir".into()));
+        assert!(motor.dialog().is_some(), "{nome}: progresso abriu");
+
+        let _ = motor.dispatch(&EngineMessage::Escape);
+
+        assert_eq!(motor.dialog().is_none(), fecha, "{nome}");
+        if fecha {
+            assert_eq!(motor.get_data("abortou").map(String::as_str), Some("sim"));
+        }
+        std::fs::remove_file(&caminho).ok();
+    }
+}

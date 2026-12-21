@@ -286,6 +286,13 @@ Sem nenhuma delas, o diálogo é o de sempre (cores do tema).
 O papel do botão vem do `confirm` (`destructive = true` → `--destructive`; o
 cancelar é `--neutral`) ou do `role` do `button`/`choice` de um `dialog(name = …)`.
 
+## O teclado (`0.190`)
+
+Escape desiste do diálogo: aciona o botão de papel `neutral` (o "Cancelar" do
+`confirm`, o "Não" do `question`); sem botão neutro, vale o clique-fora, que só
+fecha um diálogo `dismissible`. Um menu aberto por cima fecha primeiro. Enquanto
+o diálogo está aberto, os `shortcut()` da tela esperam.
+
 ## Os diálogos suspensivos da camada Luau
 
 Cinco funções do prelúdio param a corrotina no diálogo e voltam com a resposta,
