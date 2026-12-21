@@ -6,6 +6,14 @@ O crate está em **0.x**: pela convenção do Cargo, um bump de *minor* (`0.40` 
 `0.41`) **pode quebrar API**, e é o que este projeto usa para mudanças
 incompatíveis. Toda quebra vem listada em **Quebras** com o que fazer para migrar.
 
+## glacier-ui 0.191.0 — 2026-12-20
+
+### Corrigido
+- `glacier test`: cada teste roda com um `storage` vazio só dele, numa pasta
+  temporária que some no fim do arquivo. Antes os testes dividiam o
+  `.glacier-storage` de quem desenvolve o app: o que um gravava virava o estado
+  inicial do seguinte, e um teste que falhava antes de limpar deixava lixo.
+
 ## glacier-ui 0.190.0 — 2026-12-20
 
 ### Adicionado

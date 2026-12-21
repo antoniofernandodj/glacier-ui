@@ -3434,6 +3434,27 @@ pub fn storage_root() -> Option<&'static std::path::Path> {
     STORAGE_ROOT.get().map(PathBuf::as_path)
 }
 
+/// O `storage` de um teste do `glacier test`: com uma pasta aqui, todo
+/// `storage.get/set/remove` do processo vai para ela (o mesmo nome de arquivo,
+/// noutra pasta). O runner troca a pasta a cada teste, então um teste não
+/// herda o que outro gravou — nem estraga o `storage` de quem roda o app.
+static TEST_STORAGE: std::sync::Mutex<Option<PathBuf>> = std::sync::Mutex::new(None);
+
+pub(crate) fn set_test_storage(dir: Option<PathBuf>) {
+    if let Ok(mut atual) = TEST_STORAGE.lock() {
+        *atual = dir;
+    }
+}
+
+/// O arquivo de `storage` que vale agora: o do teste em curso, se houver.
+fn effective_storage_path(path: &Path) -> PathBuf {
+    let teste = TEST_STORAGE.lock().ok().and_then(|d| d.clone());
+    match (teste, path.file_name()) {
+        (Some(dir), Some(nome)) => dir.join(nome),
+        _ => path.to_path_buf(),
+    }
+}
+
 /// Uma extensão da camada Lua registrada pelo **app hospedeiro**: recebe cada
 /// VM Luau nova (uma por componente com `script`, em qualquer janela) e
 /// instala nela globais/tabelas — a ponte de funções Rust para o `script`.
@@ -3579,7 +3600,7 @@ fn install_storage(luau: &Lua, path: PathBuf) -> mlua::Result<()> {
 
     let get_path = path.clone();
     let get = luau.create_function(move |luau, key: String| {
-        let map = read_storage_file(&get_path);
+        let map = read_storage_file(&effective_storage_path(&get_path));
         match map.get(&key) {
             Some(v) => luau.to_value(v),
             None => Ok(Value::Nil),
@@ -3588,6 +3609,7 @@ fn install_storage(luau: &Lua, path: PathBuf) -> mlua::Result<()> {
 
     let set_path = path.clone();
     let set = luau.create_function(move |luau, (key, value): (String, Value)| {
+        let set_path = effective_storage_path(&set_path);
         let mut map = read_storage_file(&set_path);
         let json: serde_json::Value = luau
             .from_value(value)
@@ -3599,6 +3621,7 @@ fn install_storage(luau: &Lua, path: PathBuf) -> mlua::Result<()> {
 
     let remove_path = path.clone();
     let remove = luau.create_function(move |_, key: String| {
+        let remove_path = effective_storage_path(&remove_path);
         let mut map = read_storage_file(&remove_path);
         map.remove(&key);
         write_storage_file(&remove_path, &map);

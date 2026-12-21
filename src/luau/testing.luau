@@ -258,7 +258,7 @@ end
 -- { name, ok, line, kind, detail, assert_line, trace, ms, logs }.
 -- `prefix` é o caminho de módulos do arquivo (`format::dashboard`); o nome de
 -- cada teste é `prefix::test_x`, como um caminho Rust.
-function __glacier_run(filter: string?, prefix: string, emit: (any) -> ())
+function __glacier_run(filter: string?, prefix: string, emit: (any) -> (), fresh_storage: (() -> ())?)
     local queue = {}
     local found = {}
     for key, fn in pairs(_G) do
@@ -289,6 +289,10 @@ function __glacier_run(filter: string?, prefix: string, emit: (any) -> ())
     for _, t in ipairs(queue) do
         if filter == nil or string.find(t.name, filter, 1, true) or string.find(t.raw, filter, 1, true) then
             logs = {}
+            -- Cada teste com um `storage` vazio só dele (ver `set_test_storage`).
+            if fresh_storage then
+                fresh_storage()
+            end
             local started = os.clock()
             local ok, err = xpcall(function()
                 if type(setup_fn) == "function" then
