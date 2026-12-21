@@ -153,6 +153,23 @@ fn arrastar_um_selecionado_leva_os_outros() {
     assert_eq!(j.ctx("mudou"), "w@3,2 w");
 }
 
+#[test]
+fn o_clique_tratado_pela_surface_nao_chega_ao_fundo_de_fora() {
+    // Um `on_press` em volta (o "clicar fora limpa a seleção") desfaria a
+    // seleção que a `surface` acabou de fazer, e o grupo do arrasto.
+    let tela = GRADE
+        .replace("ROLAGEM", "column(on_press = clicou(), width = fill, height = fill)")
+        // `b` sem botão: o corpo de um item, como o de um ícone numa pasta.
+        .replace(
+            r#"button("b", width = fill, height = fill, on_click = clicou())"#,
+            r#"text("b", width = fill, height = fill)"#,
+        );
+    let mut j = Janela::nova("sf_fora", &[("tela.gv", &tela)]);
+    j.clica(150.0, 50.0);
+    j.arrasta((20.0, 150.0), (150.0, 90.0));
+    assert_eq!(j.ctx("cliques"), "0");
+}
+
 const SOLTAR: &str = r#"
 component {
   resources {

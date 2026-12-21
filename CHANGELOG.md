@@ -6,6 +6,14 @@ O crate está em **0.x**: pela convenção do Cargo, um bump de *minor* (`0.40` 
 `0.41`) **pode quebrar API**, e é o que este projeto usa para mudanças
 incompatíveis. Toda quebra vem listada em **Quebras** com o que fazer para migrar.
 
+## glacier-ui 0.192.1 — 2026-12-21
+
+### Corrigido
+- `surface` com `on_select`: o clique esquerdo num item ou no fundo da grade não segue mais
+  para quem está em volta. Um `on_press` do contêiner ("clicar fora limpa a seleção") desfazia
+  a escolha no mesmo aperto, e arrastar um grupo pelo corpo de um item movia só ele. O clique
+  direito continua seguindo.
+
 ## glacier-ui 0.192.0 — 2026-12-21
 
 ### Mudou

@@ -596,13 +596,18 @@ impl Widget<EngineMessage, iced::Theme, iced::Renderer> for Surface<'_> {
                             let origem = if esquerdo { "click" } else { "context" };
                             shell.publish(self.selecao(estado, origem, vec![&item.key]));
                         }
-                        if com_tecla {
+                        // Com seleção, o clique esquerdo é da grade: deixá-lo seguir
+                        // faria um `on_press` em volta ("clicar fora limpa") desfazer a
+                        // escolha, e o grupo do arrasto junto. O direito segue, para o
+                        // menu de contexto de fora continuar abrindo.
+                        if com_tecla || (esquerdo && seleciona) {
                             shell.capture_event();
                         }
                     }
                     None if seleciona => {
                         if esquerdo {
                             estado.gesto = Some(Gesto::Fundo { de: p });
+                            shell.capture_event();
                         } else {
                             shell.publish(self.selecao(estado, "background", Vec::new()));
                         }
