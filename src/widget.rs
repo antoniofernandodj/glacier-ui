@@ -436,7 +436,7 @@ fn font_for(hint: Option<&str>) -> Option<Font> {
 /// Antes cada widget montava `Font { weight: Bold, ..Default::default() }`, que
 /// zera a **família** — o negrito caía na sans do sistema mesmo com
 /// `font: JetBrains Mono` na mesma regra, ou com outra fonte padrão no `app`.
-fn fonte_completa(
+pub(crate) fn fonte_completa(
     hint: Option<&str>,
     bold: bool,
     peso: Option<u16>,
@@ -537,7 +537,7 @@ fn parse_text_align(s: Option<&str>) -> Option<iced::alignment::Horizontal> {
 ///
 /// Forms: `"#a #b"` (top→bottom, 180deg) or `"angle #a #b [#c ...]"` where
 /// `angle` is in degrees (0 = upward). Needs at least two color stops.
-fn parse_gradient(spec: &str) -> Option<Gradient> {
+pub(crate) fn parse_gradient(spec: &str) -> Option<Gradient> {
     let mut tokens = spec.split_whitespace().peekable();
     let mut angle_deg = 180.0_f32;
     // An optional leading numeric token is the angle in degrees.
@@ -1029,6 +1029,10 @@ pub enum EngineMessage {
     OpenContextMenu {
         tree: std::sync::Arc<Vec<crate::menu::MenuNode>>,
     },
+    /// Um campo com `on_blur`/`commit_on_blur` perdeu o foco: despacha o que
+    /// vai dentro. É uma variante própria para a [`crate::camada::Camada`]
+    /// reconhecê-la e pô-la ANTES da mensagem do clique que tirou o foco.
+    Blur(Box<EngineMessage>),
     /// Cursor entrou numa linha de menu enquanto um menu/contexto está
     /// aberto: `path` é a nova cascata de índices abertos (raiz→folha) —
     /// vazio ao pairar uma linha-folha (fecha qualquer submenu mais fundo),
@@ -1042,6 +1046,9 @@ pub enum EngineMessage {
     /// Clique-fora ou Escape: fecha o menu/cascata aberto sem despachar
     /// nenhuma ação.
     MenuDismiss,
+    /// A tecla Escape: fecha o menu aberto; sem menu, desiste do diálogo
+    /// aberto (o botão de cancelar dele, ou o clique-fora se for dispensável).
+    Escape,
     /// Botão direito sobre um campo de texto (`TextInput`/`TextArea` e os
     /// builtins que geram um): abre o menu de contexto embutido, ancorado na
     /// última posição de cursor conhecida (como `OpenContextMenu`). `binding` é
@@ -1128,9 +1135,11 @@ impl EngineMessage {
             Self::Scrolled { .. } => "Scrolled",
             Self::OpenMenuBarDropdown { .. } => "OpenMenuBarDropdown",
             Self::OpenContextMenu { .. } => "OpenContextMenu",
+            Self::Blur(..) => "Blur",
             Self::MenuHoverSubmenu { .. } => "MenuHoverSubmenu",
             Self::MenuItemClick { .. } => "MenuItemClick",
             Self::MenuDismiss { .. } => "MenuDismiss",
+            Self::Escape => "Escape",
             Self::OpenInputContextMenu { .. } => "OpenInputContextMenu",
             Self::InputContextPasteResult { .. } => "InputContextPasteResult",
             Self::SystemAppearanceChanged { .. } => "SystemAppearanceChanged",
@@ -1224,6 +1233,20 @@ fn single_line_editor<'a>(
     let on_change_owned = on_change.to_string();
     let submit = submit_msg.clone();
 
+    // O que perder o foco faz: a ação do `on_blur` ou, com `commit_on_blur`, o
+    // mesmo envio do Enter.
+    let ao_sair: Option<EngineMessage> = match &node.kind {
+        _ if is_disabled => None,
+        NodeType::TextInput { on_blur, .. } if !on_blur.is_empty() => {
+            Some(EngineMessage::UiClick(on_blur.clone()))
+        }
+        NodeType::TextInput {
+            commit_on_blur: true,
+            ..
+        } => submit_msg.clone(),
+        _ => None,
+    };
+
     let mut ed = crate::textarea::TextArea::new(content)
         .scrollbar(false)
         .placeholder(placeholder)
@@ -1248,6 +1271,13 @@ fn single_line_editor<'a>(
                 single_line: true,
             }
         });
+    }
+
+    if let Some(msg) = ao_sair {
+        ed = ed.on_blur(
+            move || EngineMessage::Blur(Box::new(msg.clone())),
+            submit_msg.is_some(),
+        );
     }
 
     // `id` para o Tab/foco de `Form` (`text_editor` implementa `focusable`);
@@ -1370,7 +1400,7 @@ pub(crate) fn parse_length(s: &Option<String>) -> Length {
 }
 
 /// Helper to parse Padding
-fn parse_padding(s: &Option<String>) -> Padding {
+pub(crate) fn parse_padding(s: &Option<String>) -> Padding {
     if let Some(p_str) = s {
         let parts: Vec<f32> = p_str
             .split_whitespace()
@@ -4794,6 +4824,31 @@ fn filho_do_pai<'a>(
     render_node(child, context, editors, combos, assets, view)
 }
 
+/// A cor do laço e do destino quando o markup não dá uma.
+const COR_DO_GESTO: Color = Color::from_rgb8(0x2F, 0x81, 0xF7);
+
+/// O conteúdo de um invólucro que não muda o tamanho de quem embrulha; com mais
+/// de um filho, empilhados.
+fn um_filho<'a>(
+    node: &'a UiNode,
+    context: &'a ContextMap,
+    editors: &'a EditorMap,
+    combos: &'a ComboMap,
+    assets: &dyn crate::asset_source::AssetSource,
+    view: RenderView<'a>,
+) -> Element<'a, EngineMessage> {
+    let mut filhos: Vec<_> = node
+        .children
+        .iter()
+        .filter(|c| c.hidden != Some(true))
+        .map(|c| render_node(c, context, editors, combos, assets, view))
+        .collect();
+    match filhos.len() {
+        1 => filhos.remove(0),
+        _ => iced::widget::Column::with_children(filhos).into(),
+    }
+}
+
 pub fn render_node<'a>(
     node: &'a UiNode,
     context: &'a ContextMap,
@@ -6669,6 +6724,58 @@ pub fn render_node<'a>(
             on_select,
             color,
         ),
+        NodeType::Surface {
+            items,
+            columns,
+            cell_width,
+            cell_height,
+            on_move,
+            on_select,
+            color,
+        } => {
+            let filhos = node
+                .children
+                .iter()
+                .filter(|c| c.hidden != Some(true))
+                .map(|c| render_node(c, context, editors, combos, assets, view))
+                .collect();
+            let itens = context.get(items.as_str()).map_or(items.as_str(), |s| s);
+            let px = |s: &str| s.trim().parse::<f32>().ok().filter(|n| *n >= 0.0);
+            crate::surface::Surface::new(
+                filhos,
+                crate::surface::itens_de(itens),
+                crate::surface::Opcoes {
+                    colunas: columns.trim().parse().ok().filter(|n| *n > 0),
+                    celula_largura: px(cell_width).unwrap_or(96.0),
+                    celula_altura: px(cell_height).filter(|n| *n > 0.0).unwrap_or(96.0),
+                    vao: node.spacing.unwrap_or(0.0),
+                    padding: parse_padding(&node.padding),
+                    altura: parse_length(&node.height),
+                    cor: parse_hex_color(color).unwrap_or(COR_DO_GESTO),
+                    on_move: on_move.clone(),
+                    on_select: on_select.clone(),
+                },
+            )
+            .into()
+        }
+        NodeType::Draggable { kind, data, label } => crate::arrasto::Draggable {
+            filho: um_filho(node, context, editors, combos, assets, view),
+            tipo: kind.clone(),
+            dado: data.clone(),
+            rotulo: label.clone(),
+        }
+        .into(),
+        NodeType::Dropzone {
+            accepts,
+            on_drop,
+            color,
+        } => crate::arrasto::Dropzone {
+            filho: um_filho(node, context, editors, combos, assets, view),
+            tipos: accepts.clone(),
+            on_drop: on_drop.clone(),
+            cor: parse_hex_color(color).unwrap_or(COR_DO_GESTO),
+        }
+        .into(),
         NodeType::ShortcutInput {
             value_var,
             placeholder,
@@ -7803,6 +7910,14 @@ pub fn render_node<'a>(
         }
         if let Some(interaction) = node.cursor().and_then(cursor_interaction) {
             ma = ma.interaction(interaction);
+        } else if node.on_press().is_some() {
+            // Quem prende o clique também tem opinião sobre o cursor: `Idle`, não
+            // `None`. Com `None`, o `Stack` entrega o cursor às camadas de baixo
+            // e o botão direito sobre um diálogo feito no template abria o menu
+            // de contexto da tela embaixo dele. O cursor de um filho (o `Pointer`
+            // de um botão) continua valendo: o `mouse_area` só usa este quando
+            // o conteúdo não tem nenhum.
+            ma = ma.interaction(iced::mouse::Interaction::Idle);
         }
         // Drag-and-drop reordering (see `UiNode::drag_*`, hydrated by the
         // for-each expansion of a reorderable list in `eval.rs`): every item of
@@ -8102,12 +8217,13 @@ fn cursor_interaction(name: &str) -> Option<iced::mouse::Interaction> {
     // Not glob-importing the variants: `Interaction::None` would shadow
     // `Option::None` below.
     use iced::mouse::Interaction::{
-        Crosshair, Grab, Grabbing, Help, Hidden, Move, NotAllowed, Pointer, Progress,
+        Crosshair, Grab, Grabbing, Help, Hidden, Idle, Move, NotAllowed, Pointer, Progress,
         ResizingDiagonallyDown, ResizingDiagonallyUp, ResizingHorizontally, ResizingVertically,
         Text, Wait,
     };
     Some(match name.trim().to_ascii_lowercase().as_str() {
         "pointer" | "hand" => Pointer,
+        "default" | "arrow" => Idle,
         "text" => Text,
         "grab" => Grab,
         "grabbing" => Grabbing,

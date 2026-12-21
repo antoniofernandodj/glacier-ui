@@ -1,0 +1,134 @@
+screen(title = "Área de trabalho", size = "820 560") {
+  resources {
+    link(rel = stylesheet, href = "examples/area_de_trabalho/app.gss")
+    lazy_import(href = "painel.gv", as = Painel)
+    script """
+      local ICONES = {
+        { key = "api", name = "api", selected = false },
+        { key = "web", name = "web", selected = false },
+        { key = "fila", name = "fila", selected = false },
+      }
+      local BLOCO = { key = "bloco", name = "Servidor", is_block = true,
+        column = 4, row = 1, width = 3, height = 2, handle = 30 }
+
+      function init()
+        local itens = table.clone(ICONES)
+        table.insert(itens, BLOCO)
+        ctx.itens = itens
+        ctx.editando = ""
+        ctx.nome_novo = ""
+        ctx.estado = "Arraste os ícones; arraste no fundo para selecionar."
+        ctx.painel_pronto = false
+      end
+
+      local function muda(chave, campos)
+        local itens = ctx.itens
+        for _, item in itens do
+          if chave == nil or item.key == chave then
+            for campo, valor in campos(item) do item[campo] = valor end
+          end
+        end
+        ctx.itens = itens
+      end
+
+      -- O exemplo só troca de célula; resolver a colisão é decisão de cada app.
+      -- Guardar a posição de todos é o que impede o resto de se mexer.
+      function moveu(m)
+        muda(nil, function(item)
+          local lugar = m.positions[item.key]
+          return { column = lugar.column, row = lugar.row }
+        end)
+        muda(m.key, function() return { column = m.column, row = m.row } end)
+        ctx.estado = `{m.key} foi para a coluna {m.column}, linha {m.row}`
+      end
+
+      function selecionou(s)
+        local marcados = {}
+        for _, chave in s.keys do marcados[chave] = true end
+        muda(nil, function(item)
+          local dentro = marcados[item.key] == true
+          if s.ctrl then dentro = dentro ~= (item.selected == true) end
+          return { selected = dentro }
+        end)
+        ctx.estado = `seleção ({s.source}): {table.concat(s.keys, ", ")}`
+      end
+
+      function soltou(destino, dado) ctx.estado = `{dado} solto em {destino}` end
+      function renomeia(chave, nome) ctx.editando = chave ctx.nome_novo = nome end
+      function confirma()
+        muda(ctx.editando, function() return { name = ctx.nome_novo } end)
+        ctx.editando = ""
+      end
+      function carrega()
+        local ok, message = import_component("Painel")
+        ctx.painel_pronto = ok
+        ctx.estado = if ok then "painel carregado" else message
+      end
+    """
+  }
+
+  column(class = tela) {
+    row(class = barra) {
+      button("Carregar painel", on_click = carrega())
+      text("@estado", class = estado)
+    }
+    row(class = conteudo) {
+      column(class = lado) {
+        draggable(kind = banco, data = postgres, label = "postgres") {
+          container(class = origem) {
+            text("postgres (arraste até um ícone)")
+          }
+        }
+        if @painel_pronto {
+          render(component = "Painel")
+        }
+      }
+      scrollable(width = fill, height = fill) {
+        surface(
+          ::items = @itens,
+          cell_width = 92,
+          cell_height = 112,
+          spacing = 8,
+          on_move = moveu(),
+          on_select = selecionou(),
+        ) {
+          each @itens as item (key = item.key) {
+            if @item.is_block {
+              column(class = bloco) {
+                container(class = bloco__alca) {
+                  text("@item.name")
+                }
+                container(class = bloco__corpo) {
+                  text("Só o cabeçalho arrasta.")
+                }
+              }
+            } else {
+              dropzone(accepts = banco, on_drop = soltou(@item.key)) {
+                contextmenu {
+                  column(class = icone, :class.icone--marcado = @item.selected) {
+                    container(class = icone__cor)
+                    if @editando == @item.key {
+                      form(on_submit = confirma(), width = fill) {
+                        textinput(
+                          ::value = @nome_novo,
+                          autofocus,
+                          commit_on_blur = true,
+                        )
+                      }
+                    } else {
+                      text("@item.name")
+                    }
+                  }
+                  menuitem(
+                    label = "Renomear",
+                    on_click = renomeia(@item.key, @item.name),
+                  )
+                }
+              }
+            }
+          }
+        }
+      }
+    }
+  }
+}

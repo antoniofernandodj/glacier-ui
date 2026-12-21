@@ -1,0 +1,5 @@
+component {
+  column(class = painel) {
+    text("Este arquivo só foi lido quando você clicou em Carregar painel.")
+  }
+}

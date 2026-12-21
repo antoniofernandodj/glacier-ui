@@ -69,10 +69,12 @@ pub mod a11y;
 pub mod anchored;
 pub mod animated_toggler;
 pub mod app;
+mod arrasto;
 pub mod asset_source;
 pub mod audio;
 pub mod bindings;
 pub mod builtins;
+mod camada;
 pub mod canvas;
 pub mod charts;
 pub mod color_picker;
@@ -135,6 +137,7 @@ mod smooth_scroll;
 pub mod spinner;
 pub mod style;
 pub mod stylesheet;
+mod surface;
 pub mod textarea;
 mod timer;
 pub mod toasts;
@@ -395,6 +398,10 @@ pub struct GlacierUI {
     /// cima de tudo (inclusive diálogo e toasts); [`GlacierUI::dispatch`] o
     /// fecha num clique-fora, Escape, ou ao clicar um `MenuItem` folha.
     active_menu: Option<menu::ActiveMenuState>,
+    /// Os `lazy_import` declarados, por alias (ver [`GlacierUI::importa_lazy`]).
+    lazy_imports: HashMap<String, LazyImport>,
+    /// `import_component` pedido num `init`: atendido com os outros efeitos dele.
+    imports_pendentes: Vec<(String, component::PendingImport)>,
     /// Liga o menu de contexto embutido dos campos de texto (botão direito).
     /// `true` por default; um app o desliga chamando
     /// [`GlacierUI::set_input_context_menu`] no seu `setup` — o que também
@@ -837,6 +844,8 @@ impl GlacierUI {
             dialog_resume: None,
             dialog_body_fixado: None,
             active_menu: None,
+            lazy_imports: HashMap::new(),
+            imports_pendentes: Vec::new(),
             input_context_menu: true,
             last_cursor_pos: iced::Point::ORIGIN,
             toasts: Vec::new(),
@@ -1418,7 +1427,13 @@ impl GlacierUI {
         //
         // Ordem = z: a tela embaixo, depois diálogo, toasts e, por cima de
         // tudo, o menu (o `QMenu` do SO fica acima até de um diálogo modal).
-        let mut camadas: Vec<iced::Element<'_, EngineMessage>> = vec![self.render(name)?];
+        let mut camadas: Vec<iced::Element<'_, EngineMessage>> = vec![
+            camada::Camada::new(
+                self.render(name)?,
+                self.active_menu.is_some() && self.dialog.is_none(),
+            )
+            .into(),
+        ];
 
         if let Some(spec) = &self.dialog {
             // O corpo em markup (Onda 8): o `DialogSpec` guarda o **nome** de um
@@ -1427,7 +1442,13 @@ impl GlacierUI {
             // sempre), em vez de tirar a tela do ar por um `dialog` mal
             // escrito — o erro aparece na validação do template.
             let body = spec.body.as_deref().and_then(|nome| self.render(nome).ok());
-            camadas.push(dialogs::overlay(spec, &self.theme(), body));
+            camadas.push(
+                camada::Camada::new(
+                    dialogs::overlay(spec, &self.theme(), &self.resolve_dialog_style(), body),
+                    self.active_menu.is_some(),
+                )
+                .into(),
+            );
         }
         if !self.toasts.is_empty() {
             let agora = iced::time::Instant::now();
@@ -1880,6 +1901,8 @@ impl GlacierUI {
             let mut ctx = component::Context::new(&mut self.context_data);
             ctx.set_viewport(self.inputs.viewport());
             comp.init(&mut ctx);
+            self.imports_pendentes
+                .extend(ctx.imports.into_iter().map(|i| (name.to_string(), i)));
             (ctx.streams, ctx.style, ctx.fetches, ctx.timers, ctx.effects)
         };
         let (init_streams, init_style, init_fetches, init_timers, init_efeitos) = init_streams;
@@ -1921,6 +1944,9 @@ impl GlacierUI {
     /// na fila para sempre.
     fn tarefas_do_init(&mut self) -> iced::Task<EngineMessage> {
         let mut tasks = Vec::new();
+        for (owner, pedido) in std::mem::take(&mut self.imports_pendentes) {
+            tasks.push(self.atende_import(&owner, pedido));
+        }
         for (owner, fetches, timers, efeitos) in std::mem::take(&mut self.init_pendente) {
             // `ctx.perform(…)` no `init` de um componente Rust.
             for efeito in efeitos {
@@ -1981,6 +2007,10 @@ impl GlacierUI {
     }
 
     fn dispatch_interno(&mut self, msg: &EngineMessage) -> iced::Task<EngineMessage> {
+        if let EngineMessage::Escape = msg {
+            let alvo = self.alvo_do_escape();
+            return self.dispatch_interno(&alvo);
+        }
         // A dica de tipo de um widget vale só para ESTA mensagem: um retorno
         // antecipado abaixo não pode deixá-la para o próximo evento.
         self.input_hint = None;
@@ -2302,12 +2332,15 @@ impl GlacierUI {
             } => {
                 return self.apply_input_paste(binding, on_change, *flavor, widget_id, text);
             }
+            EngineMessage::Blur(inner) => return self.dispatch_interno(inner),
             EngineMessage::MenuHoverSubmenu { path } => {
                 if let Some(m) = &mut self.active_menu {
                     m.open_path = path.clone();
                 }
                 return iced::Task::none();
             }
+            // Resolvido no começo de `dispatch_interno` (`alvo_do_escape`).
+            EngineMessage::Escape => return iced::Task::none(),
             EngineMessage::MenuDismiss => {
                 // Fechar o overlay troca a raiz da árvore de volta e o iced
                 // descarta o estado da subárvore — se o menu fechado era o de
@@ -2879,6 +2912,12 @@ impl GlacierUI {
                 if *capturado && !combo.contains('+') {
                     return iced::Task::none();
                 }
+                // Um diálogo do motor é modal também para o teclado: os atalhos
+                // da tela de baixo esperam ele fechar (como o "voltar"). O
+                // Escape dele chega por `EngineMessage::Escape`.
+                if self.dialog.is_some() {
+                    return iced::Task::none();
+                }
                 let Some(acao) = self.atalho_para(combo) else {
                     return iced::Task::none();
                 };
@@ -3310,6 +3349,25 @@ impl GlacierUI {
     /// Roda em todo fechamento (botão, dismiss, `dialog:close`, `close_dialog`)
     /// e **depois** de a resposta ter sido lida, nunca antes: quem lê é o
     /// `DialogButton`, e ele lê da chave que esta função apaga.
+    /// O que o Escape faz agora: um menu aberto fecha primeiro (pode ser o de
+    /// um campo dentro do diálogo); sem menu, o diálogo aberto desiste pelo
+    /// seu botão neutro (Cancelar/Não), como o clique nele; sem botão neutro,
+    /// vale o clique-fora (que só fecha se o diálogo for dispensável). Um
+    /// progresso sem `on_cancel` não tem botão neutro nem é dispensável: o
+    /// Escape não o fecha.
+    fn alvo_do_escape(&self) -> EngineMessage {
+        if self.active_menu.is_some() {
+            return EngineMessage::MenuDismiss;
+        }
+        let Some(d) = &self.dialog else {
+            return EngineMessage::MenuDismiss;
+        };
+        match d.buttons.iter().find(|b| b.role == dialogs::ButtonRole::Neutral) {
+            Some(b) => EngineMessage::DialogButton(b.action.clone()),
+            None => EngineMessage::DialogDismiss,
+        }
+    }
+
     fn limpa_rascunho_de_dialogo(&mut self) {
         self.solta_corpo_do_dialogo();
         self.context_data
@@ -3558,6 +3616,7 @@ impl GlacierUI {
             minimize_self,
             editor_appends,
             style_req,
+            imports,
         ) = if let Some(comp) = self.components.get_mut(owner) {
             let mut ctx = component::Context::new(&mut self.context_data);
             ctx.set_viewport(self.inputs.viewport());
@@ -3581,6 +3640,7 @@ impl GlacierUI {
                 ctx.minimize_self,
                 ctx.editor_appends,
                 ctx.style,
+                ctx.imports,
             )
         } else {
             return iced::Task::none();
@@ -3664,6 +3724,9 @@ impl GlacierUI {
         // Dentro de um gancho (`in_lifecycle`) o pedido de navegação é ignorado,
         // para um `nav()` em `on_leave` não encadear ganchos sem fim.
         let mut nav_tasks: Vec<iced::Task<EngineMessage>> = Vec::new();
+        for pedido in imports {
+            nav_tasks.push(self.atende_import(owner, pedido));
+        }
         if let Some(nav) = nav {
             nav_tasks.push(self.navigate_with_hooks(nav));
         }
@@ -4009,6 +4072,119 @@ impl GlacierUI {
         iced::Subscription::batch(subs)
     }
 
+    /// Guarda um `lazy_import`: só o caminho. O alias vale no app inteiro (é o
+    /// nome que `import_component` e `render` usam), então não pode ser o de um
+    /// builtin, de um componente registrado ou de outro arquivo.
+    fn declara_lazy(&mut self, component: &str, alias: &str, path: String) -> Result<()> {
+        let erro = |message: String| GlacierError::Link {
+            component: component.to_string(),
+            message,
+        };
+        let carregado = match self.lazy_imports.get(alias) {
+            Some(d) if d.path == path => return Ok(()),
+            // Hot reload: o mesmo arquivo trocou o `href`.
+            Some(d) if d.declarado_por == component => d.carregado,
+            Some(d) => {
+                return Err(erro(format!(
+                    "lazy_import `{alias}` já aponta para '{}'; use outro `as` para '{path}'",
+                    d.path
+                )));
+            }
+            None if self.inputs.has_template(alias) => {
+                return Err(erro(format!(
+                    "lazy_import `{alias}`: já existe um componente com esse nome; use outro `as`"
+                )));
+            }
+            None => false,
+        };
+        self.lazy_imports.insert(
+            alias.to_string(),
+            LazyImport {
+                path: path.clone(),
+                declarado_por: component.to_string(),
+                carregado,
+            },
+        );
+        if carregado {
+            self.register_component_inner(alias, &path)?;
+        }
+        Ok(())
+    }
+
+    /// Carrega um componente pedido por `import_component` — o AST, os estilos, os
+    /// imports dele e a VM do script só nascem aqui. Idempotente.
+    fn importa_lazy(&mut self, owner: &str, target: &str, alias: Option<&str>) -> Result<()> {
+        let alias = match alias {
+            Some(alias) => {
+                let importador = self.registered_components.get(owner).cloned();
+                let path = self.resolve_import_href(target, importador.as_deref());
+                self.declara_lazy(owner, alias, path)?;
+                alias
+            }
+            None => target,
+        };
+        let Some(d) = self.lazy_imports.get(alias) else {
+            return Err(GlacierError::Link {
+                component: owner.to_string(),
+                message: format!(
+                    "import_component: `{alias}` não foi declarado com `lazy_import(href = …, as = {alias})`"
+                ),
+            });
+        };
+        if d.carregado {
+            return Ok(());
+        }
+        let path = d.path.clone();
+        if let Err(e) = self.register_component_inner(alias, &path) {
+            // Meio registrado é pior que não registrado: a próxima tentativa parte do zero.
+            self.descarrega(alias);
+            return Err(e);
+        }
+        if let Some(d) = self.lazy_imports.get_mut(alias) {
+            d.carregado = true;
+        }
+        Ok(())
+    }
+
+    /// `unload_component`: esquece o que o registro de um lazy import criou. Os
+    /// componentes que ele importou ficam (outra tela pode usá-los).
+    fn descarrega(&mut self, alias: &str) {
+        let Some(d) = self.lazy_imports.get_mut(alias) else {
+            return;
+        };
+        d.carregado = false;
+        self.inputs.remove_template(alias);
+        self.registered_components.remove(alias);
+        self.file_mod_times.remove(alias);
+        self.viewmodels.remove(alias);
+        self.components.remove(alias);
+        self.script_only_components.remove(alias);
+        self.evaluated_templates.remove(alias);
+        self.active_streams.retain(|(dono, _), _| dono != alias);
+    }
+
+    fn atende_import(
+        &mut self,
+        owner: &str,
+        pedido: component::PendingImport,
+    ) -> iced::Task<EngineMessage> {
+        match pedido {
+            component::PendingImport::Unload(alias) => {
+                self.descarrega(&alias);
+                iced::Task::none()
+            }
+            component::PendingImport::Load { id, target, alias } => {
+                let saida = match self.importa_lazy(owner, &target, alias.as_deref()) {
+                    Ok(()) => component::DialogOutcome::Cancelled, // `nil`: sem erro
+                    Err(e) => component::DialogOutcome::Value(e.to_string()),
+                };
+                self.run_on_owner(owner, false, move |comp, ctx| {
+                    comp.resume_dialog(id, saida, ctx);
+                })
+            }
+        }
+    }
+
     /// Parses and stores a component plus its imports, without re-evaluating.
     fn register_component_inner(&mut self, name: &str, path: &str) -> Result<()> {
         let content = asset_source::read_markup(&self.assets, path)
@@ -4129,11 +4305,24 @@ impl GlacierUI {
                         );
                     }
                     let comp_name = self.nome_de_registro(&alias, &resolved, global);
+                    if self.lazy_imports.contains_key(&comp_name) {
+                        return Err(GlacierError::Link {
+                            component: component.to_string(),
+                            message: format!(
+                                "`{alias}` já é o nome de um `lazy_import`; use outro `as`"
+                            ),
+                        });
+                    }
                     let is_builtin = self.builtin_component_names.contains(&comp_name);
                     if !self.inputs.has_template(&comp_name) || is_builtin {
                         self.register_component_inner(&comp_name, &resolved)?;
                         self.builtin_component_names.remove(&comp_name);
                     }
+                }
+                "lazy_import" => {
+                    let alias = name.clone().unwrap_or_else(|| file_stem(href));
+                    let resolved = self.resolve_import_href(href, importer_path.as_deref());
+                    self.declara_lazy(component, &alias, resolved)?;
                 }
                 "data" => {
                     let key = name.clone().ok_or_else(|| GlacierError::Link {
@@ -4161,7 +4350,7 @@ impl GlacierUI {
                         component: component.to_string(),
                         message: format!(
                             "rel=\"{other}\" (href=\"{href}\") não existe; os suportados são \
-                             stylesheet, import, component, data, theme e style"
+                             stylesheet, import, component, lazy_import, data, theme e style"
                         ),
                     });
                 }
@@ -4595,6 +4784,144 @@ impl GlacierUI {
         }
     }
 
+    /// O [`dialogs::DialogStyle`] dos diálogos do motor: parte do tema e troca o
+    /// que as classes reservadas do `.gss` declaram (ver o tipo).
+    fn resolve_dialog_style(&self) -> dialogs::DialogStyle {
+        use crate::widget::{fonte_completa, parse_gradient, parse_hex_color, parse_padding};
+        let mut style = dialogs::DialogStyle::from_palette(self.theme().extended_palette());
+        let sheets: Vec<&stylesheet::StyleSheet> = self.inputs.stylesheets().iter().collect();
+        let vp = Some(self.inputs.viewport());
+        let rule = |class: &str| stylesheet::resolve_classes(None, class, None, &sheets, vp);
+        let fundo = |r: &stylesheet::StyleRule| -> Option<iced::Background> {
+            r.gradient
+                .as_deref()
+                .and_then(parse_gradient)
+                .map(iced::Background::Gradient)
+                .or_else(|| {
+                    r.background
+                        .as_deref()
+                        .and_then(parse_hex_color)
+                        .map(iced::Background::Color)
+                })
+        };
+        let fonte = |r: &stylesheet::StyleRule| {
+            if r.bold.is_none() && r.font_weight.is_none() && r.font.is_none() {
+                return None;
+            }
+            fonte_completa(
+                r.font.as_deref(),
+                r.bold == Some(true),
+                r.font_weight,
+                r.font_style.as_deref() == Some("italic"),
+            )
+        };
+        let cor = |r: &stylesheet::StyleRule| {
+            r.text_color
+                .as_deref()
+                .or(r.color.as_deref())
+                .and_then(parse_hex_color)
+        };
+
+        let backdrop = rule("dialog__backdrop");
+        if let Some(c) = backdrop.background.as_deref().and_then(parse_hex_color) {
+            style.backdrop = c;
+        }
+        if backdrop.padding.is_some() {
+            style.backdrop_padding = parse_padding(&backdrop.padding);
+        }
+        match backdrop.align_y.as_deref() {
+            Some("start" | "top") => style.align_y = iced::Alignment::Start,
+            Some("end" | "bottom") => style.align_y = iced::Alignment::End,
+            _ => {}
+        }
+
+        let card = rule("dialog");
+        if let Some(b) = fundo(&card) {
+            style.card_bg = b;
+        }
+        if let Some(c) = card.border_color.as_deref().and_then(parse_hex_color) {
+            style.card_border_color = c;
+        }
+        if let Some(w) = card.border_width {
+            style.card_border_width = w;
+        }
+        if let Some(r) = card.border_radius {
+            style.card_radius = r;
+        }
+        if card.padding.is_some() {
+            style.card_padding = parse_padding(&card.padding);
+        }
+        if let Some(w) = card
+            .width
+            .as_deref()
+            .and_then(|w| w.trim().parse::<f32>().ok())
+        {
+            style.card_width = Some(w);
+        }
+        if let Some(sp) = card.spacing {
+            style.spacing = sp;
+        }
+
+        if rule("dialog__icon").hidden == Some(true) {
+            style.show_icon = false;
+        }
+        let title = rule("dialog__title");
+        if let Some(sz) = title.size {
+            style.title_size = sz;
+        }
+        style.title_color = cor(&title).or(style.title_color);
+        style.title_font = fonte(&title).or(style.title_font);
+        let message = rule("dialog__message");
+        if let Some(sz) = message.size {
+            style.message_size = sz;
+        }
+        style.message_color = cor(&message).or(style.message_color);
+        style.message_font = fonte(&message).or(style.message_font);
+        let detail = rule("dialog__detail");
+        if let Some(c) = detail.background.as_deref().and_then(parse_hex_color) {
+            style.detail_bg = c;
+        }
+        if let Some(c) = cor(&detail) {
+            style.detail_text = c;
+        }
+
+        for (papel, pintura) in [
+            ("accept", &mut style.accept),
+            ("neutral", &mut style.neutral),
+            ("destructive", &mut style.destructive),
+        ] {
+            let classes = format!("dialog__button dialog__button--{papel}");
+            let r = rule(&classes);
+            if let Some(b) = fundo(&r) {
+                pintura.background = b;
+            }
+            if let Some(c) = cor(&r) {
+                pintura.text = c;
+            }
+            if let Some(raio) = r.border_radius {
+                pintura.radius = raio;
+            }
+            if r.padding.is_some() {
+                pintura.padding = parse_padding(&r.padding);
+            }
+            if let Some(sz) = r.size {
+                pintura.size = Some(sz);
+            }
+            pintura.font = fonte(&r).or(pintura.font);
+            if let Some(c) = r.border_color.as_deref().and_then(parse_hex_color) {
+                pintura.border_color = c;
+            }
+            if let Some(w) = r.border_width {
+                pintura.border_width = w;
+            }
+            let estados = stylesheet::resolve_state_classes(None, &classes, None, &sheets, vp);
+            if let Some(b) = fundo(&estados.hover) {
+                pintura.hover = Some(b);
+            }
+        }
+        style
+    }
+
     /// Resolve o [`menu::MenuStyle`] de um menu de campo: parte do default do
     /// tema e, se o `input(menu_class = x)` apontou uma classe, sobrescreve o
     /// que a `.gss` declarou — `.x` no corpo, `.x-item` / `.x-item:hover` /
@@ -5026,6 +5353,8 @@ impl GlacierUI {
                     self.init_pendente
                         .push((owner.clone(), ctx.fetches, ctx.timers, ctx.effects));
                 }
+                self.imports_pendentes
+                    .extend(ctx.imports.drain(..).map(|i| (owner.clone(), i)));
                 for req in ctx.streams.drain(..) {
                     self.active_streams.insert((owner.clone(), req.id), req);
                 }
@@ -6047,6 +6376,14 @@ fn agora_ms() -> u128 {
         .unwrap_or(0)
 }
 
+/// Um `lazy_import`: o caminho, e se `import_component` já o carregou.
+struct LazyImport {
+    path: String,
+    /// O componente cujo arquivo o declarou — só ele pode trocar o caminho.
+    declarado_por: String,
+    carregado: bool,
+}
+
 /// Collects the `value` binding of every `TextArea` and plain `TextInput`
 /// in an evaluated tree, so the engine can keep a stateful editor buffer per
 /// binding.
@@ -6480,9 +6817,9 @@ fn back_key_from_event(
     }
 }
 
-/// Mapeia a tecla Escape para [`EngineMessage::MenuDismiss`] — fecha o menu/
-/// contexto aberto, se houver (`dispatch` já trata isso como no-op quando
-/// `active_menu` é `None`, então é seguro registrar globalmente e sempre).
+/// Mapeia a tecla Escape para [`EngineMessage::Escape`]: fecha o menu aberto
+/// ou, sem menu, desiste do diálogo aberto; sem nenhum dos dois é no-op, então
+/// é seguro registrar globalmente e sempre.
 fn menu_escape_from_event(
     event: iced::Event,
     _status: iced::event::Status,
@@ -6493,7 +6830,7 @@ fn menu_escape_from_event(
         iced::Event::Keyboard(Kbd::KeyPressed {
             key: Key::Named(Named::Escape),
             ..
-        }) => Some(EngineMessage::MenuDismiss),
+        }) => Some(EngineMessage::Escape),
         _ => None,
     }
 }
@@ -7892,5 +8229,132 @@ mod testes_keyed {
             ("B".into(), Some("b".into())),
         ];
         assert_eq!(achados, esperado);
+    }
+}
+
+#[cfg(test)]
+mod dialog_style_tests {
+    use super::*;
+
+    fn com_confirm() -> GlacierUI {
+        let mut m = GlacierUI::new();
+        m.show_dialog(dialogs::DialogSpec::confirm("Remover?", "sem volta"));
+        m
+    }
+
+    #[test]
+    fn a_tecla_escape_vira_a_mensagem_escape() {
+        use iced::keyboard::{Event as Kbd, Key, Location, Modifiers, key};
+        let tecla = iced::Event::Keyboard(Kbd::KeyPressed {
+            key: Key::Named(key::Named::Escape),
+            modified_key: Key::Named(key::Named::Escape),
+            physical_key: key::Physical::Unidentified(key::NativeCode::Unidentified),
+            location: Location::Standard,
+            modifiers: Modifiers::default(),
+            text: None,
+            repeat: false,
+        });
+        let msg = menu_escape_from_event(
+            tecla,
+            iced::event::Status::Ignored,
+            iced::window::Id::unique(),
+        );
+        assert!(matches!(msg, Some(EngineMessage::Escape)));
+    }
+
+    #[test]
+    fn escape_cancela_o_dialogo_pelo_botao_neutro() {
+        let mut m = com_confirm();
+        assert!(matches!(
+            m.alvo_do_escape(),
+            EngineMessage::DialogButton(ref a) if a == "cancel"
+        ));
+        let _ = m.dispatch(&EngineMessage::Escape);
+        assert!(m.dialog().is_none());
+    }
+
+    #[test]
+    fn com_menu_sobre_o_dialogo_o_escape_fecha_so_o_menu() {
+        let mut m = com_confirm();
+        m.active_menu = Some(menu::ActiveMenuState {
+            tree: std::sync::Arc::new(Vec::new()),
+            anchor: iced::Point::ORIGIN,
+            open_path: Vec::new(),
+            style: menu::MenuStyle::from_palette(iced::Theme::Dark.extended_palette()),
+            input_target: None,
+        });
+        let _ = m.dispatch(&EngineMessage::Escape);
+        assert!(m.active_menu.is_none(), "o menu fechou");
+        assert!(m.dialog().is_some(), "o diálogo ficou");
+        let _ = m.dispatch(&EngineMessage::Escape);
+        assert!(m.dialog().is_none(), "o segundo Escape desiste do diálogo");
+    }
+
+    #[test]
+    fn sem_botao_neutro_e_nao_dispensavel_o_escape_nao_fecha() {
+        let mut m = GlacierUI::new();
+        m.show_dialog(dialogs::DialogSpec::error("Falhou", "x"));
+        let _ = m.dispatch(&EngineMessage::Escape);
+        assert!(m.dialog().is_some());
+    }
+
+    fn motor(gss: &str) -> GlacierUI {
+        let dir = std::env::temp_dir().join(format!("glacier_dialogo_{}", std::process::id()));
+        std::fs::create_dir_all(&dir).unwrap();
+        let arquivo = dir.join(format!("d{}.gss", gss.len()));
+        std::fs::write(&arquivo, gss).unwrap();
+        let mut m = GlacierUI::new();
+        m.load_stylesheet(arquivo.to_str().unwrap()).unwrap();
+        m
+    }
+
+    #[test]
+    fn sem_classes_o_dialogo_e_o_de_sempre() {
+        let m = motor(".outra { padding: 2; }");
+        let s = m.resolve_dialog_style();
+        assert!(s.show_icon);
+        assert_eq!(s.card_width, None);
+        assert_eq!(s.title_size, 18.0);
+        assert!(s.accept.hover.is_none());
+    }
+
+    #[test]
+    fn as_classes_reservadas_desenham_o_dialogo() {
+        let m = motor(
+            r#"
+            :root { --verde: #238636; }
+            .dialog__backdrop { background: #0D1117CC; padding: 72 0; align_y: start; }
+            .dialog { width: 460; padding: 20; spacing: 16; border_radius: 6;
+                      border_color: #30363D; background: #161B22; }
+            .dialog__icon { hidden: true; }
+            .dialog__title { size: 18; bold: true; color: #E6EDF3; }
+            .dialog__message { size: 13; color: #8B949E; }
+            .dialog__button { padding: 8 15; border_radius: 5; size: 13; background: #21262D; }
+            .dialog__button--accept { background: var(--verde); gradient: #2A9142 #1E7A30; }
+            .dialog__button--accept:hover { background: #2A9142; }
+            .dialog__button--destructive { background: #DA3633; }
+            "#,
+        );
+        let s = m.resolve_dialog_style();
+        assert!(!s.show_icon);
+        assert_eq!(s.card_width, Some(460.0));
+        assert_eq!(s.spacing, 16.0);
+        assert_eq!(s.card_radius, 6.0);
+        assert_eq!(s.align_y, iced::Alignment::Start);
+        assert_eq!(s.backdrop_padding.top, 72.0);
+        assert_eq!(s.message_size, 13.0);
+        assert!(s.title_font.is_some(), "negrito vira fonte");
+        assert!(matches!(s.accept.background, iced::Background::Gradient(_)));
+        assert!(matches!(s.accept.hover, Some(iced::Background::Color(_))));
+        assert_eq!(
+            s.neutral.background,
+            iced::Background::Color(crate::widget::parse_hex_color("#21262D").unwrap())
+        );
+        assert_eq!(
+            s.destructive.background,
+            iced::Background::Color(crate::widget::parse_hex_color("#DA3633").unwrap())
+        );
+        assert_eq!(s.neutral.radius, 5.0);
+        assert_eq!(s.neutral.size, Some(13.0));
     }
 }

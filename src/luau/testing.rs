@@ -351,7 +351,39 @@ pub fn run_file(path: &Path, filter: Option<&str>, opts: Options) -> Summary {
             return summary;
         }
     };
-    if let Err(e) = run.call::<()>((filter, module_prefix(path), emit)) {
+    // Um `storage` vazio por teste, numa pasta temporária que some no fim do
+    // arquivo: o que um teste grava não vaza para o próximo nem para o
+    // `.glacier-storage` de quem desenvolve o app.
+    let storage_base = std::env::temp_dir().join(format!(
+        "glacier-test-storage-{}-{}",
+        std::process::id(),
+        module_prefix(path).replace(['/', ':', '.'], "_")
+    ));
+    let contador = Rc::new(Cell::new(0usize));
+    let fresh_storage = {
+        let base = storage_base.clone();
+        let contador = Rc::clone(&contador);
+        comp.luau.create_function(move |_, ()| {
+            let n = contador.get() + 1;
+            contador.set(n);
+            let dir = base.join(n.to_string());
+            let _ = std::fs::create_dir_all(&dir);
+            super::set_test_storage(Some(dir));
+            Ok(())
+        })
+    };
+    let fresh_storage = match fresh_storage {
+        Ok(f) => f,
+        Err(e) => {
+            println!("  {} {e}", paint(Red, "✗"));
+            summary.broken_files = 1;
+            return summary;
+        }
+    };
+    let resultado = run.call::<()>((filter, module_prefix(path), emit, fresh_storage));
+    super::set_test_storage(None);
+    let _ = std::fs::remove_dir_all(&storage_base);
+    if let Err(e) = resultado {
         println!("  {} {e}", paint(Red, "✗"));
         summary.broken_files = 1;
     }
@@ -539,6 +571,7 @@ impl TestComponent {
     /// Depois de um `call`/`eval`/`answer`: junta os toasts e guarda o diálogo que
     /// o handler abriu e suspendeu (um novo substitui o anterior).
     fn colhe(&self, ctx: &mut Context) {
+        self.atende_imports(ctx);
         for t in std::mem::take(&mut ctx.toasts) {
             self.toasts
                 .borrow_mut()
@@ -550,6 +583,41 @@ impl TestComponent {
                 self.pending_dialog.set(Some(id));
             }
             _ => {}
+        }
+    }
+
+    /// `import_component`: carrega de verdade no motor da tela (para o `:render()`
+    /// enxergar o componente) e retoma o handler, que pode pedir outro.
+    fn atende_imports(&self, ctx: &mut Context) {
+        use crate::component::{DialogOutcome, PendingImport};
+        while !ctx.imports.is_empty() {
+            for pedido in std::mem::take(&mut ctx.imports) {
+                // Não dá para usar o `com_tela`: ele relê `self.data`, que está
+                // emprestado ao `ctx` enquanto o handler roda.
+                let feito = self.com_tela_de(ctx.data, |c| {
+                    let dono = c.name.clone();
+                    Ok(match &pedido {
+                        PendingImport::Load { target, alias, .. } => c
+                            .ui
+                            .importa_lazy(&dono, target, alias.as_deref())
+                            .map_err(|e| e.to_string()),
+                        PendingImport::Unload(alias) => {
+                            c.ui.descarrega(alias);
+                            Ok(())
+                        }
+                    })
+                });
+                let saida = match feito {
+                    Ok(Ok(())) => DialogOutcome::Cancelled,
+                    Ok(Err(e)) => DialogOutcome::Value(e),
+                    Err(e) => DialogOutcome::Value(e.to_string()),
+                };
+                if let PendingImport::Load { id, .. } = pedido
+                    && let Err(e) = self.comp.resume_dialog_inner(id, saida, ctx)
+                {
+                    eprintln!("import_component: {e}");
+                }
+            }
         }
     }
 
@@ -854,6 +922,24 @@ impl TestComponent {
     }
 
     /// A tela carregada, zerada e posta contra o contexto de agora.
+    fn com_tela_de<R>(
+        &self,
+        data: &crate::ContextMap,
+        f: impl FnOnce(&mut Carregada) -> mlua::Result<R>,
+    ) -> mlua::Result<R> {
+        let mut guardada = self.tela.borrow_mut();
+        if guardada.is_none() {
+            *guardada = Some(
+                carregar(&self.path, data, self.viewport.get())
+                    .map_err(|e| mlua::Error::runtime(e.to_string()))?,
+            );
+        }
+        match guardada.as_mut() {
+            Some(c) => f(c),
+            None => Err(mlua::Error::runtime("a tela não carregou")),
+        }
+    }
+
     fn com_tela<R>(&self, f: impl FnOnce(&mut Carregada) -> mlua::Result<R>) -> mlua::Result<R> {
         let mut guardada = self.tela.borrow_mut();
         if guardada.is_none() {
@@ -1769,6 +1855,27 @@ mod tests {
         .unwrap();
         let s = run_file(&file, None, Options::default());
         assert_eq!((s.passed, s.failed, s.broken_files), (3, 1, 0));
+        let _ = std::fs::remove_dir_all(&dir);
+    }
+
+    #[test]
+    fn cada_teste_tem_um_storage_vazio_e_o_do_app_fica_intacto() {
+        let dir = std::env::temp_dir().join(format!("glacier_t_storage_{}", std::process::id()));
+        std::fs::create_dir_all(&dir).unwrap();
+        // O `.glacier-storage` "de quem desenvolve", ao lado do teste.
+        let do_app = dir.join(".glacier-storage");
+        std::fs::create_dir_all(&do_app).unwrap();
+        let file = dir.join("s.test.luau");
+        std::fs::write(
+            &file,
+            "function test_a_grava() storage.set('k', 'um') assert_eq(storage.get('k'), 'um') end\n\
+             function test_b_nao_herda() assert_eq(storage.get('k'), nil) end",
+        )
+        .unwrap();
+        let s = run_file(&file, None, Options::default());
+        assert_eq!((s.passed, s.failed, s.broken_files), (2, 0, 0));
+        let sobrou: Vec<_> = std::fs::read_dir(&do_app).unwrap().collect();
+        assert!(sobrou.is_empty(), "o teste gravou no storage do app: {sobrou:?}");
         let _ = std::fs::remove_dir_all(&dir);
     }
 

@@ -6,6 +6,77 @@ O crate está em **0.x**: pela convenção do Cargo, um bump de *minor* (`0.40` 
 `0.41`) **pode quebrar API**, e é o que este projeto usa para mudanças
 incompatíveis. Toda quebra vem listada em **Quebras** com o que fazer para migrar.
 
+## glacier-ui 0.191.0 — 2026-12-20
+
+### Corrigido
+- `glacier test`: cada teste roda com um `storage` vazio só dele, numa pasta
+  temporária que some no fim do arquivo. Antes os testes dividiam o
+  `.glacier-storage` de quem desenvolve o app: o que um gravava virava o estado
+  inicial do seguinte, e um teste que falhava antes de limpar deixava lixo.
+
+## glacier-ui 0.190.0 — 2026-12-20
+
+### Adicionado
+- Escape desiste do diálogo aberto: aciona o botão neutro dele (Cancelar/Não),
+  ou o clique-fora se ele for dispensável. Com um menu aberto por cima (o de um
+  campo do diálogo), o Escape fecha só o menu. Um progresso sem `on_cancel` e um
+  erro não dispensável não fecham. Nova variante `EngineMessage::Escape`.
+
+### Corrigido
+- Com um diálogo do motor aberto, os `shortcut()` da tela de baixo não disparam
+  mais (já era assim com o "voltar").
+
+## glacier-ui 0.189.1 — 2026-12-20
+
+### Corrigido
+- `glacier check` contava as classes reservadas dos diálogos (`.dialog`,
+  `.dialog__title`…) como "definidas e sem uso".
+
+## glacier-ui 0.189.0 — 2026-12-20
+
+### Adicionado
+- **Diálogos do motor estilizáveis pelo `.gss`.** `confirm`, `prompt` e `open_dialog`
+  leem classes reservadas: `.dialog` (cartão: fundo ou `gradient`, borda, raio,
+  `padding`, `width`, `spacing`), `.dialog__backdrop` (cor do fundo, `padding` e
+  `align_y: start` para o cartão ficar no alto), `.dialog__icon` (`hidden: true` tira o
+  glifo), `.dialog__title`, `.dialog__message`, `.dialog__detail` e `.dialog__button`
+  com `--accept`/`--neutral`/`--destructive` e `:hover`. Sem as classes, nada muda.
+- `cursor = default` (ou `arrow`).
+
+### Corrigido
+- **Clique direito atravessava diálogos feitos no template.** Um nó com `on_press`
+  (a camada de fundo de um diálogo) não tinha opinião sobre o cursor, e o `Stack`
+  entregava o cursor às camadas de baixo: o botão direito abria o menu de contexto da
+  tela embaixo do diálogo. Agora o nó declara o cursor `Idle` (o de um filho, como o
+  `Pointer` de um botão, continua valendo).
+- O "Cancelar" padrão de `confirm`/`prompt`/… passa por `i18n.tr("Cancelar")`: um app
+  com catálogo em inglês mostra "Cancel".
+
+## glacier-ui 0.188.0 / glacier-cli 0.40.0 / extensão glacier-view 0.42.0 — 2026-12-20
+
+### Adicionado
+- **`surface`**: a grade de células. Filhos em `(column, row, width, height)`, arrasto
+  com encaixe (o item todo ou só uma alça), seleção por clique, `Ctrl`/`Shift` e laço.
+  Exemplo: `area_de_trabalho`.
+- **`draggable` e `dropzone`**: arrasto com destino, entre ramos distantes da árvore.
+- **`lazy_import` e `import_component`/`unload_component`**: um componente que só é lido,
+  parseado e ganha VM quando um script pede. Erros voltam como `false, mensagem`. O
+  `glacier check` confere caminhos e nomes; `glacier test` carrega de verdade.
+- **`textinput(on_blur = …)` e `commit_on_blur`**: sair do campo chama uma ação ou envia
+  como o Enter, antes do clique que tirou o foco. `Esc` e um Enter que já enviou não
+  disparam. Não vale para campo `secure`.
+
+### Corrigido
+- **Clique direito com um menu de contexto aberto** troca pelo menu do novo lugar. Antes
+  só fechava o atual.
+- **O resize esquecia os `@media` dos outros templates**: cada registro apagava as
+  condições do anterior, e uma tela só voltava a avaliar se a do último arquivo mudasse.
+
+### Quebras
+- Só para quem casa `NodeType` em Rust: `TextInput` ganhou `on_blur` e `commit_on_blur`.
+
+---
+
 ## glacier-cli 0.39.3 / extensão glacier-view 0.41.3 — 2026-12-18
 
 (O motor não muda: segue o 0.187.3. A CLI só re-embute a extensão nova.)

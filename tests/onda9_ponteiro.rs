@@ -827,3 +827,38 @@ fn o_exemplo_luau_monta_e_o_script_semeia() {
         );
     }
 }
+
+/// Um diálogo do motor é modal também para o teclado: com ele aberto, o
+/// `<shortcut>` da tela não dispara — e volta a disparar quando ele fecha.
+#[test]
+fn com_dialogo_aberto_o_atalho_da_tela_espera() {
+    let (mut motor, caminho) = tela(
+        "onda9_atalho_dialogo",
+        r#"<screen>
+               <resources>
+                   <script>
+                       function init() ctx.vezes = "" end
+                       function marca() ctx.vezes = ctx.vezes .. "x" end
+                   </script>
+               </resources>
+               <shortcut key="escape" on_press="marca" />
+               <text value="tela" />
+           </screen>"#,
+    );
+    let esc = || EngineMessage::ShortcutKey {
+        combo: "escape".into(),
+        capturado: false,
+    };
+    let _ = motor.dispatch(&esc());
+    assert_eq!(valor(&motor, "vezes"), "x", "sem diálogo o atalho vale");
+
+    motor.show_dialog(glacier_ui::DialogSpec::confirm("Remover?", "sem volta"));
+    let _ = motor.dispatch(&esc());
+    assert_eq!(valor(&motor, "vezes"), "x", "com diálogo o atalho espera");
+    let _ = motor.dispatch(&EngineMessage::Escape);
+    assert!(motor.dialog().is_none(), "o Escape desistiu do diálogo");
+
+    let _ = motor.dispatch(&esc());
+    assert_eq!(valor(&motor, "vezes"), "xx");
+    std::fs::remove_file(&caminho).ok();
+}

@@ -37,8 +37,9 @@ app(id = responsivo, imports = local, size = [760, 620]) {
           class = rotulo,
         )
         text(
-          @media.is("mobile") ? "faixa: mobile"
-            : (@media.is("tablet") ? "faixa: tablet" : "faixa: desktop"),
+          @media.is("mobile") ? "faixa: mobile" :
+            (@media.is("tablet") ? "faixa: tablet" :
+              "faixa: desktop"),
           class = rotulo,
         )
         // A shell é o caso do `.gss`: a MESMA árvore, eixo trocado pela faixa.

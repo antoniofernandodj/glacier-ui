@@ -595,6 +595,7 @@ const RESOURCE_TAGS: &[&str] = &[
     "stylesheet",
     "link",
     "import",
+    "lazy_import",
     "script",
     // A **declaração local** de um componente: `component(name = X)…`
     // dentro do `resources`. É a terceira forma de ter um componente (as
@@ -1955,6 +1956,13 @@ pub enum NodeType {
         /// `.x-item:hover` / `.x-item:active` on the rows). `None` → the menu
         /// follows the active theme. See `GlacierUI::resolve_menu_style`.
         menu_class: Option<String>,
+        /// `on_blur`: ação disparada quando o campo perde o foco por um clique
+        /// fora ou pelo Tab. Esc não dispara; o Enter que já enviou o `form`
+        /// também não. Roda antes da ação do clique que tirou o foco. Só no
+        /// campo comum (não `secure`).
+        on_blur: String,
+        /// `commit_on_blur`: perder o foco envia o `form` em volta, como o Enter.
+        commit_on_blur: bool,
         /// `readonly`: seleciona e copia, mas não edita — o valor que se mostra
         /// para ser copiado (uma URL, um comando, um token), com a cara de
         /// campo. O mesmo tratamento do `textarea(readonly)`: o motor descarta
@@ -3582,6 +3590,33 @@ pub enum NodeType {
         on_select: String,
         color: String,
     },
+    /// `surface`: a grade de células com arrasto e seleção — ver [`crate::surface`].
+    Surface {
+        /// Chave com `[{key, column, row, width, height, selected, movable,
+        /// handle}]`, na ordem dos filhos.
+        items: String,
+        /// Vazio = quantas couberem. Texto, como as medidas, porque aceita `@x`.
+        columns: String,
+        cell_width: String,
+        cell_height: String,
+        /// Vazia = não arrasta.
+        on_move: String,
+        /// Vazia = não seleciona.
+        on_select: String,
+        color: String,
+    },
+    /// `draggable`: leva `data` até um `dropzone` — ver [`crate::arrasto`].
+    Draggable {
+        kind: String,
+        data: String,
+        label: String,
+    },
+    /// `dropzone`: recebe o `data` de um `draggable` cujo `kind` está em `accepts`.
+    Dropzone {
+        accepts: String,
+        on_drop: String,
+        color: String,
+    },
     /// `QKeySequenceEdit`: o campo que captura uma combinação de teclas.
     ///
     /// É o listener de teclado do habilitador B em **modo de captura**. Qual
@@ -3801,6 +3836,9 @@ impl NodeType {
             NodeType::DelayButton { .. } => "delaybutton",
             NodeType::RubberBand { .. } => "rubberband",
             NodeType::ShortcutInput { .. } => "shortcutinput",
+            NodeType::Surface { .. } => "surface",
+            NodeType::Draggable { .. } => "draggable",
+            NodeType::Dropzone { .. } => "dropzone",
             NodeType::OtpInput { .. } => "otpinput",
             NodeType::Shortcut { .. } => "shortcut",
             NodeType::Space => "space",
@@ -5552,6 +5590,8 @@ impl UiNode {
                     secure,
                     autofocus,
                     menu_class,
+                    on_blur: Self::get_attr(&node, &["on_blur"]).unwrap_or_default(),
+                    commit_on_blur: Self::get_attr_bool(&node, &["commit_on_blur"]),
                     readonly: Self::get_attr_bool(&node, &["readonly"]),
                 }
             }
@@ -6171,6 +6211,25 @@ impl UiNode {
                 on_select: Self::get_attr(&node, &["on_select"]).unwrap_or_default(),
                 color: Self::get_attr(&node, &["color"]).unwrap_or_default(),
             },
+            "surface" => NodeType::Surface {
+                items: Self::get_attr(&node, &["items"]).unwrap_or_default(),
+                columns: Self::get_attr(&node, &["columns"]).unwrap_or_default(),
+                cell_width: Self::get_attr(&node, &["cell_width"]).unwrap_or_default(),
+                cell_height: Self::get_attr(&node, &["cell_height"]).unwrap_or_default(),
+                on_move: Self::get_attr(&node, &["on_move"]).unwrap_or_default(),
+                on_select: Self::get_attr(&node, &["on_select"]).unwrap_or_default(),
+                color: Self::get_attr(&node, &["color", "selection_color"]).unwrap_or_default(),
+            },
+            "draggable" => NodeType::Draggable {
+                kind: Self::get_attr(&node, &["kind"]).unwrap_or_default(),
+                data: Self::get_attr(&node, &["data"]).unwrap_or_default(),
+                label: Self::get_attr(&node, &["label"]).unwrap_or_default(),
+            },
+            "dropzone" => NodeType::Dropzone {
+                accepts: Self::get_attr(&node, &["accepts"]).unwrap_or_default(),
+                on_drop: Self::get_attr(&node, &["on_drop"]).unwrap_or_default(),
+                color: Self::get_attr(&node, &["color"]).unwrap_or_default(),
+            },
             "otpinput" => NodeType::OtpInput {
                 value_var: Self::get_attr(&node, &["value"]).unwrap_or_default(),
                 length: Self::get_attr(&node, &["length"]).unwrap_or_default(),
@@ -6393,6 +6452,14 @@ impl UiNode {
                 }
                 NodeType::Include { src, props }
             }
+            // `lazy_import(href = "…", as = X)`: só a declaração; quem carrega é
+            // o `import_component("X")` do Luau.
+            "lazy_import" => NodeType::Link {
+                rel: "lazy_import".to_string(),
+                href: Self::get_attr(&node, &["href", "src", "from"]).unwrap_or_default(),
+                name: Self::get_attr(&node, &["as", "name"]),
+                global: false,
+            },
             "import" => {
                 let name = Self::get_attr(&node, &["name", "as"]).unwrap_or_default();
                 let from = Self::get_attr(&node, &["from", "src", "path"]).unwrap_or_default();

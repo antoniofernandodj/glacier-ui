@@ -412,6 +412,8 @@ pub fn check(raiz: &Path, estrito: bool) -> std::io::Result<Vec<Achado>> {
     // do `field`): essas contam como usadas.
     let das_embutidas = classes_dos_embutidos();
     uso.extend(das_embutidas.iter().map(String::as_str));
+    // E as que os diálogos do motor leem (`confirm`, `open_dialog`…).
+    uso.extend(crate::dialogs::DIALOG_CLASSES.iter().copied());
     let mut vistas = std::collections::HashSet::new();
     for (c, arq, l) in &usadas {
         if !def.contains(c.as_str()) && vistas.insert(("u", c.clone())) {
@@ -445,6 +447,7 @@ pub fn check(raiz: &Path, estrito: bool) -> std::io::Result<Vec<Achado>> {
     achados.extend(verificar_nome_solto(&gvs));
     achados.extend(verificar_verdade(&gvs, &pan));
     achados.extend(verificar_imports(&gvs, &pan));
+    achados.extend(verificar_lazy_imports(&gvs, &lus, raiz));
     achados.extend(verificar_sombra(&gvs, &pan));
     achados.extend(verificar_conflitos(&pan));
     achados.extend(verificar_cor(&gvs, &gsss));
@@ -1517,18 +1520,21 @@ pub(crate) struct LinkDeImport {
     pub nome: Option<String>,
     pub href: String,
     pub global: bool,
+    /// `lazy_import(…)`: carregado só por `import_component` no Luau.
+    pub lazy: bool,
 }
 
 pub(crate) fn links_de_import(src: &str) -> Vec<LinkDeImport> {
-    let re = re!(r#"(?s)link\s*\(([^)]*)\)"#);
+    let re = re!(r#"(?s)\b(link|lazy_import)\s*\(([^)]*)\)"#);
     let rel = re!(r#"rel\s*=\s*"?(import|component)\b"#);
     let as_ = re!(r#"\bas\s*=\s*"?([A-Za-z_]\w*)"#);
     let href = re!(r#"\b(?:href|src|from)\s*=\s*(?:"([^"]+)"|([^\s,)"]+))"#);
     let global = re!(r#"\bglobal\s*=\s*(?:true|1)\b"#);
     let mut out = Vec::new();
     for c in re.captures_iter(src) {
-        let dentro = &c[1];
-        if !rel.is_match(dentro) {
+        let dentro = &c[2];
+        let lazy = &c[1] == "lazy_import";
+        if !lazy && !rel.is_match(dentro) {
             continue;
         }
         let Some(h) = href.captures(dentro).and_then(|h| h.get(1).or(h.get(2))) else {
@@ -1538,6 +1544,7 @@ pub(crate) fn links_de_import(src: &str) -> Vec<LinkDeImport> {
             nome: as_.captures(dentro).map(|n| n[1].to_string()),
             href: h.as_str().to_string(),
             global: global.is_match(dentro),
+            lazy,
         });
     }
     out
@@ -1786,6 +1793,50 @@ fn verificar_imports(gvs: &[PathBuf], pan: &Panorama) -> Vec<Achado> {
     out
 }
 
+/// `lazy_import` e `import_component`: o que só falharia quando o handler rodasse.
+/// O caminho declarado tem de existir, e o alias pedido no Luau tem de estar
+/// declarado em algum `.gv`.
+fn verificar_lazy_imports(gvs: &[PathBuf], luaus: &[PathBuf], raiz: &Path) -> Vec<Achado> {
+    let mut out = Vec::new();
+    let mut aliases = std::collections::HashSet::new();
+    for p in gvs {
+        let Ok(src) = std::fs::read_to_string(p) else {
+            continue;
+        };
+        for l in links_de_import(&src).into_iter().filter(|l| l.lazy) {
+            aliases.insert(l.nome.clone().unwrap_or_else(|| crate::file_stem(&l.href)));
+            if resolve_href(p, &l.href, raiz).is_none() {
+                out.push(Achado {
+                    arquivo: p.display().to_string(),
+                    linha: linha_do(&src, &l.href),
+                    msg: format!("`lazy_import`: o arquivo '{}' não existe", l.href),
+                });
+            }
+        }
+    }
+    let chamada = re!(r#"\bimport_component\s*\(?\s*["']([^"']+)["']\s*(,)?"#);
+    for p in luaus.iter().chain(gvs) {
+        let Ok(src) = std::fs::read_to_string(p) else {
+            continue;
+        };
+        for c in chamada.captures_iter(&src) {
+            // Com dois argumentos o primeiro é o caminho, sem declaração no markup.
+            if c.get(2).is_some() || aliases.contains(&c[1]) {
+                continue;
+            }
+            out.push(Achado {
+                arquivo: p.display().to_string(),
+                linha: linha_do(&src, &c[0]),
+                msg: format!(
+                    "`import_component(\"{0}\")`: nenhum `.gv` declara `lazy_import(href = \"…\", as = {0})`",
+                    &c[1]
+                ),
+            });
+        }
+    }
+    out
+}
+
 /// Os nomes que um `.gv` importa (`link(rel = import, …, as = Nome)`), e os que o
 /// arquivo declara por si (`component(name = …)`).
 fn e_scope_parent(src: &str) -> bool {
@@ -1794,7 +1845,9 @@ fn e_scope_parent(src: &str) -> bool {
 
 fn imports_do_arquivo(src: &str) -> std::collections::HashSet<String> {
     let mut out = std::collections::HashSet::new();
-    let re = re!(r#"(?mi)link\s*\([^)]*(?:rel\s*=\s*import|rel\s*=\s*\"import\")[^)]*\)"#);
+    let re = re!(
+        r#"(?mi)(?:link\s*\([^)]*(?:rel\s*=\s*import|rel\s*=\s*\"import\")[^)]*\)|\blazy_import\s*\([^)]*\))"#
+    );
     for c in re.captures_iter(src) {
         let bloco = &c[0];
         if let Some(n) = re!(r#"as\s*=\s*\"?([\w]+)"#).captures(bloco) {
@@ -4983,6 +5036,21 @@ button("y", on_click = window:drag)"#,
         );
         let nomes: Vec<&str> = d.iter().map(|(n, _)| n.as_str()).collect();
         assert_eq!(nomes, ["a", "b", "c", "e"]);
+    }
+
+    #[test]
+    fn classes_dos_dialogos_do_motor_contam_como_usadas() {
+        let raiz = std::env::temp_dir().join(format!("glacier_check_dialogo_{}", std::process::id()));
+        std::fs::create_dir_all(&raiz).unwrap();
+        std::fs::write(raiz.join("tela.gv"), "screen {\n  text(\"oi\", class = usada)\n}\n").unwrap();
+        std::fs::write(
+            raiz.join("app.gss"),
+            ".usada { size: 1; }\n.dialog { width: 2; }\n.dialog__title { size: 3; }\n.sobra { size: 4; }\n",
+        )
+        .unwrap();
+        let msgs: Vec<String> = check(&raiz, false).unwrap().into_iter().map(|a| a.msg).collect();
+        assert!(msgs.iter().any(|m| m.contains("`sobra`")), "{msgs:?}");
+        assert!(!msgs.iter().any(|m| m.contains("`dialog")), "{msgs:?}");
     }
 }
 

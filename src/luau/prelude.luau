@@ -115,6 +115,16 @@ function notify(opts)
     })
 end
 
+-- O "Cancelar" padrão dos diálogos, no idioma do app: passa pelo catálogo como
+-- um `i18n.tr("Cancelar")` (sem entrada, continua "Cancelar"). Antes o motor
+-- punha o texto fixo, e um app em inglês mostrava "Cancelar" ao lado de "OK".
+function __rotulo_cancelar(): string
+    if i18n ~= nil and i18n.tr ~= nil then
+        return i18n.tr("Cancelar")
+    end
+    return "Cancelar"
+end
+
 -- Diálogo modal de confirmação. SUSPENDE (como `fetch`): cede um pedido, o motor
 -- mostra o diálogo e só retoma quando o usuário escolhe um botão, devolvendo um
 -- booleano — `true` se confirmou, `false` se cancelou/dispensou. Deixa o fluxo
@@ -131,7 +141,7 @@ function confirm(opts)
         title = opts.title,
         message = opts.message,
         confirm_label = opts.confirm_label,
-        cancel_label = opts.cancel_label,
+        cancel_label = opts.cancel_label or __rotulo_cancelar(),
         destructive = opts.destructive,
     })
 end
@@ -172,7 +182,7 @@ function prompt(opts)
         decimals = opts.decimals,
         items = opts.items,
         confirm_label = opts.confirm_label,
-        cancel_label = opts.cancel_label,
+        cancel_label = opts.cancel_label or __rotulo_cancelar(),
     })
 end
 
@@ -195,7 +205,7 @@ function pick_color(opts)
         value = opts.value,
         size = opts.size,
         confirm_label = opts.confirm_label,
-        cancel_label = opts.cancel_label,
+        cancel_label = opts.cancel_label or __rotulo_cancelar(),
     })
 end
 
@@ -220,7 +230,7 @@ function pick_font(opts)
         value = opts.value,
         size = opts.size,
         confirm_label = opts.confirm_label,
-        cancel_label = opts.cancel_label,
+        cancel_label = opts.cancel_label or __rotulo_cancelar(),
     })
 end
 
@@ -254,7 +264,7 @@ function progress(opts)
         max = opts.max,
         busy_label = opts.busy_label,
         on_cancel = opts.on_cancel,
-        cancel_label = opts.cancel_label,
+        cancel_label = opts.cancel_label or __rotulo_cancelar(),
     })
 end
 
@@ -307,6 +317,30 @@ function open_dialog(name, data)
         end
     end
     return coroutine.yield({ __glacier_dialog_named = true, name = name })
+end
+
+-- Carrega agora um componente declarado com `lazy_import(href = …, as = X)`: até
+-- aqui o arquivo não foi lido, nem existe VM dele. SUSPENDE o handler até o motor
+-- registrar. Chamar de novo com o componente já carregado não faz nada.
+--   local ok, message = import_component("Desktop")
+-- Com dois argumentos o caminho vem na chamada (relativo ao `.gv` da tela):
+--   local ok, message = import_component("../desktop/desktop.component.gv", "Desktop")
+-- `ok` é false se o nome não foi declarado ou se o arquivo tem erro; `message` diz qual.
+function import_component(target, alias)
+    if type(target) ~= "string" or (alias ~= nil and type(alias) ~= "string") then
+        error("import_component: use import_component(alias) ou import_component(caminho, alias)", 2)
+    end
+    local message = coroutine.yield({ __glacier_import = true, target = target, alias = alias })
+    if message ~= nil then
+        return false, message
+    end
+    return true, nil
+end
+
+-- Esquece um componente carregado por `import_component` (markup, estilos e VM). Tire-o
+-- da tela antes; a declaração fica, e `import_component` o carrega de novo.
+function unload_component(alias)
+    return coroutine.yield({ __glacier_unload = true, alias = tostring(alias) })
 end
 
 -- Fecha o diálogo de progresso (ou qualquer diálogo em exibição).
