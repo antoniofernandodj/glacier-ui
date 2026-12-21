@@ -7,6 +7,10 @@
 //! redesenho, e o app ouve uma vez, ao soltar. Quem decide o que fazer com uma
 //! colisão é o app — a `surface` manda onde cada item está (inclusive os que ela
 //! mesma acomodou) e onde o arrastado caiu.
+//!
+//! Arrastar um item **selecionado** leva junto os demais selecionados: todos
+//! acompanham o mouse, cada um com o seu destino marcado, e o grupo para inteiro
+//! na borda da grade. Quem os reposiciona é o app, pelas `keys` do `on_move`.
 
 use std::collections::HashSet;
 
@@ -149,6 +153,35 @@ pub fn acomoda(itens: &[Item], colunas: usize) -> Vec<Lugar> {
     lugares.into_iter().flatten().collect()
 }
 
+/// Quem vai junto quando o item `i` é arrastado: os selecionados que se movem, se
+/// `i` é um deles; senão, só ele.
+fn grupo(itens: &[Item], i: usize) -> Vec<usize> {
+    if !itens[i].selecionado {
+        return vec![i];
+    }
+    (0..itens.len())
+        .filter(|&j| j == i || (itens[j].selecionado && itens[j].arrastavel))
+        .collect()
+}
+
+/// Segura o deslocamento `(colunas, linhas)` para nenhum item do grupo sair da
+/// grade: o grupo para junto e mantém o desenho dele.
+fn prende(
+    lugares: &[Lugar],
+    grupo: &[usize],
+    andou: (isize, isize),
+    colunas: usize,
+) -> (isize, isize) {
+    let (mut esquerda, mut direita, mut topo) = (isize::MAX, 0, isize::MAX);
+    for l in grupo.iter().map(|&i| lugares[i]) {
+        esquerda = esquerda.min(l.coluna as isize);
+        direita = direita.max((l.coluna + l.largura) as isize);
+        topo = topo.min(l.linha as isize);
+    }
+    let folga = colunas as isize + 1 - direita;
+    (andou.0.min(folga).max(1 - esquerda), andou.1.max(1 - topo))
+}
+
 /// `nome([a])` + `v` → `nome([a,v])`: o valor do gesto entra como o último
 /// argumento da ação, com o tipo dele.
 pub(crate) fn com_argumento(acao: &str, valor: &Value) -> String {
@@ -250,18 +283,32 @@ impl<'a> Surface<'a> {
         }
     }
 
-    /// A célula em que o item arrastado cairia, presa às colunas da grade.
-    fn destino(&self, estado: &Estado, i: usize, de: Point, em: Point) -> Lugar {
+    /// Quantas colunas e linhas o grupo andaria se o item `i`, o que o mouse
+    /// segura, fosse solto em `em`.
+    fn andou(&self, estado: &Estado, i: usize, de: Point, em: Point) -> (isize, isize) {
         let lugar = estado.lugares[i];
         let caixa = self.retangulo(lugar, estado.largura) + (em - de);
         let passo = self.passo(estado.largura);
-        let celula = |px: f32, recuo: f32, passo: f32| {
-            ((px - recuo) / passo.max(1.0)).round().max(0.0) as usize + 1
-        };
+        let celula =
+            |px: f32, recuo: f32, passo: f32| ((px - recuo) / passo.max(1.0)).round() as isize + 1;
+        let andou = (
+            celula(caixa.x, self.op.padding.left, passo.width) - lugar.coluna as isize,
+            celula(caixa.y, self.op.padding.top, passo.height) - lugar.linha as isize,
+        );
+        prende(
+            &estado.lugares,
+            &grupo(&self.itens, i),
+            andou,
+            estado.colunas,
+        )
+    }
+
+    /// Onde o item `i` cai depois de andar `(colunas, linhas)`.
+    fn destino(estado: &Estado, i: usize, andou: (isize, isize)) -> Lugar {
+        let lugar = estado.lugares[i];
         Lugar {
-            coluna: celula(caixa.x, self.op.padding.left, passo.width)
-                .min(estado.colunas + 1 - lugar.largura),
-            linha: celula(caixa.y, self.op.padding.top, passo.height),
+            coluna: lugar.coluna.saturating_add_signed(andou.0),
+            linha: lugar.linha.saturating_add_signed(andou.1),
             ..lugar
         }
     }
@@ -290,6 +337,10 @@ impl<'a> Surface<'a> {
     }
 
     fn movimento(&self, estado: &Estado, i: usize, destino: Lugar) -> EngineMessage {
+        let keys: Vec<&str> = grupo(&self.itens, i)
+            .into_iter()
+            .map(|j| self.itens[j].key.as_str())
+            .collect();
         let posicoes: serde_json::Map<String, Value> = self
             .itens
             .iter()
@@ -308,6 +359,7 @@ impl<'a> Surface<'a> {
             &self.op.on_move,
             &json!({
                 "key": self.itens[i].key,
+                "keys": keys,
                 "column": destino.coluna,
                 "row": destino.linha,
                 "columns": estado.colunas,
@@ -589,7 +641,7 @@ impl Widget<EngineMessage, iced::Theme, iced::Renderer> for Surface<'_> {
                             && em.x <= caixa.x + caixa.width
                             && em.y >= caixa.y
                             && (viewport.contains(em) || caixa.contains(em));
-                        let destino = self.destino(estado, i, de, em);
+                        let destino = Self::destino(estado, i, self.andou(estado, i, de, em));
                         if dentro && destino != estado.lugares[i] {
                             shell.publish(self.movimento(estado, i, destino));
                         }
@@ -686,20 +738,26 @@ impl Widget<EngineMessage, iced::Theme, iced::Renderer> for Surface<'_> {
                 );
             }
         };
+        let levados = arrastado.map_or_else(Vec::new, |(i, ..)| grupo(&self.itens, i));
         for (i, caixa) in layout.children().enumerate() {
-            if arrastado.is_some_and(|(a, ..)| a == i) || !caixa.bounds().intersects(viewport) {
+            if levados.contains(&i) || !caixa.bounds().intersects(viewport) {
                 continue;
             }
             desenha(renderer, i, viewport);
         }
         if let Some((i, de, em)) = arrastado {
-            let alvo = self.retangulo(self.destino(estado, i, de, em), estado.largura)
-                + (layout.position() - Point::ORIGIN);
+            let andou = self.andou(estado, i, de, em);
             renderer.with_layer(*viewport, |renderer| {
-                moldura(renderer, alvo, self.op.cor, 6.0);
+                for &j in &levados {
+                    let alvo = self.retangulo(Self::destino(estado, j, andou), estado.largura)
+                        + (layout.position() - Point::ORIGIN);
+                    moldura(renderer, alvo, self.op.cor, 6.0);
+                }
                 let salto: Vector = em - de;
                 renderer.with_translation(salto, |renderer| {
-                    desenha(renderer, i, &(*viewport - salto));
+                    for &j in &levados {
+                        desenha(renderer, j, &(*viewport - salto));
+                    }
                 });
             });
         }
@@ -801,6 +859,29 @@ mod tests {
         let l = acomoda(&itens, 3);
         assert_eq!((l[0].coluna, l[0].linha, l[0].largura), (1, 2, 3));
         assert_eq!((l[2].coluna, l[2].linha), (2, 1));
+    }
+
+    #[test]
+    fn grupo_so_quando_o_segurado_esta_selecionado() {
+        let itens = itens_de(
+            r#"[{"key":"a","selected":true},{"key":"b"},{"key":"c","selected":true},
+                {"key":"d","selected":true,"movable":false}]"#,
+        );
+        assert_eq!(grupo(&itens, 0), vec![0, 2]);
+        assert_eq!(grupo(&itens, 1), vec![1]);
+    }
+
+    #[test]
+    fn grupo_para_inteiro_na_borda() {
+        let lugar = |coluna, linha| Lugar {
+            coluna,
+            linha,
+            largura: 1,
+            altura: 1,
+        };
+        let lugares = [lugar(2, 3), lugar(4, 2)];
+        assert_eq!(prende(&lugares, &[0, 1], (9, 9), 6), (2, 9));
+        assert_eq!(prende(&lugares, &[0, 1], (-9, -9), 6), (-1, -1));
     }
 
     #[test]

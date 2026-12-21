@@ -22,6 +22,9 @@ component {
         ctx.mudou = prefixo .. m.key .. "@" .. m.column .. "," .. m.row .. "/" .. m.columns
           .. " b=" .. m.positions.b.column
       end
+      function grupo(m)
+        ctx.mudou = m.key .. "@" .. m.column .. "," .. m.row .. " " .. table.concat(m.keys, "+")
+      end
       function escolheu(s)
         ctx.diario = ctx.diario .. s.source .. ":" .. table.concat(s.keys, "+")
           .. (s.ctrl and "^" or "") .. (s.shift and "!" or "") .. ";"
@@ -130,6 +133,24 @@ fn clique_direito_seleciona_quem_nao_estava_e_preserva_o_grupo() {
     j.arrasta((20.0, 300.0), (150.0, 90.0));
     j.clica(150.0, 50.0);
     assert_eq!(j.ctx("diario"), "context:a;rect:a+b;click:b;");
+}
+
+#[test]
+fn arrastar_um_selecionado_leva_os_outros() {
+    let tela = GRADE
+        .replace("ROLAGEM", "scrollable(width = fill, height = fill)")
+        .replace(r#"moveu("m:")"#, "grupo()");
+    let mut j = Janela::nova("sf_grupo", &[("tela.gv", &tela)]);
+    // O laço escolhe `a` e `b`.
+    j.arrasta((20.0, 300.0), (150.0, 90.0));
+    j.arrasta((150.0, 50.0), (150.0, 250.0));
+    assert_eq!(j.ctx("mudou"), "b@2,3 a+b");
+    // Na borda o grupo para junto: `a` não passa da coluna 1.
+    j.arrasta((150.0, 50.0), (10.0, 150.0));
+    assert_eq!(j.ctx("mudou"), "b@2,2 a+b");
+    // Quem não estava no grupo vai sozinho.
+    j.arrasta((250.0, 10.0), (250.0, 110.0));
+    assert_eq!(j.ctx("mudou"), "w@3,2 w");
 }
 
 const SOLTAR: &str = r#"

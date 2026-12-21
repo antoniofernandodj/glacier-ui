@@ -6,6 +6,15 @@ O crate está em **0.x**: pela convenção do Cargo, um bump de *minor* (`0.40` 
 `0.41`) **pode quebrar API**, e é o que este projeto usa para mudanças
 incompatíveis. Toda quebra vem listada em **Quebras** com o que fazer para migrar.
 
+## glacier-ui 0.192.0 — 2026-12-21
+
+### Mudou
+- `surface`: arrastar um item selecionado agora leva **todos os selecionados**: eles
+  acompanham o mouse, cada um com o destino marcado, e o grupo para na borda da grade.
+  O `on_move` ganhou `keys` (o grupo). Um app com `on_select` e `on_move` precisa
+  reposicionar todas as `keys`; quem só usa `key` moveria um item apesar de o desenho
+  mostrar o grupo. Sem seleção, nada muda.
+
 ## glacier-ui 0.191.0 — 2026-12-20
 
 ### Corrigido

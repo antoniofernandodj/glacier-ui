@@ -866,9 +866,15 @@ surface(
 | `columns` | quantas couberem | número fixo de colunas |
 | `cell_width`, `cell_height` | `96` | medida da célula; `cell_width = 0` reparte a largura (com `columns = 1`, uma lista) |
 | `spacing`, `padding`, `height` | — | vão, recuo e altura. A largura é sempre a disponível |
-| `on_move` | — | ao soltar noutra célula, o último argumento é `{ key, column, row, columns, order, positions }`; `positions[key]` diz onde **cada** item está agora. Sem ele, nada arrasta |
+| `on_move` | — | ao soltar noutra célula, o último argumento é `{ key, keys, column, row, columns, order, positions }`; `positions[key]` diz onde **cada** item está agora, e `keys` quem foi arrastado (ver abaixo). Sem ele, nada arrasta |
 | `on_select` | — | o último argumento é `{ source, keys, ctrl, shift, order }`; `source` é `click`, `context` (botão direito num item fora da seleção), `rect` (o laço) ou `background`. Sem ele, não há seleção |
 | `color` | `#2F81F7` | o laço e o destino do arrasto |
+
+**Arrasto em grupo (0.192).** Arrastar um item `selected` leva junto os outros
+selecionados que são `movable`. `key`/`column`/`row` continuam sendo do item que o mouse
+segura; `keys` traz o grupo (só `key`, fora de um grupo). O app aplica a todos o mesmo
+deslocamento, `column - positions[key].column` e `row - positions[key].row`; a `surface`
+já o limitou para nenhum sair pelos lados ou pelo topo.
 
 A `surface` não decide nada: nem a colisão (o arrastado pode cair em cima de outro)
 nem a seleção. O app grava `items` de novo. Um item que não cabe mais (a janela

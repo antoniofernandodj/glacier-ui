@@ -38,7 +38,18 @@ screen(title = "Área de trabalho", size = "820 560") {
           local lugar = m.positions[item.key]
           return { column = lugar.column, row = lugar.row }
         end)
-        muda(m.key, function() return { column = m.column, row = m.row } end)
+        -- Arrastar um selecionado leva o grupo: todos andam o mesmo tanto.
+        local de = m.positions[m.key]
+        local levados = {}
+        for _, chave in m.keys do levados[chave] = true end
+        muda(nil, function(item)
+          if not levados[item.key] then return {} end
+          local lugar = m.positions[item.key]
+          return {
+            column = lugar.column + m.column - de.column,
+            row = lugar.row + m.row - de.row,
+          }
+        end)
         ctx.estado = `{m.key} foi para a coluna {m.column}, linha {m.row}`
       end
 
