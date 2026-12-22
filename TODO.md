@@ -13,10 +13,11 @@ Os pontos em aberto moram nos planos; aqui fica só a referência.
   handler global, conferências em janela e higiene do rustploy-gui. Os itens
   1–4 foram entregues; resta o 5 (conferência em janela, que depende do dono)
   e a decisão do 6 sobre levar o aviso de handler à carga.
-- **[`docs/PLANO_EXTENSIBILIDADE.md`](docs/PLANO_EXTENSIBILIDADE.md)**: o da
-  0.188 — uma biblioteca de UI entregue como **só markup** (`.gv`, `.gss`,
-  `.luau`, locales), com o GitHub como registry e a resolução em build,
-  vendorizada no binário. Sem `impl Component` de terceiro e sem ABI.
+- **[`docs/PLANO_EXTENSIBILIDADE.md`](docs/PLANO_EXTENSIBILIDADE.md)**: uma
+  biblioteca de UI entregue como **só markup** (`.gv`, `.gss`, `.luau`,
+  locales), com o GitHub como registry e a cópia vendorizada no repositório do
+  app. Sem `impl Component` de terceiro e sem ABI. A F1 (folha escopada por
+  `link`) está feita; a próxima é a F2.
 
 As **Frentes 1–11** citadas no código e nas docs ("Frente 4 do `TODO.md`") são as do
 plano concluído, arquivado com a história inteira em

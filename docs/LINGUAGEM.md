@@ -532,6 +532,29 @@ screen {
 O bloco `style` é **local ao arquivo** (quebra). `style(global = true)` é o opt-out
 para o comportamento antigo; `scoped = true` segue aceito, só redundante.
 
+### Folha em arquivo, só para um componente: `link(…, scoped = true)`
+
+```gv
+component {
+  resources {
+    link(rel = stylesheet, href = "calmo.gss", scoped = true)
+  }
+  text("Olá", class = titulo)
+}
+```
+
+Um `link(rel = stylesheet)` é **global**. Com `scoped = true` a folha vale só para o
+componente ou a tela que a declarou, como um `style { … }`: entra por cima das globais,
+enxerga os tokens do `:root` delas e segue a ordem do arquivo em relação aos `style`
+vizinhos. O `href` é procurado primeiro ao lado do próprio `.gv` (como o de um `import`)
+e depois a partir do diretório de onde o app roda. `style(href = "…", scoped = true)` é
+o mesmo.
+
+Um componente importado **não** herda a folha escopada da tela que o usa; ele declara a
+dele. Isso inclui um `component(name = X)` escrito no mesmo arquivo. É erro na carga usar
+`scoped = true` no `resources` do `app`, em outro `rel` ou junto de `global = true`. Um
+`@theme` numa folha escopada é ignorado com aviso.
+
 O CSS vai num bloco, lido cru (sem `@nome`, sem escape). O bloco termina no `}` que
 equilibra o seu `{`; chaves em comentário ou em string não contam. Um `}` esquecido
 é apontado na linha da regra que ficou aberta. A forma antiga, `style """ … """`, é

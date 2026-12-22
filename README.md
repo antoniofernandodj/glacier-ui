@@ -2012,19 +2012,23 @@ A tabela por widget está em [`BUILTINS.md`](BUILTINS.md).
 `border_color`, `color`, `text_color`, `size`, `bold`, `hidden`.
 
 Carregue por código (`motor.load_stylesheet("styles/app.gss")` — sempre **global**)
-ou declare no template. Um `style` inline é **global** por padrão, ou **com
-escopo** ao componente com `scoped="true"` — a única forma de escopar um `.gss`:
+ou declare no template. Um `style` inline é **local ao arquivo** por padrão, e
+`style(global = true)` o leva para o app inteiro. Um `link(rel = stylesheet)` é o
+contrário: **global**, ou só do componente que o declarou com `scoped = true`:
 
 ```gv
+link(rel = stylesheet, href = "app.gss")                  // o app inteiro
+link(rel = stylesheet, href = "card.gss", scoped = true)  // só este componente
 style {
-    .card  { padding: 24; background: #1E1E2E; border_radius: 16; }
-}
-style(scoped = true) {
     .only_here { color: red; }
+}
+style(global = true) {
+    .card  { padding: 24; background: #1E1E2E; border_radius: 16; }
 }
 ```
 
-Veja [`examples/estilos`](examples/estilos) (arquivo + `link`) e
+Veja [`examples/estilos`](examples/estilos) (arquivo + `link`),
+[`examples/estilos_escopados`](examples/estilos_escopados) (`link` com `scoped`) e
 [`examples/estilos_inline`](examples/estilos_inline) (bloco `style`).
 
 ### Pseudo-estados: `:hover` / `:focus` / `:active` / `:disabled`
@@ -2216,7 +2220,7 @@ O `link` declara um recurso externo; `rel` escolhe o tipo:
 
 | `rel` | O que faz | Atributos |
 |---|---|---|
-| `stylesheet` (padrão) | carrega um `.gss` **global** | `href` |
+| `stylesheet` (padrão) | carrega um `.gss` **global**, ou só do componente com `scoped = true` | `href`, `scoped` |
 | `import` / `component` | carrega outro template (igual a `import`) | `href`, `as`/`name` |
 | `data` | faz merge de um JSON no contexto | `href`, `as`/`name` |
 | `theme` | aplica uma paleta como `iced::Theme` | `href` |
@@ -2564,6 +2568,7 @@ Todos em [`examples/`](examples), rodáveis com `cargo run --example nome`.
 | `formulario_login` | `FormBuilder`/`FormControl`: validação, Enter para submeter/avançar. |
 | `estilos` | `.gss` de arquivo (global + escopado via `link`), classes e tema. |
 | `estilos_inline` | classes `.gss` inline e escopadas via bloco `style`. |
+| `estilos_escopados` | `link(rel = stylesheet, …, scoped = true)`: dois componentes com a mesma classe `titulo`, cada um com a sua folha ao lado do `.gv`. |
 | `pseudo_estados` | `:hover`/`:focus`/`:active`/`:disabled` em Button/TextInput/Select. |
 | `galeria_estilos` | estilos builtin (`style::FUSION`, …) com troca em runtime via `style:set`. |
 | `dialogs` | diálogos modais estilo QMessageBox (Rust). |

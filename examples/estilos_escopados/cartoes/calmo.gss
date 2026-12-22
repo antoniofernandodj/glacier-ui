@@ -1,0 +1,3 @@
+/* `var(--primario)` vem do app.gss: a folha é local, os tokens globais entram. */
+.cartao { background: var(--superficie); padding: 16; border_radius: 8; width: fill; }
+.titulo { size: 22; color: var(--primario); }

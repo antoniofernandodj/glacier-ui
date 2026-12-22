@@ -1,0 +1,8 @@
+component {
+  resources {
+    link(rel = stylesheet, href = "calmo.gss", scoped = true)
+  }
+  column(class = cartao) {
+    text("Título do cartão: calmo.gss", class = titulo)
+  }
+}

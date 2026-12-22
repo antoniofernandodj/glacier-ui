@@ -8449,3 +8449,212 @@ fn test_acao_de_widget_na_tela_continua_da_tela() {
         outro => panic!("esperava o menu, veio {outro:?}"),
     }
 }
+
+// ── `link(rel = stylesheet, scoped = true)` ───────────────────────────────────
+
+/// Escreve `arquivos` numa pasta própria do teste e devolve a pasta.
+fn pasta_de_folhas(nome: &str, arquivos: &[(&str, &str)]) -> std::path::PathBuf {
+    let dir = std::env::temp_dir().join(format!("glacier_folhas_{nome}_{}", std::process::id()));
+    std::fs::create_dir_all(&dir).unwrap();
+    for (arq, texto) in arquivos {
+        std::fs::write(dir.join(arq), texto).unwrap();
+    }
+    dir
+}
+
+#[test]
+fn test_link_scoped_vale_so_para_quem_declarou() {
+    // Duas telas, a mesma classe, uma folha cada; o `href` é ao lado do `.gv`.
+    let tela = |gss: &str| {
+        format!(
+            "component {{\n  resources {{\n    link(rel = stylesheet, href = \"{gss}\", scoped = true)\n  }}\n  text(\"x\", class = [titulo, extra])\n}}\n"
+        )
+    };
+    let dir = pasta_de_folhas(
+        "duas",
+        &[
+            (
+                "global.gss",
+                ":root { --tom: #333333; } .titulo { color: #000000; padding: 5; }",
+            ),
+            ("a.gss", ".titulo { color: #aaaaaa; } .extra { size: 40; }"),
+            ("b.gss", ".titulo { color: var(--tom); }"),
+            ("a.gv", &tela("a.gss")),
+            ("b.gv", &tela("b.gss")),
+            (
+                "c.gv",
+                "component {\n  text(\"x\", class = [titulo, extra])\n}\n",
+            ),
+        ],
+    );
+    let em = |n: &str| dir.join(n).display().to_string();
+    let mut motor = GlacierUI::new();
+    motor.load_stylesheet(&em("global.gss")).unwrap();
+    for n in ["a", "b", "c"] {
+        motor
+            .register_component(n, &em(&format!("{n}.gv")))
+            .unwrap();
+    }
+    let mut cor = |n: &str| text_color(&motor.evaluated(n).unwrap().kind);
+    assert_eq!(cor("a").as_deref(), Some("#aaaaaa"));
+    assert_eq!(
+        cor("b").as_deref(),
+        Some("#333333"),
+        "token global na folha local"
+    );
+    assert_eq!(
+        cor("c").as_deref(),
+        Some("#000000"),
+        "nenhuma das duas vazou"
+    );
+    // O que a folha local não declara continua vindo da global.
+    assert_eq!(motor.evaluated("a").unwrap().padding.as_deref(), Some("5"));
+    let mut tamanho = |n: &str| match &motor.evaluated(n).unwrap().kind {
+        NodeType::Text { size, .. } => *size,
+        outro => panic!("esperava text, veio {outro:?}"),
+    };
+    assert!(tamanho("a").is_some());
+    assert!(tamanho("b").is_none() && tamanho("c").is_none());
+    std::fs::remove_dir_all(&dir).ok();
+}
+
+#[test]
+fn test_link_scoped_e_style_seguem_a_ordem_do_arquivo() {
+    let tela = |corpo: &str| {
+        format!("component {{\n  resources {{\n{corpo}\n  }}\n  text(\"x\", class = t)\n}}\n")
+    };
+    let link = "link(rel = stylesheet, href = \"f.gss\", scoped = true)";
+    let bloco = "style { .t { color: #bbbbbb; } }";
+    let dir = pasta_de_folhas(
+        "ordem",
+        &[
+            ("f.gss", ".t { color: #aaaaaa; }"),
+            ("link_antes.gv", &tela(&format!("{link}\n{bloco}"))),
+            ("link_depois.gv", &tela(&format!("{bloco}\n{link}"))),
+        ],
+    );
+    let mut motor = GlacierUI::new();
+    for (n, esperada) in [("link_antes", "#bbbbbb"), ("link_depois", "#aaaaaa")] {
+        let p = dir.join(format!("{n}.gv")).display().to_string();
+        motor.register_component(n, &p).unwrap();
+        assert_eq!(
+            text_color(&motor.evaluated(n).unwrap().kind).as_deref(),
+            Some(esperada),
+            "{n}: a última declarada vence"
+        );
+    }
+    std::fs::remove_dir_all(&dir).ok();
+}
+
+#[test]
+fn test_link_scoped_recarrega_e_um_erro_mantem_a_anterior() {
+    let dir = pasta_de_folhas(
+        "reload",
+        &[
+            ("f.gss", ".t { color: #010101; }"),
+            (
+                "a.gv",
+                "component {\n  resources {\n    link(rel = stylesheet, href = \"f.gss\", scoped = true)\n    style { .t { padding: 7; } }\n  }\n  text(\"x\", class = t)\n}\n",
+            ),
+            ("b.gv", "component {\n  text(\"x\", class = t)\n}\n"),
+        ],
+    );
+    let gss = dir.join("f.gss").display().to_string();
+    let mut motor = GlacierUI::new();
+    for n in ["a", "b"] {
+        let p = dir.join(format!("{n}.gv")).display().to_string();
+        motor.register_component(n, &p).unwrap();
+    }
+    let salva = |texto: &str| {
+        std::thread::sleep(std::time::Duration::from_millis(10));
+        std::fs::write(&gss, texto).unwrap();
+        let _ = filetime_touch(&gss);
+    };
+
+    salva(".t { color: #020202; }");
+    let recarregados = motor.check_reload();
+    assert!(
+        recarregados.iter().any(|p| p.ends_with("f.gss")),
+        "{recarregados:?}"
+    );
+    let a = motor.evaluated("a").unwrap();
+    assert_eq!(text_color(&a.kind).as_deref(), Some("#020202"));
+    assert_eq!(
+        a.padding.as_deref(),
+        Some("7"),
+        "o `style` ao lado sobrevive"
+    );
+    let b = motor.evaluated("b").unwrap();
+    assert_eq!(
+        text_color(&b.kind),
+        None,
+        "a recarga não a promove a global"
+    );
+
+    salva(".t { color: ");
+    assert!(motor.check_reload().is_empty());
+    let a = motor.evaluated("a").unwrap();
+    assert_eq!(text_color(&a.kind).as_deref(), Some("#020202"));
+
+    salva(".t { color: #030303; }");
+    motor.check_reload();
+    let a = motor.evaluated("a").unwrap();
+    assert_eq!(text_color(&a.kind).as_deref(), Some("#030303"));
+    std::fs::remove_dir_all(&dir).ok();
+}
+
+#[test]
+fn test_link_scoped_sem_efeito_e_erro() {
+    let link = |extra: &str| format!("link({extra}, href = \"f.gss\", scoped = true)");
+    let comp =
+        |l: String| format!("component {{\n  resources {{\n    {l}\n  }}\n  text(\"x\")\n}}\n");
+    let dir = pasta_de_folhas(
+        "erros",
+        &[
+            ("f.gss", ".t { color: #010101; }"),
+            ("rel.gv", &comp(link("rel = theme"))),
+            ("global.gv", &comp(link("rel = stylesheet, global = true"))),
+            (
+                "app.gv",
+                &format!(
+                    "app(id = x) {{\n  resources {{\n    {}\n  }}\n  screen(name = tela) {{\n    text(\"x\", class = t)\n  }}\n}}\n",
+                    link("rel = stylesheet")
+                ),
+            ),
+        ],
+    );
+    let em = |n: &str| dir.join(n).display().to_string();
+    for (n, trecho) in [("rel", "rel = theme"), ("global", "se contradizem")] {
+        let e = GlacierUI::new()
+            .register_component(n, &em(&format!("{n}.gv")))
+            .unwrap_err()
+            .to_string();
+        assert!(e.contains(trecho), "{e}");
+    }
+    let e = GlacierUI::new()
+        .register_app(&em("app.gv"))
+        .unwrap_err()
+        .to_string();
+    assert!(e.contains("não alcança tela nenhuma"), "{e}");
+    std::fs::remove_dir_all(&dir).ok();
+}
+
+#[test]
+fn test_exemplo_estilos_escopados_nao_mistura_titulos() {
+    let mut motor = GlacierUI::new();
+    motor
+        .register_app("examples/estilos_escopados/app.gv")
+        .unwrap();
+    fn textos(n: &glacier_ui::UiNode, out: &mut Vec<Option<String>>) {
+        if let Some(c) = text_color(&n.kind) {
+            out.push(Some(c));
+        } else if matches!(n.kind, NodeType::Text { .. }) {
+            out.push(None);
+        }
+        n.children.iter().for_each(|c| textos(c, out));
+    }
+    let mut cores = Vec::new();
+    textos(motor.evaluated("tela").unwrap(), &mut cores);
+    let cores: Vec<_> = cores.iter().map(|c| c.as_deref()).collect();
+    assert_eq!(cores, [Some("#CDD6F4"), Some("#89B4FA"), Some("#F38BA8")]);
+}

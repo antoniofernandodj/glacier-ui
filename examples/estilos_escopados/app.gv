@@ -1,0 +1,15 @@
+app(id = estilos_escopados, imports = local, size = [560, 420]) {
+  resources {
+    link(rel = stylesheet, href = "examples/estilos_escopados/app.gss")
+    link(rel = import, href = "cartoes/calmo.gv", as = Calmo)
+    link(rel = import, href = "cartoes/alerta.gv", as = Alerta)
+  }
+
+  screen(name = tela, initial = true, title = "Folhas escopadas") {
+    column(class = tela) {
+      text("Título da tela: a folha global", class = titulo)
+      Calmo()
+      Alerta()
+    }
+  }
+}

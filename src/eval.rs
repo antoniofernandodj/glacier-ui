@@ -2291,9 +2291,9 @@ fn limiar_lado(
 /// The stylesheets in effect during evaluation, split by scope.
 ///
 /// `global` sheets apply everywhere: loaded via `GlacierUI::load_stylesheet`,
-/// via a `link(rel = stylesheet)`, or an inline `style` block without
-/// `scoped="true"` — all three land in the same set. `by_component` holds only
-/// the sheets a component declared with `style(scoped = true)`, keyed by
+/// via a `link(rel = stylesheet)`, or an inline `style(global = true)` block —
+/// all three land in the same set. `by_component` holds the sheets that are
+/// local to a component — its `style` and `link(…, scoped = true)` —, keyed by
 /// component name; they apply only inside that component's subtree, layered
 /// *on top of* the global ones so a scoped class can override a global one
 /// locally.

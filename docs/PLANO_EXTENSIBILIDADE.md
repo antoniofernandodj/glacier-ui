@@ -1,10 +1,12 @@
 # Plano: bibliotecas de UI (extensibilidade por markup)
 
-**Estado:** proposta (2026-12-17), revista 2026-12-18. O **bloqueio de sequência
-deste plano já não existe**: a 0.187.0 foi commiteada e enviada (`ab08ced`, e a
-frente fechada em `c7bbdb4` + 0.187.1), então `Cargo.toml` e `CHANGELOG.md` batem.
-Se ela já está no crates.io é o que resta conferir antes de subir a 0.188 — isto é
-do `AGENTS.md` do agregador, não deste plano. Este plano mira **0.188.0**.
+**Estado:** F1 implementada (2026-12-22), ainda não publicada; F2 em diante são
+proposta. Escrito em 2026-12-17 e revisto em 2026-12-22 contra a 0.192.1.
+
+O plano mirava a 0.188.0, que saiu com outro conteúdo (`surface`, `draggable`,
+`lazy_import`). Ele não se prende mais a um número: cada fase entra na próxima
+*minor* disponível quando ficar pronta. Onde o texto diz `0.X`, leia a versão que
+publicar a F2, a primeira que sabe ler uma biblioteca.
 
 Nasce de um buraco concreto: hoje quem escreve uma biblioteca de componentes
 no GitHub não tem como entregá-la. Não há onde declarar a dependência, não há
@@ -22,40 +24,39 @@ vendorizado e embutido no binário.
 
 Cinco superfícies, cada uma com o ponto exato do código:
 
-**1. Assets** — `Arc<dyn AssetSource>` **um só** por motor (`lib.rs:560`,
-`lib.rs:890`). `EmbeddedDirs` já roteia pasta→prefixo (`asset_source.rs:200`),
+**1. Assets** — `Arc<dyn AssetSource>` **um só** por motor (`GlacierUI::assets` e
+`with_asset_source`, em `lib.rs`). `EmbeddedDirs` já roteia pasta→prefixo (`asset_source.rs`),
 mas não há cadeia nem namespace.
 
 **2. Nome de tag** — `link(rel = import, as = …)` já chaveia por
-`Nome@arquivo` (`lib.rs:7530`), que é seguro; mas um `component(name = …)` no
+`Nome@arquivo` (`chave_de_import`, em `lib.rs`), que é seguro; mas um `component(name = …)` no
 `resources` do app cai num espaço **único** — "dois iguais, mesmo em telas
-diferentes, se sobrescreveriam em silêncio" (`parser.rs:7206`).
+diferentes, se sobrescreveriam em silêncio" (`parser.rs`).
 
-**3. Classe `.gss`** — `link(rel = stylesheet)` é **global, sem forma
-escopada**; só o bloco `style {}` inline no `.gv` é local ao arquivo
-(`parser.rs:2359`, `LINGUAGEM.md:452`).
+**3. Classe `.gss`** — `link(rel = stylesheet)` é **global**. Até a F1 não havia
+forma escopada; hoje há `scoped = true` (4.4.a).
 
 **4. `require` Luau** — raízes = diretório do script, `lib/`, e o
 `GLACIER_LUAU_PATH`: variável de ambiente, só disco, global ao processo
-(`luau/mod.rs:3122`).
+(`module_roots`, em `luau/mod.rs`).
 
-**5. Locale** — merge plano, `locales[l].extend(plano)` (`i18n.rs:127`): chave
-repetida some sem aviso. E `i18n::load_dir` (`i18n.rs:134`) é **de disco**, não
+**5. Locale** — merge plano, `locales[l].extend(plano)` (`i18n.rs`): chave
+repetida some sem aviso. E `i18n::load_dir` é **de disco**, não
 passa pela `AssetSource` — não serve no modo embutido.
 
 Ainda: as ferramentas (`glacier check`, `--tipos`, `fmt`, `test`) **não vivem
-na CLI** — a CLI faz `cargo run` com `GLACIER_CHECK=1` (`serve.rs:348`) e é o
+na CLI** — a CLI faz `cargo run` com `GLACIER_CHECK=1` (`ferramenta`, em `serve.rs`) e é o
 motor, dentro do binário do app, que anda a árvore. `ferramentas.rs` inteiro é
-funnel de **uma única raiz** (`check(raiz)` :304, `panorama(raiz)` :632,
-`tipos_dos_viewmodels(raiz)` :1972, `read_dir` :75).
+funnel de **uma única raiz** (`check(raiz)`, `panorama(raiz)`,
+`tipos_dos_viewmodels(raiz)`).
 
 **Duas coisas que já estão resolvidas e sustentam o plano:**
 
 - **Estado por instância** — `state {}` é por instância desde 0.170
-  (`LINGUAGEM.md:312`), e o evento `app.emit` / `Component::on_app_event` da
+  (`LINGUAGEM.md`), e o evento `app.emit` / `Component::on_app_event` da
   0.187 fecha o buraco do "widget com estado colide". A ressalva de
-  `builtins/mod.rs:71` ("contexto global único") não vale mais como limite.
-- **Ação com dono** — `namespace_action` (`eval.rs:3182`) já prefixa a ação
+  `builtins/mod.rs` ("contexto global único") não vale mais como limite.
+- **Ação com dono** — `namespace_action` (`eval.rs`) já prefixa a ação
   pelo componente dono e respeita quem já tem dono. Uma lib chama o que é
   dela sem pedir nada ao motor.
 
@@ -69,9 +70,9 @@ Um repositório git qualquer, com um manifesto na raiz:
 # glacier-lib.toml
 name = "ui-kit"                 # vira o namespace
 version = "1.2.0"
-glacier = ">=0.188"             # motor mínimo: erro claro se o app for velho
+glacier = ">=0.X"               # motor mínimo: erro claro se o app for velho
 components = "components"       # opcional, padrão: a própria raiz
-styles = ["styles"]             # folhas da lib (ver 5.4)
+styles = ["styles"]             # folhas da lib (ver 4.4)
 locales = "locales"             # locales/<locale>.json
 luau = "luau"                   # raiz de require
 ```
@@ -87,14 +88,14 @@ ui-kit/
 
 Nada de `Cargo.toml`, nada de Rust. O autor escreve exatamente como escreve
 hoje num projeto glacier — inclusive `href` relativo ao próprio arquivo, que já
-resolve assim (`resolve_import_href`, `lib.rs:4427`).
+resolve assim (`resolve_import_href`, em `lib.rs`).
 
 ---
 
 ## 3. Resolução: `glacier deps` vendoriza
 
 **Declaração** em `glacier.jsonc` — que hoje rejeita campo desconhecido
-(`config.rs` valida contra `RAIZ`, `config.rs:74`), então a chave entra no
+(`config.rs` valida contra `RAIZ`), então a chave entra no
 esquema:
 
 ```jsonc
@@ -118,7 +119,7 @@ commit = "8f3a1c9…"
 
 `.glacier/libs/` e o lock são **commitados**. Consequências queridas: build
 reprodutível e offline, a diff do PR mostra linha por linha o que a lib mudou,
-e nenhum build precisa de rede. `glacier deps outdated|update|remove` completam
+e, com a cópia em dia, nenhum build precisa de rede (3.1). `glacier deps outdated|update|remove` completam
 o comando.
 
 Ficar fora de `views/` é de propósito: é assim que `cargo test --test columns`,
@@ -129,9 +130,56 @@ tropeçam no código de terceiro — nem tentarem consertá-lo.
 registra que carga remota de app/tela/asset existia (`HttpAssets` com
 ed25519, cache, offline) e foi **removida** por ser execução remota de código.
 Este plano não reabre isso: nada é baixado em runtime, o que roda no binário
-foi fetchado por um humano, revisado num PR e commitado. É a fronteira do
+foi baixado no build ou por comando, revisado num PR e commitado. É a fronteira do
 `npm`/`cargo`, não a de um CDN. Vale escrever essa frase no changelog, porque a
 dúvida vai voltar.
+
+### 3.1 O sync automático no build
+
+Quem só quer escrever e executar não deve precisar lembrar de um comando, nem ver
+o app deixar de compilar porque a rede caiu. O `build.rs` do app chama o sync, e uma
+falha dele **não derruba o build de desenvolvimento**:
+
+```rust
+// build.rs
+fn main() {
+    glacier_build::sync_deps();
+}
+```
+
+O preset do `glacier new` nasce com isso. Quem não quer, apaga a linha e usa só o
+`glacier deps sync`.
+
+| Situação | O que o build faz |
+|---|---|
+| `deps`, lock e `.glacier/libs/` batem | nada; nem toca na rede (o caso comum) |
+| `deps` mudou, há rede | baixa, grava a pasta e o lock |
+| deu erro e há uma cópia anterior | avisa (`cargo:warning`) e usa a anterior |
+| deu erro e a lib nunca foi baixada | avisa, cria a pasta vazia e segue |
+| build de release com lib faltando | **erro** |
+
+- **O último caso é a exceção.** Em desenvolvimento, ignorar custa um aviso; num
+  release, entregaria um binário sem os componentes. Se a cópia existe e bate com o
+  lock, o release também não toca na rede.
+- **Lib ausente aparece na tela.** Ignorar o erro só no build empurraria a falha para a
+  carga: a tag seria `UnknownComponent` e a janela não abriria. Em debug, o motor põe no
+  lugar da tag um aviso visível (`ui-kit não foi baixada — rode glacier deps sync`) e o
+  resto do app funciona. Isso é da F2, porque depende de ele saber quais libs foram
+  declaradas.
+- **O sync automático nunca atualiza versão.** Com o lock presente, baixa o commit do
+  lock, mesmo que a tag tenha sido movida. Só `glacier deps update` troca o commit.
+- **Não pode travar.** `git` sem prompt (`GIT_TERMINAL_PROMPT=0`) e com prazo curto,
+  porque o rust-analyzer também roda o `build.rs`. Depois de uma falha, espera alguns
+  minutos antes de tentar de novo, para não atrasar cada build offline.
+- **Troca atômica.** Baixa numa pasta temporária e renomeia no fim; uma queda no meio não
+  deixa meia biblioteca. Um lock de arquivo evita que dois builds escrevam juntos.
+- **Não escreve no fonte** em `cargo package`/`publish`/`install` nem em CI: lá, só
+  confere. O cargo recusa um pacote cujo `build.rs` altera os fontes.
+- **Um código só.** A resolução fica num crate pequeno, `glacier-deps`, usado pela CLI e
+  pelo `glacier-build`; a CLI não deve herdar as dependências de imagem deste.
+
+Isto não muda a fronteira de segurança descrita acima: o download é no build, de um
+commit fixado, e a cópia continua commitada e revisável.
 
 ---
 
@@ -157,7 +205,7 @@ toda lib do lock tenha rota embutida, fechando o buraco do "esqueci de embutir"
 `href = "@ui-kit/stat-card.component.gv"` → raiz da lib. Dentro da lib,
 `href` relativo continua como sempre. O `@` não aparece em caminho relativo de
 projeto existente, então nada quebra, e `chave_de_import` já troca `:` por `_`
-(`lib.rs:7530`) — troca `@` do caminho também, para a chave interna continuar
+— troca `@` do caminho também, para a chave interna continuar
 sem separador ambíguo.
 
 No Luau: `require("@ui-kit/format")`, com a raiz de cada lib entrando em
@@ -174,7 +222,7 @@ mudança.
 ### 4.3 Locales
 
 Mescla **depois** das libs, o app por último, porque `extend` é
-last-write-wins (`i18n.rs:127`) — assim o app sempre pode sobrescrever uma
+last-write-wins (`i18n.rs`) — assim o app sempre pode sobrescrever uma
 frase de terceiro. Chaves da lib entram sob `ui_kit.`.
 
 Auto-prefixar a chamada de `t("stat-card.title")` que vem de dentro da lib
@@ -189,17 +237,18 @@ auto-prefixo fica atrás.
 Aqui o plano se separa ao meio, porque as duas metades têm custo muito
 diferente:
 
-**4.4.a (barato, e vale sozinho)** — `link(rel = stylesheet)` **dentro de um
-`component`/`screen`** passa a ser folha daquele arquivo, não global. Hoje o
-código diz expressamente que não existe forma escopada de folha vinculada
-(`parser.rs:2359`) e manda o autor para o `style {}` inline. A máquina já
-existe: `by_component` guarda folhas escopadas por componente, aplicadas depois
-das globais (`eval.rs:2295`, `:2372`). Falta só o caminho do arquivo até lá.
+**4.4.a (feito, F1)** — `link(rel = stylesheet, …, scoped = true)` é folha só do
+componente ou da tela que o declarou, com o `href` ao lado do próprio `.gv`. A sintaxe
+está em `LINGUAGEM.md`; o exemplo, em `examples/estilos_escopados`.
 
-Isso resolve a biblioteca **e** resolve um problema que o rustploy-gui já tem:
-`views/styles/cards.gss` é global porque "as janelas dos mini-apps usam as
-mesmas classes" — um `link` escopado por componente faz o mesmo sem folha
-global. Vale como pré-requisito isolado, com exemplo próprio.
+A primeira versão deste plano queria que **todo** `link` dentro de um
+`component`/`screen` virasse local. Não serve: os presets e os apps carregam o `app.gss`
+no `resources` da tela e contam com ele nos componentes importados, que perderiam o
+estilo em silêncio. Por isso é opt-in. Para os arquivos **de uma lib**, que ainda não
+existem, a F2 pode inverter o padrão: `link` de lib nasce escopado, e `global` é erro.
+
+Limite conhecido, igual ao do `style {}`: a folha é do arquivo, mas não alcança um
+`component(name = X)` declarado dentro dele, que tem escopo próprio.
 
 **4.4.b (caro) — reescrever uma folha de terceiro.** Se uma lib mantém classes
 numa folha só para compartilhá-las entre componentes, o motor precisa, ao
@@ -211,7 +260,7 @@ lados têm de casar: o `class = …` dos `.gv` da mesma lib ganha o mesmo
 prefixo, para o autor escrever `card` e não `ui_kit__card`.
 
 O custo não é o parser, é o **`var()` pendente nos campos numéricos**
-(`stylesheet.rs:158` guarda `spacing: var(--gap)` como texto à parte para
+(`StyleRule::pendentes` guarda `spacing: var(--gap)` como texto à parte para
 resolver depois) e as folhas dentro de `@media`. É factível, bem delimitado
 em `stylesheet.rs`, e só entra depois que a 4.4.a mostrar que a maioria das
 libs não precisa dela — que é o que o `stat_card.component.gv` do rustploy já
@@ -223,15 +272,14 @@ do lado de fora, folha global só para o que atravessa janelas.
 Uma lib não lê nem escreve chave global do `ctx` — o estado dela é
 `state {}` ou ViewModel. Não é regra nova de código: o motor já tem o
 detector.
-`GLACIER_CHECK_SEM_CTX` (`ferramentas.rs:35`) acusa "toda leitura de `.gv` sem
+`GLACIER_CHECK_SEM_CTX` (`ferramentas.rs`) acusa "toda leitura de `.gv` sem
 dono (nem prop, nem `state`, nem campo do ViewModel)". Para lib, isso deixa de
 ser flag opcional e passa a ser **obrigatória** no `glacier deps sync`.
 
 ### 4.6 Tipos
 
 `glacier check --tipos` anda as raízes de todo `link`/`viewmodel`, então as VMs
-da lib entram no `ctx.d.luau` do app (`tipos_dos_viewmodels`,
-`ferramentas.rs:1972`) e o editor do **autor da lib** precisa das raízes dela.
+da lib entram no `ctx.d.luau` do app (`tipos_dos_viewmodels`) e o editor do **autor da lib** precisa das raízes dela.
 Consequência: o `ctx.d.luau` gerado do app passa a mudar quando a lib muda — é
 arquivo commitado, então isso aparece no PR, que é onde deve aparecer.
 
@@ -260,29 +308,30 @@ Cada fase fecha com **rodar exemplo em janela real**, não com `cargo test`
 verde — a convenção do `CLAUDE.md` do motor, que já queimou uma vez
 ("widget que passa nos testes e aparece vazio").
 
-**F0 — sequência.** Commit e push da 0.187 feitos; o que falta é o **publish**
-(conferir o que está no crates.io antes de abrir a 0.188).
-*Aceitação:* o `diff` com o registry bate nos dois sentidos e o rustploy-gui
-consome a versão nova.
+**F0 — sequência.** Superada: a 0.187 e as seguintes já saíram. Antes de publicar
+qualquer fase, conferir se o `Cargo.toml` não está atrás do crates.io.
 
-**F1 — `link(rel = stylesheet)` escopado** (4.4.a).
-*Aceitação:* exemplo `styles_link_escopado`, duas telas com `.titulo`
-diferente lendo cada uma a sua folha, medido em janela real.
+**F1 — `link(rel = stylesheet, scoped = true)`** (4.4.a). *Feita em 2026-12-22.*
+*Aceitação:* exemplo `estilos_escopados`, dois componentes com `.titulo` diferente
+lendo cada um a sua folha.
 
 **F2 — a costura.** `.libs()`, `LibsAssets`, `@ns/` no `href`, raiz de
 `require` por API, tag registrada com namespace.
 *Aceitação:* exemplo `biblioteca_local` — lib fora do crate, importada,
 renderizada, com hot-reload funcionando em debug e o teste de embutido
-passando em release.
+passando em release. Com a pasta da lib apagada, o exemplo ainda abre em debug e
+mostra o aviso no lugar da tag.
 
 **F3 — locales.** Mescla com o app por último, e o `check` de chave sem
 namespace.
 *Aceitação:* a frase da lib troca pt-BR ↔ en e o app sobrescreve uma delas.
 
-**F4 — a CLI.** `glacier deps sync/outdated/update`, o lock, a chave `deps` no
-esquema do `glacier.jsonc`.
-*Aceitação:* num repo limpo, `glacier deps sync` do zero e `cargo build` sem
-rede.
+**F4 — a CLI e o build.** O crate `glacier-deps`, `glacier deps
+sync/outdated/update/remove`, o lock, a chave `deps` no esquema do `glacier.jsonc`
+e o `glacier_build::sync_deps()` (3.1).
+*Aceitação:* num repo limpo, `cargo build` sozinho baixa a lib; sem rede e com a
+cópia, compila sem aviso; sem rede e sem a cópia, debug compila com aviso e release
+falha dizendo o nome da lib.
 
 **F5 — as ferramentas multi-raiz.** `check`, `--tipos`, e `--sem-ctx`
 obrigatória para lib.
@@ -308,7 +357,7 @@ reais querendo folha global compartilhada.
   linha nova é "tamanho do binário com uma lib de N componentes".
 - **`ctx.d.luau` gerado** passa a depender do conteúdo das libs — diff grande
   no PR de update. Aceitável, mas precisa de uma palavra no README.
-- **Versão do motor**: a lib declara `glacier = ">=0.188"`, e o 0.x quebra API
+- **Versão do motor**: a lib declara `glacier = ">=0.X"`, e o 0.x quebra API
   em minor. `deps sync` compara e erra antes de compilar, não no meio.
 - **Hot-reload entre libs**: `file_mod_times` é chaveado por caminho, e o
   caminho da lib é estável; nada a fazer, mas entra no teste de F2.
@@ -340,3 +389,8 @@ reais querendo folha global compartilhada.
 - 2026-12-17, `.gss`: separou em duas metades — `link` escopado (F1, barato,
   melhora o motor independente de libs) antes de reescrever folha de terceiro
   (F7, opcional).
+- 2026-12-22, folha escopada: **opt-in por `scoped = true`**, não pela posição do
+  `link` (4.4.a).
+- 2026-12-22, sync: **automático no `build.rs` e tolerante a erro em
+  desenvolvimento** (pedido do dono). A exceção do release, que falha com lib
+  faltando, é proposta e aguarda a confirmação dele.

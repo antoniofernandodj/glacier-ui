@@ -1,0 +1,17 @@
+@theme {
+  background: var(--fundo);
+  text: var(--texto);
+  primary: var(--primario);
+  success: #A6E3A1;
+  danger: #F38BA8;
+}
+
+:root {
+  --fundo: #1E1E2E;
+  --superficie: #313244;
+  --texto: #CDD6F4;
+  --primario: #89B4FA;
+}
+
+.tela { padding: 24; spacing: 16; width: fill; }
+.titulo { size: 16; color: var(--texto); }

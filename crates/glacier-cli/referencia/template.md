@@ -110,15 +110,16 @@ lista leva o estado junto (e a coluna mantém foco e texto digitado de cada item
 | tag | onde |
 |---|---|
 | `link(rel = stylesheet, href = "app.gss")` | `resources`; a folha vale **globalmente** |
+| `link(rel = stylesheet, href = "cartao.gss", scoped = true)` | `resources` de um componente ou tela; a folha vale **só ali**, e o `href` é ao lado do `.gv` |
 | `link(rel = theme, href = "theme.json")` | `resources` |
 | `link(rel = import, href = "views/cartao.gv")` | `resources` |
 | `link(rel = data, as = paises, href = "paises.json")` | `resources`; `as` é obrigatório |
 | `script(src = "scripts/app.luau")` | `resources` |
-| `style { … }` | folha embutida; **global** por default, `scoped="true"` a prende ao componente |
+| `style { … }` | folha embutida; **local ao arquivo** por default, `global = true` a leva para o app |
 | `dialog(name = config)` | `resources`; abre com a ação `dialog:config` |
 
-Um `style` num componente é global a menos que você escreva
-`scoped="true"` — é a inversão que mais surpreende quem vem do Vue.
+Os dois padrões são opostos: o `style` é local e o `link` é global. Um componente
+importado não herda a folha local da tela que o usa.
 
 ### O `lazy_import` — o componente que só carrega quando pedido
 

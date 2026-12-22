@@ -2368,8 +2368,9 @@ pub enum NodeType {
     /// kind of resource:
     /// - `stylesheet` (default): an `.gss` sheet, applied **globally** (every
     ///   component, regardless of where it's declared) — same as calling
-    ///   [`crate::GlacierUI::load_stylesheet`] from Rust. There is no scoped
-    ///   form of a linked sheet; use an inline `style(scoped = true)` for that;
+    ///   [`crate::GlacierUI::load_stylesheet`] from Rust. With `scoped = true`
+    ///   it applies only to the component/screen that declares it, like an
+    ///   inline `style`;
     /// - `import`/`component`: another component template (declarative
     ///   equivalent of `import`); `name`/`as` names it (defaults to the file
     ///   stem);
@@ -2386,6 +2387,10 @@ pub enum NodeType {
         /// `link(rel = import, …, global = true)`: com `app(imports = local)`, a
         /// única forma de um nome importado valer para o app inteiro.
         global: bool,
+        /// `link(rel = stylesheet, …, scoped = true)`: a folha vale só para o
+        /// componente (ou a tela) que a declarou, e o `href` é resolvido primeiro
+        /// ao lado do arquivo dele, como o de um `import`.
+        scoped: bool,
     },
     /// An inline stylesheet, e.g. `style.card { padding: 16; }`. The
     /// body is `.gss` source (the same grammar as a linked `.gss` file).
@@ -6459,6 +6464,7 @@ impl UiNode {
                 href: Self::get_attr(&node, &["href", "src", "from"]).unwrap_or_default(),
                 name: Self::get_attr(&node, &["as", "name"]),
                 global: false,
+                scoped: false,
             },
             "import" => {
                 let name = Self::get_attr(&node, &["name", "as"]).unwrap_or_default();
@@ -6704,6 +6710,7 @@ impl UiNode {
                     href,
                     name,
                     global,
+                    scoped: Self::get_attr_bool(&node, &["scoped"]),
                 }
             }
             // `slot` — ver [`NodeType::Slot`]. Os filhos escritos dentro dele
@@ -6714,15 +6721,16 @@ impl UiNode {
             },
             "style" | "stylesheet" => {
                 // `style(href = "...")` (or `src`) is an external sheet, equivalent
-                // to `link(rel = stylesheet)` (always global). A bodied
-                // `style...` is inline `.gss` source, global by default
-                // unless marked `scoped="true"`.
+                // to `link(rel = stylesheet)` (global unless `scoped = true`).
+                // A bodied `style` is inline `.gss` source, local to the file
+                // unless marked `global = true`.
                 if let Some(href) = Self::get_attr(&node, &["href", "src", "from"]) {
                     NodeType::Link {
                         rel: "stylesheet".to_string(),
                         href,
                         name: None,
                         global: false,
+                        scoped: Self::get_attr_bool(&node, &["scoped"]),
                     }
                 } else {
                     // O corpo veio blindado em CDATA (ver `protect_style_bodies`),

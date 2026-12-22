@@ -1,0 +1,2 @@
+.cartao { background: var(--superficie); padding: 28; border_radius: 8; width: fill; }
+.titulo { size: 28; bold: true; color: #F38BA8; }

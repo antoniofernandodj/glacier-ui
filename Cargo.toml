@@ -561,6 +561,10 @@ name = "area_de_trabalho"
 path = "examples/area_de_trabalho/main.rs"
 
 [[example]]
+name = "estilos_escopados"
+path = "examples/estilos_escopados/main.rs"
+
+[[example]]
 name = "responsivo"
 path = "examples/responsivo/main.rs"
 

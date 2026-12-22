@@ -6,6 +6,26 @@ O crate está em **0.x**: pela convenção do Cargo, um bump de *minor* (`0.40` 
 `0.41`) **pode quebrar API**, e é o que este projeto usa para mudanças
 incompatíveis. Toda quebra vem listada em **Quebras** com o que fazer para migrar.
 
+## Não publicado
+
+### Adicionado
+- **`link(rel = stylesheet, …, scoped = true)`**: uma folha em arquivo que vale só para o
+  componente ou a tela que a declarou, com o `href` ao lado do próprio `.gv`. Um `link` sem
+  `scoped` continua global. Usar `scoped` no `resources` do `app`, em outro `rel` ou junto de
+  `global = true` é erro na carga. Exemplo: `estilos_escopados`.
+
+### Quebras
+- `style(href = "…", scoped = true)` ignorava o `scoped` e carregava a folha como global; agora
+  ela é local. Para manter o efeito antigo, tire o `scoped`.
+- Em Rust, `NodeType::Link` ganhou o campo `scoped`: quem constrói ou desestrutura a variante
+  sem `..` precisa acrescentá-lo.
+
+### Corrigido
+- O README e a referência ainda diziam que um `style` inline é global por padrão; ele é local
+  ao arquivo.
+
+---
+
 ## glacier-cli 0.41.0 — 2026-12-21
 
 (O motor não muda: segue o 0.192.1.)

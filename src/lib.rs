@@ -341,6 +341,10 @@ pub struct GlacierUI {
     /// href="x.gss">`, por nome. A ação `style:<nome>` e o `set_style(nome)` do
     /// Luau procuram aqui antes dos builtin (ver [`style`]).
     app_styles: HashMap<String, AppStyle>,
+    /// As folhas de `link(rel = stylesheet, scoped = true)`, por componente dono
+    /// — o que o hot-reload vigia. O conteúdo vive em `inputs`, junto dos `style`
+    /// do mesmo componente. Ver [`FolhasLocais`].
+    folhas_locais: HashMap<String, FolhasLocais>,
     /// Data files loaded via `link(rel = data)`, as `(context key, path)`,
     /// kept for hot-reload.
     data_sources: Vec<(String, String)>,
@@ -812,6 +816,7 @@ impl GlacierUI {
             app_window: None,
             screen_titles: HashMap::default(),
             app_source: None,
+            folhas_locais: HashMap::default(),
             inputs: render_inputs::RenderInputs::default(),
             evaluated_templates: HashMap::default(),
             scroll_offsets: Default::default(),
@@ -4158,6 +4163,7 @@ impl GlacierUI {
         };
         d.carregado = false;
         self.inputs.remove_template(alias);
+        self.folhas_locais.remove(alias);
         self.registered_components.remove(alias);
         self.file_mod_times.remove(alias);
         self.viewmodels.remove(alias);
@@ -4254,9 +4260,10 @@ impl GlacierUI {
     }
 
     /// Processes the `link` declarations in `ast`, dispatching on `rel`:
-    /// `stylesheet` (scoped to `component`), `import`/`component` (load another
+    /// `stylesheet` (global, or local to `component` with `scoped = true` — see
+    /// [`Self::instala_folhas_locais`]), `import`/`component` (load another
     /// template), `data` (merge JSON into the context) and `theme` (set the
-    /// app theme). Re-run on hot-reload of the template, so stylesheet links
+    /// app theme). Re-run on hot-reload of the template, so the scoped sheets
     /// are rebuilt for `component` (cleared when it declares none).
     fn process_links(&mut self, component: &str, ast: &UiNode) -> Result<()> {
         // `component`'s own file, if it has one — the anchor for resolving a
@@ -4279,7 +4286,19 @@ impl GlacierUI {
         let mut links = Vec::new();
         collect_links(ast, &mut links);
 
-        for (rel, href, name, global) in &links {
+        for LinkLido {
+            rel,
+            href,
+            name,
+            global,
+            scoped,
+        } in &links
+        {
+            if *scoped {
+                self.confere_link_local(component, rel, href, *global)?;
+                // Instalada adiante, com os `style` do arquivo e na ordem dele.
+                continue;
+            }
             match rel.as_str() {
                 // Always global — same slot a Rust-side `load_stylesheet` call
                 // would use, keyed by `href` so re-processing (hot-reload)
@@ -4361,36 +4380,145 @@ impl GlacierUI {
             }
         }
 
-        // Inline `style` blocks: `scoped="true"` ones stay component-scoped
-        // (rebuilt here, in document order, later rules winning on a tie);
-        // the rest (the default) are promoted to the global sheet set, each
-        // keyed by its position among `component`'s own inline blocks so a
-        // template reload replaces them in place.
-        let mut scoped_css = Vec::new();
+        // The file's own sheets: inline `style` blocks (local by default) and
+        // `link(…, scoped = true)` stay component-scoped, in document order,
+        // later rules winning on a tie. A `style(global = true)` is promoted to
+        // the global sheet set, keyed by its position among `component`'s own
+        // global blocks so a template reload replaces it in place.
+        let mut locais = Vec::new();
         let mut global_css = Vec::new();
-        collect_inline_styles(ast, &mut scoped_css, &mut global_css);
-
-        // O arquivo do componente (quando ele veio de um) e a linha de cada
-        // `style` posicionam um erro do `.gss` inline no XML que o declarou:
-        // "home.xml:207", não "linha 3 de um texto que você não sabe qual é".
-        let file = importer_path.clone();
-        let parse_inline = |css: &str, line: u32| -> Result<stylesheet::StyleSheet> {
-            stylesheet::StyleSheet::parse_in(css, file.as_deref(), line)
-                .map_err(|e| e.in_component(component))
-        };
-
-        let sheets = scoped_css
-            .iter()
-            .map(|(css, line)| parse_inline(css, *line))
-            .collect::<Result<Vec<_>>>()?;
-        self.inputs.set_scoped_stylesheets(component, sheets);
+        collect_styles(ast, &mut locais, &mut global_css);
+        self.instala_folhas_locais(component, locais, importer_path.clone())?;
 
         for (idx, (css, line)) in global_css.iter().enumerate() {
-            let sheet = parse_inline(css, *line)?;
+            let sheet = parse_inline(component, importer_path.as_deref(), css, *line)?;
             self.install_global_stylesheet(inline_style_key(component, idx), sheet);
         }
 
         Ok(())
+    }
+
+    /// Recusa as combinações de `scoped = true` que não teriam efeito nenhum:
+    /// folha local que não pega em ninguém é o defeito que falha em silêncio.
+    fn confere_link_local(
+        &self,
+        component: &str,
+        rel: &str,
+        href: &str,
+        global: bool,
+    ) -> Result<()> {
+        let motivo = if rel != "stylesheet" {
+            format!("`scoped = true` só existe em `rel = stylesheet`, não em `rel = {rel}`")
+        } else if global {
+            "`scoped = true` e `global = true` se contradizem; fique com um".to_string()
+        } else if component == APP_SCOPE {
+            "`scoped = true` no `resources` do app não alcança tela nenhuma; declare o link no \
+             `resources` da tela, ou tire o `scoped` para a folha valer no app inteiro"
+                .to_string()
+        } else {
+            return Ok(());
+        };
+        Err(GlacierError::Link {
+            component: component.to_string(),
+            message: format!("link de \"{href}\": {motivo}"),
+        })
+    }
+
+    /// Lê as folhas locais de `component` (na ordem do arquivo) e troca as que
+    /// estavam lá. Nada é instalado se uma delas falhar — no hot-reload, a versão
+    /// anterior continua valendo inteira.
+    fn instala_folhas_locais(
+        &mut self,
+        component: &str,
+        folhas: Vec<FolhaLocal>,
+        importer_path: Option<String>,
+    ) -> Result<()> {
+        let mut sheets = Vec::with_capacity(folhas.len());
+        let mut arquivos = Vec::new();
+        for folha in &folhas {
+            match folha {
+                FolhaLocal::Inline { css, line } => {
+                    sheets.push(parse_inline(
+                        component,
+                        importer_path.as_deref(),
+                        css,
+                        *line,
+                    )?);
+                }
+                FolhaLocal::Arquivo(href) => {
+                    let path = self.resolve_import_href(href, importer_path.as_deref());
+                    let content = self
+                        .assets
+                        .read_to_string(&path)
+                        .map_err(|e| GlacierError::io("stylesheet", &path, e))?;
+                    let sheet = stylesheet::StyleSheet::parse_in(&content, Some(&path), 1)?;
+                    if sheet.theme.is_some() {
+                        eprintln!(
+                            "glacier-ui: {path}: o @theme é ignorado numa folha `scoped = true` — \
+                             a paleta é do app, declare-a numa folha global"
+                        );
+                    }
+                    let modificado = self.assets.modified(&path).unwrap_or_else(SystemTime::now);
+                    sheets.push(sheet);
+                    arquivos.push((path, modificado));
+                }
+            }
+        }
+        self.inputs.set_scoped_stylesheets(component, sheets);
+        if arquivos.is_empty() {
+            self.folhas_locais.remove(component);
+        } else {
+            self.folhas_locais.insert(
+                component.to_string(),
+                FolhasLocais {
+                    folhas,
+                    importer_path,
+                    arquivos,
+                },
+            );
+        }
+        Ok(())
+    }
+
+    /// O hot-reload das folhas de `link(…, scoped = true)`: refaz as folhas
+    /// locais de cada componente que usa um arquivo mudado. Devolve os caminhos
+    /// recarregados.
+    fn recarrega_folhas_locais(&mut self) -> Vec<String> {
+        let mut recarregados = Vec::new();
+        let donos: Vec<String> = self.folhas_locais.keys().cloned().collect();
+        for dono in donos {
+            let Some(reg) = self.folhas_locais.get_mut(&dono) else {
+                continue;
+            };
+            let mut mudados = Vec::new();
+            for (path, visto) in &mut reg.arquivos {
+                if let Some(agora) = self.assets.modified(path)
+                    && agora > *visto
+                {
+                    // Marcado já aqui: um arquivo com erro avisa uma vez, não a
+                    // cada tique, e volta a ser lido quando for salvo de novo.
+                    *visto = agora;
+                    mudados.push(path.clone());
+                }
+            }
+            if mudados.is_empty() {
+                continue;
+            }
+            let (folhas, importer) = (reg.folhas.clone(), reg.importer_path.clone());
+            match self.instala_folhas_locais(&dono, folhas, importer) {
+                Ok(()) => {
+                    for path in mudados {
+                        if !recarregados.contains(&path) {
+                            recarregados.push(path);
+                        }
+                    }
+                }
+                Err(e) => eprintln!(
+                    "Scoped stylesheet of '{dono}' has an error, keeping the previous version: {e}"
+                ),
+            }
+        }
+        recarregados
     }
 
     /// Loads a JSON `data` file and merges it into the context under `key`:
@@ -4476,6 +4604,7 @@ impl GlacierUI {
                     href,
                     name,
                     global,
+                    ..
                 } if (!*global || !do_app)
                     && !href.is_empty()
                     && matches!(rel.as_str(), "import" | "component") =>
@@ -6006,9 +6135,9 @@ impl GlacierUI {
             }
         }
 
-        // Detect changed `.gss` files the same way. Only global sheets carry a
-        // real path to watch — inline `style` blocks (global or scoped) are
-        // rebuilt when their declaring template reloads, in the loop below.
+        // Detect changed `.gss` files the same way. Here only the global sheets
+        // (the scoped ones are in `recarrega_folhas_locais`, below) — inline
+        // `style` blocks are rebuilt when their declaring template reloads.
         // (An inline global block's synthetic key simply misses `fs::metadata`
         // and is skipped here, harmlessly.)
         let all_paths = self.inputs.stylesheet_paths().to_vec();
@@ -6130,6 +6259,15 @@ impl GlacierUI {
         for (path, sheet, modified) in sheet_updates {
             self.inputs.install_stylesheet(path.clone(), sheet);
             self.file_mod_times.insert(stylesheet_key(&path), modified);
+        }
+
+        // Depois dos templates: um `.gv` recarregado acima já refez as dele.
+        let locais = self.recarrega_folhas_locais();
+        dirty |= !locais.is_empty();
+        for path in locais {
+            if !reloaded.contains(&path) {
+                reloaded.push(path);
+            }
         }
 
         // Reload a changed `link(rel = data)` JSON file (re-merged into context).
@@ -6310,7 +6448,7 @@ fn stylesheet_key(path: &str) -> String {
     format!("gss::{}", path)
 }
 /// Synthetic `stylesheet_paths`/`file_mod_times`-style key for a global inline
-/// `style` block (no `scoped` attribute) — `idx` is its position among the
+/// `style(global = true)` block — `idx` is its position among the
 /// declaring component's own inline blocks, so re-registration (hot-reload)
 /// replaces the same slot in [`GlacierUI::stylesheets`] instead of piling up
 /// duplicates each time the template is re-parsed.
@@ -6521,45 +6659,101 @@ fn file_stem(path: &str) -> String {
         .to_string()
 }
 
-/// Collects a component's inline `style` blocks' `.gss` bodies, in document
-/// order, split by their `scoped` attribute — `scoped` into `scoped_out`
-/// (layered on top of the global sheets, only inside this component), the
-/// rest (the default) into `global_out` (promoted to the global sheet set,
-/// same as a `link(rel = stylesheet)`). Blank bodies are skipped.
-/// Cada bloco vem com a **linha** do seu `style` no arquivo, que é o que
-/// traduz "linha 3 do CSS" em "linha 207 do home.xml" ao reportar um erro de
-/// GSS inline (ver [`stylesheet::parse_gss_in`]).
-fn collect_inline_styles(
+/// Uma folha que vale só para o componente que a declarou.
+#[derive(Debug, Clone)]
+enum FolhaLocal {
+    /// Um `style { … }`. `line` é a linha dele no arquivo, que traduz "linha 3
+    /// do CSS" em "linha 207 do home.gv" num erro (ver
+    /// [`stylesheet::parse_gss_in`]).
+    Inline { css: String, line: u32 },
+    /// O `href` de um `link(rel = stylesheet, scoped = true)`.
+    Arquivo(String),
+}
+
+/// O que o hot-reload precisa para refazer as folhas locais de um componente.
+#[derive(Debug, Clone)]
+struct FolhasLocais {
+    /// Todas, inclusive as inline: são reinstaladas juntas, na ordem do arquivo.
+    folhas: Vec<FolhaLocal>,
+    /// O arquivo do componente, âncora dos `href`.
+    importer_path: Option<String>,
+    /// Os `.gss` já resolvidos, com a data em que foram lidos.
+    arquivos: Vec<(String, SystemTime)>,
+}
+
+/// Interpreta o corpo de um `style`. O arquivo (quando há) e a linha do bloco
+/// posicionam o erro no `.gv` que o declarou.
+fn parse_inline(
+    component: &str,
+    file: Option<&str>,
+    css: &str,
+    line: u32,
+) -> Result<stylesheet::StyleSheet> {
+    stylesheet::StyleSheet::parse_in(css, file, line).map_err(|e| e.in_component(component))
+}
+
+/// Collects a component's own sheets, in document order: the local ones (`style`
+/// and `link(…, scoped = true)`) into `locais`, the `style(global = true)` ones,
+/// with their line, into `global_out`. Blank bodies are skipped.
+fn collect_styles(
     node: &UiNode,
-    scoped_out: &mut Vec<(String, u32)>,
+    locais: &mut Vec<FolhaLocal>,
     global_out: &mut Vec<(String, u32)>,
 ) {
-    if let NodeType::Style { css, scoped, line } = &node.kind
-        && !css.trim().is_empty()
-    {
-        if *scoped {
-            scoped_out.push((css.clone(), *line));
-        } else {
-            global_out.push((css.clone(), *line));
+    match &node.kind {
+        NodeType::Style { css, scoped, line } if !css.trim().is_empty() => {
+            if *scoped {
+                locais.push(FolhaLocal::Inline {
+                    css: css.clone(),
+                    line: *line,
+                });
+            } else {
+                global_out.push((css.clone(), *line));
+            }
         }
+        NodeType::Link {
+            rel,
+            href,
+            scoped: true,
+            ..
+        } if rel == "stylesheet" && !href.is_empty() => {
+            locais.push(FolhaLocal::Arquivo(href.clone()));
+        }
+        _ => {}
     }
     for child in &node.children {
-        collect_inline_styles(child, scoped_out, global_out);
+        collect_styles(child, locais, global_out);
     }
 }
 
-/// Collects every `link` in a parsed tree as `(rel, href, name)`, in
-/// document order. Links with an empty `href` are skipped.
-fn collect_links(node: &UiNode, out: &mut Vec<(String, String, Option<String>, bool)>) {
+/// Um `link` lido da árvore, como o [`GlacierUI::process_links`] o consome.
+struct LinkLido {
+    rel: String,
+    href: String,
+    name: Option<String>,
+    global: bool,
+    scoped: bool,
+}
+
+/// Collects every `link` in a parsed tree, in document order. Links with an
+/// empty `href` are skipped.
+fn collect_links(node: &UiNode, out: &mut Vec<LinkLido>) {
     if let NodeType::Link {
         rel,
         href,
         name,
         global,
+        scoped,
     } = &node.kind
         && !href.is_empty()
     {
-        out.push((rel.clone(), href.clone(), name.clone(), *global));
+        out.push(LinkLido {
+            rel: rel.clone(),
+            href: href.clone(),
+            name: name.clone(),
+            global: *global,
+            scoped: *scoped,
+        });
     }
     for child in &node.children {
         collect_links(child, out);
