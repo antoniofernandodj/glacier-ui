@@ -104,3 +104,6 @@ link(rel = import, href = "@ui-kit/stat_card.gv", as = StatCard)
 - Um repositório é uma biblioteca quando tem na raiz um `glacier-lib.toml` com
   `name = "ui-kit"` (e, se quiser, `components`, `luau` e `locales`, as pastas de `href`, `require` e
   traduções).
+- Uma biblioteca não usa o `ctx` global (só `props`, `state` e ViewModel), nem `global = true`,
+  nem outra biblioteca. O `glacier check` do app confere as instaladas e aponta o arquivo; para
+  conferir uma que você escreve, rode `glacier check ../ui-kit` de dentro de um app.

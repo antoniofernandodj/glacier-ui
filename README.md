@@ -1361,6 +1361,9 @@ resources {
   ou `rel = data`.
 - As traduções dela carregam junto, sob o nome dela: `t("ui-kit.salvar")`. Para trocar uma
   frase, ponha `{ "ui-kit": { "salvar": "Gravar" } }` no catálogo do app.
+- O `glacier check` do app confere as bibliotecas instaladas e aponta o arquivo dela que
+  quebraria ou alcançaria o app. Quem escreve uma roda `glacier check caminho/da/lib` a partir
+  de qualquer app (o de demonstração, numa subpasta, serve: ele não é copiado).
 - Sem a cópia, um app em debug abre e mostra um aviso no lugar do componente. Em release é erro.
 - Num binário com assets embutidos, embuta a pasta:
   `embed_dirs! { ".glacier/libs/" => "$CARGO_MANIFEST_DIR/.glacier/libs" }`.

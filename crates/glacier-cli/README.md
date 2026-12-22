@@ -128,6 +128,9 @@ ferramenta), sobre `views/` ou a pasta dada:
 
 - `glacier check` — formas depreciadas, classes órfãs, handler inexistente ou com
   aridade/tipo errado, sombra de nome, import faltando. `--strict` reprova.
+  Confere também as bibliotecas de `.glacier/libs/`, no que quebraria ou alcançaria o app
+  (`global = true`, tema, `ctx` global, arquivo que falta). Para conferir uma que você
+  escreve, com todas as regras: `glacier check ../ui-kit`, de dentro de um app.
 - `glacier check --tipos` — escreve `views/scripts/ctx.d.luau` com o tipo de cada
   chave do `ctx` (o arquivo fechado, sem `[string]: any`, continua fechado);
   `--tipos-check` só confere e falha se estiver desatualizado (para o CI). O

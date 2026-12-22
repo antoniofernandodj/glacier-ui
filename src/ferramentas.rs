@@ -69,15 +69,22 @@ impl std::fmt::Display for Achado {
 }
 
 /// Todos os arquivos com uma das extensões, recursivamente, em ordem.
+///
+/// Uma biblioteca de UI dentro da árvore é outra raiz, e fica de fora: o `fmt` não
+/// reescreve a cópia de terceiro, e o `check` a lê com as regras dela
+/// ([`verificar_lib`]). Quando a própria `raiz` é uma biblioteca, fica de fora o app de
+/// demonstração (uma pasta com `Cargo.toml`), que segue as regras de um app.
 fn arquivos(raiz: &Path, ext: &[&str]) -> Vec<PathBuf> {
     let mut out = Vec::new();
-    fn anda(d: &Path, ext: &[&str], out: &mut Vec<PathBuf>) {
+    fn anda(d: &Path, ext: &[&str], outra_raiz: &dyn Fn(&Path) -> bool, out: &mut Vec<PathBuf>) {
         let Ok(rd) = std::fs::read_dir(d) else { return };
         let mut es: Vec<_> = rd.flatten().map(|e| e.path()).collect();
         es.sort();
         for p in es {
             if p.is_dir() {
-                anda(&p, ext, out);
+                if !outra_raiz(&p) {
+                    anda(&p, ext, outra_raiz, out);
+                }
             } else if p
                 .extension()
                 .and_then(|x| x.to_str())
@@ -87,7 +94,11 @@ fn arquivos(raiz: &Path, ext: &[&str]) -> Vec<PathBuf> {
             }
         }
     }
-    anda(raiz, ext, &mut out);
+    let em_lib = pasta_da_lib(raiz).is_some();
+    let outra_raiz = |d: &Path| {
+        d.join(crate::bibliotecas::MANIFESTO).is_file() || em_lib && d.join("Cargo.toml").is_file()
+    };
+    anda(raiz, ext, &outra_raiz, &mut out);
     out
 }
 
@@ -301,6 +312,10 @@ fn classes_definidas(gss: &str) -> Vec<(String, u32)> {
 
 /// O `glacier check` de um diretório de views. Devolve os achados; `Err` só para
 /// erro de E/S.
+///
+/// Num app, confere também cada biblioteca instalada, mas só no que quebraria ou
+/// alcançaria o app ([`verificar_lib`]): estilo e classe órfã são assunto do autor dela,
+/// que os vê rodando o `check` na pasta da biblioteca.
 pub fn check(raiz: &Path, estrito: bool) -> std::io::Result<Vec<Achado>> {
     crate::stylesheet::set_estrito(estrito);
     let mut achados = Vec::new();
@@ -412,6 +427,15 @@ pub fn check(raiz: &Path, estrito: bool) -> std::io::Result<Vec<Achado>> {
     // do `field`): essas contam como usadas.
     let das_embutidas = classes_dos_embutidos();
     uso.extend(das_embutidas.iter().map(String::as_str));
+    // Uma classe do app que só uma biblioteca usa: a folha global alcança o markup dela.
+    let das_libs: Vec<String> = libs_do_app(raiz)
+        .iter()
+        .flat_map(|l| arquivos(l, &["gv"]))
+        .filter_map(|p| std::fs::read_to_string(p).ok())
+        .flat_map(|src| classes_usadas(&src))
+        .map(|(c, _)| c)
+        .collect();
+    uso.extend(das_libs.iter().map(String::as_str));
     // E as que os diálogos do motor leem (`confirm`, `open_dialog`…).
     uso.extend(crate::dialogs::DIALOG_CLASSES.iter().copied());
     let mut vistas = std::collections::HashSet::new();
@@ -445,7 +469,6 @@ pub fn check(raiz: &Path, estrito: bool) -> std::io::Result<Vec<Achado>> {
     achados.extend(verificar_handlers(&gvs, &pan, estrito));
     achados.extend(verificar_acao_nua(&gvs, &pan));
     achados.extend(verificar_nome_solto(&gvs));
-    achados.extend(verificar_chaves_de_lib(&gvs, &lus));
     achados.extend(verificar_verdade(&gvs, &pan));
     achados.extend(verificar_imports(&gvs, &pan));
     achados.extend(verificar_lazy_imports(&gvs, &lus, raiz));
@@ -453,8 +476,20 @@ pub fn check(raiz: &Path, estrito: bool) -> std::io::Result<Vec<Achado>> {
     achados.extend(verificar_conflitos(&pan));
     achados.extend(verificar_cor(&gvs, &gsss));
     achados.extend(verificar_media(&gvs, &gsss, &lus, breakpoints));
-    if std::env::var(ENV_CHECK_SEM_CTX).is_ok_and(|v| v == "1") {
-        achados.extend(verificar_sem_ctx(raiz, &gvs)?);
+    match pasta_da_lib(raiz) {
+        Some(lib) => achados.extend(verificar_lib(lib, &gvs, &lus)?),
+        None => {
+            if std::env::var(ENV_CHECK_SEM_CTX).is_ok_and(|v| v == "1") {
+                achados.extend(verificar_sem_ctx(raiz, &gvs)?);
+            }
+            achados.extend(verificar_referencias_a_libs(&gvs, &lus));
+            for lib in libs_do_app(raiz) {
+                let gvs = arquivos(&lib, &["gv"]);
+                let lus = arquivos(&lib, &["luau"]);
+                achados.extend(verificar_sintaxe(&gvs, &arquivos(&lib, &["gss"]))?);
+                achados.extend(verificar_lib(&lib, &gvs, &lus)?);
+            }
+        }
     }
 
     crate::stylesheet::set_estrito(false);
@@ -928,37 +963,51 @@ fn verificar_sem_ctx(raiz: &Path, gvs: &[PathBuf]) -> std::io::Result<Vec<Achado
             continue;
         }
         let src = std::fs::read_to_string(&p)?;
-        let mut em_bloco = false;
-        for (i, linha) in src.lines().enumerate() {
-            // Comentário de bloco `--[[ … ]]` e de linha `--`.
-            let mut codigo = linha;
-            if em_bloco {
-                match codigo.find("]]") {
-                    Some(f) => {
-                        em_bloco = false;
-                        codigo = &codigo[f + 2..];
-                    }
-                    None => continue,
-                }
-            }
-            if let Some(c) = codigo.find("--") {
-                let resto = &codigo[c..];
-                if resto.starts_with("--[[") || resto.starts_with("--[=[") {
-                    em_bloco = !resto.contains("]]");
-                }
-                codigo = &codigo[..c];
-            }
+        for (linha, codigo) in linhas_de_luau(&src) {
             if uso.is_match(codigo) {
                 out.push(Achado {
                     arquivo: nome.clone(),
-                    linha: i as u32 + 1,
+                    linha,
                     msg: "usa o `ctx` global (o app declarou --sem-ctx): ponha o dado num `app_store` ou no `state` do ViewModel".into(),
                 });
             }
         }
     }
+    out.extend(leituras_globais(gvs)?);
+    Ok(out)
+}
+
+/// As linhas de um trecho de Luau, numeradas, sem os comentários (`--` e `--[[ … ]]`).
+fn linhas_de_luau(src: &str) -> Vec<(u32, &str)> {
+    let mut out = Vec::new();
+    let mut em_bloco = false;
+    for (i, linha) in src.lines().enumerate() {
+        let mut codigo = linha;
+        if em_bloco {
+            match codigo.find("]]") {
+                Some(f) => {
+                    em_bloco = false;
+                    codigo = &codigo[f + 2..];
+                }
+                None => continue,
+            }
+        }
+        if let Some(c) = codigo.find("--") {
+            let resto = &codigo[c..];
+            if resto.starts_with("--[[") || resto.starts_with("--[=[") {
+                em_bloco = !resto.contains("]]");
+            }
+            codigo = &codigo[..c];
+        }
+        out.push((i as u32 + 1, codigo));
+    }
+    out
+}
+
+/// Cada chave que um `.gv` lê do `ctx` global, uma vez por arquivo.
+fn leituras_globais(gvs: &[PathBuf]) -> std::io::Result<Vec<Achado>> {
+    let mut out = Vec::new();
     for p in gvs {
-        let nome = p.display().to_string();
         let src = std::fs::read_to_string(p)?;
         // Um `.gv` que não parseia já é acusado pelo resto do `check`.
         let Ok(lidas) = crate::gv::leituras_sem_dono_em(&src, p) else {
@@ -968,11 +1017,404 @@ fn verificar_sem_ctx(raiz: &Path, gvs: &[PathBuf]) -> std::io::Result<Vec<Achado
         for (linha, k) in lidas {
             if vistas.insert(k.clone()) {
                 out.push(Achado {
-                    arquivo: nome.clone(),
+                    arquivo: p.display().to_string(),
                     linha,
                     msg: format!(
                         "`{k}` não tem dono aqui (nem prop, nem `state`, nem campo de ViewModel/store, nem variável de `each`): é lida do `ctx` global"
                     ),
+                });
+            }
+        }
+    }
+    Ok(out)
+}
+
+// ───────────────────────── bibliotecas de UI ─────────────────────────
+
+/// As bibliotecas instaladas (as pastas com manifesto em [`crate::bibliotecas::raiz`]),
+/// em ordem. Nenhuma quando `raiz` já é uma: biblioteca não depende de biblioteca.
+fn libs_do_app(raiz: &Path) -> Vec<PathBuf> {
+    if pasta_da_lib(raiz).is_some() {
+        return Vec::new();
+    }
+    let mut libs: Vec<PathBuf> = std::fs::read_dir(crate::bibliotecas::raiz())
+        .into_iter()
+        .flatten()
+        .flatten()
+        .map(|e| e.path())
+        .filter(|d| d.join(crate::bibliotecas::MANIFESTO).is_file())
+        .collect();
+    libs.sort();
+    libs
+}
+
+/// A pasta da biblioteca de UI em que `p` está (ou que `p` é): a que tem um
+/// `glacier-lib.toml`. Vale na cópia dentro de um app e no repositório da biblioteca.
+fn pasta_da_lib(p: &Path) -> Option<&Path> {
+    let tem = |d: &Path, nome: &str| d.join(nome).is_file();
+    // Um `Cargo.toml` antes do manifesto é o app de demonstração no repositório dela.
+    p.ancestors()
+        .find(|d| tem(d, crate::bibliotecas::MANIFESTO) || tem(d, "Cargo.toml"))
+        .filter(|d| tem(d, crate::bibliotecas::MANIFESTO))
+}
+
+fn manifesto_em(lib: &Path) -> crate::bibliotecas::Manifesto {
+    let toml = std::fs::read_to_string(lib.join(crate::bibliotecas::MANIFESTO));
+    crate::bibliotecas::Manifesto::ler(&toml.unwrap_or_default())
+}
+
+/// O texto de um `.gv` ou `.luau` para as buscas abaixo: sem os comentários.
+fn sem_comentarios_de(p: &Path) -> std::io::Result<String> {
+    let src = std::fs::read_to_string(p)?;
+    Ok(if crate::gv::eh_gv(&p.to_string_lossy()) {
+        sem_comentarios(&src)
+    } else {
+        src
+    })
+}
+
+/// Só o que impede de carregar um `.gv` ou um `.gss`.
+fn verificar_sintaxe(gvs: &[PathBuf], gsss: &[PathBuf]) -> std::io::Result<Vec<Achado>> {
+    let mut out = Vec::new();
+    for p in gvs {
+        if let Err(d) = crate::gv::formas_depreciadas_em(&std::fs::read_to_string(p)?, p) {
+            out.push(Achado {
+                arquivo: p.display().to_string(),
+                linha: d.line,
+                msg: d.message,
+            });
+        }
+    }
+    for p in gsss {
+        let nome = p.display().to_string();
+        let src = std::fs::read_to_string(p)?;
+        if let Err(e) = crate::stylesheet::StyleSheet::parse_in(&src, Some(&nome), 1) {
+            out.push(Achado {
+                arquivo: nome,
+                linha: 1,
+                msg: e.to_string(),
+            });
+        }
+    }
+    Ok(out)
+}
+
+/// As regras de uma biblioteca, que valem sem `--sem-ctx` nem `--strict`: o manifesto
+/// serve, nada alcança o app (folha global, tema, `ctx`), todo arquivo que ela pede existe
+/// dentro dela, e as traduções são dela.
+fn verificar_lib(lib: &Path, gvs: &[PathBuf], luaus: &[PathBuf]) -> std::io::Result<Vec<Achado>> {
+    let m = manifesto_em(lib);
+    let mut out = verificar_manifesto(lib, &m);
+    for p in gvs {
+        out.extend(alcances(p)?);
+    }
+    out.extend(verificar_ctx_de_lib(lib, gvs, luaus)?);
+    for p in gvs.iter().chain(luaus) {
+        out.extend(verificar_arquivos_pedidos(p, lib, &m)?);
+    }
+    out.extend(verificar_chaves_de_lib(lib, &m, gvs, luaus)?);
+    Ok(out)
+}
+
+fn verificar_manifesto(lib: &Path, m: &crate::bibliotecas::Manifesto) -> Vec<Achado> {
+    let mut msgs = Vec::new();
+    if !crate::bibliotecas::nome_valido(&m.name) {
+        msgs.push("falta `name = \"…\"`, só com a-z, 0-9, `-` e `_`".to_string());
+    }
+    // Na cópia de um app a pasta tem o nome da biblioteca; no repositório dela, qualquer um.
+    let instalada = lib
+        .parent()
+        .is_some_and(|d| normaliza(d) == normaliza(Path::new(&crate::bibliotecas::raiz())));
+    if instalada && lib.file_name().is_some_and(|n| n != m.name.as_str()) {
+        msgs.push(format!("`name = \"{}\"` não é o nome da pasta", m.name));
+    }
+    msgs.extend(crate::bibliotecas::motor_recusado(m));
+    for (chave, pasta) in [
+        ("components", &m.components),
+        ("luau", &m.luau),
+        ("locales", &m.locales),
+    ] {
+        if let Some(p) = pasta
+            && !lib.join(p).is_dir()
+        {
+            msgs.push(format!("`{chave} = \"{p}\"`: a pasta não existe"));
+        }
+    }
+    msgs.into_iter()
+        .map(|msg| Achado {
+            arquivo: lib
+                .join(crate::bibliotecas::MANIFESTO)
+                .display()
+                .to_string(),
+            linha: 1,
+            msg,
+        })
+        .collect()
+}
+
+/// O que, num `.gv` de biblioteca, mexeria no app inteiro. A mesma regra da carga
+/// ([`crate::bibliotecas::alcanca_o_app`]), sobre a mesma árvore.
+fn alcances(p: &Path) -> std::io::Result<Vec<Achado>> {
+    fn anda(n: &crate::parser::UiNode, out: &mut Vec<String>) {
+        out.extend(crate::bibliotecas::alcanca_o_app(&n.kind));
+        n.children.iter().for_each(|c| anda(c, out));
+    }
+    // Um `.gv` que não parseia já é acusado pelo resto do `check`.
+    let Ok(markup) = crate::gv::desugar_file(p) else {
+        return Ok(Vec::new());
+    };
+    let Ok((arvore, _)) = crate::parse_markup(None, &markup) else {
+        return Ok(Vec::new());
+    };
+    let mut motivos = Vec::new();
+    anda(&arvore, &mut motivos);
+    // A árvore não guarda a linha: é a da n-ésima vez que o trecho aparece no texto.
+    let src = sem_comentarios_de(p)?;
+    let mut vezes = std::collections::HashMap::new();
+    Ok(motivos
+        .into_iter()
+        .map(|motivo| {
+            let trecho = match motivo.split_once("rel = ") {
+                Some((_, r)) => format!(
+                    r#"\brel\s*=\s*"?{}\b"#,
+                    r.split(')').next().unwrap_or_default()
+                ),
+                None => r"\bglobal\s*=\s*(?:true|1)\b".to_string(),
+            };
+            let n = vezes.entry(trecho.clone()).or_insert(0);
+            let onde = Regex::new(&trecho)
+                .ok()
+                .and_then(|r| r.find_iter(&src).nth(*n).map(|m| m.start()));
+            *n += 1;
+            Achado {
+                arquivo: p.display().to_string(),
+                linha: onde.map_or(1, |o| linha_de(&src, o)),
+                msg: format!("{motivo}, e um arquivo de biblioteca não pode"),
+            }
+        })
+        .collect())
+}
+
+/// Biblioteca não toca o `ctx` global. Num script, `ctx.x` só vale quando `x` é prop ou
+/// `state` do `.gv` que o declara (é a instância, e não o global).
+fn verificar_ctx_de_lib(
+    lib: &Path,
+    gvs: &[PathBuf],
+    luaus: &[PathBuf],
+) -> std::io::Result<Vec<Achado>> {
+    use std::collections::{HashMap, HashSet};
+    let mut out = leituras_globais(gvs)?;
+    // `.luau` → os nomes da instância de quem o usa com `script(src = …)`.
+    let mut donos: HashMap<PathBuf, HashSet<String>> = HashMap::new();
+    let mut trechos: Vec<(&PathBuf, u32, String, HashSet<String>)> = Vec::new();
+    for p in gvs {
+        let src = sem_comentarios_de(p)?;
+        let nomes: HashSet<String> = crate::gv::nomes_declarados_em(&src, p)
+            .map(|ns| ns.into_iter().map(|d| d.nome).collect())
+            .unwrap_or_default();
+        for c in re!(r#"\bscript\s*\([^)]*\bsrc\s*=\s*"([^"]+)""#).captures_iter(&src) {
+            if let Some(alvo) = resolve_href(p, &c[1], lib) {
+                donos.entry(alvo).or_default().extend(nomes.iter().cloned());
+            }
+        }
+        for c in re!(r#"(?s)\bscript\s*(?:\([^)]*\))?\s*"""(.*?)""""#).captures_iter(&src) {
+            let corpo = c.get(1).unwrap();
+            let antes = linha_de(&src, corpo.start()) - 1;
+            trechos.push((p, antes, corpo.as_str().to_string(), nomes.clone()));
+        }
+        let cs: Vec<char> = src.chars().collect();
+        let mut lido = 0;
+        for m in re!(r"\bviewmodel\s*\{").find_iter(&src) {
+            let ini = src[..m.end()].chars().count();
+            // O `return viewmodel { … }` de dentro do bloco já foi lido com ele.
+            if ini < lido {
+                continue;
+            }
+            if let Some(fim) = crate::gv::fim_do_bloco_luau(&cs, ini) {
+                lido = fim;
+                // O estado de um ViewModel é o `vm`: nele nenhum `ctx.x` é da instância.
+                let corpo = cs[ini..fim].iter().collect();
+                trechos.push((p, linha_de(&src, m.end()) - 1, corpo, HashSet::new()));
+            }
+        }
+    }
+    for p in luaus {
+        if p.to_string_lossy().ends_with(".d.luau") {
+            continue;
+        }
+        let nomes = p.canonicalize().ok().and_then(|c| donos.remove(&c));
+        let src = std::fs::read_to_string(p)?;
+        trechos.push((p, 0, src, nomes.unwrap_or_default()));
+    }
+    for (p, antes, corpo, nomes) in trechos {
+        for (linha, codigo) in linhas_de_luau(&corpo) {
+            let solto = re!(r"\bctx\b(?:\.([A-Za-z_]\w*))?")
+                .captures_iter(codigo)
+                .find(|c| c.get(1).is_none_or(|k| !nomes.contains(k.as_str())));
+            if let Some(c) = solto {
+                out.push(Achado {
+                    arquivo: p.display().to_string(),
+                    linha: antes + linha,
+                    msg: format!(
+                        "`{}` é o `ctx` global do app, e uma biblioteca não o lê nem escreve: use `props`, `state` ou um ViewModel",
+                        &c[0]
+                    ),
+                });
+            }
+        }
+    }
+    Ok(out)
+}
+
+/// Os `@nome/…` de um arquivo: `(linha, nome da biblioteca, resto, é require)`.
+fn arrobas(src: &str) -> Vec<(u32, String, String, bool)> {
+    let re = re!(
+        r#"(?:\b(?:href|src|from)\s*=\s*|\b(require)\s*\(?\s*)["']@([a-z0-9_-]+)/([^"']+)["']"#
+    );
+    re.captures_iter(src)
+        .map(|c| {
+            let linha = linha_de(src, c.get(0).unwrap().start());
+            (
+                linha,
+                c[2].to_string(),
+                c[3].to_string(),
+                c.get(1).is_some(),
+            )
+        })
+        .collect()
+}
+
+/// O arquivo de `@nome/resto` numa biblioteca em disco, como a carga o procura.
+fn existe_na_lib(lib: &Path, m: &crate::bibliotecas::Manifesto, resto: &str, modulo: bool) -> bool {
+    let pasta = if modulo { &m.luau } else { &m.components };
+    pasta
+        .iter()
+        .map(|p| lib.join(p))
+        .chain([lib.to_path_buf()])
+        .any(|base| {
+            if modulo {
+                base.join(format!("{resto}.luau")).is_file()
+                    || base.join(resto).join("init.luau").is_file()
+            } else {
+                base.join(resto).is_file()
+            }
+        })
+}
+
+/// Num app: cada `@nome/…` aponta para uma biblioteca instalada e um arquivo dela.
+fn verificar_referencias_a_libs(gvs: &[PathBuf], luaus: &[PathBuf]) -> Vec<Achado> {
+    let raiz = PathBuf::from(crate::bibliotecas::raiz());
+    let mut out = Vec::new();
+    for p in gvs.iter().chain(luaus) {
+        let Ok(src) = sem_comentarios_de(p) else {
+            continue;
+        };
+        for (linha, nome, resto, modulo) in arrobas(&src) {
+            let lib = raiz.join(&nome);
+            let msg = if !lib.join(crate::bibliotecas::MANIFESTO).is_file() {
+                format!(
+                    "a biblioteca `{nome}` não está em {}; rode `glacier deps sync`",
+                    lib.display()
+                )
+            } else if !existe_na_lib(&lib, &manifesto_em(&lib), &resto, modulo) {
+                format!("`@{nome}/{resto}`: a biblioteca não tem esse arquivo")
+            } else {
+                continue;
+            };
+            out.push(Achado {
+                arquivo: p.display().to_string(),
+                linha,
+                msg,
+            });
+        }
+    }
+    out
+}
+
+/// Numa biblioteca: o que um arquivo importa existe, e está dentro dela.
+fn verificar_arquivos_pedidos(
+    p: &Path,
+    lib: &Path,
+    m: &crate::bibliotecas::Manifesto,
+) -> std::io::Result<Vec<Achado>> {
+    let src = sem_comentarios_de(p)?;
+    let mut msgs = Vec::new();
+    for (linha, nome, resto, modulo) in arrobas(&src) {
+        if nome != m.name {
+            msgs.push((
+                linha,
+                format!("`@{nome}/{resto}`: uma biblioteca não pode depender de outra"),
+            ));
+        } else if !existe_na_lib(lib, m, &resto, modulo) {
+            msgs.push((linha, format!("`@{nome}/{resto}`: o arquivo não existe")));
+        }
+    }
+    if crate::gv::eh_gv(&p.to_string_lossy()) {
+        let dentro = lib.canonicalize()?;
+        for l in links_de_import(&src) {
+            if l.href.starts_with('@') {
+                continue;
+            }
+            let msg = match p.with_file_name(&l.href).canonicalize() {
+                Err(_) => format!("`{}` não existe ao lado deste arquivo", l.href),
+                Ok(alvo) if !alvo.starts_with(&dentro) => {
+                    format!("`{}` sai da pasta da biblioteca", l.href)
+                }
+                Ok(_) => continue,
+            };
+            msgs.push((linha_do(&src, &l.href), msg));
+        }
+    }
+    Ok(msgs
+        .into_iter()
+        .map(|(linha, msg)| Achado {
+            arquivo: p.display().to_string(),
+            linha,
+            msg,
+        })
+        .collect())
+}
+
+/// A chave literal de um `t("…")` precisa do nome da biblioteca na frente (sem ele, a
+/// busca é no catálogo do app) e tem de existir no catálogo dela.
+fn verificar_chaves_de_lib(
+    lib: &Path,
+    m: &crate::bibliotecas::Manifesto,
+    gvs: &[PathBuf],
+    luaus: &[PathBuf],
+) -> std::io::Result<Vec<Achado>> {
+    let chamada = re!(r#"(?:^|[^\w.:]|\bi18n\.)t\(\s*\\?["']([^"'\\{}]+)\\?["']"#);
+    let nome = &m.name;
+    let mut chaves = std::collections::HashSet::new();
+    for json in m
+        .locales
+        .iter()
+        .flat_map(|l| arquivos(&lib.join(l), &["json"]))
+    {
+        chaves.extend(crate::i18n::chaves_do_json(&std::fs::read_to_string(json)?));
+    }
+    let mut out = Vec::new();
+    for p in gvs.iter().chain(luaus) {
+        for (i, linha) in sem_comentarios_de(p)?.lines().enumerate() {
+            // Comentário de Luau, no `.luau` e no `script` de um `.gv`.
+            if linha.trim_start().starts_with("--") {
+                continue;
+            }
+            for c in chamada.captures_iter(linha) {
+                let chave = &c[1];
+                let msg = match chave.strip_prefix(&format!("{nome}.")) {
+                    None => format!(
+                        "`t(\"{chave}\")` numa biblioteca procura no catálogo do app: escreva `t(\"{nome}.{chave}\")`"
+                    ),
+                    Some(resto) if !chaves.contains(resto) => format!(
+                        "a chave `{resto}` não está em nenhum catálogo de `locales` da biblioteca `{nome}`"
+                    ),
+                    Some(_) => continue,
+                };
+                out.push(Achado {
+                    arquivo: p.display().to_string(),
+                    linha: i as u32 + 1,
+                    msg,
                 });
             }
         }
@@ -1161,6 +1603,13 @@ fn panorama(raiz: &Path) -> std::io::Result<Panorama> {
     // Um builtin com comportamento é dono legítimo (`app:drawer::toggle:menu`).
     for c in crate::builtins::builtin_aliases() {
         p.donos.insert(c.name().to_string());
+    }
+    // As das bibliotecas também: `Cartao(abrir = abrir_detalhe())` passa um handler do app.
+    for f in libs_do_app(raiz).iter().flat_map(|l| arquivos(l, &["gv"])) {
+        p.props_de_acao
+            .extend(crate::handlers::Chaves::props_de_acao(
+                &std::fs::read_to_string(&f)?,
+            ));
     }
     // Agora que as props de ação da árvore são conhecidas: o handler passado a um
     // componente (`Cartao(abrir = abrir_detalhe())`) é chamado, sim.
@@ -2404,12 +2853,14 @@ fn tipo_luau_de_prop(tipo: Option<&str>) -> &'static str {
     }
 }
 
-/// O tipo do `vm` de cada ViewModel da árvore, para o luau-lsp: os campos do
-/// `state` (leitura e escrita), os do `store` (só leitura; lista e objeto chegam
-/// como o JSON em texto), os `computed`, as `props` e os métodos. O `.vm.luau`
-/// anota o parâmetro: `add = function(vm: ServiceDomainsVm) … end`.
-pub(crate) fn tipos_dos_viewmodels(raiz: &Path) -> String {
-    let mut blocos: std::collections::BTreeMap<String, String> = Default::default();
+/// Os blocos `export type` dos ViewModels de `raiz`, por nome do tipo. Um nome que `blocos`
+/// já tem fica como está.
+fn blocos_de_viewmodel(
+    raiz: &Path,
+    prefixo: &str,
+    blocos: &mut std::collections::BTreeMap<String, String>,
+) {
+    let mut da_raiz = std::collections::BTreeMap::new();
     for gv in arquivos(raiz, &["gv"]) {
         let Ok(src) = std::fs::read_to_string(&gv) else {
             continue;
@@ -2428,7 +2879,7 @@ pub(crate) fn tipos_dos_viewmodels(raiz: &Path) -> String {
             .to_string_lossy()
             .replace('\\', "/");
         let nome = nome_do_tipo_vm(&relativo);
-        let mut t = format!("-- {relativo}\nexport type {nome} = {{\n");
+        let mut t = format!("-- {prefixo}{relativo}\nexport type {nome} = {{\n");
         let do_store: std::collections::HashSet<&str> =
             vm.chaves.iter().map(|(n, _)| n.as_str()).collect();
         for c in &vm.estado {
@@ -2470,7 +2921,27 @@ pub(crate) fn tipos_dos_viewmodels(raiz: &Path) -> String {
         t.push_str(&format!(
             "    reset: (self: {nome}, ...string) -> (),\n    valid: (self: {nome}, ...string) -> boolean,\n}}\n"
         ));
-        blocos.insert(nome, t);
+        da_raiz.insert(nome, t);
+    }
+    for (nome, t) in da_raiz {
+        blocos.entry(nome).or_insert(t);
+    }
+}
+
+/// O tipo do `vm` de cada ViewModel da árvore, para o luau-lsp: os campos do
+/// `state` (leitura e escrita), os do `store` (só leitura; lista e objeto chegam
+/// como o JSON em texto), os `computed`, as `props` e os métodos. O `.vm.luau`
+/// anota o parâmetro: `add = function(vm: ServiceDomainsVm) … end`.
+///
+/// Os das bibliotecas instaladas entram com o nome que têm no repositório delas (o caminho
+/// a partir da raiz da biblioteca), que é o que os `.vm.luau` delas anotam. Num nome
+/// repetido, vale o do app.
+pub(crate) fn tipos_dos_viewmodels(raiz: &Path) -> String {
+    let mut blocos = Default::default();
+    blocos_de_viewmodel(raiz, "", &mut blocos);
+    for lib in libs_do_app(raiz) {
+        let nome = manifesto_em(&lib).name;
+        blocos_de_viewmodel(&lib, &format!("@{nome}/"), &mut blocos);
     }
     if blocos.is_empty() {
         return String::new();
@@ -4223,74 +4694,6 @@ fn verificar_nome_solto(gvs: &[PathBuf]) -> Vec<Achado> {
     out
 }
 
-/// A pasta da biblioteca de UI que contém `p`: a que tem um `glacier-lib.toml`. Vale
-/// tanto na cópia dentro de um app quanto no repositório da própria biblioteca.
-fn pasta_da_lib(p: &Path) -> Option<&Path> {
-    p.ancestors()
-        .skip(1)
-        .find(|d| d.join(crate::bibliotecas::MANIFESTO).is_file())
-}
-
-/// Num arquivo de biblioteca, a chave literal de um `t("…")` precisa do nome dela na
-/// frente (sem ele, a busca é no catálogo do app) e tem de existir no catálogo dela.
-fn verificar_chaves_de_lib(gvs: &[PathBuf], luaus: &[PathBuf]) -> Vec<Achado> {
-    let chamada = re!(r#"(?:^|[^\w.:]|\bi18n\.)t\(\s*\\?["']([^"'\\{}]+)\\?["']"#);
-    // Uma lib tem dezenas de arquivos e um catálogo só.
-    let mut catalogos = std::collections::HashMap::new();
-    let mut out = Vec::new();
-    for p in gvs.iter().chain(luaus) {
-        let Some(pasta) = pasta_da_lib(p) else {
-            continue;
-        };
-        let (nome, chaves) = catalogos.entry(pasta.to_path_buf()).or_insert_with(|| {
-            let toml = std::fs::read_to_string(pasta.join(crate::bibliotecas::MANIFESTO));
-            let m = crate::bibliotecas::Manifesto::ler(&toml.unwrap_or_default());
-            let mut chaves = std::collections::HashSet::new();
-            for json in m
-                .locales
-                .iter()
-                .flat_map(|l| arquivos(&pasta.join(l), &["json"]))
-            {
-                let texto = std::fs::read_to_string(json).unwrap_or_default();
-                chaves.extend(crate::i18n::chaves_do_json(&texto));
-            }
-            (m.name, chaves)
-        });
-        let Ok(src) = std::fs::read_to_string(p) else {
-            continue;
-        };
-        let limpo = if crate::gv::eh_gv(&p.to_string_lossy()) {
-            sem_comentarios(&src)
-        } else {
-            src
-        };
-        for (i, linha) in limpo.lines().enumerate() {
-            // Comentário de Luau, no `.luau` e no `script` de um `.gv`.
-            if linha.trim_start().starts_with("--") {
-                continue;
-            }
-            for c in chamada.captures_iter(linha) {
-                let chave = &c[1];
-                let msg = match chave.strip_prefix(&format!("{nome}.")) {
-                    None => format!(
-                        "`t(\"{chave}\")` numa biblioteca procura no catálogo do app: escreva `t(\"{nome}.{chave}\")`"
-                    ),
-                    Some(resto) if !chaves.contains(resto) => format!(
-                        "a chave `{resto}` não está em nenhum catálogo de `locales` da biblioteca `{nome}`"
-                    ),
-                    Some(_) => continue,
-                };
-                out.push(Achado {
-                    arquivo: p.display().to_string(),
-                    linha: i as u32 + 1,
-                    msg,
-                });
-            }
-        }
-    }
-    out
-}
-
 /// [`fmt`] de um arquivo `.gv`: reindentação + as trocas de migração.
 fn formatar_gv(
     src: &str,
@@ -5056,37 +5459,6 @@ button("y", on_click = window:drag)"#,
         let s = std::fs::read_to_string(&md).unwrap();
         assert!(s.contains("Prosa `equals = y` fica."), "{s}");
         assert!(s.contains("if = @x == \"y\""), "{s}");
-    }
-
-    #[test]
-    fn chave_de_biblioteca_precisa_do_nome_dela_e_de_existir() {
-        let d = std::env::temp_dir().join(format!("glacier_chave_lib_{}", std::process::id()));
-        std::fs::create_dir_all(d.join("lib/locales")).unwrap();
-        let grava = |p: &str, t: &str| std::fs::write(d.join(p), t).unwrap();
-        let gv = "component {\n  text(t(\"ui-kit.ok\"))\n  text(t(\"ok\"))\n  // t(\"x\")\n  text(\"{t('ui-kit.menu.sumiu')}\")\n}\n";
-        grava(
-            "lib/glacier-lib.toml",
-            "name = \"ui-kit\"\nlocales = \"locales\"\n",
-        );
-        grava("lib/locales/en.json", "{\"ok\": \"Ok\"}");
-        grava("lib/a.gv", gv);
-        grava(
-            "lib/b.luau",
-            "-- t(\"y\")\nlocal a = i18n.t(\"z\")\nlocal b = obj.t(\"w\")\n",
-        );
-        // Fora da biblioteca, a mesma chave é do app e não diz respeito a esta regra.
-        grava("app.gv", gv);
-        let achados = verificar_chaves_de_lib(&arquivos(&d, &["gv"]), &arquivos(&d, &["luau"]));
-        std::fs::remove_dir_all(&d).unwrap();
-        let vistos: Vec<(u32, &str)> = achados
-            .iter()
-            .map(|a| (a.linha, a.msg.split('`').nth(1).unwrap()))
-            .collect();
-        assert_eq!(
-            vistos,
-            [(3, "t(\"ok\")"), (5, "menu.sumiu"), (2, "t(\"z\")")]
-        );
-        assert!(achados.iter().all(|a| !a.arquivo.contains("app.gv")));
     }
 
     #[test]

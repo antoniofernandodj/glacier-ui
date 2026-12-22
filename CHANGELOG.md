@@ -25,6 +25,12 @@ incompatíveis. Toda quebra vem listada em **Quebras** com o que fazer para migr
   que não existe.
 - `AssetSource::list(dir)`, com padrão vazio: lista os arquivos de uma pasta. Uma fonte própria
   precisa implementá-lo para as traduções de biblioteca carregarem.
+- **`glacier check` confere as bibliotecas de `.glacier/libs/`**, sempre com o `ctx` global
+  proibido, e aponta o arquivo dela: o que alcança o app (`global = true`, tema, `ctx`),
+  arquivo que falta ou que sai da pasta, motor mínimo. Do lado do app, acusa um `@lib/…` de
+  biblioteca não baixada ou de arquivo que ela não tem. Rodado na pasta da biblioteca
+  (`glacier check ../ui-kit`), acrescenta as regras de sempre, para o autor.
+- `glacier check --tipos` inclui os ViewModels das bibliotecas.
 - **`glacier add dono/repo.git`** (CLI): baixa a biblioteca do GitHub, declara em `deps` no
   `glacier.jsonc` e fixa o commit em `.glacier/glacier.lock`. `dono/repo@v1.2.0` escolhe a
   versão; sem ela, a maior tag. `glacier deps` lista e `glacier deps sync` baixa o que falta, o
@@ -39,6 +45,10 @@ incompatíveis. Toda quebra vem listada em **Quebras** com o que fazer para migr
   ela é local. Para manter o efeito antigo, tire o `scoped`.
 - Em Rust, `NodeType::Link` ganhou o campo `scoped`: quem constrói ou desestrutura a variante
   sem `..` precisa acrescentá-lo.
+
+### Mudou
+- O `check` e o `fmt` não descem numa pasta com `glacier-lib.toml` dentro da árvore: ela é outra
+  raiz, e o `fmt` não reescreve a cópia de terceiro.
 
 ### Corrigido
 - O README e a referência ainda diziam que um `style` inline é global por padrão; ele é local

@@ -4328,17 +4328,11 @@ impl GlacierUI {
             arquivo: &str,
             nomes: &mut HashMap<String, String>,
         ) -> std::result::Result<(), String> {
+            if let Some(motivo) = bibliotecas::alcanca_o_app(&n.kind) {
+                return Err(motivo);
+            }
             match &mut n.kind {
-                NodeType::Link { global: true, .. } | NodeType::Style { scoped: false, .. } => {
-                    return Err("`global = true` alcançaria o app inteiro".to_string());
-                }
-                NodeType::Link { rel, scoped, .. } => match rel.as_str() {
-                    "stylesheet" => *scoped = true,
-                    "theme" | "style" | "data" => {
-                        return Err(format!("`link(rel = {rel})` alcançaria o app inteiro"));
-                    }
-                    _ => {}
-                },
+                NodeType::Link { rel, scoped, .. } if rel == "stylesheet" => *scoped = true,
                 NodeType::Define { name } if !name.is_empty() => {
                     let chave = format!("{}#local", chave_de_import(name, arquivo));
                     nomes.insert(std::mem::replace(name, chave.clone()), chave);

@@ -17,9 +17,9 @@ Os pontos em aberto moram nos planos; aqui fica só a referência.
   biblioteca de UI entregue como **só markup** (`.gv`, `.gss`, `.luau`,
   locales), com o GitHub como registry e a cópia vendorizada no repositório do
   app. Sem `impl Component` de terceiro e sem ABI. A F1 (folha escopada por
-  `link`), a F2 (`@lib/…` no motor), a F3 (traduções da biblioteca) e o
-  `glacier add` com o sync no build estão feitos; a próxima é a F5 (`check` nas
-  bibliotecas). Falta da F4: `deps outdated/update/remove`.
+  `link`), a F2 (`@lib/…` no motor), a F3 (traduções da biblioteca), a F5
+  (`check` e `--tipos` nas bibliotecas) e o `glacier add` com o sync no build estão
+  feitos; a próxima é a F6 (`rustploy-ui`, a primeira de verdade). Falta da F4: `deps outdated/update/remove`.
 
 As **Frentes 1–11** citadas no código e nas docs ("Frente 4 do `TODO.md`") são as do
 plano concluído, arquivado com a história inteira em

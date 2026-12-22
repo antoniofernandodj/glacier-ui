@@ -1,6 +1,6 @@
 # Plano: bibliotecas de UI (extensibilidade por markup)
 
-**Estado:** F1, F2, F3 e o núcleo da F4 (`glacier add`, `glacier deps sync`,
+**Estado:** F1, F2, F3, F5 e o núcleo da F4 (`glacier add`, `glacier deps sync`,
 `glacier_build::sync_deps()`) implementados em 2026-12-22, ainda não publicados; o resto é
 proposta. Escrito em 2026-12-17 e revisto em 2026-12-22 contra a 0.192.1.
 
@@ -298,7 +298,11 @@ Uma lib não lê nem escreve chave global do `ctx` — o estado dela é
 detector.
 `GLACIER_CHECK_SEM_CTX` (`ferramentas.rs`) acusa "toda leitura de `.gv` sem
 dono (nem prop, nem `state`, nem campo do ViewModel)". Para lib, isso deixa de
-ser flag opcional e passa a ser **obrigatória** no `glacier deps sync`.
+ser flag opcional e é **sempre ligada**.
+
+*Feito na F5*, no `glacier check` e não no `deps sync`: o `sync` é só `std` e roda no
+`build.rs`, sem o motor que lê `.gv`. Num script, `ctx.x` só passa quando `x` é `prop` ou
+`state` do `.gv` que o declara, porque aí é a instância.
 
 ### 4.6 Tipos
 
@@ -306,6 +310,10 @@ ser flag opcional e passa a ser **obrigatória** no `glacier deps sync`.
 da lib entram no `ctx.d.luau` do app (`tipos_dos_viewmodels`) e o editor do **autor da lib** precisa das raízes dela.
 Consequência: o `ctx.d.luau` gerado do app passa a mudar quando a lib muda — é
 arquivo commitado, então isso aparece no PR, que é onde deve aparecer.
+
+*Feito na F5.* O tipo sai com o nome que tem no repositório da lib (o caminho a partir da
+raiz dela), que é o que os `.vm.luau` dela anotam. Num nome repetido vale o do app. As chaves
+do `ctx` da lib não entram: ela não tem nenhuma.
 
 ---
 
@@ -360,7 +368,10 @@ cópia, compila sem aviso; sem rede e sem a cópia, debug compila com aviso e re
 falha dizendo o nome da lib.
 
 **F5 — as ferramentas multi-raiz.** `check`, `--tipos`, e `--sem-ctx`
-obrigatória para lib.
+obrigatória para lib. *Feita em 2026-12-22* (teste: `tests/bibliotecas_check.rs`). O `check`
+do app só acusa, numa lib, o que quebra ou alcança o app; classe órfã e afins ficam para o autor,
+que roda o `check` na pasta dela. O `fmt` não entra na cópia. O app de demonstração dentro do
+repositório da lib (pasta com `Cargo.toml`) não conta como parte dela, nem é copiado.
 *Aceitação:* o `glacier check` falha numa lib propositalmente ruim (classe
 vazando para o app, `ctx` global) e aponta o arquivo.
 

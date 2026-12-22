@@ -18,6 +18,7 @@
 //! Desenho e porquês: `docs/PLANO_EXTENSIBILIDADE.md`.
 
 use crate::asset_source::{AssetSource, normalize_key};
+use crate::parser::NodeType;
 use std::path::Path;
 use std::sync::RwLock;
 
@@ -53,7 +54,7 @@ fn separa(caminho: &str) -> Option<(&str, &str)> {
 }
 
 /// Letras minúsculas, dígitos, `-` e `_`: o nome vira pasta e prefixo de `href`.
-fn nome_valido(nome: &str) -> bool {
+pub(crate) fn nome_valido(nome: &str) -> bool {
     !nome.is_empty()
         && nome
             .bytes()
@@ -197,6 +198,20 @@ pub(crate) fn carrega_locales(nome: &str, assets: &dyn AssetSource) {
     crate::i18n::registra_biblioteca(nome, &catalogos);
 }
 
+/// Por que um nó não cabe num arquivo de biblioteca: o que só existe para mexer no app
+/// inteiro. É a regra da carga e a do `glacier check`.
+pub(crate) fn alcanca_o_app(no: &NodeType) -> Option<String> {
+    match no {
+        NodeType::Link { global: true, .. } | NodeType::Style { scoped: false, .. } => {
+            Some("`global = true` alcançaria o app inteiro".to_string())
+        }
+        NodeType::Link { rel, .. } if matches!(rel.as_str(), "theme" | "style" | "data") => {
+            Some(format!("`link(rel = {rel})` alcançaria o app inteiro"))
+        }
+        _ => None,
+    }
+}
+
 /// O estado de uma biblioteca que o app referencia.
 #[derive(Debug, PartialEq)]
 pub(crate) enum Estado {
@@ -219,16 +234,24 @@ pub(crate) fn estado(nome: &str, assets: &dyn AssetSource) -> Estado {
             m.name
         ));
     }
+    match motor_recusado(&m) {
+        None => Estado::Pronta,
+        Some(motivo) => Estado::Recusada(format!("{onde}: {motivo}")),
+    }
+}
+
+/// Por que o `glacier = "…"` do manifesto recusa este motor.
+pub(crate) fn motor_recusado(m: &Manifesto) -> Option<String> {
     let atual = env!("CARGO_PKG_VERSION");
-    match m.glacier.as_deref().map(|pedido| atende(pedido, atual)) {
-        None | Some(Some(true)) => Estado::Pronta,
-        Some(Some(false)) => Estado::Recusada(format!(
-            "a biblioteca `{nome}` pede o glacier-ui {}, e este app usa o {atual}",
-            m.glacier.unwrap_or_default()
+    let pedido = m.glacier.as_deref()?;
+    match atende(pedido, atual) {
+        Some(true) => None,
+        Some(false) => Some(format!(
+            "a biblioteca `{}` pede o glacier-ui {pedido}, e este app usa o {atual}",
+            m.name
         )),
-        Some(None) => Estado::Recusada(format!(
-            "{onde}: `glacier = \"{}\"` não é um mínimo como \">=0.193\"",
-            m.glacier.unwrap_or_default()
+        None => Some(format!(
+            "`glacier = \"{pedido}\"` não é um mínimo como \">=0.193\""
         )),
     }
 }

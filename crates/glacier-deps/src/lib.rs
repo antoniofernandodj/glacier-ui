@@ -580,7 +580,8 @@ impl Drop for Obra {
     }
 }
 
-/// Copia o que está em [`EXTENSOES`] (e a licença). Pula o que começa por ponto e
+/// Copia o que está em [`EXTENSOES`] (e a licença). Pula uma pasta com `Cargo.toml` (o app
+/// de demonstração da biblioteca, que não é parte dela), o que começa por ponto e
 /// todo link simbólico, que poderia apontar para fora do repositório.
 fn copiar_markup(de: &Path, para: &Path) -> io::Result<()> {
     fs::create_dir_all(para)?;
@@ -594,6 +595,9 @@ fn copiar_markup(de: &Path, para: &Path) -> io::Result<()> {
         let tipo = entrada.file_type()?;
         let alvo = para.join(&nome);
         if tipo.is_dir() {
+            if entrada.path().join("Cargo.toml").is_file() {
+                continue;
+            }
             copiar_markup(&entrada.path(), &alvo)?;
             // Uma pasta só de coisa que não se copia não fica vazia.
             let _ = fs::remove_dir(&alvo);
@@ -1006,6 +1010,9 @@ mod testes {
         fs::write(c.repo.join("LICENSE-MIT"), "x").unwrap();
         fs::create_dir(c.repo.join("src")).unwrap();
         fs::write(c.repo.join("src/lib.rs"), "x").unwrap();
+        fs::create_dir(c.repo.join("demo")).unwrap();
+        fs::write(c.repo.join("demo/Cargo.toml"), "x").unwrap();
+        fs::write(c.repo.join("demo/app.gv"), "x").unwrap();
         std::os::unix::fs::symlink("/etc/passwd", c.repo.join("dados.json")).unwrap();
         c.publica("um", Some("v1.0.0"));
         c.projeto.adicionar("dono/kit").unwrap();
