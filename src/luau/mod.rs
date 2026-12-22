@@ -3303,7 +3303,9 @@ fn install_module_system(
         {
             let lib = crate::bibliotecas::nome_no_href(&modname).unwrap_or_default();
             match crate::bibliotecas::estado(lib, assets.as_ref()) {
-                crate::bibliotecas::Estado::Pronta => {}
+                crate::bibliotecas::Estado::Pronta => {
+                    crate::bibliotecas::carrega_locales(lib, assets.as_ref());
+                }
                 crate::bibliotecas::Estado::Recusada(m) => {
                     return Err(mlua::Error::runtime(format!("require('{modname}'): {m}")));
                 }

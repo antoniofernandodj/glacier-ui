@@ -98,7 +98,9 @@ link(rel = import, href = "@ui-kit/stat_card.gv", as = StatCard)
 - Atualizar é repetir o `glacier add`; o `sync` nunca muda de versão.
 - As classes e os componentes da biblioteca não alcançam o app. Ela enxerga as `var(--…)` do
   `app.gss`, que é por onde se ajusta a aparência dela.
-- `glacier serve`, `test`, `check` e `fmt` baixam o que faltar antes de compilar. Sem rede,
+- `glacier serve`, `test`, `check` e `fmt` baixam o que faltar, ou estiver em outro commit que o do
+  lock, antes de compilar; com tudo em dia, nem usam a rede. Sem rede,
   o app em debug abre com um aviso no lugar do componente; em release é erro.
 - Um repositório é uma biblioteca quando tem na raiz um `glacier-lib.toml` com
-  `name = "ui-kit"` (e, se quiser, `components` e `luau`, as pastas de `href` e `require`).
+  `name = "ui-kit"` (e, se quiser, `components`, `luau` e `locales`, as pastas de `href`, `require` e
+  traduções).

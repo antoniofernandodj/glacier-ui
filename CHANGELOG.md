@@ -18,12 +18,20 @@ incompatíveis. Toda quebra vem listada em **Quebras** com o que fazer para migr
   componentes de uma biblioteca não alcançam o app. Biblioteca não baixada: em debug o app abre
   com um aviso no lugar do componente; em release é erro. `GlacierDaemon::libs(pasta)` troca a
   pasta. Exemplo: `biblioteca`. Nada é baixado com o app rodando.
+- **Traduções de biblioteca**: com `locales = "locales"` no `glacier-lib.toml`, os
+  `locales/<locale>.json` dela carregam junto e as chaves ficam sob o nome dela
+  (`t("ui-kit.salvar")`). O app troca uma frase com `{"ui-kit": {"salvar": "…"}}` no catálogo
+  dele. Num arquivo de biblioteca, o `glacier check` acusa `t("…")` sem o nome dela ou com chave
+  que não existe.
+- `AssetSource::list(dir)`, com padrão vazio: lista os arquivos de uma pasta. Uma fonte própria
+  precisa implementá-lo para as traduções de biblioteca carregarem.
 - **`glacier add dono/repo.git`** (CLI): baixa a biblioteca do GitHub, declara em `deps` no
   `glacier.jsonc` e fixa o commit em `.glacier/glacier.lock`. `dono/repo@v1.2.0` escolhe a
   versão; sem ela, a maior tag. `glacier deps` lista e `glacier deps sync` baixa o que falta, o
   que `serve`, `test`, `check` e `fmt` também fazem antes de compilar.
 - **`glacier_build::sync_deps()`** (glacier-build): o mesmo sync no `build.rs`. Falha é aviso em
-  desenvolvimento e erro em release.
+  desenvolvimento e erro em release. Só baixa o que falta ou está em outro commit que o do lock;
+  com tudo em dia, nem usa a rede.
 - Crate novo, `glacier-deps`, usado pelos dois acima. Precisa ser publicado antes deles.
 
 ### Quebras

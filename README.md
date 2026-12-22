@@ -1337,6 +1337,7 @@ name = "ui-kit"              # o @ui-kit/… de quem usa
 glacier = ">=0.193"          # opcional: a versão mínima do motor
 components = "components"    # opcional: a raiz dos href
 luau = "luau"                # opcional: a raiz dos require
+locales = "locales"          # opcional: as traduções, locales/pt-BR.json
 ```
 
 ```bash
@@ -1358,11 +1359,13 @@ resources {
 - As folhas e os componentes da biblioteca valem só dentro dela. Do app ela enxerga o que é
   global (`var(--…)` e classes do `app.gss`), e é erro ela usar `global = true`, `rel = theme`
   ou `rel = data`.
+- As traduções dela carregam junto, sob o nome dela: `t("ui-kit.salvar")`. Para trocar uma
+  frase, ponha `{ "ui-kit": { "salvar": "Gravar" } }` no catálogo do app.
 - Sem a cópia, um app em debug abre e mostra um aviso no lugar do componente. Em release é erro.
 - Num binário com assets embutidos, embuta a pasta:
   `embed_dirs! { ".glacier/libs/" => "$CARGO_MANIFEST_DIR/.glacier/libs" }`.
 - Para baixar sozinho num clone sem a pasta, chame `glacier_build::sync_deps()` no `build.rs`
-  (o `glacier serve` já faz isso).
+  (o `glacier serve` já faz isso). Se a cópia já é a do lock, nada é baixado.
 
 O exemplo é [`examples/biblioteca`](examples/biblioteca).
 

@@ -17,6 +17,10 @@ app(id = biblioteca, imports = local, size = [560, 420]) {
         function dobrar()
           ctx.total = formato.milhar(2469134)
         end
+
+        function trocar_idioma()
+          i18n.set_locale(i18n.locale() == "en" and "pt-BR" or "en")
+        end
       """
     }
     column(class = tela) {
@@ -24,6 +28,7 @@ app(id = biblioteca, imports = local, size = [560, 420]) {
       Selo()
       StatCard(titulo = "Requisições", valor = @total)
       button("Dobrar", class = acao, on_click = dobrar())
+      button(t("idioma"), class = acao, on_click = trocar_idioma())
     }
   }
 }

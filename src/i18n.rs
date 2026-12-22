@@ -30,6 +30,14 @@
 //! `pt-BR` → `pt` → a locale padrão ([`set_default`]) → a própria chave, com um aviso
 //! (uma chave ausente aparece no texto e no log, nunca some em silêncio).
 //!
+//! # Bibliotecas de UI
+//!
+//! O catálogo de uma biblioteca (`@ui-kit/…`) fica à parte, sob o nome dela:
+//! `t("ui-kit.salvar")` é a chave `salvar` de `ui-kit/locales/*.json`. O app
+//! sobrescreve escrevendo `{"ui-kit": {"salvar": "…"}}` no catálogo dele, em
+//! qualquer ordem de carga. As locales oferecidas (`__locales`) são as do app; só
+//! sem nenhum catálogo dele valem as das bibliotecas.
+//!
 //! # RTL e bidi
 //!
 //! O `cosmic-text` do `iced` faz o embaralhamento bidirecional **dentro** de uma linha
@@ -50,11 +58,59 @@ enum Msg {
     Plural(HashMap<String, String>),
 }
 
+/// locale (minúscula, `pt-br`) → chave plana → mensagem.
+type Locales = HashMap<String, HashMap<String, Msg>>;
+
 #[derive(Default)]
 struct Catalogo {
-    /// locale (minúscula, `pt-br`) → chave plana → mensagem.
-    locales: HashMap<String, HashMap<String, Msg>>,
+    locales: Locales,
     padrao: Option<String>,
+    /// biblioteca → o catálogo dela, com as chaves sem o nome na frente.
+    bibliotecas: HashMap<String, Locales>,
+}
+
+impl Catalogo {
+    /// Os nomes das locales que o app oferece, em ordem.
+    fn oferecidas(&self) -> Vec<&String> {
+        let mut v: Vec<&String> = if self.locales.is_empty() {
+            self.bibliotecas.values().flat_map(HashMap::keys).collect()
+        } else {
+            self.locales.keys().collect()
+        };
+        v.sort();
+        v.dedup();
+        v
+    }
+
+    /// A locale de quem não escolheu nenhuma. Num app sem catálogo, a do sistema se
+    /// alguma biblioteca a tiver.
+    fn padrao(&self) -> Option<String> {
+        self.padrao.clone().or_else(|| {
+            let ls = self.oferecidas();
+            system_locale()
+                .and_then(|l| melhor(&ls, &l))
+                .or_else(|| reserva(&ls))
+        })
+    }
+}
+
+/// A melhor de `ls` (em ordem) para `pedida`: a exata, a do idioma, outra região dele.
+fn melhor(ls: &[&String], pedida: &str) -> Option<String> {
+    let l = norm(pedida);
+    let i = idioma(&l);
+    [l.as_str(), i]
+        .iter()
+        .find_map(|t| ls.iter().find(|k| k.as_str() == *t))
+        .or_else(|| ls.iter().find(|k| idioma(k) == i))
+        .map(|k| (*k).clone())
+}
+
+/// O inglês, ou a primeira: melhor uma frase em outro idioma do que a chave crua.
+fn reserva(ls: &[&String]) -> Option<String> {
+    ls.iter()
+        .find(|k| idioma(k) == "en")
+        .or(ls.first())
+        .map(|k| (*k).clone())
 }
 
 fn catalogo() -> &'static RwLock<Catalogo> {
@@ -128,6 +184,37 @@ pub fn load_json(locale: &str, json: &str) -> Result<usize, String> {
     Ok(n)
 }
 
+/// Se as traduções da biblioteca `nome` já foram registradas.
+pub(crate) fn biblioteca_carregada(nome: &str) -> bool {
+    let c = catalogo().read().unwrap_or_else(|e| e.into_inner());
+    c.bibliotecas.contains_key(nome)
+}
+
+/// Guarda os catálogos `(locale, json)` de uma biblioteca. Um que não se lê é aviso.
+pub(crate) fn registra_biblioteca(nome: &str, catalogos: &[(String, String)]) {
+    let mut locales = Locales::new();
+    for (locale, json) in catalogos {
+        match serde_json::from_str::<serde_json::Value>(json) {
+            Ok(v) if v.is_object() => {
+                achata("", &v, locales.entry(norm(locale)).or_default());
+            }
+            Ok(_) => eprintln!("[glacier i18n] `{nome}`/{locale}: a raiz tem de ser um objeto"),
+            Err(e) => eprintln!("[glacier i18n] `{nome}`/{locale}: JSON inválido: {e}"),
+        }
+    }
+    let mut c = catalogo().write().unwrap_or_else(|e| e.into_inner());
+    c.bibliotecas.insert(nome.to_string(), locales);
+}
+
+/// As chaves de um catálogo, achatadas (`menu.abrir`). Para o `glacier check`.
+pub(crate) fn chaves_do_json(json: &str) -> Vec<String> {
+    let mut plano = HashMap::new();
+    if let Ok(v) = serde_json::from_str(json) {
+        achata("", &v, &mut plano);
+    }
+    plano.into_keys().collect()
+}
+
 /// Carrega todo `*.json` de uma pasta: o nome do arquivo (`pt-BR.json`) é a locale.
 /// Devolve as locales carregadas. Só no nativo (a web embute com [`load_json`]).
 #[cfg(not(target_arch = "wasm32"))]
@@ -183,16 +270,13 @@ pub fn default_locale() -> Option<String> {
     catalogo()
         .read()
         .unwrap_or_else(|e| e.into_inner())
-        .padrao
-        .clone()
+        .padrao()
 }
 
 /// As locales carregadas, em ordem alfabética.
 pub fn available() -> Vec<String> {
     let c = catalogo().read().unwrap_or_else(|e| e.into_inner());
-    let mut v: Vec<String> = c.locales.keys().cloned().collect();
-    v.sort();
-    v
+    c.oferecidas().into_iter().cloned().collect()
 }
 
 /// A locale do sistema (`LC_ALL`, `LC_MESSAGES`, `LANG`), sem codificação: `pt_BR.UTF-8` → `pt-br`.
@@ -214,38 +298,42 @@ pub fn system_locale() -> Option<String> {
 /// A melhor locale **carregada** para o desejo `pedida` (`pt-BR` → `pt-br` → `pt`).
 pub fn best_match(pedida: &str) -> Option<String> {
     let c = catalogo().read().unwrap_or_else(|e| e.into_inner());
-    let l = norm(pedida);
-    if c.locales.contains_key(&l) {
-        return Some(l);
-    }
-    let i = idioma(&l);
-    if c.locales.contains_key(i) {
-        return Some(i.to_string());
-    }
-    // `pt` pedido, só `pt-br` carregado.
-    let mut candidatos: Vec<&String> = c.locales.keys().filter(|k| idioma(k) == i).collect();
-    candidatos.sort();
-    candidatos.first().map(|s| (*s).clone())
+    melhor(&c.oferecidas(), pedida)
 }
 
+/// `chave` em qualquer locale do idioma de `l` (já normalizada): a exata, a do idioma,
+/// outra região dele (`pt` pedido e só `pt-br` carregado).
+fn no_idioma<'a>(locales: &'a Locales, l: &str, chave: &str) -> Option<&'a Msg> {
+    let i = idioma(l);
+    for tentativa in [l, i] {
+        if let Some(m) = locales.get(tentativa).and_then(|m| m.get(chave)) {
+            return Some(m);
+        }
+    }
+    let mut ks: Vec<&String> = locales.keys().filter(|k| idioma(k) == i).collect();
+    ks.sort();
+    ks.into_iter().find_map(|k| locales[k].get(chave))
+}
+
+/// O idioma pedido vem antes da origem: a frase da biblioteca em inglês ganha da que o
+/// app só sobrescreveu em português. No mesmo idioma, o app ganha.
 fn acha<'a>(c: &'a Catalogo, locale: &str, chave: &str) -> Option<&'a Msg> {
     let l = norm(locale);
-    for tentativa in [l.as_str(), idioma(&l)] {
-        if let Some(m) = c.locales.get(tentativa).and_then(|m| m.get(chave)) {
-            return Some(m);
-        }
-    }
-    // `pt` pedido e só `pt-br` carregado.
-    let i = idioma(&l);
-    let mut ks: Vec<&String> = c.locales.keys().filter(|k| idioma(k) == i).collect();
-    ks.sort();
-    for k in ks {
-        if let Some(m) = c.locales[k].get(chave) {
-            return Some(m);
-        }
-    }
-    let padrao = c.padrao.as_deref()?;
-    c.locales.get(padrao).and_then(|m| m.get(chave))
+    let da_lib = chave
+        .split_once('.')
+        .and_then(|(lib, resto)| Some((c.bibliotecas.get(lib)?, resto)));
+    let padrao = c.padrao.as_deref();
+    no_idioma(&c.locales, &l, chave)
+        .or_else(|| da_lib.and_then(|(ls, resto)| no_idioma(ls, &l, resto)))
+        .or_else(|| c.locales.get(padrao?)?.get(chave))
+        .or_else(|| {
+            let (ls, resto) = da_lib?;
+            padrao.and_then(|p| no_idioma(ls, p, resto)).or_else(|| {
+                let mut nomes: Vec<&String> = ls.keys().collect();
+                nomes.sort();
+                ls[&reserva(&nomes)?].get(resto)
+            })
+        })
 }
 
 // ───────────────────────────── plural ─────────────────────────────
@@ -436,7 +524,7 @@ fn subst(msg: &str, args: &HashMap<String, String>) -> String {
 pub fn translate(locale: &str, chave: &str, args: &HashMap<String, String>) -> String {
     let c = catalogo().read().unwrap_or_else(|e| e.into_inner());
     let loc = if locale.trim().is_empty() {
-        c.padrao.clone().unwrap_or_default()
+        c.padrao().unwrap_or_default()
     } else {
         locale.to_string()
     };
@@ -493,7 +581,7 @@ pub fn translate(locale: &str, chave: &str, args: &HashMap<String, String>) -> S
 pub fn translate_source(locale: &str, source: &str) -> String {
     let c = catalogo().read().unwrap_or_else(|e| e.into_inner());
     let loc = if locale.trim().is_empty() {
-        c.padrao.clone().unwrap_or_default()
+        c.padrao().unwrap_or_default()
     } else {
         locale.to_string()
     };

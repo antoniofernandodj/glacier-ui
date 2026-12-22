@@ -1,6 +1,6 @@
 # Plano: bibliotecas de UI (extensibilidade por markup)
 
-**Estado:** F1, F2 e o núcleo da F4 (`glacier add`, `glacier deps sync`,
+**Estado:** F1, F2, F3 e o núcleo da F4 (`glacier add`, `glacier deps sync`,
 `glacier_build::sync_deps()`) implementados em 2026-12-22, ainda não publicados; o resto é
 proposta. Escrito em 2026-12-17 e revisto em 2026-12-22 contra a 0.192.1.
 
@@ -168,6 +168,10 @@ de `serve`, `test`, `check` e `fmt`.
   lugar da tag um aviso visível (`ui-kit não foi baixada — rode glacier deps sync`) e o
   resto do app funciona. Isso é da F2, porque depende de ele saber quais libs foram
   declaradas.
+- **"Em dia" é conferido na pasta, não só no lock.** Cada cópia guarda o commit de onde
+  saiu (`.glacier-commit`). Se um `git pull` trouxe o lock novo e a pasta ficou velha, o build
+  baixa de novo; se os três batem, só lê o disco. Uma versão mais nova no GitHub não conta
+  como desatualizada: saber disso pediria rede em todo build.
 - **O sync automático nunca atualiza versão.** Com o lock presente, baixa o commit do
   lock, mesmo que a tag tenha sido movida. Só repetir o `glacier add` troca o commit.
 - **Não pode travar.** `git` sem prompt (`GIT_TERMINAL_PROMPT=0`) e com prazo curto,
@@ -236,9 +240,14 @@ mudança.
 
 ### 4.3 Locales
 
-Mescla **depois** das libs, o app por último, porque `extend` é
-last-write-wins (`i18n.rs`) — assim o app sempre pode sobrescrever uma
-frase de terceiro. Chaves da lib entram sob `ui_kit.`.
+*Feito na F3.* O catálogo de cada lib fica **à parte** do catálogo do app, sob o nome
+dela: `t("ui-kit.salvar")`, o mesmo nome do `@ui-kit/…` (o desenho original usava `ui_kit.`).
+O app sobrescreve com `{"ui-kit": {"salvar": "…"}}` no catálogo dele, sem depender da ordem
+de carga, que com libs resolvidas sob demanda não existe. O idioma vem antes da origem: a
+frase da lib em inglês ganha da que o app só trocou em português.
+
+As locales que o app oferece (`__locales`) são as dele; os idiomas a mais de uma lib não
+aparecem no seletor de idioma. Só num app sem catálogo nenhum valem as das libs.
 
 Auto-prefixar a chamada de `t("stat-card.title")` que vem de dentro da lib
 exige conhecer o namespace do arquivo chamador no Luau e no markup. É
@@ -337,9 +346,9 @@ renderizada, com hot-reload funcionando em debug e o teste de embutido
 passando em release. Com a pasta da lib apagada, o exemplo ainda abre em debug e
 mostra o aviso no lugar da tag.
 
-**F3 — locales.** Mescla com o app por último, e o `check` de chave sem
-namespace.
-*Aceitação:* a frase da lib troca pt-BR ↔ en e o app sobrescreve uma delas.
+**F3 — locales.** Catálogo por lib com o app na frente (4.3), e o `check` de chave sem
+o nome da lib, ou que não existe no catálogo dela. *Feita em 2026-12-22.*
+*Aceitação:* exemplo `biblioteca`; a frase da lib troca pt-BR ↔ en e o app sobrescreve uma delas.
 
 **F4 — a CLI e o build.** O crate `glacier-deps`, `glacier deps
 sync/outdated/update/remove`, o lock, a chave `deps` no esquema do `glacier.jsonc`

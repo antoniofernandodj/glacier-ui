@@ -2,7 +2,7 @@
 //! Um teste só, num binário só dele: a raiz é configuração do processo.
 
 use glacier_ui::parser::NodeType;
-use glacier_ui::{GlacierUI, UiNode};
+use glacier_ui::{EngineMessage, GlacierUI, UiNode};
 use std::path::Path;
 
 fn copia(de: &Path, para: &Path) {
@@ -43,6 +43,9 @@ fn exemplo_biblioteca_abre_e_recarrega_sem_vazar() {
     copia(Path::new("examples/biblioteca/libs"), &raiz);
     glacier_ui::bibliotecas::definir_raiz(raiz.to_str().unwrap());
 
+    // O que o `main.rs` do exemplo faz no builder do daemon.
+    glacier_ui::i18n::load_dir(Path::new("examples/biblioteca/locales")).unwrap();
+    glacier_ui::i18n::set_active("pt-BR").unwrap();
     let mut m = GlacierUI::new();
     m.register_app("examples/biblioteca/app.gv").unwrap();
     let t = |s: &str, c: Option<&str>| (s.to_string(), c.map(str::to_string));
@@ -52,10 +55,19 @@ fn exemplo_biblioteca_abre_e_recarrega_sem_vazar() {
             t("o Selo do app", Some("#CDD6F4")),
             t("Requisições", Some(cor)),
             t("1.234.567", None),
+            t("últimos 7 dias", None),
+            // A frase que o app trocou no catálogo dele.
+            t("fonte: servidor de produção", None),
             t(selo, Some("#A6E3A1")),
         ]
     };
     assert_eq!(textos(&mut m), esperado("#89B4FA", "o Selo da biblioteca"));
+
+    // Trocar o idioma: a biblioteca tem o dela em inglês, e a troca do app era só em pt.
+    let _ = m.dispatch(&EngineMessage::LocaleChanged("en".into()));
+    let em_ingles: Vec<String> = textos(&mut m).into_iter().map(|(s, _)| s).collect();
+    assert_eq!(em_ingles[4..6], ["last 7 days", "source: library"]);
+    let _ = m.dispatch(&EngineMessage::LocaleChanged("pt-br".into()));
 
     let comp = raiz.join("ui-kit/components");
     grava(&comp.join("stat_card.gss"), ".titulo { color: #ABCDEF; }");

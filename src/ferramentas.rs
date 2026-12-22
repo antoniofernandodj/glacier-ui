@@ -445,6 +445,7 @@ pub fn check(raiz: &Path, estrito: bool) -> std::io::Result<Vec<Achado>> {
     achados.extend(verificar_handlers(&gvs, &pan, estrito));
     achados.extend(verificar_acao_nua(&gvs, &pan));
     achados.extend(verificar_nome_solto(&gvs));
+    achados.extend(verificar_chaves_de_lib(&gvs, &lus));
     achados.extend(verificar_verdade(&gvs, &pan));
     achados.extend(verificar_imports(&gvs, &pan));
     achados.extend(verificar_lazy_imports(&gvs, &lus, raiz));
@@ -4222,6 +4223,74 @@ fn verificar_nome_solto(gvs: &[PathBuf]) -> Vec<Achado> {
     out
 }
 
+/// A pasta da biblioteca de UI que contém `p`: a que tem um `glacier-lib.toml`. Vale
+/// tanto na cópia dentro de um app quanto no repositório da própria biblioteca.
+fn pasta_da_lib(p: &Path) -> Option<&Path> {
+    p.ancestors()
+        .skip(1)
+        .find(|d| d.join(crate::bibliotecas::MANIFESTO).is_file())
+}
+
+/// Num arquivo de biblioteca, a chave literal de um `t("…")` precisa do nome dela na
+/// frente (sem ele, a busca é no catálogo do app) e tem de existir no catálogo dela.
+fn verificar_chaves_de_lib(gvs: &[PathBuf], luaus: &[PathBuf]) -> Vec<Achado> {
+    let chamada = re!(r#"(?:^|[^\w.:]|\bi18n\.)t\(\s*\\?["']([^"'\\{}]+)\\?["']"#);
+    // Uma lib tem dezenas de arquivos e um catálogo só.
+    let mut catalogos = std::collections::HashMap::new();
+    let mut out = Vec::new();
+    for p in gvs.iter().chain(luaus) {
+        let Some(pasta) = pasta_da_lib(p) else {
+            continue;
+        };
+        let (nome, chaves) = catalogos.entry(pasta.to_path_buf()).or_insert_with(|| {
+            let toml = std::fs::read_to_string(pasta.join(crate::bibliotecas::MANIFESTO));
+            let m = crate::bibliotecas::Manifesto::ler(&toml.unwrap_or_default());
+            let mut chaves = std::collections::HashSet::new();
+            for json in m
+                .locales
+                .iter()
+                .flat_map(|l| arquivos(&pasta.join(l), &["json"]))
+            {
+                let texto = std::fs::read_to_string(json).unwrap_or_default();
+                chaves.extend(crate::i18n::chaves_do_json(&texto));
+            }
+            (m.name, chaves)
+        });
+        let Ok(src) = std::fs::read_to_string(p) else {
+            continue;
+        };
+        let limpo = if crate::gv::eh_gv(&p.to_string_lossy()) {
+            sem_comentarios(&src)
+        } else {
+            src
+        };
+        for (i, linha) in limpo.lines().enumerate() {
+            // Comentário de Luau, no `.luau` e no `script` de um `.gv`.
+            if linha.trim_start().starts_with("--") {
+                continue;
+            }
+            for c in chamada.captures_iter(linha) {
+                let chave = &c[1];
+                let msg = match chave.strip_prefix(&format!("{nome}.")) {
+                    None => format!(
+                        "`t(\"{chave}\")` numa biblioteca procura no catálogo do app: escreva `t(\"{nome}.{chave}\")`"
+                    ),
+                    Some(resto) if !chaves.contains(resto) => format!(
+                        "a chave `{resto}` não está em nenhum catálogo de `locales` da biblioteca `{nome}`"
+                    ),
+                    Some(_) => continue,
+                };
+                out.push(Achado {
+                    arquivo: p.display().to_string(),
+                    linha: i as u32 + 1,
+                    msg,
+                });
+            }
+        }
+    }
+    out
+}
+
 /// [`fmt`] de um arquivo `.gv`: reindentação + as trocas de migração.
 fn formatar_gv(
     src: &str,
@@ -4987,6 +5056,37 @@ button("y", on_click = window:drag)"#,
         let s = std::fs::read_to_string(&md).unwrap();
         assert!(s.contains("Prosa `equals = y` fica."), "{s}");
         assert!(s.contains("if = @x == \"y\""), "{s}");
+    }
+
+    #[test]
+    fn chave_de_biblioteca_precisa_do_nome_dela_e_de_existir() {
+        let d = std::env::temp_dir().join(format!("glacier_chave_lib_{}", std::process::id()));
+        std::fs::create_dir_all(d.join("lib/locales")).unwrap();
+        let grava = |p: &str, t: &str| std::fs::write(d.join(p), t).unwrap();
+        let gv = "component {\n  text(t(\"ui-kit.ok\"))\n  text(t(\"ok\"))\n  // t(\"x\")\n  text(\"{t('ui-kit.menu.sumiu')}\")\n}\n";
+        grava(
+            "lib/glacier-lib.toml",
+            "name = \"ui-kit\"\nlocales = \"locales\"\n",
+        );
+        grava("lib/locales/en.json", "{\"ok\": \"Ok\"}");
+        grava("lib/a.gv", gv);
+        grava(
+            "lib/b.luau",
+            "-- t(\"y\")\nlocal a = i18n.t(\"z\")\nlocal b = obj.t(\"w\")\n",
+        );
+        // Fora da biblioteca, a mesma chave é do app e não diz respeito a esta regra.
+        grava("app.gv", gv);
+        let achados = verificar_chaves_de_lib(&arquivos(&d, &["gv"]), &arquivos(&d, &["luau"]));
+        std::fs::remove_dir_all(&d).unwrap();
+        let vistos: Vec<(u32, &str)> = achados
+            .iter()
+            .map(|a| (a.linha, a.msg.split('`').nth(1).unwrap()))
+            .collect();
+        assert_eq!(
+            vistos,
+            [(3, "t(\"ok\")"), (5, "menu.sumiu"), (2, "t(\"z\")")]
+        );
+        assert!(achados.iter().all(|a| !a.arquivo.contains("app.gv")));
     }
 
     #[test]

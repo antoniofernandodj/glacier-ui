@@ -21,6 +21,10 @@ pub const CONFIG: &str = "glacier.jsonc";
 pub const MANIFESTO: &str = "glacier-lib.toml";
 const LIBS: &str = ".glacier/libs";
 const LOCK: &str = ".glacier/glacier.lock";
+/// O arquivo, dentro de cada cópia, com o commit de onde ela saiu. É o que deixa
+/// conferir a pasta contra o lock sem rede: um `git pull` pode trazer o lock novo e
+/// deixar a pasta velha (se ela estiver no `.gitignore`).
+const CARIMBO: &str = ".glacier-commit";
 
 /// O que se copia de um repositório: markup, script, imagem, fonte e texto. O
 /// resto (código nativo, binário, configuração de CI) não teria uso no app e só
@@ -182,17 +186,25 @@ impl Projeto {
         deps_do_texto(&texto)
     }
 
-    /// As declaradas que não estão na pasta na versão pedida.
+    /// As declaradas que não estão na pasta, ou estão em outra versão que a do lock. Só
+    /// lê o disco: é o que faz um build em dia não baixar nada.
     pub fn pendentes(&self) -> Res<Vec<Dep>> {
         let lock = self.lock()?;
         let mut deps = self.deps()?;
-        deps.retain(|d| !(self.presente(&d.nome) && travada(&lock, d).is_some()));
+        deps.retain(|d| !travada(&lock, d).is_some_and(|t| self.instalada(&d.nome, &t.commit)));
         Ok(deps)
     }
 
     /// Há uma cópia de `nome` na pasta, de qualquer versão.
     pub fn presente(&self, nome: &str) -> bool {
         self.raiz.join(LIBS).join(nome).join(MANIFESTO).is_file()
+    }
+
+    /// A cópia de `nome` está na pasta e saiu de `commit`.
+    fn instalada(&self, nome: &str, commit: &str) -> bool {
+        self.presente(nome)
+            && fs::read_to_string(self.raiz.join(LIBS).join(nome).join(CARIMBO))
+                .is_ok_and(|c| c.trim() == commit)
     }
 
     /// Baixa o que falta. Nunca troca a versão do que está no lock: com a pasta
@@ -319,10 +331,10 @@ impl Projeto {
         if !deps.is_empty() {
             v.push(self.raiz.join(LOCK));
         }
-        v.extend(
-            deps.iter()
-                .map(|d| self.raiz.join(LIBS).join(&d.nome).join(MANIFESTO)),
-        );
+        for d in &deps {
+            let pasta = self.raiz.join(LIBS).join(&d.nome);
+            v.extend([pasta.join(MANIFESTO), pasta.join(CARIMBO)]);
+        }
         v
     }
 
@@ -403,6 +415,8 @@ impl Projeto {
                 format!("o {MANIFESTO} precisa de `name = \"…\"` só com a-z, 0-9, `-` e `_`")
             })?;
         copiar_markup(&clone, &limpa).map_err(|e| format!("copiando: {e}"))?;
+        // `copiar_markup` pula o que começa por ponto: o carimbo é sempre o nosso.
+        fs::write(limpa.join(CARIMBO), format!("{commit}\n")).map_err(|e| e.to_string())?;
         Ok(Copia { nome, commit })
     }
 
@@ -897,6 +911,38 @@ mod testes {
     }
 
     #[test]
+    fn build_em_dia_nao_baixa_e_pasta_velha_com_lock_novo_baixa() {
+        let c = Cena::nova("carimbo");
+        c.git(&["config", "uploadpack.allowAnySHA1InWant", "true"]);
+        c.publica("dois", Some("v1.1.0"));
+        c.projeto.adicionar("dono/kit@v1.0.0").unwrap();
+        let velha = c.base.join("velha");
+        fs::rename(c.app(".glacier/libs/kit"), &velha).unwrap();
+        c.projeto.adicionar("dono/kit@v1.1.0").unwrap();
+
+        // Em dia: o arquivo da pasta nem é tocado.
+        let marca = c.base.join("falhou");
+        let quando = || {
+            fs::metadata(c.app(".glacier/libs/kit/a.gv"))
+                .and_then(|m| m.modified())
+                .unwrap()
+        };
+        let antes = quando();
+        assert_eq!(
+            c.projeto.no_build(false, false, &marca).unwrap(),
+            Vec::<String>::new()
+        );
+        assert_eq!((quando(), c.copia().as_str()), (antes, "dois"));
+
+        // O `glacier.jsonc` e o lock são da 1.1.0; a pasta ficou na 1.0.0.
+        fs::remove_dir_all(c.app(".glacier/libs/kit")).unwrap();
+        fs::rename(&velha, c.app(".glacier/libs/kit")).unwrap();
+        assert_eq!(c.projeto.pendentes().unwrap().len(), 1);
+        c.projeto.no_build(false, false, &marca).unwrap();
+        assert_eq!(c.copia(), "dois");
+    }
+
+    #[test]
     fn build_de_desenvolvimento_avisa_e_o_de_release_falha() {
         let c = Cena::nova("build");
         let marca = c.base.join("falhou");
@@ -968,6 +1014,6 @@ mod testes {
             .map(|e| e.unwrap().file_name().into_string().unwrap())
             .collect();
         nomes.sort();
-        assert_eq!(nomes, ["LICENSE-MIT", "a.gv", MANIFESTO]);
+        assert_eq!(nomes, [CARIMBO, "LICENSE-MIT", "a.gv", MANIFESTO]);
     }
 }

@@ -83,6 +83,13 @@ pub trait AssetSource: Send + Sync + std::fmt::Debug {
     /// probe candidate module files without reading them.
     fn exists(&self, path: &str) -> bool;
 
+    /// Os nomes dos arquivos direto na pasta `dir`, sem ordem garantida. Serve para
+    /// achar os catálogos (`locales/*.json`) de uma biblioteca de UI. Uma fonte que não
+    /// sabe listar fica com o padrão, vazio.
+    fn list(&self, _dir: &str) -> Vec<String> {
+        Vec::new()
+    }
+
     /// Last-modified time, or `None` when the source cannot change under the
     /// running process (an embedded bundle). Hot-reload keys off this: a `None`
     /// means "never reloads", so [`GlacierUI::check_reload`](crate::GlacierUI::check_reload)
@@ -118,6 +125,16 @@ impl AssetSource for DiskAssets {
 
     fn exists(&self, path: &str) -> bool {
         std::path::Path::new(path).is_file()
+    }
+
+    fn list(&self, dir: &str) -> Vec<String> {
+        std::fs::read_dir(dir)
+            .into_iter()
+            .flatten()
+            .flatten()
+            .filter(|e| e.path().is_file())
+            .filter_map(|e| e.file_name().into_string().ok())
+            .collect()
     }
 
     #[cfg(not(target_arch = "wasm32"))]
@@ -191,6 +208,18 @@ impl AssetSource for EmbeddedAssets {
 
     fn exists(&self, path: &str) -> bool {
         self.buscar(path).is_some()
+    }
+
+    fn list(&self, dir: &str) -> Vec<String> {
+        let dir = normalize_key(std::path::Path::new(dir));
+        self.arquivos
+            .iter()
+            .filter_map(|(caminho, _)| {
+                let chave = normalize_key(std::path::Path::new(caminho));
+                let (pasta, nome) = chave.rsplit_once('/').unwrap_or(("", &chave));
+                (pasta == dir).then(|| nome.to_string())
+            })
+            .collect()
     }
 
     fn modified(&self, _path: &str) -> Option<SystemTime> {
@@ -276,6 +305,22 @@ impl AssetSource for EmbeddedDirs {
 
     fn exists(&self, path: &str) -> bool {
         self.buscar(path).is_some()
+    }
+
+    fn list(&self, dir: &str) -> Vec<String> {
+        let chave = format!("{}/", normalize_key(std::path::Path::new(dir)));
+        self.rotas
+            .iter()
+            .filter_map(|(prefixo, raiz)| {
+                let resto = chave.strip_prefix(prefixo.trim_start_matches("./"))?;
+                match resto.trim_end_matches('/') {
+                    "" => Some(*raiz),
+                    sub => raiz.get_dir(sub),
+                }
+            })
+            .flat_map(|d| d.files())
+            .filter_map(|f| Some(f.path().file_name()?.to_str()?.to_string()))
+            .collect()
     }
 
     fn modified(&self, _path: &str) -> Option<SystemTime> {
@@ -409,6 +454,32 @@ mod tests {
             );
             assert!(assets.exists(grafia), "{grafia}");
         }
+    }
+
+    #[test]
+    fn lista_so_os_arquivos_da_propria_pasta() {
+        static A: &[(&str, &[u8])] = &[
+            ("l/pt.json", b"{}"),
+            ("./l/en.json", b"{}"),
+            ("l/sub/x.json", b"{}"),
+            ("l2/y.json", b"{}"),
+        ];
+        assert_eq!(EmbeddedAssets::new(A).list("./l"), ["pt.json", "en.json"]);
+
+        let dirs = crate::embed_dirs! {
+            "libs/" => "$CARGO_MANIFEST_DIR/examples/biblioteca/libs",
+        };
+        let ordena = |mut v: Vec<String>| {
+            v.sort();
+            v
+        };
+        let pasta = "libs/ui-kit/locales";
+        assert_eq!(ordena(dirs.list(pasta)), ["en.json", "pt-BR.json"]);
+        assert_eq!(
+            ordena(DiskAssets.list("examples/biblioteca/libs/ui-kit/locales")),
+            ["en.json", "pt-BR.json"]
+        );
+        assert!(dirs.list("libs/nada").is_empty());
     }
 
     #[test]

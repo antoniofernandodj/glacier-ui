@@ -10,6 +10,8 @@ component {
   column(class = cartao) {
     text(@titulo, class = titulo)
     text(@valor, class = valor)
+    text(t("ui-kit.periodo"), class = rodape)
+    text(t("ui-kit.fonte"), class = rodape)
     Selo()
   }
 }

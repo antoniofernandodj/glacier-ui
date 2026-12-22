@@ -2,3 +2,4 @@
 .cartao { background: var(--superficie); padding: 20; spacing: 6; border_radius: 10; width: fill; }
 .titulo { size: 13; color: var(--primario); }
 .valor { size: 30; bold: true; }
+.rodape { size: 12; }

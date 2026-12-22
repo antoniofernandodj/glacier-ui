@@ -181,6 +181,9 @@ i18n.available()                   -- { "en", "pt-br" }
 i18n.load("es", json_texto)        -- carrega um catálogo em tempo de execução
 ```
 
+Uma biblioteca de UI traz as traduções dela, sob o nome dela: `t("ui-kit.periodo")`. Para trocar
+uma frase, ponha `{ "ui-kit": { "periodo": "…" } }` no catálogo do app.
+
 O que o script monta (plural com argumento, número, data) **não se reavalia sozinho** ao trocar
 a locale — recalcule as chaves no handler que troca o idioma (`atualizar()`); o que está no
 markup com `{t(…)}` se reavalia sozinho. Plural: regras do CLDR para pt, fr, en, de, es, it, ru,

@@ -4274,7 +4274,10 @@ impl GlacierUI {
     /// lá ela entregaria um app sem um pedaço.
     fn confere_biblioteca(&self, component: &str, lib: &str, exigir: bool) -> Result<bool> {
         let message = match bibliotecas::estado(lib, self.assets.as_ref()) {
-            bibliotecas::Estado::Pronta => return Ok(true),
+            bibliotecas::Estado::Pronta => {
+                bibliotecas::carrega_locales(lib, self.assets.as_ref());
+                return Ok(true);
+            }
             bibliotecas::Estado::Recusada(m) => m,
             bibliotecas::Estado::Ausente => {
                 let m = format!(

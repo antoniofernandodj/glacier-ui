@@ -70,6 +70,8 @@ pub(crate) struct Manifesto {
     pub components: Option<String>,
     /// Pasta dos módulos do `require("@ui-kit/x")`.
     pub luau: Option<String>,
+    /// Pasta dos catálogos de tradução (`locales/pt-BR.json`).
+    pub locales: Option<String>,
 }
 
 impl Manifesto {
@@ -77,7 +79,7 @@ impl Manifesto {
     /// usa (`version`, ou uma de um motor mais novo) e tabela `[x]` passam em
     /// branco: o arquivo é da biblioteca, e exigir que ela não traga nada além
     /// disto a prenderia a uma versão do motor.
-    fn ler(texto: &str) -> Self {
+    pub(crate) fn ler(texto: &str) -> Self {
         let mut m = Self::default();
         for linha in texto.lines() {
             let linha = linha.trim();
@@ -100,6 +102,7 @@ impl Manifesto {
                 "glacier" => m.glacier = Some(valor),
                 "components" => m.components = Some(valor),
                 "luau" => m.luau = Some(valor),
+                "locales" => m.locales = Some(valor),
                 _ => {}
             }
         }
@@ -163,6 +166,35 @@ pub(crate) fn dona(caminho: &str) -> Option<String> {
     let resto = chave.strip_prefix(&raiz())?.strip_prefix('/')?;
     let (nome, _) = resto.split_once('/')?;
     nome_valido(nome).then(|| nome.to_string())
+}
+
+/// Carrega as traduções da biblioteca, uma vez por processo (o catálogo é global).
+/// O que falha aqui é aviso, como num catálogo do app: o texto sai como a chave.
+pub(crate) fn carrega_locales(nome: &str, assets: &dyn AssetSource) {
+    if crate::i18n::biblioteca_carregada(nome) {
+        return;
+    }
+    let mut catalogos = Vec::new();
+    if let Some(pasta) = manifesto(nome, assets).and_then(|m| m.locales) {
+        let dir = normalize_key(Path::new(&format!("{}/{nome}/{pasta}", raiz())));
+        let mut arquivos = assets.list(&dir);
+        arquivos.sort();
+        for arquivo in arquivos {
+            let Some(locale) = arquivo.strip_suffix(".json") else {
+                continue;
+            };
+            match assets.read_to_string(&format!("{dir}/{arquivo}")) {
+                Ok(json) => catalogos.push((locale.to_string(), json.into_owned())),
+                Err(e) => eprintln!("[glacier i18n] {dir}/{arquivo}: {e}"),
+            }
+        }
+        if catalogos.is_empty() {
+            eprintln!(
+                "[glacier i18n] a biblioteca `{nome}` declara `locales = \"{pasta}\"`, e não há .json em {dir}"
+            );
+        }
+    }
+    crate::i18n::registra_biblioteca(nome, &catalogos);
 }
 
 /// O estado de uma biblioteca que o app referencia.
