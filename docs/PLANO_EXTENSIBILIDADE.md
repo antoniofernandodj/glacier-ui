@@ -388,6 +388,9 @@ vazando para o app, `ctx` global) e aponta o arquivo.
 rustploy-gui.
 *Aceitação:* a GUI abre; `cargo test --no-fail-fast` e `../tools/check-gui.sh`
 verdes; cada tela conferida à mão.
+*Em andamento (2026-12-22):* a biblioteca e a migração da GUI estão prontas num branch, com os
+testes e o `check-gui.sh` verdes contra o motor local. Falta criar o repositório no GitHub,
+publicar o motor, subir a versão na GUI e conferir as telas com um daemon.
 
 **F7 — a folha comum da lib** (4.4.b). *Feita em 2026-12-22*, por escopo em vez de prefixo.
 Quem a usa é a `rustploy-ui`: a paleta padrão dela mora num arquivo só.

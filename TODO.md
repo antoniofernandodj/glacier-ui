@@ -19,7 +19,9 @@ Os pontos em aberto moram nos planos; aqui fica só a referência.
   app. Sem `impl Component` de terceiro e sem ABI. A F1 (folha escopada por
   `link`), a F2 (`@lib/…` no motor), a F3 (traduções da biblioteca), a F5
   (`check` e `--tipos` nas bibliotecas) e o `glacier add` com o sync no build estão
-  feitos; a próxima é a F6 (`rustploy-ui`, a primeira de verdade). Falta da F4: `deps outdated/update/remove`.
+  feitos; a F7 (folha
+  comum da biblioteca) também. Falta fechar a F6: publicar a `rustploy-ui` e o
+  motor, e a GUI consumir os dois. Falta da F4: `deps outdated/update/remove`.
 
 As **Frentes 1–11** citadas no código e nas docs ("Frente 4 do `TODO.md`") são as do
 plano concluído, arquivado com a história inteira em
