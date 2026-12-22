@@ -14,7 +14,7 @@
 
 /* Sem `background` aqui: o fundo da janela é do `theme.json`. Um `background`
  de mesma cor num nó `fill/fill` é uma camada redobrada em cada pixel da
- tela — invisível e cara (ver AGENTS.md). */
+ tela — invisível e cara (ver `glacier docs desempenho`). */
 .janela   { width: fill; height: fill; }
 .corpo    { width: fill; height: fill; }
 .sidebar  { width: 190; height: fill; background: var(--surface); padding: 16 12; spacing: 6; }

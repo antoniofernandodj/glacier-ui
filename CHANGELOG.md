@@ -6,6 +6,22 @@ O crate está em **0.x**: pela convenção do Cargo, um bump de *minor* (`0.40` 
 `0.41`) **pode quebrar API**, e é o que este projeto usa para mudanças
 incompatíveis. Toda quebra vem listada em **Quebras** com o que fazer para migrar.
 
+## glacier-cli 0.41.0 — 2026-12-21
+
+(O motor não muda: segue o 0.192.1.)
+
+### Adicionado
+- **`glacier docs`**: a referência da lib embutida na CLI, por tópico, por widget ou
+  função, e com `buscar <termo>`. Avisa quando o projeto pede outra versão do motor.
+- Entrada própria de `button` na referência, que não existia.
+
+### Mudou
+- O `AGENTS.md` de um projeto novo virou um índice curto (antes, o manual inteiro, com
+  5.535 linhas), e nasce um `CLAUDE.md` que o importa. Projetos já criados não mudam;
+  para adotar, copie os dois arquivos de um projeto novo.
+
+---
+
 ## glacier-ui 0.192.1 — 2026-12-21
 
 ### Corrigido

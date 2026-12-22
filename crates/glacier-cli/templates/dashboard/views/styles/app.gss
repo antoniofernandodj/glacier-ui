@@ -9,7 +9,7 @@
   --accent:  #89B4FA;
 }
 
-/* Sem `background` na raiz: o fundo vem do theme.json (ver AGENTS.md). */
+/* Sem `background` na raiz: o fundo vem do theme.json (ver `glacier docs desempenho`). */
 .tela { width: fill; height: fill; padding: 22 26; spacing: 16; }
 
 .topo    { width: fill; align_y: center; spacing: 10; }

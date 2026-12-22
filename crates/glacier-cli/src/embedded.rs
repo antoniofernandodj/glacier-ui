@@ -68,6 +68,7 @@ mod testes {
                 ".luaurc",
                 ".vscode/settings.json",
                 "AGENTS.md",
+                "CLAUDE.md",
                 "glacier.jsonc",
                 "views/scripts/glacier.d.luau",
                 "views/scripts/ctx.d.luau",

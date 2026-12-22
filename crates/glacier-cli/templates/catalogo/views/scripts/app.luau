@@ -9,7 +9,7 @@ require("handlers/dialogos")
 
 -- Um catálogo não tem "estado" de verdade: cada tela é uma vitrine. O `init`
 -- só semeia TODA chave que algum demo lê — um widget sem semente aparece vazio
--- (ver AGENTS.md, "Como um widget lê os seus dados").
+-- (ver glacier docs catalogo).
 function init(): ()
   ctx.view = "botoes"
   ctx.menu = true  -- a gaveta da barra lateral começa aberta; o ☰ fecha/abre

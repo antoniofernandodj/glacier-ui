@@ -15,6 +15,7 @@ packaging
 Makefile
 fazer.bat
 AGENTS.md
+CLAUDE.md
 README.md
 Dockerfile
 .dockerignore

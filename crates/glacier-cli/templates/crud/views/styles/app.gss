@@ -10,7 +10,7 @@
   --danger:  #F38BA8;
 }
 
-/* Sem `background` na raiz: o fundo vem do theme.json (ver AGENTS.md). */
+/* Sem `background` na raiz: o fundo vem do theme.json (ver `glacier docs desempenho`). */
 .tela { width: fill; height: fill; padding: 20; spacing: 14; }
 
 .topo    { width: fill; align_y: center; spacing: 10; }

@@ -9,7 +9,7 @@
 
 /* Sem `background` aqui: o fundo da janela é do `theme.json`. Um `background`
    de mesma cor num nó `fill/fill` é uma camada redobrada em cada pixel da
-   tela — invisível e cara (ver AGENTS.md). */
+   tela — invisível e cara (ver `glacier docs desempenho`). */
 .tela {
   width: fill;
   height: fill;

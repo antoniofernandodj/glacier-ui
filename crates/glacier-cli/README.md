@@ -22,6 +22,7 @@ glacier serve desktop         roda o app no desktop (`cargo run` na raiz do proj
 glacier test [arquivo]        roda os testes Luau (`*.test.luau`); -v/-vv/-vvv detalham, -s esconde os logs
 glacier install-extensions    só instala as extensões de VS Code
 glacier presets               descreve os presets disponíveis
+glacier docs [nome]           a referência da lib (tópico, widget ou função)
 glacier --version
 ```
 
@@ -84,7 +85,21 @@ end
 | `-s`, `--silent` | esconde os logs (`print`, `console.*`), que aparecem por padrão |
 
 As letras se combinam (`-svvv`). As asserções, `each`, `setup()` e `tela:missing()` estão
-no `AGENTS.md` que o `glacier new` gera ("Testes").
+em `glacier docs testes`.
+
+## `docs`: a referência da lib
+
+```
+glacier docs                  os tópicos
+glacier docs grid             a entrada de um widget ou função
+glacier docs scripts          um tópico inteiro
+glacier docs buscar padding   onde um termo aparece
+```
+
+A referência vai embutida na CLI: funciona sem rede e descreve a versão do motor
+que ela acompanha (avisa quando o `Cargo.toml` do projeto pede outra). O
+`AGENTS.md` de um projeto novo é curto e aponta para cá, para que o agente de
+código carregue só o que a tarefa pede; o `CLAUDE.md` gerado o importa.
 
 ## `check` e `fmt`: as ferramentas da linguagem
 

@@ -103,9 +103,10 @@ só acontece com a CI verde (passo 7). Localmente vale `cargo fmt`, `cargo clipp
    - Linha nova na tabela "Exemplos" do `README.md`.
 
 6. **Documentação — tudo que descreve o motor para alguém**:
-   - `crates/glacier-cli/templates/_comum/AGENTS.md` — é o manual que **todo projeto gerado** recebe
-     e que os agentes dos apps leem: entrada no "O catálogo de widgets", em "Todas as funções da camada
-     Luau", nas "Armadilhas" se houver uma, e no "Antes de dizer que está pronto" se mudar a checagem.
+   - `crates/glacier-cli/referencia/*.md` — é o manual que os agentes dos apps leem, por
+     `glacier docs`: a entrada no tópico do widget (começa em ``**`nome(…)`**``), a função em
+     `api.md`/`rede.md`, a armadilha em `armadilhas.md`. Tópico novo entra em `TOPICOS`
+     (`src/docs.rs`). O `templates/_comum/AGENTS.md` é só o índice curto: não cresce com feature.
      Confira também os arquivos dos presets (`templates/<preset>/`) que mencionam o assunto.
    - `editors/vscode-gv/`: `NATIVE_TAGS` e os conjuntos de atributos do `extension.js`, a seção em
      `references/glacier-view.md` (é para lá que o Ctrl+Clique vai), a gramática
@@ -116,7 +117,7 @@ só acontece com a CI verde (passo 7). Localmente vale `cargo fmt`, `cargo clipp
    - `README.md` (seção de referência certa + Sumário se criar seção), `docs/BUILTINS.md` /
      `docs/PRIMITIVAS.md` / o doc de tema, `docs/TROUBLESHOOTING.md` se a feature tem um jeito de falhar
      em silêncio.
-   - **Índices**: o Sumário do `README.md`, o índice de seções do `AGENTS.md`, a tabela de exemplos e
+   - **Índices**: o Sumário do `README.md`, a lista `TOPICOS` do `glacier docs`, a tabela de exemplos e
      a lista de docs no topo do `CLAUDE.md` se nascer doc novo em `docs/`.
    - `CHANGELOG.md`: `## glacier-ui X.Y.Z — AAAA-MM-DD` no topo, o que entrou, e **Quebras** se houver.
    - Plano concluído → status "concluído" e `git mv` para `docs/arquivados/`. `TODO.md`/`CONTINUE.todo`
@@ -124,7 +125,7 @@ só acontece com a CI verde (passo 7). Localmente vale `cargo fmt`, `cargo clipp
 
 7. **CLI, se necessário** (`crates/glacier-cli/`): preset novo ou mudado, campo novo no
    `glacier.jsonc` (esquema estrito em `config.rs`: campo desconhecido é erro — então campo novo
-   precisa entrar lá), subcomando/flag nova, `README.md` da CLI. Mudou template, `AGENTS.md`,
+   precisa entrar lá), subcomando/flag nova, `README.md` da CLI. Mudou template, `referencia/`,
    `glacier.d.luau` ou extensão? A CLI **embute** tudo isso: ela precisa de bump e publish mesmo sem
    uma linha de Rust nova.
 

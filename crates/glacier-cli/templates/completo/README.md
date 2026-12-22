@@ -163,7 +163,7 @@ Precedência do mais fraco ao mais forte: **tag < classe < id < inline**; num
 Os seletores se combinam como no CSS: `row.servico > text.nome` (composto e
 filho direto), `.lista text` (descendente), `*`. Um composto fica logo acima do
 seu tier na escada (`row.x` vence `.x`), e `+`, `~` e `[attr]` são erro de
-parse. O `AGENTS.md` tem a gramática inteira.
+parse. `glacier docs sintaxe` tem a gramática inteira.
 
 Os tokens em `:root` são a fonte única da paleta, e `var()` atravessa
 stylesheets — os mesmos nomes resolvem dentro dos `style(scoped)` dos

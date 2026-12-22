@@ -60,7 +60,7 @@ troque os nomes de chave (`sb_qtd` → `quantidade`) e semeie essas chaves no se
 `init()`. Apague o resto do catálogo.
 
 A referência completa de cada tag — atributos, defaults, formato do JSON que ela
-lê — está em `AGENTS.md`, seção *O catálogo de widgets*.
+lê — está em `glacier docs <widget>`.
 
 ## Hot-reload
 

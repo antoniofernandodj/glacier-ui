@@ -165,6 +165,10 @@ Ele mostra um resumo e **só então** escreve: até a confirmação, nada foi cr
 Node — o `.vsix` é empacotado na hora). Ver
 [`crates/glacier-cli`](crates/glacier-cli).
 
+Para aprender a lib sem sair do terminal (e para o agente de código do seu app),
+`glacier docs` traz a referência embutida: `glacier docs button`,
+`glacier docs buscar padding`. O `AGENTS.md` de um projeto novo aponta para ela.
+
 ### Como dependência
 
 O motor é um crate só, **`glacier-ui`**.

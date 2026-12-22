@@ -39,4 +39,4 @@ commands = {
 - Para enviar a uma API, ponha o `fetch(...)` num Model (`scripts/models/`) e chame-o no `run`.
 
 O motor também tem o `form(…)` com `rules="required|minlen:3"` — útil quando o formulário não
-tem ViewModel. A referência está no `AGENTS.md`.
+tem ViewModel. A referência é `glacier docs viewmodel`.

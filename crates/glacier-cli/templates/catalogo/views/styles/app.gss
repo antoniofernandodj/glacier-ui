@@ -15,7 +15,7 @@
 }
 
 /* Sem `background` na raiz `fill/fill`: o fundo da janela é do `theme.json`.
- Repintá-lo aqui é uma camada redobrada em cada pixel da tela (ver AGENTS.md). */
+ Repintá-lo aqui é uma camada redobrada em cada pixel da tela (ver `glacier docs desempenho`). */
 .janela  { width: fill; height: fill; }
 
 /* A largura/altura/padding/spacing do painel da gaveta vêm das props do
@@ -58,7 +58,7 @@
 .campo  { width: fill; padding: 9 11; border_radius: 6; }
 .campo_curto { width: 220; padding: 9 11; border_radius: 6; }
 /* Acende sozinho enquanto `{erro_<campo>}` estiver preenchido — não é uma
- classe que o script liga (ver AGENTS.md, "Validação declarada no próprio form"). */
+ classe que o script liga (ver glacier docs form). */
 .campo:invalid { border_width: 1; border_color: var(--danger); }
 .erro   { size: 11; color: var(--danger); }
 

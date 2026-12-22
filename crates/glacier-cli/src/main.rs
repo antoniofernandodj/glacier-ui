@@ -17,9 +17,11 @@
 //! nomeadas com `-c`) ficam no `glacier.jsonc` do projeto — ver `config`.
 //! glacier install-extensions  só as extensões de VS Code
 //! glacier presets             lista os presets
+//! glacier docs [nome]         a referência da lib: tópico, widget ou função
 //! ```
 
 mod config;
+mod docs;
 mod embedded;
 mod extensions;
 mod json;
@@ -56,6 +58,7 @@ fn main() -> ExitCode {
             Ok(())
         }
         Some("new") => novo(&e, args.collect()),
+        Some("docs") => docs::docs(args.collect()),
         Some("install-extensions") => instalar_extensoes(&e),
         Some("serve") => serve::serve(&e, args.collect()),
         Some("test") => serve::testar(&e, args.collect()),
@@ -201,6 +204,8 @@ fn ajuda(e: &Estilo) {
                                   --migrate-color passa à cor do CSS; --check só lista
     glacier install-extensions    só instala as extensões de VS Code
     glacier presets               descreve os presets disponíveis
+    glacier docs [nome]           a referência da lib: sem nome lista os tópicos;
+                                  aceita widget ou função; `buscar <termo>`
     glacier --version
 
   {opcoes_new}

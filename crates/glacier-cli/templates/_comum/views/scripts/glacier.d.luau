@@ -493,9 +493,9 @@ export type TestComponent = {
     input: (self: TestComponent, action: string, value: string, kind: ("bool" | "number")?) -> (),
     data: (self: TestComponent) -> { [string]: string },
     toasts: (self: TestComponent) -> { { kind: string, message: string } },
-    -- Chaves que o markup LÊ e o ctx não tem (ordenadas). Ver AGENTS.md, "Testes".
+    -- Chaves que o markup LÊ e o ctx não tem (ordenadas). Ver `glacier docs testes`.
     missing: (self: TestComponent) -> { string },
-    -- A árvore avaliada (ver AGENTS.md, "A árvore avaliada").
+    -- A árvore avaliada (ver `glacier docs testes`).
     render: (self: TestComponent) -> RenderNode,
     texts: (self: TestComponent) -> { string },
     buttons: (self: TestComponent) -> { string },
