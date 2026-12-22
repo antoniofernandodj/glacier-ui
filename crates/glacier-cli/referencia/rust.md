@@ -124,6 +124,32 @@ O exemplo `sqlite_crud` do repositório do glacier-ui leva isso ao fim: um globa
 `sqlite` com `connect`/`execute`/`query`/`begin`/`commit`/`close`, e um CRUD
 escrito só no `script`.
 
+### Arquivos embutidos e bibliotecas de UI
+
+Por padrão o app lê `views/` e `.glacier/libs/` do disco. Para levá-los no binário (web, Android,
+standalone; sem hot-reload):
+
+```rust
+GlacierDaemon::new()
+    .assets(std::sync::Arc::new(glacier_ui::embed_dirs! {
+        "views/" => "$CARGO_MANIFEST_DIR/views",
+        ".glacier/libs/" => "$CARGO_MANIFEST_DIR/.glacier/libs",   // só com `glacier add`
+    }))
+```
+
+`embed_assets!["views/app.gv", …]` faz o mesmo listando arquivo por arquivo. `.libs("pasta")`
+troca a pasta das bibliotecas. Um `AssetSource` próprio precisa implementar `list(dir)`, ou as
+traduções e a folha comum das bibliotecas não carregam.
+
+Para o `cargo build` baixar as bibliotecas que faltam (o `glacier serve` já faz isso), no `build.rs`,
+com `glacier-build = "0.1.1"` em `[build-dependencies]`:
+
+```rust
+fn main() {
+    glacier_build::sync_deps();   // falha: aviso em desenvolvimento, erro em release
+}
+```
+
 ### i18n, áudio e acessibilidade no `GlacierDaemon`
 
 ```rust

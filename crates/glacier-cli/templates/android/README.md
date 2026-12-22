@@ -48,6 +48,10 @@ alvo `android`). Consequências:
 - **Não há hot-reload no aparelho** — mudou o `.gv`, recompile (`make launch`).
   Por isso se desenvolve no desktop (`make run`) e se confere no aparelho.
 
+**Bibliotecas do `glacier add`** também precisam ir para o binário. Troque o `embed_assets!` por
+`embed_dirs!`, que leva pastas inteiras: `"views/" => "$CARGO_MANIFEST_DIR/views"` e
+`".glacier/libs/" => "$CARGO_MANIFEST_DIR/.glacier/libs"`.
+
 **O fork do `iced_winit` é obrigatório.** O `iced_winit` publicado não consegue
 criar o `EventLoop` no Android (o winit exige o `AndroidApp`) nem compila o
 teclado lá. O `[patch.crates-io]` do `Cargo.toml` troca por

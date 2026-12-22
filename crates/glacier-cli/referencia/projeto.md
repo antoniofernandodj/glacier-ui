@@ -8,6 +8,7 @@ meu-app/
 ├── .vscode/settings.json # carrega os dois `.d.luau` como definições no luau-lsp
 ├── Makefile              # make run | lint | linux-dist | windows | deb
 ├── src/main.rs           # registra as telas e abre a janela
+├── .glacier/             # só com `glacier add`: libs/ (as cópias) e glacier.lock; commite
 ├── services/             # módulos Luau puros (sem ctx), achados pelo `require` dos testes
 ├── tests/                # *.test.luau — rodam com `glacier test`
 └── views/                # LIDO EM RUNTIME — ver o aviso abaixo
@@ -78,34 +79,4 @@ fábrica.
 - **Isto configura a ferramenta, não o app.** Título, tamanho e ícone da janela
   moram no cabeçalho do `.gv` / no `main.rs`.
 - Os campos são só os do exemplo acima; a CLI valida contra essa lista.
-
-### Bibliotecas de UI (`glacier add`)
-
-Componentes prontos de um repositório do GitHub, só markup (`.gv`, `.gss`, `.luau`):
-
-```bash
-glacier add usuario/ui-kit.git     # a maior tag; `usuario/ui-kit@v1.2.0` escolhe outra
-glacier deps                       # o que o projeto usa e se está baixado
-glacier deps sync                  # baixa o que falta, no commit fixado
-```
-
-```gv
-link(rel = import, href = "@ui-kit/stat_card.gv", as = StatCard)
-```
-
-- A cópia vai para `.glacier/libs/<nome>/` e o commit para `.glacier/glacier.lock`. Commite
-  os dois. **Não edite a cópia**: o próximo `glacier add` a troca inteira.
-- Atualizar é repetir o `glacier add`; o `sync` nunca muda de versão.
-- As classes e os componentes da biblioteca não alcançam o app. Ela enxerga as `var(--…)` do
-  `app.gss`, que é por onde se ajusta a aparência dela.
-- `glacier serve`, `test`, `check` e `fmt` baixam o que faltar, ou estiver em outro commit que o do
-  lock, antes de compilar; com tudo em dia, nem usam a rede. Sem rede,
-  o app em debug abre com um aviso no lugar do componente; em release é erro.
-- Um repositório é uma biblioteca quando tem na raiz um `glacier-lib.toml` com
-  `name = "ui-kit"` (e, se quiser, `components`, `luau` e `locales`, as pastas de `href`, `require` e
-  traduções).
-- Uma biblioteca não usa o `ctx` global (só `props`, `state` e ViewModel), nem `global = true`,
-  nem outra biblioteca. O `glacier check` do app confere as instaladas e aponta o arquivo; para
-  conferir uma que você escreve, rode `glacier check ../ui-kit` de dentro de um app.
-- Estilo comum a todos os componentes de uma biblioteca: `styles = "styles"` no manifesto dela, e
-  os `.gss` nessa pasta. Para trocar uma cor dela, declare o mesmo `--token` no `:root` do app.
+- **`deps` são as bibliotecas de UI** do projeto: `glacier docs bibliotecas`.

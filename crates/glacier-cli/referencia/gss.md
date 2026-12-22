@@ -182,8 +182,21 @@ de texto (`input`, `maskedinput`) e no campo de um `spinbox`; o
 
 `var(--nome, #fallback)` aceita um valor de reserva. Os tokens de **todas** as
 folhas ativas são juntados antes da substituição, então uma paleta declarada uma
-vez no `app.gss` global resolve `var()` dentro de um `style(scoped)` de
-componente.
+vez no `app.gss` global resolve `var()` dentro de um `style { … }` ou de um
+`link(…, scoped = true)` de componente.
+
+### Onde a folha vale
+
+| forma | alcance |
+|---|---|
+| `link(rel = stylesheet, href = "app.gss")` | o app inteiro |
+| `link(rel = stylesheet, href = "cartao.gss", scoped = true)` | só o componente ou a tela que a declarou; `href` ao lado do `.gv` |
+| `style { … }` | só o arquivo |
+| `style(global = true) { … }` | o app inteiro |
+| qualquer uma, num arquivo de biblioteca (`@nome/…`) | só ele; o que é comum a ela vai na pasta `styles` (`glacier docs bibliotecas`) |
+
+Um componente importado não herda a folha escopada de quem o usa. `scoped = true` no
+`resources` do `app`, em outro `rel` ou com `global = true` é erro na carga.
 
 ### `@theme`
 

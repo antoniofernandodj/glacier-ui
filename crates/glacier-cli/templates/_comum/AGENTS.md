@@ -20,6 +20,7 @@ glacier docs buscar padding   # onde um termo aparece
 | montar um layout | `layout` |
 | escrever `.gss` ou trocar cores | `gss`, `tema` |
 | escrever Luau | `scripts`, `viewmodel`, e `glacier docs <função>` |
+| usar componentes prontos (`@nome/…`, `glacier add`) | `bibliotecas` |
 | testar | `testes` |
 | investigar algo que não aparece | `armadilhas` |
 
@@ -58,6 +59,7 @@ Só diga que uma tela está pronta depois dos três, e de abrir o app (`make run
 - `fill` dentro de um ancestral `shrink` declarado colapsa; `height = fill` dentro de
   `scrollable` some.
 - `padding` com três números vira zero; `align_x = left` não existe (`start`, `center`, `end`).
+- Uma classe de biblioteca (`@ui-kit/…`) não existe no app: ajuste-a pelos `--tokens` do `:root`.
 - Atributo de estilo inline vence a classe: a mudança no `.gss` parece não fazer nada.
 - Uma chave que ninguém escreve renderiza vazio. JSON inválido num widget de coleção também.
 - Texto só é falso quando vazio: `ctx.x = "false"` **liga** o `if`. Grave o booleano.
@@ -71,6 +73,8 @@ Só diga que uma tela está pronta depois dos três, e de abrir o app (`make run
 - Os tipos do que o motor injeta estão em `views/scripts/glacier.d.luau`. Não acrescente nomes
   a `globals` no `.luaurc`: eles viram `any` e perdem o type-check.
 - `glacier check --tipos` atualiza o `ctx.d.luau` depois de gravar uma chave nova.
+- `.glacier/libs/` é cópia de terceiros: não edite; `glacier add` a troca inteira. Commite a pasta
+  e o `glacier.lock`.
 - Handler novo pede teste novo em `tests/`.
 
 <!-- Regras do seu app vão daqui para baixo. -->

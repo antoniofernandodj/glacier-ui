@@ -44,6 +44,10 @@ Todas já custaram diagnósticos errados — algumas ainda são silenciosas:
 - **Conteúdo que passa da janela some sem barra.** Se a tela pode crescer, ela
   precisa de `scrollable` — e a coluna dentro dele **não** pode ter
   `height="fill"`.
+- **Uma classe de biblioteca não vale no app, e não há aviso ao abrir.** O estilo de um
+  `@ui-kit/…` é local a ela. Se um componente seu "perdeu" o estilo ao trocar uma cópia local
+  pela biblioteca, ele dependia de uma classe que vazava: declare a classe no `app.gss` ou use o
+  componente dela. O `glacier check --strict` acusa a classe órfã. Ver `bibliotecas`.
 - **`link(rel = theme)` e `.gss` são hot-reload; `.luau` não é.** Mudança de
   comportamento pede reiniciar o app.
 - **Um `TestComponent` sem anotação, passado por um `any`, trava o type-check do

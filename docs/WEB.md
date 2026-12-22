@@ -48,6 +48,16 @@ ficou fora da lista falha como um arquivo ausente no disco, e a mensagem diz
 "não está entre os assets embutidos". O `EmbeddedAssets` também serve para um
 binário nativo standalone. Com ele não há hot-reload.
 
+Se o app usa bibliotecas de UI (`glacier add`), elas entram também. O `embed_dirs!` leva as
+pastas inteiras, sem lista:
+
+```rust
+glacier_ui::embed_dirs! {
+    "views/" => "$CARGO_MANIFEST_DIR/views",
+    ".glacier/libs/" => "$CARGO_MANIFEST_DIR/.glacier/libs",
+}
+```
+
 **2. O HTML.** O iced troca o elemento de `id="iced"` pelo canvas da janela
 principal. Veja `examples/web_contador/index.html`: um `div(id = iced)`, o canvas
 com `width/height: 100%` e o `import init from "./<nome>.js"`.

@@ -92,6 +92,7 @@ isso se escreve no markup**.
 | `.antialiasing(false)` | liga/desliga o MSAA | `app(antialiasing = false)` |
 | `.reload_period(d)` / `.toast_period(d)` | período do hot-reload e da expiração de toasts | `app(reload_period = 500, toast_period = 250)` (milissegundos) |
 | `.assets(fonte)` | embute templates/estilos no binário (web, standalone) | só em Rust |
+| `.libs(pasta)` | onde ficam as bibliotecas de UI (padrão `.glacier/libs`) | só em Rust |
 | `.lua_extension(f)` | expõe funções Rust como globais do `script` | só em Rust |
 | `.on_message(f)` / `.on_close(f)` | observa cada mensagem despachada / o fechamento da principal | só em Rust |
 | `.main(\|motor\| …)` | configura o motor à mão | quase sempre dispensável: ver a seção 2 |

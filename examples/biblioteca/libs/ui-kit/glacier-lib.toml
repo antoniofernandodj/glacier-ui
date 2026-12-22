@@ -1,6 +1,6 @@
 name = "ui-kit"
 version = "0.1.0"
-glacier = ">=0.192"
+glacier = ">=0.193"
 components = "components"
 luau = "luau"
 locales = "locales"

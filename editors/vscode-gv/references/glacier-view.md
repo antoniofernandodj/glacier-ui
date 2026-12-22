@@ -1088,7 +1088,7 @@ A referência completa está em `docs/LINGUAGEM.md`, "ViewModel".
 Comportamento em Lua: `script """…"""` (inline) ou `script(src = "arquivo.luau")` (externo, resolvido relativo ao template). O valor de cada ação é o nome de uma função definida aqui.
 
 ### `link`
-Recurso externo declarado no próprio template. `rel` escolhe o tipo: `stylesheet` (padrão, um `.gss` global; com `scoped = true`, só do componente que o declarou), `import`/`component` (outro template, nomeado por `as`/`name`), `data` (JSON no contexto, sob a chave `as`/`name`) e `theme` (paleta JSON). Atributo do caminho: `href`.
+Recurso externo declarado no próprio template. `rel` escolhe o tipo: `stylesheet` (padrão, um `.gss` global; com `scoped = true`, só do componente que o declarou), `import`/`component` (outro template, nomeado por `as`/`name`), `data` (JSON no contexto, sob a chave `as`/`name`) e `theme` (paleta JSON). Atributo do caminho: `href`; `@nome/arquivo.gv` é um arquivo de uma biblioteca de UI (`glacier add`), em `.glacier/libs/nome/`.
 
 ### `style`
 `style {…}` é GSS inline — local ao arquivo por padrão, do app inteiro com `global = true`. `style(href = "…")` equivale a `link(rel = stylesheet)`, inclusive no `scoped = true`.

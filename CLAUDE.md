@@ -151,6 +151,10 @@ A gramática inteira está em **`docs/LINGUAGEM.md`**; o porquê, em
   `font_weight`, `line_height`, `box_shadow`, `@theme` (a paleta num lugar só),
   `display: none` (não `hidden`). Propriedade em `snake_case`; variável e `@media` com
   hífen.
+- **Bibliotecas de UI** (0.193): `link(rel = import, href = "@ui-kit/x.gv", as = X)` lê de
+  `.glacier/libs/` (posto lá pelo `glacier add`; não edite a cópia). O estilo dela é local; do app
+  para ela passam os `--tokens`. Folha em arquivo só de um componente:
+  `link(rel = stylesheet, href = "x.gss", scoped = true)`.
 - **Cor** (0.171+): `background` é fundo e `color` é conteúdo em todo widget,
   inclusive no `button` — é o padrão. `app(gss_color = legacy)` (depreciado) volta ao
   sentido antigo (o `color` de um `button` é o fundo); `glacier fmt --migrate-color`

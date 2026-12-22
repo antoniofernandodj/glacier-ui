@@ -28,6 +28,7 @@ const TOPICOS: &[Topico] = topicos![
     "sintaxe" => "a gramática do .gv",
     "conceitos" => "contexto, MVVM, ações, navegação, condicionais, responsivo",
     "projeto" => "onde cada arquivo vai; glacier.jsonc",
+    "bibliotecas" => "glacier add: usar, ajustar, entregar e escrever uma biblioteca de UI",
     "exemplo" => "um app inteiro, comentado, e o main.rs",
     "estilo" => "as convenções de escrita do .gv e do .gss",
     "catalogo" => "o esqueleto de um .gv e o que vale em qualquer tag",
@@ -319,6 +320,7 @@ mod testes {
             "scripts",
             "viewmodel",
             "testes",
+            "bibliotecas",
             "armadilhas",
         ] {
             assert!(agents.contains(&format!("`{citado}`")), "{citado}");

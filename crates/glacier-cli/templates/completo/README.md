@@ -170,7 +170,7 @@ stylesheets — os mesmos nomes resolvem dentro dos `style(scoped)` dos
 templates. O `theme.json` é outra coisa: é o tema do iced, as cores base dos
 widgets.
 
-Num `button`, `color` é o **fundo** e `text_color` é o texto.
+Num `button`, `background` é o **fundo** e `color` é o texto, como no resto.
 
 `@media` casa contra o tamanho da janela em px lógicos. O motor **não reflui
 `row` para `column`**, então em janelas estreitas o caminho é esconder o cromo

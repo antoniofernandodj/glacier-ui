@@ -113,5 +113,10 @@ docker/nginx.conf      a configuração desse nginx (gzip, tipo do .wasm, cache)
 `src/main.rs`. Sem isso ele funciona no desktop e falha na web, com a mensagem
 "não está entre os assets embutidos" no console (F12).
 
+**Bibliotecas do `glacier add`** também precisam ir para o binário. Troque o `embed_assets!` por
+`embed_dirs!`, que leva pastas inteiras: `"views/" => "$CARGO_MANIFEST_DIR/views"` e
+`".glacier/libs/" => "$CARGO_MANIFEST_DIR/.glacier/libs"`. No `Dockerfile`, some um
+`COPY .glacier ./.glacier`. Os componentes que têm ViewModel não funcionam na web, onde não há Luau.
+
 **Tela vazia no navegador?** Abra o console (F12). Na web, os erros do motor,
 os `panic!` e os avisos de `.gss` aparecem ali.

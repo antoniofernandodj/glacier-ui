@@ -47,7 +47,7 @@ parse. `glacier docs sintaxe` tem a gramática inteira.
 Os tokens em `:root` são a fonte única da paleta, e `var()` atravessa
 stylesheets — os mesmos nomes valem dentro de um `style` no template.
 
-Num `button`, `color` é o **fundo** e `text_color` é o texto. Cada bloco de
+Num `button`, `background` é o **fundo** e `color` é o texto, como no resto. Cada bloco de
 pseudo-estado (`:hover`, `:active`, `:focus`, `:disabled`) sobrescreve só o
 campo que declara, por cima da regra base.
 
@@ -59,5 +59,6 @@ Só o `src/main.rs` exige recompilar — e ele quase não muda.
 ## Próximo passo
 
 `glacier presets` lista presets maiores (navegação entre telas, componentes com
-props, multi-janela, bandeja). A referência completa da linguagem está no
+props, multi-janela, bandeja). `glacier add dono/repo` traz componentes prontos de uma
+biblioteca do GitHub (`glacier docs bibliotecas`). A referência completa da linguagem está no
 [README do glacier-ui](https://github.com/antoniofernandodj/glacier-ui).

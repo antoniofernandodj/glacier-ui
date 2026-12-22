@@ -760,7 +760,7 @@ Disponíveis em **qualquer** tag:
 
 - **Eixos:** o eixo cruzado de uma `column` é o `align_x`; o de uma `row` é o `align_y`.
 - **Cores:** hex `#RRGGBB` ou `#RRGGBBAA`.
-- **Rótulo do `button`:** `size` e `bold` do `.gss` valem no texto do botão (um `font` explícito vence o `bold`); `text_color` é a cor, e `color` é o fundo.
+- **Rótulo do `button`:** `size` e `bold` do `.gss` valem no texto do botão (um `font` explícito vence o `bold`); `color` é a cor do texto, e `background` é o fundo.
 - **`fill` só "enche"** se todo container pai até ele também for `width=fill` (o default da maioria dos widgets é `shrink`).
 
 ---
@@ -1368,8 +1368,9 @@ resources {
   quebraria ou alcançaria o app. Quem escreve uma roda `glacier check caminho/da/lib` a partir
   de qualquer app (o de demonstração, numa subpasta, serve: ele não é copiado).
 - Sem a cópia, um app em debug abre e mostra um aviso no lugar do componente. Em release é erro.
-- Num binário com assets embutidos, embuta a pasta:
-  `embed_dirs! { ".glacier/libs/" => "$CARGO_MANIFEST_DIR/.glacier/libs" }`.
+- Num binário com assets embutidos, embuta a pasta junto de `views/`:
+  `embed_dirs! { "views/" => "$CARGO_MANIFEST_DIR/views", ".glacier/libs/" => "$CARGO_MANIFEST_DIR/.glacier/libs" }`.
+  Num pacote que lê do disco, leve `.glacier/libs/` ao lado de `views/`.
 - Para baixar sozinho num clone sem a pasta, chame `glacier_build::sync_deps()` no `build.rs`
   (o `glacier serve` já faz isso). Se a cópia já é a do lock, nada é baixado.
 
@@ -2085,10 +2086,10 @@ Uma classe pode declarar overlays por pseudo-estado — cada bloco sobrescreve s
 campos que declara, por cima da regra base (igual ao CSS):
 
 ```gss
-.btn          { background: #313244; text_color: #CDD6F4; border_radius: 8; }
+.btn          { background: #313244; color: #CDD6F4; border_radius: 8; }
 .btn:hover    { background: #45475A; }
 .btn:active   { background: #1E1E2E; }
-.btn:disabled { background: #181825; text_color: #6C7086; }
+.btn:disabled { background: #181825; color: #6C7086; }
 ```
 
 Cada pseudo-estado é mapeado para o `Status` nativo do widget do iced — nada de

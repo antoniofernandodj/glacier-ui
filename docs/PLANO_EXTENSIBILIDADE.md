@@ -1,8 +1,9 @@
 # Plano: bibliotecas de UI (extensibilidade por markup)
 
 **Estado:** F1, F2, F3, F5, F7 e o núcleo da F4 (`glacier add`, `glacier deps sync`,
-`glacier_build::sync_deps()`) implementados em 2026-12-22, ainda não publicados; o resto é
+`glacier_build::sync_deps()`) implementados em 2026-12-22, na 0.193.0; o resto é
 proposta. Escrito em 2026-12-17 e revisto em 2026-12-22 contra a 0.192.1.
+Como usar e escrever uma: `glacier docs bibliotecas` e a seção *Bibliotecas de UI* do README.
 
 O plano mirava a 0.188.0, que saiu com outro conteúdo (`surface`, `draggable`,
 `lazy_import`). Ele não se prende mais a um número: cada fase entra na próxima
@@ -389,7 +390,7 @@ rustploy-gui.
 *Aceitação:* a GUI abre; `cargo test --no-fail-fast` e `../tools/check-gui.sh`
 verdes; cada tela conferida à mão.
 *Em andamento (2026-12-22):* a biblioteca e a migração da GUI estão prontas num branch, com os
-testes e o `check-gui.sh` verdes contra o motor local. Falta criar o repositório no GitHub,
+testes e o `check-gui.sh` verdes contra o motor local. Falta
 publicar o motor, subir a versão na GUI e conferir as telas com um daemon.
 
 **F7 — a folha comum da lib** (4.4.b). *Feita em 2026-12-22*, por escopo em vez de prefixo.

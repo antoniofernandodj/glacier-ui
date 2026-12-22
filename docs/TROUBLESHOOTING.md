@@ -259,3 +259,16 @@ um `define_data("aberto", "false")` ligam o `if = @aberto`, sem erro nenhum.
 Grave o tipo: `ctx.aberto = false` no Luau; `ctx.set_bool` / `ctx.set_value` /
 `motor.define_value` no Rust. O `glacier check` aponta a escrita literal no Luau;
 flag gravada por variável, vinda de JSON em texto ou do Rust, só procurando.
+
+---
+
+## Componente de biblioteca (`@nome/…`) que não aparece ou perdeu o estilo
+
+- **Um aviso no lugar do componente (debug) ou erro na carga (release):** a cópia não está em
+  `.glacier/libs/<nome>/`. Rode `glacier deps sync`; num pacote ou num binário com assets
+  embutidos, confira se a pasta foi junto (ver `WEB.md` e a seção *Bibliotecas de UI* do README).
+- **Um elemento do app sem estilo depois de trocar um componente local pela biblioteca:** ele
+  usava uma classe que o componente antigo declarava como global. As folhas de uma biblioteca só
+  valem dentro dela; declare a classe no `app.gss`. O `glacier check --strict` a acusa como órfã.
+- **A cor do app não chega nela:** o que atravessa é o token. Declare o `--nome` que ela usa no
+  `:root` do `app.gss`.
