@@ -1552,7 +1552,11 @@ pub(crate) fn links_de_import(src: &str) -> Vec<LinkDeImport> {
 
 /// O arquivo de um `href` como o motor o resolve: relativo ao importador, ou como
 /// está (relativo ao diretório de trabalho), ou relativo à raiz das views.
+/// `@lib/x.gv` é da biblioteca, na pasta dela.
 fn resolve_href(importador: &Path, href: &str, raiz: &Path) -> Option<PathBuf> {
+    if let Some(p) = crate::bibliotecas::resolve(href, &crate::asset_source::DiskAssets) {
+        return PathBuf::from(p).canonicalize().ok();
+    }
     let dir = importador.parent().unwrap_or(Path::new(""));
     [dir.join(href), PathBuf::from(href), raiz.join(href)]
         .into_iter()

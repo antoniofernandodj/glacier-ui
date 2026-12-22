@@ -1,0 +1,14 @@
+[package]
+name = "glacier-deps"
+version = "0.1.0"
+edition = "2024"
+description = "Baixa e fixa as bibliotecas de UI (só markup) de um app glacier-ui. Usado pela CLI `glacier` e pelo glacier-build."
+license = "MIT OR Apache-2.0"
+repository = "https://github.com/antoniofernandodj/glacier-ui"
+readme = "README.md"
+keywords = ["glacier", "gui", "vendor"]
+categories = ["development-tools"]
+
+# Sem dependências, de propósito: entra no `cargo install glacier-cli` e no
+# `build.rs` de todo app. Quem fala com o GitHub é o `git` da máquina.
+[dependencies]

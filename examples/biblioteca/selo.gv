@@ -1,0 +1,3 @@
+component {
+  text("o Selo do app", class = titulo)
+}

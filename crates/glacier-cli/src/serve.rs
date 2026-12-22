@@ -297,6 +297,7 @@ pub fn testar(e: &Estilo, argv: Vec<String>) -> io::Result<()> {
         }
     }
 
+    crate::deps::antes_do_build(e, &raiz, release)?;
     let mut cmd = Command::new("cargo");
     cmd.arg("run").arg("--quiet").current_dir(&raiz);
     if release {
@@ -393,6 +394,7 @@ pub fn ferramenta(e: &Estilo, qual: Ferramenta, argv: Vec<String>) -> io::Result
         Ferramenta::Check => ("GLACIER_CHECK", "glacier check"),
         Ferramenta::Fmt => ("GLACIER_FMT", "glacier fmt"),
     };
+    crate::deps::antes_do_build(e, &raiz, false)?;
     let mut cmd = Command::new("cargo");
     cmd.arg("run").arg("--quiet").current_dir(&raiz);
     if let Some(features) = &features {
@@ -410,6 +412,8 @@ pub fn ferramenta(e: &Estilo, qual: Ferramenta, argv: Vec<String>) -> io::Result
 
 fn desktop(e: &Estilo, op: Opcoes) -> io::Result<()> {
     let raiz = raiz_do_projeto()?;
+
+    crate::deps::antes_do_build(e, &raiz, op.release)?;
 
     // `current_dir` na raiz, e não onde o comando foi digitado: os caminhos de
     // `views/` são relativos ao diretório de onde o app roda, e um `cargo run`
@@ -467,6 +471,7 @@ fn wasm(e: &Estilo, op: Opcoes) -> io::Result<()> {
     let versao = versao_do_wasm_bindgen(&raiz)?;
     exigir_wasm_bindgen(&versao)?;
 
+    crate::deps::antes_do_build(e, &raiz, op.release)?;
     let montagem = montar(e, &raiz, &op, &versao)?;
 
     let servido = Arc::new(Servido {
@@ -1062,7 +1067,7 @@ fn tipo_mime(caminho: &Path) -> &'static str {
 
 // ── utilitários ───────────────────────────────────────────────────────────────
 
-fn raiz_do_projeto() -> io::Result<PathBuf> {
+pub fn raiz_do_projeto() -> io::Result<PathBuf> {
     let cwd = std::env::current_dir()?;
     localizar_acima(&cwd, "Cargo.toml")
         .and_then(|manifesto| manifesto.parent().map(Path::to_path_buf))

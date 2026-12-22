@@ -10,6 +10,8 @@ keywords = ["glacier", "build-script", "gui"]
 categories = ["development-tools::build-utils", "gui"]
 
 [dependencies]
+# `sync_deps`: as bibliotecas de UI do `glacier.jsonc`.
+glacier-deps = { version = "0.1.0", path = "../glacier-deps" }
 # Ícone/versão do .exe (via RC; llvm-rc em cross build).
 embed-resource = "2.4"
 # Só o que os logos de um app costumam usar.

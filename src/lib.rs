@@ -72,6 +72,7 @@ pub mod app;
 mod arrasto;
 pub mod asset_source;
 pub mod audio;
+pub mod bibliotecas;
 pub mod bindings;
 pub mod builtins;
 mod camada;
@@ -4197,11 +4198,17 @@ impl GlacierUI {
 
     /// Parses and stores a component plus its imports, without re-evaluating.
     fn register_component_inner(&mut self, name: &str, path: &str) -> Result<()> {
+        if let Some(lib) = bibliotecas::dona(path)
+            && !self.confere_biblioteca(name, &lib, !cfg!(debug_assertions))?
+        {
+            return self.registra_biblioteca_ausente(name, &lib);
+        }
         let content = asset_source::read_markup(&self.assets, path)
             .map_err(|e| GlacierError::io("template", path, e))?;
 
         let (mut ast, _script) =
             parse_markup(Some(path), &content).map_err(|e| e.in_component(name))?;
+        self.prepara_biblioteca(name, &mut ast, path)?;
         self.localiza(&mut ast, Some(path), &HashMap::new());
 
         let mod_time = self.assets.modified(path).unwrap_or_else(SystemTime::now);
@@ -4259,6 +4266,106 @@ impl GlacierUI {
         Ok(())
     }
 
+    /// Confere a biblioteca `lib` antes de carregar algo dela. `Ok(false)`: não foi
+    /// baixada, e quem chama segue sem ela.
+    ///
+    /// Em desenvolvimento a falta vira aviso (o sync do build pode ter falhado por
+    /// rede, e o resto do app ainda serve); com `exigir`, que é o release, é erro:
+    /// lá ela entregaria um app sem um pedaço.
+    fn confere_biblioteca(&self, component: &str, lib: &str, exigir: bool) -> Result<bool> {
+        let message = match bibliotecas::estado(lib, self.assets.as_ref()) {
+            bibliotecas::Estado::Pronta => return Ok(true),
+            bibliotecas::Estado::Recusada(m) => m,
+            bibliotecas::Estado::Ausente => {
+                let m = format!(
+                    "a biblioteca `{lib}` não está em {}/{lib}; rode `glacier deps sync`",
+                    bibliotecas::raiz()
+                );
+                if !exigir {
+                    eprintln!("glacier-ui: '{}': {m}", nome_visivel(component));
+                    return Ok(false);
+                }
+                m
+            }
+        };
+        Err(GlacierError::Link {
+            component: component.to_string(),
+            message,
+        })
+    }
+
+    /// Põe um aviso visível no lugar de um componente de biblioteca não baixada:
+    /// sem ele a tag seria `UnknownComponent` e a tela inteira não abriria.
+    fn registra_biblioteca_ausente(&mut self, name: &str, lib: &str) -> Result<()> {
+        let gv = format!(
+            "component {{\n  text(\"{}: a biblioteca {lib} não foi baixada — rode glacier deps sync\", color = #E5484D)\n}}\n",
+            nome_visivel(name)
+        );
+        let markup = gv::desugar_inline(&gv).map_err(|e| e.in_component(name))?;
+        let (ast, _) = parse_markup(None, &markup).map_err(|e| e.in_component(name))?;
+        self.inputs.insert_template(name.to_string(), ast);
+        self.builtin_component_names.remove(name);
+        Ok(())
+    }
+
+    /// Fecha o escopo de um arquivo de biblioteca (e não faz nada com os do app):
+    ///
+    /// - as folhas de `link` valem só para o componente que as declarou, mesmo sem
+    ///   `scoped = true`;
+    /// - um `component(name = X)` ganha uma chave interna, como a de um import
+    ///   local, para não disputar `X` com o app nem com outra biblioteca;
+    /// - o que só existe para mexer no app inteiro (`global = true`, tema, estilo
+    ///   do app, JSON no contexto) é erro.
+    fn prepara_biblioteca(&self, name: &str, ast: &mut UiNode, path: &str) -> Result<()> {
+        let Some(lib) = bibliotecas::dona(path) else {
+            return Ok(());
+        };
+        fn anda(
+            n: &mut UiNode,
+            arquivo: &str,
+            nomes: &mut HashMap<String, String>,
+        ) -> std::result::Result<(), String> {
+            match &mut n.kind {
+                NodeType::Link { global: true, .. } | NodeType::Style { scoped: false, .. } => {
+                    return Err("`global = true` alcançaria o app inteiro".to_string());
+                }
+                NodeType::Link { rel, scoped, .. } => match rel.as_str() {
+                    "stylesheet" => *scoped = true,
+                    "theme" | "style" | "data" => {
+                        return Err(format!("`link(rel = {rel})` alcançaria o app inteiro"));
+                    }
+                    _ => {}
+                },
+                NodeType::Define { name } if !name.is_empty() => {
+                    let chave = format!("{}#local", chave_de_import(name, arquivo));
+                    nomes.insert(std::mem::replace(name, chave.clone()), chave);
+                }
+                _ => {}
+            }
+            if !n.children.is_empty() {
+                for c in n.children.to_mut() {
+                    anda(c, arquivo, nomes)?;
+                }
+            }
+            Ok(())
+        }
+        let mut nomes = HashMap::new();
+        anda(ast, path, &mut nomes).map_err(|motivo| GlacierError::Link {
+            component: name.to_string(),
+            message: format!("{path}: {motivo}, e um arquivo de biblioteca (`{lib}`) não pode"),
+        })?;
+        if !nomes.is_empty() {
+            renomeia_componentes(ast, &nomes);
+        }
+        Ok(())
+    }
+
+    /// O arquivo importa em escopo local? O app escolhe pelos `imports` dele; o de
+    /// uma biblioteca é **sempre** local, para os nomes dela não vazarem.
+    fn importa_local(&self, importer: Option<&str>) -> bool {
+        self.imports_locais || importer.is_some_and(|p| bibliotecas::dona(p).is_some())
+    }
+
     /// Processes the `link` declarations in `ast`, dispatching on `rel`:
     /// `stylesheet` (global, or local to `component` with `scoped = true` — see
     /// [`Self::instala_folhas_locais`]), `import`/`component` (load another
@@ -4299,6 +4406,19 @@ impl GlacierUI {
                 // Instalada adiante, com os `style` do arquivo e na ordem dele.
                 continue;
             }
+            // Uma folha (ou tema, ou dados) de biblioteca que o app puxa pelo nome;
+            // os `rel` de componente fazem isto em `resolve_import_href`.
+            let mut href = href;
+            let da_lib;
+            if !matches!(rel.as_str(), "import" | "component" | "lazy_import")
+                && let Some(lib) = bibliotecas::nome_no_href(href)
+            {
+                if !self.confere_biblioteca(component, lib, !cfg!(debug_assertions))? {
+                    continue;
+                }
+                da_lib = self.resolve_import_href(href, None);
+                href = &da_lib;
+            }
             match rel.as_str() {
                 // Always global — same slot a Rust-side `load_stylesheet` call
                 // would use, keyed by `href` so re-processing (hot-reload)
@@ -4327,7 +4447,8 @@ impl GlacierUI {
                              é ignorado — só o `resources` do app.gv declara nome global"
                         );
                     }
-                    let comp_name = self.nome_de_registro(&alias, &resolved, global);
+                    let comp_name =
+                        self.nome_de_registro(&alias, &resolved, global, importer_path.as_deref());
                     if self.lazy_imports.contains_key(&comp_name) {
                         return Err(GlacierError::Link {
                             component: component.to_string(),
@@ -4446,6 +4567,11 @@ impl GlacierUI {
                     )?);
                 }
                 FolhaLocal::Arquivo(href) => {
+                    if let Some(lib) = bibliotecas::nome_no_href(href)
+                        && !self.confere_biblioteca(component, lib, !cfg!(debug_assertions))?
+                    {
+                        continue;
+                    }
                     let path = self.resolve_import_href(href, importer_path.as_deref());
                     let content = self
                         .assets
@@ -4572,8 +4698,14 @@ impl GlacierUI {
     /// O nome com que um import é registrado: o próprio `as` num app de imports
     /// globais (ou num `global = true`); a chave interna `Nome@arquivo` num app
     /// `imports = local`.
-    fn nome_de_registro(&self, alias: &str, resolved: &str, global: bool) -> String {
-        if self.imports_locais && !global {
+    fn nome_de_registro(
+        &self,
+        alias: &str,
+        resolved: &str,
+        global: bool,
+        importer: Option<&str>,
+    ) -> String {
+        if self.importa_local(importer) && !global {
             chave_de_import(alias, resolved)
         } else {
             alias.to_string()
@@ -4591,7 +4723,7 @@ impl GlacierUI {
         do_app: bool,
     ) -> HashMap<String, String> {
         let mut out = HashMap::new();
-        if !self.imports_locais {
+        if !self.importa_local(importer) {
             return out;
         }
         fn anda(n: &UiNode, do_app: bool, out: &mut Vec<(String, String)>) {
@@ -4635,7 +4767,7 @@ impl GlacierUI {
     /// está — e só acha um componente se for builtin, declarado no arquivo ou
     /// `global = true`.
     fn localiza(&self, ast: &mut UiNode, importer: Option<&str>, extra: &HashMap<String, String>) {
-        if !self.imports_locais {
+        if !self.importa_local(importer) {
             return;
         }
         let mut mapa = extra.clone();
@@ -4658,7 +4790,7 @@ impl GlacierUI {
             // lib builtin). Once overridden, the name is a normal component and
             // later imports of it are skipped as before.
             let resolved = self.resolve_import_href(from, importer_path);
-            let name = self.nome_de_registro(name, &resolved, false);
+            let name = self.nome_de_registro(name, &resolved, false, importer_path);
             let is_builtin = self.builtin_component_names.contains(&name);
             if !self.inputs.has_template(&name) || is_builtin {
                 self.register_component_inner(&name, &resolved)?;
@@ -4764,7 +4896,13 @@ impl GlacierUI {
     /// written before this resolution existed already embeds a
     /// workspace-root path (e.g. `crates/app/views/components/nav_item.gv`),
     /// and those must keep loading unmodified.
+    ///
+    /// `@lib/arquivo.gv` é de uma biblioteca e ignora o importador — ver
+    /// [`bibliotecas`].
     pub(crate) fn resolve_import_href(&self, href: &str, importer_path: Option<&str>) -> String {
+        if let Some(path) = bibliotecas::resolve(href, self.assets.as_ref()) {
+            return path;
+        }
         if href.starts_with('/') {
             return href.to_string(); // filesystem-absolute: never relative.
         }
@@ -6189,6 +6327,11 @@ impl GlacierUI {
 
         // Apply XML template changes.
         for (name, mut new_ast, modified, path, content) in updates {
+            if let Err(e) = self.prepara_biblioteca(&name, &mut new_ast, &path) {
+                eprintln!("Template '{path}' has an error, keeping the previous version: {e}");
+                self.file_mod_times.insert(name.clone(), modified);
+                continue;
+            }
             self.localiza(&mut new_ast, Some(&path), &HashMap::new());
             // Pick up any newly-added `import`/`link` declarations — e as
             // declarações locais (`component(name = "…")`), que o `load_defines`
@@ -8142,6 +8285,16 @@ mod testes_import {
         let mut t = Vec::new();
         textos(g.evaluated(tela).unwrap(), &mut t);
         t
+    }
+
+    /// O release exige a biblioteca; o debug (o outro lado está em
+    /// `tests/bibliotecas.rs`) segue com um aviso.
+    #[test]
+    fn biblioteca_ausente_e_erro_quando_exigida() {
+        let g = ui(true);
+        assert!(!g.confere_biblioteca("tela", "sumiu", false).unwrap());
+        let e = g.confere_biblioteca("tela", "sumiu", true).unwrap_err();
+        assert!(e.to_string().contains("glacier deps sync"), "{e}");
     }
 
     #[test]

@@ -1283,7 +1283,13 @@ impl Parser {
                 }
                 continue;
             }
-            let value = if let Some(v) = self.action_call(&name)? {
+            let value = if self.peek() == Some('"') && caminho_de_carga(tag, &name) {
+                // `href = "@ui-kit/card.gv"`: o `@` é o da biblioteca.
+                let antes = std::mem::replace(&mut self.literal, true);
+                let v = self.value();
+                self.literal = antes;
+                v?
+            } else if let Some(v) = self.action_call(&name)? {
                 // Escrita na forma de chamada (`tray.open()`), mesmo que o valor
                 // interno tenha virado `tray:open`: não é ação nua.
                 self.chamadas.push((line, name.clone()));
@@ -3620,6 +3626,21 @@ fn lines_block(raw: &str) -> String {
         })
         .collect::<Vec<_>>()
         .join("\n")
+}
+
+/// O caminho de um arquivo que o motor lê **na carga**, antes de haver contexto: o
+/// `@` dele nunca pôde ser uma chave, e é o prefixo de biblioteca (ver
+/// [`crate::bibliotecas`]). O `src` de um `image`/`svg` não está aqui: esse é
+/// resolvido a cada avaliação e interpola.
+fn caminho_de_carga(tag: &str, attr: &str) -> bool {
+    matches!(
+        (tag, attr),
+        (
+            "link" | "import" | "lazy_import" | "style",
+            "href" | "src" | "from"
+        ) | ("import", "path")
+            | ("screen", "src")
+    )
 }
 
 /// A regra 5: `@nome` / `@{nome}` viram `{nome}`; `@@` é um arroba literal.

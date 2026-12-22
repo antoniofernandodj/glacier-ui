@@ -34,6 +34,8 @@ enum Campo {
     Porta,
     /// Lista de textos.
     Lista,
+    /// Objeto de chaves livres e valores texto (`deps`).
+    Textos,
     Obj(&'static [(&'static str, Campo)]),
     /// Objeto cujas chaves são livres (nomes de configuração) e cujos valores
     /// seguem todos o mesmo esquema.
@@ -77,6 +79,8 @@ const RAIZ: &[(&str, Campo)] = &[
     ("features", Campo::Lista),
     ("serve", Campo::Obj(SERVE)),
     ("test", Campo::Obj(TEST)),
+    // Lida por `glacier_deps`, que também valida cada origem.
+    ("deps", Campo::Textos),
     ("default_configuration", Campo::Texto),
     ("configurations", Campo::Mapa(CORPO)),
 ];
@@ -276,6 +280,16 @@ fn validar(valor: &Valor, esquema: &[(&str, Campo)], prefixo: &str, problemas: &
                 }
                 None => problemas.push(esperava(&caminho, "lista de textos", v)),
             },
+            Campo::Textos => match v {
+                Valor::Obj(entradas) => {
+                    for (nome, item) in entradas {
+                        if item.como_str().is_none() {
+                            problemas.push(esperava(&format!("{caminho}.{nome}"), "texto", item));
+                        }
+                    }
+                }
+                _ => problemas.push(esperava(&caminho, "objeto", v)),
+            },
             Campo::Obj(filhos) => match v {
                 Valor::Obj(_) => validar(v, filhos, &caminho, problemas),
                 _ => problemas.push(esperava(&caminho, "objeto", v)),
@@ -389,6 +403,13 @@ mod testes {
         let c = cfg(BASE, Some("prod"));
         assert_eq!(c.porta(&["serve", "wasm", "port"]), Some(3000));
         assert_eq!(c.booleano(&["serve", "wasm", "watch"]), Some(false));
+    }
+
+    #[test]
+    fn deps_aceita_nomes_livres_e_so_texto() {
+        cfg(r#"{ "deps": { "ui-kit": "github:a/b@v1" } }"#, None);
+        let e = erro(r#"{ "deps": { "ui-kit": 1 } }"#, None);
+        assert!(e.contains("deps.ui-kit"), "{e}");
     }
 
     /// Lista da configuração TROCA a da base; não soma. `[]` é como se zera.

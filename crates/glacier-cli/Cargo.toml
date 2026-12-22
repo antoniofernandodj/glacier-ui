@@ -28,10 +28,12 @@ include = [
 name = "glacier"
 path = "src/main.rs"
 
-# Sem dependências, de propósito: a CLI existe para tirar alguém do zero, e um
+# Sem dependências de fora, de propósito (o `glacier-deps` é deste repo e também é
+# std puro): a CLI existe para tirar alguém do zero, e um
 # `cargo install` que leva minutos derrota o próprio propósito. O questionário,
 # o empacotamento do .vsix (um zip) e a escrita dos arquivos são std puro.
 [dependencies]
+glacier-deps = { version = "0.1.0", path = "../glacier-deps" }
 
 # ── Pacote Debian (`make deb-cli`) ───────────────────────────────────────────
 # Um .deb para instalar a CLI no sistema sem passar pelo crates.io — é o

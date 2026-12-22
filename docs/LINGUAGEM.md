@@ -532,6 +532,12 @@ screen {
 O bloco `style` é **local ao arquivo** (quebra). `style(global = true)` é o opt-out
 para o comportamento antigo; `scoped = true` segue aceito, só redundante.
 
+O CSS vai num bloco, lido cru (sem `@nome`, sem escape). O bloco termina no `}` que
+equilibra o seu `{`; chaves em comentário ou em string não contam. Um `}` esquecido
+é apontado na linha da regra que ficou aberta. A forma antiga, `style """ … """`, é
+erro desde a 0.173 (`glacier fmt --migrate` reescreve). O `script` continua em
+`""" … """`.
+
 ### Folha em arquivo, só para um componente: `link(…, scoped = true)`
 
 ```gv
@@ -555,11 +561,16 @@ dele. Isso inclui um `component(name = X)` escrito no mesmo arquivo. É erro na 
 `scoped = true` no `resources` do `app`, em outro `rel` ou junto de `global = true`. Um
 `@theme` numa folha escopada é ignorado com aviso.
 
-O CSS vai num bloco, lido cru (sem `@nome`, sem escape). O bloco termina no `}` que
-equilibra o seu `{`; chaves em comentário ou em string não contam. Um `}` esquecido
-é apontado na linha da regra que ficou aberta. A forma antiga, `style """ … """`, é
-erro desde a 0.173 (`glacier fmt --migrate` reescreve). O `script` continua em
-`""" … """`.
+### O `href` de uma biblioteca: `@nome/…`
+
+`href = "@ui-kit/stat_card.gv"` é um arquivo da biblioteca `ui-kit`, em
+`.glacier/libs/ui-kit/` (posta lá pelo `glacier add`). Vale em `link`, `import` e
+`style(href)`, e em `require("@ui-kit/formato")` no script. O nome não é interpolado:
+`@ui-kit` ali não é uma chave do contexto.
+
+Nos arquivos de uma biblioteca, todo `link(rel = stylesheet)` é escopado e todo nome
+importado ou declarado é local, sem precisar escrever. `global = true`, `rel = theme` e
+`rel = data` são erro nela.
 
 ### Seletores
 

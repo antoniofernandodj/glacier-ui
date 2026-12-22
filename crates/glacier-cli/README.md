@@ -20,6 +20,8 @@ glacier new [nome]            cria um projeto — pergunta o resto
 glacier serve wasm            compila para o navegador e serve em http://127.0.0.1:8080
 glacier serve desktop         roda o app no desktop (`cargo run` na raiz do projeto)
 glacier test [arquivo]        roda os testes Luau (`*.test.luau`); -v/-vv/-vvv detalham, -s esconde os logs
+glacier add <dono/repo>       traz uma biblioteca de UI do GitHub para o projeto
+glacier deps [sync]           lista as bibliotecas; `sync` baixa as que faltam
 glacier install-extensions    só instala as extensões de VS Code
 glacier presets               descreve os presets disponíveis
 glacier docs [nome]           a referência da lib (tópico, widget ou função)
@@ -53,6 +55,24 @@ Precedência: **flag › configuração (`-c`) › base do arquivo › padrão d
 arquivo é opcional. Um campo que a CLI não conhece, ou de tipo errado, é **erro**
 (todos de uma vez), não aviso — ignorar `"prot": 3000` em silêncio seria uma porta
 que não mudou sem ninguém saber por quê.
+
+## `add`: bibliotecas de UI do GitHub
+
+```
+glacier add usuario/ui-kit.git          a maior tag de versão (sem tags, o branch padrão)
+glacier add usuario/ui-kit@v1.2.0       uma tag, um branch ou um commit
+glacier deps                            as bibliotecas do projeto e o estado de cada uma
+glacier deps sync                       baixa as que faltam, no commit do lock
+```
+
+Aceita também a URL do GitHub e a forma `git@github.com:…`. Precisa do `git` instalado;
+um repositório privado funciona se o seu `git` já tem acesso a ele por HTTPS. O
+repositório tem de ter um `glacier-lib.toml` na raiz, e só o markup (`.gv`, `.gss`,
+`.luau`, imagens, fontes, licença) é copiado, para `.glacier/libs/<nome>/`.
+
+O `glacier.jsonc` ganha a entrada em `deps`, sem mexer nos seus comentários, e o commit fica
+em `.glacier/glacier.lock`. Commite tudo. `serve`, `test`, `check` e `fmt` baixam o que
+faltar antes de compilar; uma falha aí só derruba com `--release`.
 
 ## `test`: rodar os testes Luau
 

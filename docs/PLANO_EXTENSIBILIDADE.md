@@ -1,6 +1,7 @@
 # Plano: bibliotecas de UI (extensibilidade por markup)
 
-**Estado:** F1 implementada (2026-12-22), ainda não publicada; F2 em diante são
+**Estado:** F1, F2 e o núcleo da F4 (`glacier add`, `glacier deps sync`,
+`glacier_build::sync_deps()`) implementados em 2026-12-22, ainda não publicados; o resto é
 proposta. Escrito em 2026-12-17 e revisto em 2026-12-22 contra a 0.192.1.
 
 O plano mirava a 0.188.0, que saiu com outro conteúdo (`surface`, `draggable`,
@@ -147,8 +148,9 @@ fn main() {
 }
 ```
 
-O preset do `glacier new` nasce com isso. Quem não quer, apaga a linha e usa só o
-`glacier deps sync`.
+Os presets ainda não nascem com isso: dependem da publicação do `glacier-deps` e do
+`glacier-build` novo. Até lá quem cobre um projeto novo é a CLI, que faz o mesmo sync antes
+de `serve`, `test`, `check` e `fmt`.
 
 | Situação | O que o build faz |
 |---|---|
@@ -167,7 +169,7 @@ O preset do `glacier new` nasce com isso. Quem não quer, apaga a linha e usa s�
   resto do app funciona. Isso é da F2, porque depende de ele saber quais libs foram
   declaradas.
 - **O sync automático nunca atualiza versão.** Com o lock presente, baixa o commit do
-  lock, mesmo que a tag tenha sido movida. Só `glacier deps update` troca o commit.
+  lock, mesmo que a tag tenha sido movida. Só repetir o `glacier add` troca o commit.
 - **Não pode travar.** `git` sem prompt (`GIT_TERMINAL_PROMPT=0`) e com prazo curto,
   porque o rust-analyzer também roda o `build.rs`. Depois de uma falha, espera alguns
   minutos antes de tentar de novo, para não atrasar cada build offline.
@@ -184,6 +186,19 @@ commit fixado, e a cópia continua commitada e revisável.
 ---
 
 ## 4. Uma costura nova no motor, não cinco
+
+> **O que a F2 construiu difere do desenho abaixo** (2026-12-22):
+> - **Nada é listado na abertura.** `@nome/…` é resolvido quando aparece
+>   (`src/bibliotecas.rs`), pelo mesmo `AssetSource` do app. Não há `LibsAssets`, e a
+>   raiz (`.glacier/libs`) já é o padrão; `.libs()` só serve para trocá-la, e vale para o
+>   processo inteiro.
+> - **Uma rota só no release**, `".glacier/libs/"`, em vez de uma por lib.
+> - **Tag de lib é um import local** (chave interna `X@arquivo`), não `ui_kit__X`.
+> - **A chave `styles` do manifesto não existe**: a folha é do componente que a declara.
+>
+> Limites conhecidos: uma imagem com `src = "@lib/…"` não é resolvida; `dialog` e
+> `lazy_import` dentro de uma lib ainda registram nome global; o alias do `.luaurc`, para o
+> editor seguir o `require`, é manual.
 
 O app declara as libs **uma vez**, e o motor faz os cinco encaixes:
 
@@ -315,9 +330,9 @@ qualquer fase, conferir se o `Cargo.toml` não está atrás do crates.io.
 *Aceitação:* exemplo `estilos_escopados`, dois componentes com `.titulo` diferente
 lendo cada um a sua folha.
 
-**F2 — a costura.** `.libs()`, `LibsAssets`, `@ns/` no `href`, raiz de
-`require` por API, tag registrada com namespace.
-*Aceitação:* exemplo `biblioteca_local` — lib fora do crate, importada,
+**F2 — a costura.** `@nome/` no `href` e no `require`, `.libs()`, isolamento da lib
+(seção 4). *Feita em 2026-12-22.*
+*Aceitação:* exemplo `biblioteca` — lib fora do crate, importada,
 renderizada, com hot-reload funcionando em debug e o teste de embutido
 passando em release. Com a pasta da lib apagada, o exemplo ainda abre em debug e
 mostra o aviso no lugar da tag.
@@ -328,7 +343,9 @@ namespace.
 
 **F4 — a CLI e o build.** O crate `glacier-deps`, `glacier deps
 sync/outdated/update/remove`, o lock, a chave `deps` no esquema do `glacier.jsonc`
-e o `glacier_build::sync_deps()` (3.1).
+e o `glacier_build::sync_deps()` (3.1). *Feito em 2026-12-22, com o `glacier add
+dono/repo.git` no lugar de editar o `deps` à mão. Faltam `outdated`, `update` e `remove`
+(hoje, repetir o `add` atualiza) e o `sync_deps()` nos presets.*
 *Aceitação:* num repo limpo, `cargo build` sozinho baixa a lib; sem rede e com a
 cópia, compila sem aviso; sem rede e sem a cópia, debug compila com aviso e release
 falha dizendo o nome da lib.
@@ -392,5 +409,7 @@ reais querendo folha global compartilhada.
 - 2026-12-22, folha escopada: **opt-in por `scoped = true`**, não pela posição do
   `link` (4.4.a).
 - 2026-12-22, sync: **automático no `build.rs` e tolerante a erro em
-  desenvolvimento** (pedido do dono). A exceção do release, que falha com lib
-  faltando, é proposta e aguarda a confirmação dele.
+  desenvolvimento** (pedido do dono). No release, lib faltando ou em versão diferente da declarada
+  **derruba o build** (confirmado por ele).
+- 2026-12-22, `glacier add dono/repo.git` (pedido do dono): sem referência, usa a maior tag
+  `x.y.z` e escreve a tag em `deps`; sem tags, o branch padrão, com o commit no lock.

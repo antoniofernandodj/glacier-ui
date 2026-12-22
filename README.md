@@ -1327,6 +1327,45 @@ e [`examples/perfil`](examples/perfil).
 
 ---
 
+### Bibliotecas de UI
+
+Uma biblioteca é um repositório do GitHub com `.gv`, `.gss` e `.luau`, sem Rust, e um
+`glacier-lib.toml` na raiz:
+
+```toml
+name = "ui-kit"              # o @ui-kit/… de quem usa
+glacier = ">=0.193"          # opcional: a versão mínima do motor
+components = "components"    # opcional: a raiz dos href
+luau = "luau"                # opcional: a raiz dos require
+```
+
+```bash
+glacier add usuario/ui-kit.git          # a maior tag de versão; `@v1.2.0` escolhe outra
+```
+
+```gv
+resources {
+  link(rel = import, href = "@ui-kit/stat_card.gv", as = StatCard)
+  script """
+    local formato = require("@ui-kit/formato")
+  """
+}
+```
+
+- O comando copia o markup para `.glacier/libs/ui-kit/`, declara em `deps` no `glacier.jsonc`
+  e fixa o commit em `.glacier/glacier.lock`. **Commite os três**: a diferença de uma versão
+  para outra aparece no PR, e o build não usa a rede.
+- As folhas e os componentes da biblioteca valem só dentro dela. Do app ela enxerga o que é
+  global (`var(--…)` e classes do `app.gss`), e é erro ela usar `global = true`, `rel = theme`
+  ou `rel = data`.
+- Sem a cópia, um app em debug abre e mostra um aviso no lugar do componente. Em release é erro.
+- Num binário com assets embutidos, embuta a pasta:
+  `embed_dirs! { ".glacier/libs/" => "$CARGO_MANIFEST_DIR/.glacier/libs" }`.
+- Para baixar sozinho num clone sem a pasta, chame `glacier_build::sync_deps()` no `build.rs`
+  (o `glacier serve` já faz isso).
+
+O exemplo é [`examples/biblioteca`](examples/biblioteca).
+
 ## ViewModel: estado, derivados, validação e comandos por instância
 
 Um `component` de arquivo pode ter a sua lógica num ViewModel. **Escreva-o no próprio `.gv`**, no nível do `component` (ao lado do `resources`, que é só de recursos), dentro de
@@ -2221,7 +2260,7 @@ O `link` declara um recurso externo; `rel` escolhe o tipo:
 | `rel` | O que faz | Atributos |
 |---|---|---|
 | `stylesheet` (padrão) | carrega um `.gss` **global**, ou só do componente com `scoped = true` | `href`, `scoped` |
-| `import` / `component` | carrega outro template (igual a `import`) | `href`, `as`/`name` |
+| `import` / `component` | carrega outro template (igual a `import`); `href = "@lib/…"` vem de uma [biblioteca](#bibliotecas-de-ui) | `href`, `as`/`name` |
 | `data` | faz merge de um JSON no contexto | `href`, `as`/`name` |
 | `theme` | aplica uma paleta como `iced::Theme` | `href` |
 
@@ -2568,6 +2607,7 @@ Todos em [`examples/`](examples), rodáveis com `cargo run --example nome`.
 | `formulario_login` | `FormBuilder`/`FormControl`: validação, Enter para submeter/avançar. |
 | `estilos` | `.gss` de arquivo (global + escopado via `link`), classes e tema. |
 | `estilos_inline` | classes `.gss` inline e escopadas via bloco `style`. |
+| `biblioteca` | uma biblioteca de UI só de markup, importada por `@ui-kit/…`; apague `libs/ui-kit` para ver o aviso no lugar do componente. |
 | `estilos_escopados` | `link(rel = stylesheet, …, scoped = true)`: dois componentes com a mesma classe `titulo`, cada um com a sua folha ao lado do `.gv`. |
 | `pseudo_estados` | `:hover`/`:focus`/`:active`/`:disabled` em Button/TextInput/Select. |
 | `galeria_estilos` | estilos builtin (`style::FUSION`, …) com troca em runtime via `style:set`. |

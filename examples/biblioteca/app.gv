@@ -1,0 +1,29 @@
+app(id = biblioteca, imports = local, size = [560, 420]) {
+  resources {
+    link(rel = stylesheet, href = "examples/biblioteca/app.gss")
+    link(rel = import, href = "@ui-kit/stat_card.gv", as = StatCard)
+    link(rel = import, href = "selo.gv", as = Selo)
+  }
+
+  screen(name = tela, initial = true, title = "Biblioteca de UI") {
+    resources {
+      script """
+        local formato = require("@ui-kit/formato")
+
+        function init()
+          ctx.total = formato.milhar(1234567)
+        end
+
+        function dobrar()
+          ctx.total = formato.milhar(2469134)
+        end
+      """
+    }
+    column(class = tela) {
+      text("O título do app", class = titulo)
+      Selo()
+      StatCard(titulo = "Requisições", valor = @total)
+      button("Dobrar", class = acao, on_click = dobrar())
+    }
+  }
+}

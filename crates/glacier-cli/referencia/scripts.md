@@ -205,6 +205,7 @@ form(on_submit = criar()) {
 ```lua
 local Itens = require("models/itens")    -- views/scripts/models/itens.luau
 local Nav = require("handlers/nav")      -- views/scripts/handlers/nav.luau
+local Fmt = require("@ui-kit/formato")   -- de uma biblioteca (`glacier add`)
 ```
 
 Um módulo devolve uma tabela (`return Dados`), e é onde ficam o estado tipado e

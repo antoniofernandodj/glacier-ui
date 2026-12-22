@@ -13,6 +13,18 @@ incompatíveis. Toda quebra vem listada em **Quebras** com o que fazer para migr
   componente ou a tela que a declarou, com o `href` ao lado do próprio `.gv`. Um `link` sem
   `scoped` continua global. Usar `scoped` no `resources` do `app`, em outro `rel` ou junto de
   `global = true` é erro na carga. Exemplo: `estilos_escopados`.
+- **Bibliotecas de UI, só markup**: `link(rel = import, href = "@ui-kit/stat_card.gv", as =
+  StatCard)` e `require("@ui-kit/formato")` leem de `.glacier/libs/ui-kit/`. As folhas e os
+  componentes de uma biblioteca não alcançam o app. Biblioteca não baixada: em debug o app abre
+  com um aviso no lugar do componente; em release é erro. `GlacierDaemon::libs(pasta)` troca a
+  pasta. Exemplo: `biblioteca`. Nada é baixado com o app rodando.
+- **`glacier add dono/repo.git`** (CLI): baixa a biblioteca do GitHub, declara em `deps` no
+  `glacier.jsonc` e fixa o commit em `.glacier/glacier.lock`. `dono/repo@v1.2.0` escolhe a
+  versão; sem ela, a maior tag. `glacier deps` lista e `glacier deps sync` baixa o que falta, o
+  que `serve`, `test`, `check` e `fmt` também fazem antes de compilar.
+- **`glacier_build::sync_deps()`** (glacier-build): o mesmo sync no `build.rs`. Falha é aviso em
+  desenvolvimento e erro em release.
+- Crate novo, `glacier-deps`, usado pelos dois acima. Precisa ser publicado antes deles.
 
 ### Quebras
 - `style(href = "…", scoped = true)` ignorava o `scoped` e carregava a folha como global; agora

@@ -1,0 +1,15 @@
+component {
+  props {
+    prop(name = titulo, type = string, default = "")
+    prop(name = valor, type = string, default = "")
+  }
+  resources {
+    link(rel = stylesheet, href = "stat_card.gss")
+    link(rel = import, href = "selo.gv", as = Selo)
+  }
+  column(class = cartao) {
+    text(@titulo, class = titulo)
+    text(@valor, class = valor)
+    Selo()
+  }
+}

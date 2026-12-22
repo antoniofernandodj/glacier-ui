@@ -59,7 +59,8 @@ fábrica.
   "configurations": {                            // glacier serve wasm -c dev
     "dev": { "serve": { "wasm": { "release": false, "watch": true } } }
   },
-  "default_configuration": "dev"                 // vale quando não há -c
+  "default_configuration": "dev",                // vale quando não há -c
+  "deps": { "ui-kit": "github:usuario/ui-kit@v1.2.0" } // escrito por `glacier add`
 }
 ```
 
@@ -77,3 +78,27 @@ fábrica.
 - **Isto configura a ferramenta, não o app.** Título, tamanho e ícone da janela
   moram no cabeçalho do `.gv` / no `main.rs`.
 - Os campos são só os do exemplo acima; a CLI valida contra essa lista.
+
+### Bibliotecas de UI (`glacier add`)
+
+Componentes prontos de um repositório do GitHub, só markup (`.gv`, `.gss`, `.luau`):
+
+```bash
+glacier add usuario/ui-kit.git     # a maior tag; `usuario/ui-kit@v1.2.0` escolhe outra
+glacier deps                       # o que o projeto usa e se está baixado
+glacier deps sync                  # baixa o que falta, no commit fixado
+```
+
+```gv
+link(rel = import, href = "@ui-kit/stat_card.gv", as = StatCard)
+```
+
+- A cópia vai para `.glacier/libs/<nome>/` e o commit para `.glacier/glacier.lock`. Commite
+  os dois. **Não edite a cópia**: o próximo `glacier add` a troca inteira.
+- Atualizar é repetir o `glacier add`; o `sync` nunca muda de versão.
+- As classes e os componentes da biblioteca não alcançam o app. Ela enxerga as `var(--…)` do
+  `app.gss`, que é por onde se ajusta a aparência dela.
+- `glacier serve`, `test`, `check` e `fmt` baixam o que faltar antes de compilar. Sem rede,
+  o app em debug abre com um aviso no lugar do componente; em release é erro.
+- Um repositório é uma biblioteca quando tem na raiz um `glacier-lib.toml` com
+  `name = "ui-kit"` (e, se quiser, `components` e `luau`, as pastas de `href` e `require`).

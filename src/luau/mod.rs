@@ -3206,6 +3206,23 @@ fn resolve_module(modname: &str, roots: &[PathBuf], assets: &dyn AssetSource) ->
 
 pub(crate) use crate::asset_source::normalize_key;
 
+/// O módulo de uma biblioteca não baixada: qualquer campo é uma função que erra com
+/// `msg`.
+fn modulo_ausente(lua: &Lua, msg: String) -> mlua::Result<Value> {
+    let falha = lua.create_function(move |_, _: mlua::MultiValue| -> mlua::Result<()> {
+        Err(mlua::Error::runtime(msg.clone()))
+    })?;
+    let meta = lua.create_table()?;
+    meta.set("__call", falha.clone())?;
+    meta.set(
+        "__index",
+        lua.create_function(move |_, _: mlua::MultiValue| Ok(falha.clone()))?,
+    )?;
+    let modulo = lua.create_table()?;
+    modulo.set_metatable(Some(meta))?;
+    Ok(Value::Table(modulo))
+}
+
 /// Instala um `require` próprio no interpretador, com resolução **relativa ao
 /// arquivo que chama `require`** (como Node.js/Lua padrão) — não ao diretório
 /// de trabalho nem, para módulos aninhados, ao script de entrada. Isso permite
@@ -3228,6 +3245,7 @@ pub(crate) use crate::asset_source::normalize_key;
 ///   qualquer módulo aninhado, e é o único caminho disponível para requires
 ///   feitos direto do script de nível superior (que nunca tem "diretório do
 ///   chamador" próprio).
+/// - **`@lib/modulo`**: só na biblioteca (ver [`crate::bibliotecas`]).
 ///
 /// Como o módulo roda no **mesmo** interpretador do componente, ele enxerga o
 /// prelúdio (`fetch`) e as globais — um client de rede importado pode chamar
@@ -3278,7 +3296,36 @@ fn install_module_system(
             search.extend(roots.iter().cloned());
         }
 
-        let path = resolve_module(&modname, &search, assets.as_ref()).ok_or_else(|| {
+        // `@lib/modulo`: só na pasta da biblioteca, nunca no diretório do chamador.
+        let mut pedido = modname.clone();
+        if let Some((raizes, resto)) =
+            crate::bibliotecas::raizes_do_modulo(&modname, assets.as_ref())
+        {
+            let lib = crate::bibliotecas::nome_no_href(&modname).unwrap_or_default();
+            match crate::bibliotecas::estado(lib, assets.as_ref()) {
+                crate::bibliotecas::Estado::Pronta => {}
+                crate::bibliotecas::Estado::Recusada(m) => {
+                    return Err(mlua::Error::runtime(format!("require('{modname}'): {m}")));
+                }
+                crate::bibliotecas::Estado::Ausente => {
+                    let msg = format!(
+                        "require('{modname}'): a biblioteca `{lib}` não está em {}/{lib}; \
+                         rode `glacier deps sync`",
+                        crate::bibliotecas::raiz()
+                    );
+                    // A mesma tolerância do `link` (ver `confere_biblioteca`): em debug o
+                    // script carrega, e o erro só vem de quem chamar algo do módulo.
+                    if cfg!(debug_assertions) {
+                        eprintln!("glacier-ui: {msg}");
+                        return modulo_ausente(luau, msg);
+                    }
+                    return Err(mlua::Error::runtime(msg));
+                }
+            }
+            (search, pedido) = (raizes, resto);
+        }
+
+        let path = resolve_module(&pedido, &search, assets.as_ref()).ok_or_else(|| {
             let procurados = search
                 .iter()
                 .map(|r| r.display().to_string())
@@ -3287,7 +3334,7 @@ fn install_module_system(
             mlua::Error::runtime(format!(
                 "módulo Luau '{modname}' não encontrado (procurado como \
                  '{rel}.luau' e '{rel}/init.luau' em: {procurados})",
-                rel = normalize_modname(&modname),
+                rel = normalize_modname(&pedido),
             ))
         })?;
 

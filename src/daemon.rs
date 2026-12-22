@@ -255,6 +255,18 @@ impl GlacierDaemon {
         self
     }
 
+    /// Troca a pasta das bibliotecas de UI (o `@nome/…` de um `href` ou `require`).
+    /// O padrão é `.glacier/libs`, onde o `glacier add` as põe; só é preciso num app
+    /// que não roda da raiz do próprio crate (um workspace, por exemplo).
+    ///
+    /// Num binário com assets embutidos, embuta a pasta sob o mesmo caminho:
+    /// `embed_dirs! { ".glacier/libs/" => "$CARGO_MANIFEST_DIR/.glacier/libs" }`.
+    /// Ver [`crate::bibliotecas`].
+    pub fn libs(self, pasta: &str) -> Self {
+        crate::bibliotecas::definir_raiz(pasta);
+        self
+    }
+
     /// Registra uma **extensão da camada Lua**: funções Rust que passam a
     /// existir como globais no `script` de qualquer componente, em qualquer
     /// janela. É a ponte para acoplar ao app um cliente de banco, um cofre de

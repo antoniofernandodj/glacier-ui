@@ -1,4 +1,5 @@
-//! Um parser de JSON de verdade, em `std` puro (a CLI não tem dependências).
+//! Um parser de JSON de verdade, em `std` puro (nem a CLI nem este crate têm
+//! dependências de fora).
 //!
 //! Aceita **JSONC** — o dialeto do `tsconfig.json` e do `settings.json` do VS
 //! Code — e nada além disso:
@@ -9,8 +10,8 @@
 //! Chaves sem aspas, aspas simples, hexadecimal e `Infinity` (o resto do JSON5)
 //! ficam de fora: custam parser e não ajudam a documentar um campo.
 //!
-//! Dois usos: o `glacier.jsonc` do projeto ([`crate::config`]) e o
-//! `package.json` das extensões ([`crate::vsix`]). O segundo já foi uma
+//! Dois usos: o `glacier.jsonc` do projeto e o `package.json` das extensões de VS
+//! Code que a CLI empacota. O segundo já foi uma
 //! varredura de bytes atrás de uma chave, que lia um `"name"` escrito dentro de
 //! um comentário ou de uma string como se fosse o campo; aqui o texto é
 //! percorrido uma vez, com a estrutura, e a pergunta "onde está a chave" deixa
@@ -122,6 +123,92 @@ pub fn parse(texto: &str) -> Result<Valor, ErroJson> {
         return Err(p.erro("texto depois do fim do documento"));
     }
     Ok(valor)
+}
+
+/// Põe `"chave": "valor"` dentro do objeto `secao` da raiz (criando os dois se
+/// faltarem) e devolve o texto novo. Mexe só no trecho do campo: os comentários e
+/// a formatação do resto do arquivo são do autor e ficam como estão.
+pub fn com_campo(texto: &str, secao: &str, chave: &str, valor: &str) -> Result<String, ErroJson> {
+    parse(texto)?;
+    let texto = texto.strip_prefix('\u{feff}').unwrap_or(texto);
+    let mut p = Parser {
+        bytes: texto.as_bytes(),
+        texto,
+        i: 0,
+    };
+    p.espacos()?;
+    if p.olhar() != Some(b'{') {
+        return Err(p.erro("a raiz deve ser um objeto"));
+    }
+    let par = format!("{}: {}", aspas(chave), aspas(valor));
+    let raiz = p.vaos()?;
+    let (faixa, novo) = match raiz.campos.iter().find(|(k, _)| k == secao) {
+        None => raiz.insercao(&format!("{}: {{\n    {par}\n  }}", aspas(secao)), "  ", ""),
+        Some((_, onde)) => {
+            p.i = onde.start;
+            if p.olhar() != Some(b'{') {
+                return Err(p.erro(&format!("`{secao}` deve ser um objeto")));
+            }
+            let dentro = p.vaos()?;
+            match dentro.campos.iter().find(|(k, _)| k == chave) {
+                Some((_, onde)) => (onde.clone(), aspas(valor)),
+                None => dentro.insercao(&par, "    ", "  "),
+            }
+        }
+    };
+    Ok(format!(
+        "{}{novo}{}",
+        &texto[..faixa.start],
+        &texto[faixa.end..]
+    ))
+}
+
+fn aspas(s: &str) -> String {
+    let mut out = String::from('"');
+    for c in s.chars() {
+        match c {
+            '"' => out.push_str("\\\""),
+            '\\' => out.push_str("\\\\"),
+            c if (c as u32) < 0x20 => out.push_str(&format!("\\u{:04x}", c as u32)),
+            c => out.push(c),
+        }
+    }
+    out.push('"');
+    out
+}
+
+/// Onde estão, no texto, os campos de um objeto.
+struct Vaos {
+    /// O byte depois do `{`.
+    abre: usize,
+    /// O byte do `}`.
+    fecha: usize,
+    /// Cada chave e a faixa do valor dela.
+    campos: Vec<(String, std::ops::Range<usize>)>,
+}
+
+impl Vaos {
+    /// Onde e o que escrever para acrescentar `campo` no fim do objeto.
+    fn insercao(
+        &self,
+        campo: &str,
+        recuo: &str,
+        recuo_fecha: &str,
+    ) -> (std::ops::Range<usize>, String) {
+        match self.campos.last() {
+            // Uma vírgula final que já exista fica depois do campo novo.
+            Some((_, v)) => (v.end..v.end, format!(",\n{recuo}{campo}")),
+            // Sem campos, o que há entre as chaves é espaço ou comentário: fica.
+            None => {
+                let fim = if self.abre == self.fecha {
+                    format!("\n{recuo_fecha}")
+                } else {
+                    String::new()
+                };
+                (self.abre..self.abre, format!("\n{recuo}{campo}{fim}"))
+            }
+        }
+    }
 }
 
 struct Parser<'a> {
@@ -345,6 +432,37 @@ impl Parser<'_> {
         }
     }
 
+    /// Percorre o objeto sob o cursor (já validado pelo [`parse`]).
+    fn vaos(&mut self) -> Result<Vaos, ErroJson> {
+        self.i += 1; // `{`
+        let abre = self.i;
+        let mut campos = Vec::new();
+        loop {
+            self.espacos()?;
+            match self.olhar() {
+                Some(b'"') => {}
+                _ => {
+                    return Ok(Vaos {
+                        abre,
+                        fecha: self.i,
+                        campos,
+                    });
+                }
+            }
+            let chave = self.string()?;
+            self.espacos()?;
+            self.i += 1; // `:`
+            self.espacos()?;
+            let inicio = self.i;
+            self.valor(0)?;
+            campos.push((chave, inicio..self.i));
+            self.espacos()?;
+            if self.olhar() == Some(b',') {
+                self.i += 1;
+            }
+        }
+    }
+
     fn objeto(&mut self, profundidade: usize) -> Result<Valor, ErroJson> {
         self.i += 1; // `{`
         let mut pares: Vec<(String, Valor)> = Vec::new();
@@ -509,6 +627,38 @@ mod testes {
     fn aninhamento_fundo_demais_vira_erro_e_nao_estouro_de_pilha() {
         let fundo = "[".repeat(10_000);
         assert!(erro(&fundo).mensagem.contains("fundo demais"));
+    }
+
+    #[test]
+    fn com_campo_preserva_o_arquivo_do_autor() {
+        let novo = |t: &str| {
+            let r = com_campo(t, "deps", "kit", "github:a/kit@v1").unwrap();
+            let v = parse(&r).unwrap_or_else(|e| panic!("{r}\n{e}"));
+            assert_eq!(
+                v.caminho(&["deps", "kit"]).and_then(Valor::como_str),
+                Some("github:a/kit@v1"),
+                "{r}"
+            );
+            r
+        };
+        assert_eq!(
+            novo("{}"),
+            "{\n  \"deps\": {\n    \"kit\": \"github:a/kit@v1\"\n  }\n}"
+        );
+        let r = novo("{\n  // porta\n  \"a\": 1, // fica\n}\n");
+        assert!(r.contains("// porta") && r.contains("// fica"), "{r}");
+        let r = novo("{\n  \"deps\": {\n    \"outra\": \"github:b/c\"\n  },\n  \"a\": 1\n}\n");
+        assert!(r.contains("\"outra\": \"github:b/c\",\n    \"kit\""), "{r}");
+        // Já existe: troca só o valor.
+        assert_eq!(
+            novo("{ \"deps\": { \"kit\": \"velho\" /* x */ } }"),
+            "{ \"deps\": { \"kit\": \"github:a/kit@v1\" /* x */ } }"
+        );
+        novo("{ \"deps\": {} }");
+        novo("{\n  // só comentário\n}");
+        novo("{ \"deps\": { // vazio\n } }");
+        assert!(com_campo("{ \"deps\": 1 }", "deps", "a", "b").is_err());
+        assert!(com_campo("[]", "deps", "a", "b").is_err());
     }
 
     #[test]

@@ -113,6 +113,7 @@ lista leva o estado junto (e a coluna mantém foco e texto digitado de cada item
 | `link(rel = stylesheet, href = "cartao.gss", scoped = true)` | `resources` de um componente ou tela; a folha vale **só ali**, e o `href` é ao lado do `.gv` |
 | `link(rel = theme, href = "theme.json")` | `resources` |
 | `link(rel = import, href = "views/cartao.gv")` | `resources` |
+| `link(rel = import, href = "@ui-kit/cartao.gv", as = Cartao)` | `resources`; de uma biblioteca trazida com `glacier add` |
 | `link(rel = data, as = paises, href = "paises.json")` | `resources`; `as` é obrigatório |
 | `script(src = "scripts/app.luau")` | `resources` |
 | `style { … }` | folha embutida; **local ao arquivo** por default, `global = true` a leva para o app |

@@ -475,7 +475,7 @@ web-gpu = ["iced/wgpu", "iced/webgl"]
 # ela não depende de `iced`/`mlua`, então `cargo install glacier-cli` compila em
 # segundos em vez dos minutos que o motor leva.
 [workspace]
-members = ["crates/glacier-cli", "crates/glacier-build"]
+members = ["crates/glacier-cli", "crates/glacier-build", "crates/glacier-deps"]
 
 # [[example]]
 # name = "gv_check"
@@ -559,6 +559,10 @@ members = ["crates/glacier-cli", "crates/glacier-build"]
 [[example]]
 name = "area_de_trabalho"
 path = "examples/area_de_trabalho/main.rs"
+
+[[example]]
+name = "biblioteca"
+path = "examples/biblioteca/main.rs"
 
 [[example]]
 name = "estilos_escopados"

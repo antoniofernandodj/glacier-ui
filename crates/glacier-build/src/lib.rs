@@ -21,6 +21,48 @@ fn ext_lower(path: &Path) -> Option<String> {
         .map(|e| e.to_ascii_lowercase())
 }
 
+// ── Bibliotecas de UI ────────────────────────────────────────────────────────
+
+/// Baixa as bibliotecas declaradas em `deps` no `glacier.jsonc` que ainda não estão
+/// em `.glacier/libs/`. Com tudo em dia, não usa a rede.
+///
+/// Num build de **desenvolvimento** uma falha (sem rede, repositório errado) é só
+/// um aviso: vale a cópia que houver, e o motor desenha um aviso no lugar do que
+/// faltar. No de **release**, uma biblioteca ausente ou em versão diferente da
+/// declarada derruba o build. Nunca atualiza a versão de uma já fixada no lock; isso
+/// é do `glacier add`.
+///
+/// Em `cargo package`, `cargo install` e CI só confere, sem escrever no projeto.
+pub fn sync_deps() {
+    let raiz = PathBuf::from(env("CARGO_MANIFEST_DIR"));
+    let projeto = glacier_deps::Projeto::new(&raiz).prazo(std::time::Duration::from_secs(15));
+    for p in projeto.vigiar() {
+        println!("cargo:rerun-if-changed={}", p.display());
+    }
+    let release = env("PROFILE") == "release";
+    println!("cargo:rerun-if-env-changed=CI");
+    // `cargo package` compila a cópia em `target/package/` e recusa um `build.rs` que
+    // mexa nela.
+    let empacotando = raiz
+        .parent()
+        .is_some_and(|p| p.ends_with(Path::new("target").join("package")));
+    let so_confere = empacotando || is_cargo_install() || std::env::var_os("CI").is_some();
+    let falhou = Path::new(&env("OUT_DIR")).join("glacier-deps-falhou");
+    match projeto.no_build(release, so_confere, &falhou) {
+        Ok(avisos) => {
+            for a in avisos {
+                println!("cargo:warning={a}");
+            }
+        }
+        Err(e) => {
+            for linha in e.lines() {
+                println!("cargo::error={linha}");
+            }
+            std::process::exit(1);
+        }
+    }
+}
+
 // ── Windows ──────────────────────────────────────────────────────────────────
 
 /// Embute o `.rc` (ícone, manifest, `VERSIONINFO`) no `.exe`; no-op fora do Windows.

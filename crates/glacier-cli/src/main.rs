@@ -12,6 +12,8 @@
 //!                             (`--watch` recompila e recarrega a cada mudança)
 //! glacier serve desktop       roda o app no desktop (`cargo run` na raiz)
 //! glacier test [arquivo]      roda os testes Luau (`*.test.luau`)
+//! glacier add <dono/repo>     traz uma biblioteca de UI do GitHub
+//! glacier deps [sync]         as bibliotecas do projeto; `sync` baixa as que faltam
 //!
 //! Os padrões de `serve` e `test` (porta, release, features, configurações
 //! nomeadas com `-c`) ficam no `glacier.jsonc` do projeto — ver `config`.
@@ -21,10 +23,10 @@
 //! ```
 
 mod config;
+mod deps;
 mod docs;
 mod embedded;
 mod extensions;
-mod json;
 mod prompt;
 mod scaffold;
 mod serve;
@@ -33,6 +35,7 @@ mod wizard;
 
 use std::process::ExitCode;
 
+use glacier_deps::json;
 use prompt::Estilo;
 use wizard::{Argumentos, Opcao};
 
@@ -58,6 +61,8 @@ fn main() -> ExitCode {
             Ok(())
         }
         Some("new") => novo(&e, args.collect()),
+        Some("add") => deps::adicionar(&e, args.collect()),
+        Some("deps") => deps::deps(&e, args.collect()),
         Some("docs") => docs::docs(args.collect()),
         Some("install-extensions") => instalar_extensoes(&e),
         Some("serve") => serve::serve(&e, args.collect()),
@@ -202,6 +207,10 @@ fn ajuda(e: &Estilo) {
     glacier fmt [pasta]           --migrate reescreve as formas depreciadas
                                   (inclusive nos blocos ```gv de .md);
                                   --migrate-color passa à cor do CSS; --check só lista
+    glacier add <dono/repo>       traz uma biblioteca de UI do GitHub para o projeto
+                                  (`dono/repo.git@v1.2.0` escolhe a versão; sem
+                                  ela, a maior tag); repetir atualiza
+    glacier deps [sync]           lista as bibliotecas; `sync` baixa as que faltam
     glacier install-extensions    só instala as extensões de VS Code
     glacier presets               descreve os presets disponíveis
     glacier docs [nome]           a referência da lib: sem nome lista os tópicos;
@@ -250,6 +259,7 @@ fn ajuda(e: &Estilo) {
     glacier new painel --preset completo --extensions --no-build
     glacier new teste -p minimo -y
     glacier new site -p wasm32 -y && cd site && glacier serve wasm
+    glacier add usuario/ui-kit.git
     glacier test
     glacier test -vv            nomes e documentação de cada teste
     glacier test -svvv          sem logs, com tempo e stacktrace das falhas
