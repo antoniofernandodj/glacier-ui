@@ -1,6 +1,6 @@
 [package]
 name = "glacier-build"
-version = "0.1.0"
+version = "0.1.1"
 edition = "2024"
 description = "Helpers de build.rs para apps glacier-ui: recursos do .exe no Windows, logos reduzidos e .desktop no cargo install."
 license = "MIT OR Apache-2.0"

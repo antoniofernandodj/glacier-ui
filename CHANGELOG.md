@@ -6,7 +6,16 @@ O crate está em **0.x**: pela convenção do Cargo, um bump de *minor* (`0.40` 
 `0.41`) **pode quebrar API**, e é o que este projeto usa para mudanças
 incompatíveis. Toda quebra vem listada em **Quebras** com o que fazer para migrar.
 
-## Não publicado
+## glacier-ui 0.193.0 — 2026-12-22
+
+Bibliotecas de UI entregues só como markup. A primeira é a
+[`rustploy-ui`](https://github.com/antoniofernandodj/rustploy-ui).
+
+### Quebras
+- `style(href = "…", scoped = true)` ignorava o `scoped` e carregava a folha como global; agora
+  ela é local. Para manter o efeito antigo, tire o `scoped`.
+- Em Rust, `NodeType::Link` ganhou o campo `scoped`: quem constrói ou desestrutura a variante
+  sem `..` precisa acrescentá-lo. O mesmo vale para `StyleSheet`, que ganhou `variables_padrao`.
 
 ### Adicionado
 - **`link(rel = stylesheet, …, scoped = true)`**: uma folha em arquivo que vale só para o
@@ -23,6 +32,9 @@ incompatíveis. Toda quebra vem listada em **Quebras** com o que fazer para migr
   (`t("ui-kit.salvar")`). O app troca uma frase com `{"ui-kit": {"salvar": "…"}}` no catálogo
   dele. Num arquivo de biblioteca, o `glacier check` acusa `t("…")` sem o nome dela ou com chave
   que não existe.
+- **Folha comum de uma biblioteca**: `styles = "styles"` no `glacier-lib.toml` põe os `.gss`
+  da pasta em todos os componentes dela, e em nenhum do app. O `:root` de uma biblioteca é
+  só o padrão; o token de mesmo nome do app manda.
 - `AssetSource::list(dir)`, com padrão vazio: lista os arquivos de uma pasta. Uma fonte própria
   precisa implementá-lo para as traduções de biblioteca carregarem.
 - **`glacier check` confere as bibliotecas de `.glacier/libs/`**, sempre com o `ctx` global
@@ -31,23 +43,6 @@ incompatíveis. Toda quebra vem listada em **Quebras** com o que fazer para migr
   biblioteca não baixada ou de arquivo que ela não tem. Rodado na pasta da biblioteca
   (`glacier check ../ui-kit`), acrescenta as regras de sempre, para o autor.
 - `glacier check --tipos` inclui os ViewModels das bibliotecas.
-- **Folha comum de uma biblioteca**: `styles = "styles"` no `glacier-lib.toml` põe os `.gss`
-  da pasta em todos os componentes dela, e em nenhum do app. O `:root` de uma biblioteca é
-  só o padrão; o token de mesmo nome do app manda.
-- **`glacier add dono/repo.git`** (CLI): baixa a biblioteca do GitHub, declara em `deps` no
-  `glacier.jsonc` e fixa o commit em `.glacier/glacier.lock`. `dono/repo@v1.2.0` escolhe a
-  versão; sem ela, a maior tag. `glacier deps` lista e `glacier deps sync` baixa o que falta, o
-  que `serve`, `test`, `check` e `fmt` também fazem antes de compilar.
-- **`glacier_build::sync_deps()`** (glacier-build): o mesmo sync no `build.rs`. Falha é aviso em
-  desenvolvimento e erro em release. Só baixa o que falta ou está em outro commit que o do lock;
-  com tudo em dia, nem usa a rede.
-- Crate novo, `glacier-deps`, usado pelos dois acima. Precisa ser publicado antes deles.
-
-### Quebras
-- `style(href = "…", scoped = true)` ignorava o `scoped` e carregava a folha como global; agora
-  ela é local. Para manter o efeito antigo, tire o `scoped`.
-- Em Rust, `NodeType::Link` ganhou o campo `scoped`: quem constrói ou desestrutura a variante
-  sem `..` precisa acrescentá-lo.
 
 ### Mudou
 - O `check` e o `fmt` não descem numa pasta com `glacier-lib.toml` dentro da árvore: ela é outra
@@ -56,6 +51,40 @@ incompatíveis. Toda quebra vem listada em **Quebras** com o que fazer para migr
 ### Corrigido
 - O README e a referência ainda diziam que um `style` inline é global por padrão; ele é local
   ao arquivo.
+
+## glacier-cli 0.42.0 — 2026-12-22
+
+### Adicionado
+- **`glacier add dono/repo.git`**: baixa a biblioteca do GitHub, declara em `deps` no
+  `glacier.jsonc` e fixa o commit em `.glacier/glacier.lock`. `dono/repo@v1.2.0` escolhe a
+  versão; sem ela, a maior tag. `glacier deps` lista e `glacier deps sync` baixa o que falta, o
+  que `serve`, `test`, `check` e `fmt` também fazem antes de compilar.
+- O `glacier check` das bibliotecas, do motor 0.193.0 acima.
+- `glacier docs bibliotecas`: usar, ajustar, entregar e escrever uma; `gss` e `rust` dizem o
+  alcance de cada folha, como embutir os arquivos e o `sync_deps()`. O `AGENTS.md` dos projetos
+  novos aponta para ele.
+
+### Corrigido
+- O pacote dos projetos novos (`make linux-dist`, `windows-dist` e `fazer.bat`) leva as
+  bibliotecas junto de `views/`. No `.deb` é uma linha a descomentar no `Cargo.toml`.
+- Os READMEs dos presets `minimo` e `completo` diziam que o `color` de um `button` é o fundo;
+  desde a 0.171 ele é o texto.
+
+### Projetos já criados
+- Não mudam. Quem for usar `glacier add` num deles copia o `Makefile` e a pasta `packaging/` de um
+  projeto novo; o `AGENTS.md`, se quiser o índice atualizado.
+
+## glacier-build 0.1.1 — 2026-12-22
+
+### Adicionado
+- **`glacier_build::sync_deps()`**: o `glacier deps sync` no `build.rs`. Falha é aviso em
+  desenvolvimento e erro em release. Só baixa o que falta ou está em outro commit que o do lock;
+  com tudo em dia, nem usa a rede.
+
+## glacier-deps 0.1.0 — 2026-12-22
+
+Crate novo: baixa e fixa as bibliotecas de um app. É o que há por trás do `glacier add` e do
+`glacier_build::sync_deps()`; um app não precisa dele direto.
 
 ---
 
