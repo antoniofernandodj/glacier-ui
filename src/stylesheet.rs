@@ -2598,7 +2598,7 @@ fn parse_rule_body(
             }
             "columns" => {
                 let n = parse_f32(&value)?;
-                if n < 1.0 || n > 255.0 || n.fract() != 0.0 {
+                if !(1.0..=255.0).contains(&n) || n.fract() != 0.0 {
                     return Err(ctx.err(
                         Diagnostic::new(
                             line,

@@ -597,10 +597,10 @@ impl TestComponent {
                 let feito = self.com_tela_de(ctx.data, |c| {
                     let dono = c.name.clone();
                     Ok(match &pedido {
-                        PendingImport::Load { target, alias, .. } => c
-                            .ui
-                            .importa_lazy(&dono, target, alias.as_deref())
-                            .map_err(|e| e.to_string()),
+                        PendingImport::Load { target, alias, .. } => {
+                            c.ui.importa_lazy(&dono, target, alias.as_deref())
+                                .map_err(|e| e.to_string())
+                        }
                         PendingImport::Unload(alias) => {
                             c.ui.descarrega(alias);
                             Ok(())
@@ -1875,7 +1875,10 @@ mod tests {
         let s = run_file(&file, None, Options::default());
         assert_eq!((s.passed, s.failed, s.broken_files), (2, 0, 0));
         let sobrou: Vec<_> = std::fs::read_dir(&do_app).unwrap().collect();
-        assert!(sobrou.is_empty(), "o teste gravou no storage do app: {sobrou:?}");
+        assert!(
+            sobrou.is_empty(),
+            "o teste gravou no storage do app: {sobrou:?}"
+        );
         let _ = std::fs::remove_dir_all(&dir);
     }
 

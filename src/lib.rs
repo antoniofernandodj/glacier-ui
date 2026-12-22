@@ -3362,7 +3362,11 @@ impl GlacierUI {
         let Some(d) = &self.dialog else {
             return EngineMessage::MenuDismiss;
         };
-        match d.buttons.iter().find(|b| b.role == dialogs::ButtonRole::Neutral) {
+        match d
+            .buttons
+            .iter()
+            .find(|b| b.role == dialogs::ButtonRole::Neutral)
+        {
             Some(b) => EngineMessage::DialogButton(b.action.clone()),
             None => EngineMessage::DialogDismiss,
         }

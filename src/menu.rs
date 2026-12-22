@@ -406,8 +406,8 @@ fn positioned_panel<'a>(
     // O botão direito dentro do painel não faz nada, e tem de ser capturado: fora
     // dele, o aperto desce até a tela e abre outro menu (ver `crate::camada`).
     // `ToastTick` é a mensagem que não muda nada.
-    let painel = mouse_area(panel_box(nodes, path_prefix, style))
-        .on_right_press(EngineMessage::ToastTick);
+    let painel =
+        mouse_area(panel_box(nodes, path_prefix, style)).on_right_press(EngineMessage::ToastTick);
     container(painel)
         .width(Length::Fill)
         .height(Length::Fill)

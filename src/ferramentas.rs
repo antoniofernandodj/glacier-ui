@@ -5040,15 +5040,24 @@ button("y", on_click = window:drag)"#,
 
     #[test]
     fn classes_dos_dialogos_do_motor_contam_como_usadas() {
-        let raiz = std::env::temp_dir().join(format!("glacier_check_dialogo_{}", std::process::id()));
+        let raiz =
+            std::env::temp_dir().join(format!("glacier_check_dialogo_{}", std::process::id()));
         std::fs::create_dir_all(&raiz).unwrap();
-        std::fs::write(raiz.join("tela.gv"), "screen {\n  text(\"oi\", class = usada)\n}\n").unwrap();
+        std::fs::write(
+            raiz.join("tela.gv"),
+            "screen {\n  text(\"oi\", class = usada)\n}\n",
+        )
+        .unwrap();
         std::fs::write(
             raiz.join("app.gss"),
             ".usada { size: 1; }\n.dialog { width: 2; }\n.dialog__title { size: 3; }\n.sobra { size: 4; }\n",
         )
         .unwrap();
-        let msgs: Vec<String> = check(&raiz, false).unwrap().into_iter().map(|a| a.msg).collect();
+        let msgs: Vec<String> = check(&raiz, false)
+            .unwrap()
+            .into_iter()
+            .map(|a| a.msg)
+            .collect();
         assert!(msgs.iter().any(|m| m.contains("`sobra`")), "{msgs:?}");
         assert!(!msgs.iter().any(|m| m.contains("`dialog")), "{msgs:?}");
     }

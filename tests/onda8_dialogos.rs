@@ -1129,7 +1129,11 @@ fn escape_cancela_o_confirm() {
 fn escape_no_progresso_so_com_cancelar() {
     for (nome, args, fecha) in [
         ("onda8_prog_esc_sem", r#"{ title = "Gravando" }"#, false),
-        ("onda8_prog_esc_com", r#"{ title = "Gravando", on_cancel = "abortar" }"#, true),
+        (
+            "onda8_prog_esc_com",
+            r#"{ title = "Gravando", on_cancel = "abortar" }"#,
+            true,
+        ),
     ] {
         let mut motor = GlacierUI::new();
         let caminho = escreve(
