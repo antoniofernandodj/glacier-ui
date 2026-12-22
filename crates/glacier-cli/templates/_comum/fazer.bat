@@ -75,6 +75,12 @@ rem passo esquecer em silencio um diretorio novo.
 robocopy "%RAIZ%%VIEWS%" "%DIST%\%VIEWS%" /E /NJH /NJS /NDL /NP >nul
 if errorlevel 8 goto :erro_copia
 
+rem As bibliotecas do `glacier add`, se o app usa alguma.
+if exist "%RAIZ%.glacier\libs" (
+    robocopy "%RAIZ%.glacier\libs" "%DIST%\.glacier\libs" /E /NJH /NJS /NDL /NP >nul
+    if errorlevel 8 goto :erro_copia
+)
+
 rem O storage do glacier e estado da maquina de quem desenvolveu, nao do pacote.
 for /d /r "%DIST%\%VIEWS%" %%d in (.glacier-storage) do (
     if exist "%%d" rmdir /s /q "%%d"

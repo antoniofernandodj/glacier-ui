@@ -16,6 +16,8 @@ export CARGO_TERM_COLOR := never
 # todo alvo de pacote CONFERE que ela foi: um pacote sem `views/` compila,
 # instala, abre — e mostra uma janela vazia, na máquina de outra pessoa.
 VIEWS := views
+# As bibliotecas do `glacier add`, também lidas em runtime. Um app sem nenhuma não tem a pasta.
+LIBS := .glacier/libs
 
 # ── Build ─────────────────────────────────────────────────────────────────────
 
@@ -97,6 +99,7 @@ windows-dist: windows ## Monta o .zip do Windows (exe + views/ + instalador)
 	@# `views/` INTEIRO, nunca sub-pasta por sub-pasta: copiar item a item faz
 	@# este alvo esquecer em silêncio um diretório novo.
 	@cp -r $(VIEWS) $(WIN_DIST_DIR)/
+	@if [ -d $(LIBS) ]; then mkdir -p $(WIN_DIST_DIR)/.glacier && cp -r $(LIBS) $(WIN_DIST_DIR)/.glacier/; fi
 	@# O storage do glacier é estado da máquina de quem desenvolveu.
 	@find $(WIN_DIST_DIR) -name '.glacier-storage' -type d -exec rm -rf {} + 2>/dev/null || true
 	@cp packaging/windows/instalar.bat packaging/windows/desinstalar.bat $(WIN_DIST_DIR)/
@@ -120,6 +123,7 @@ linux-dist: build ## Monta o .tar.gz portátil do Linux (binário + views/ + ins
 	@mkdir -p $(LIN_DIST_DIR)
 	@cp target/release/$(APP) $(LIN_DIST_DIR)/
 	@cp -r $(VIEWS) $(LIN_DIST_DIR)/
+	@if [ -d $(LIBS) ]; then mkdir -p $(LIN_DIST_DIR)/.glacier && cp -r $(LIBS) $(LIN_DIST_DIR)/.glacier/; fi
 	@find $(LIN_DIST_DIR) -name '.glacier-storage' -type d -exec rm -rf {} + 2>/dev/null || true
 	@cp packaging/linux/instalar.sh $(LIN_DIST_DIR)/
 	@chmod +x $(LIN_DIST_DIR)/instalar.sh

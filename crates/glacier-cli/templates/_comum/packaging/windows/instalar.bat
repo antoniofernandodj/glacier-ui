@@ -51,6 +51,11 @@ rem /MIR espelha: um `views\` que perdeu um arquivo entre versoes nao fica para 
 rem O robocopy usa codigos de saida < 8 para sucesso, entao o teste nao e o usual.
 robocopy "%ORIGEM%views" "%DESTINO%\views" /MIR /NJH /NJS /NDL /NP >nul
 if errorlevel 8 goto :erro_copia
+rem As bibliotecas do `glacier add`, se o app usa alguma.
+if exist "%ORIGEM%.glacier\libs" (
+    robocopy "%ORIGEM%.glacier\libs" "%DESTINO%\.glacier\libs" /MIR /NJH /NJS /NDL /NP >nul
+    if errorlevel 8 goto :erro_copia
+)
 copy /y "%ORIGEM%%APP%.exe" "%DESTINO%\" >nul
 if errorlevel 1 goto :erro_copia
 if exist "%ORIGEM%LEIA-ME.txt" copy /y "%ORIGEM%LEIA-ME.txt" "%DESTINO%\" >nul

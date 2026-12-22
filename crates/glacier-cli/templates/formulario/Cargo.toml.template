@@ -15,5 +15,7 @@ glacier-ui = "{{versao_motor}}"
 assets = [
     ["target/release/{{nome_projeto}}", "usr/share/{{nome_projeto}}/", "755"],
     ["views/**/*", "usr/share/{{nome_projeto}}/views/", "644"],
+    # Com bibliotecas do `glacier add`, descomente (sem a pasta, o cargo-deb recusa a linha):
+    # [".glacier/libs/**/*", "usr/share/{{nome_projeto}}/.glacier/libs/", "644"],
     ["packaging/linux/wrapper.sh", "usr/bin/{{nome_projeto}}", "755"],
 ]

@@ -73,6 +73,12 @@ $SUDO install -m 755 "$ORIGEM/$APP" "$COMPARTILHADO/$APP"
 # pode ficar para trás e continuar sendo carregado como se ainda existisse.
 $SUDO rm -rf "$COMPARTILHADO/views"
 $SUDO cp -r "$ORIGEM/views" "$COMPARTILHADO/views"
+# As bibliotecas do `glacier add`, se o app usa alguma.
+$SUDO rm -rf "$COMPARTILHADO/.glacier/libs"
+if [ -d "$ORIGEM/.glacier/libs" ]; then
+    $SUDO mkdir -p "$COMPARTILHADO/.glacier"
+    $SUDO cp -r "$ORIGEM/.glacier/libs" "$COMPARTILHADO/.glacier/libs"
+fi
 
 $SUDO sh -c "cat > '$WRAPPER'" <<AREA
 #!/bin/sh
