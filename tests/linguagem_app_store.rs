@@ -208,3 +208,51 @@ fn set_com_dois_pontos_e_erro() {
     let e = erro(&mut m, n);
     assert!(e.contains("com ponto"), "{e}");
 }
+
+/// Uma chave que só a tela lê muda (no app real, `glacier_window_maximized` na barra de
+/// título) e o resto da árvore vem do cache. O ViewModel que mora lá dentro continua
+/// montado: a gravação seguinte no store tem de aparecer nele.
+#[test]
+fn view_model_em_subarvore_do_cache_continua_acompanhando_o_store() {
+    let n = "subarvore_do_cache";
+    let d = pasta(n);
+    escreve(
+        &d,
+        "lojas.luau",
+        "return { painel = app_store(\"painel\", { titulo = \"padrão\" }) }\n",
+    );
+    escreve(
+        &d,
+        "peca.component.gv",
+        "component {\n  viewmodel { return { store = require(\"./lojas\").painel } }\n  column { text(\"[@titulo]\") }\n}\n",
+    );
+    escreve(
+        &d,
+        "meio.component.gv",
+        "component {\n  resources { link(rel = import, href = \"peca.component.gv\", as = Peça) }\n  column { Peça }\n}\n",
+    );
+    escreve(
+        &d,
+        "tela.gv",
+        "component {\n  resources { link(rel = import, href = \"meio.component.gv\", as = Meio) }\n  column { if @max { text(\"max\") } else { text(\"normal\") } Meio }\n}\n",
+    );
+    let mut m = GlacierUI::new();
+    m.register_component(n, d.join("tela.gv").to_str().unwrap())
+        .unwrap();
+    m.navigate_to(n);
+    m.reevaluate_all().unwrap();
+    let grava = |m: &mut GlacierUI, chave: &str, valor: &str| {
+        let _ = m.dispatch(&EngineMessage::ContextPatch(vec![(
+            chave.to_string(),
+            valor.to_string(),
+        )]));
+    };
+    grava(&mut m, "store.painel.titulo", "a");
+    assert_eq!(textos(&mut m, n), ["normal", "[a]"]);
+    // Duas vezes: a segunda reaproveita uma entrada que já foi reaproveitada.
+    for (max, titulo) in [("true", "b"), ("", "c")] {
+        grava(&mut m, "max", max);
+        grava(&mut m, "store.painel.titulo", titulo);
+        assert_eq!(textos(&mut m, n)[1], format!("[{titulo}]"), "max = {max:?}");
+    }
+}

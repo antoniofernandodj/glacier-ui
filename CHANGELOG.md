@@ -6,6 +6,16 @@ O crate está em **0.x**: pela convenção do Cargo, um bump de *minor* (`0.40` 
 `0.41`) **pode quebrar API**, e é o que este projeto usa para mudanças
 incompatíveis. Toda quebra vem listada em **Quebras** com o que fazer para migrar.
 
+## glacier-ui 0.193.1 — 2026-12-22
+
+### Corrigido
+- **Um ViewModel dentro de uma subárvore reaproveitada do cache parava de acompanhar o
+  `app_store`.** Quando mudava só uma chave lida fora dela (o caso comum:
+  `@glacier_window_maximized` na barra de título, ao maximizar a janela), o motor dava por
+  desmontadas as instâncias que vinham do cache. Elas seguiam na tela, mas as gravações seguintes no
+  store, os derivados e o `reset_on` não chegavam mais a elas. Agora a entrada do cache guarda as
+  instâncias que contém e as reporta quando é reaproveitada.
+
 ## glacier-ui 0.193.0 — 2026-12-22
 
 Bibliotecas de UI entregues só como markup. A primeira é a

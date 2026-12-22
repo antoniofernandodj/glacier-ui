@@ -329,6 +329,9 @@ pub struct Reads {
 struct Frame {
     depth: u32,
     reads: FxMap<String, (Option<String>, u32)>,
+    /// Quantas instâncias de ViewModel já estavam coletadas quando o quadro abriu: as que
+    /// vierem depois são desta subárvore. Ver [`CacheEntry::montadas`].
+    montadas: usize,
 }
 
 impl Reads {
@@ -354,7 +357,20 @@ impl Reads {
         self.frames.borrow_mut().push(Frame {
             depth,
             reads: FxMap::default(),
+            montadas: MONTADAS.with(|m| m.borrow().as_ref().map_or(0, Vec::len)),
         });
+    }
+
+    /// As instâncias de ViewModel coletadas desde que o quadro corrente abriu.
+    fn montadas(&self) -> std::sync::Arc<[InstanciaMontada]> {
+        let inicio = self.frames.borrow().last().map_or(0, |f| f.montadas);
+        MONTADAS.with(|m| {
+            m.borrow()
+                .as_ref()
+                .and_then(|v| v.get(inicio..))
+                .unwrap_or_default()
+                .into()
+        })
     }
 
     /// Fecha o quadro corrente, devolvendo **todas** as suas dependências (é o
@@ -450,6 +466,10 @@ struct CacheEntry {
     /// de empréstimo, invisível e pago por item de lista.
     deps: std::sync::Arc<Deps>,
     nodes: crate::parser::Children,
+    /// As instâncias de ViewModel que a subárvore contém. Reaproveitar os nós sem
+    /// reportá-las faria o motor dá-las por desmontadas: elas continuariam na tela, mas
+    /// parariam de receber o que muda nos `app_store` e nos derivados.
+    montadas: std::sync::Arc<[InstanciaMontada]>,
 }
 
 impl EvalCache {
@@ -1137,11 +1157,20 @@ fn reuse(ctx: &EvalCtx, cache: &mut EvalCache, out: &mut Vec<UiNode>) -> bool {
         .entries
         .get(&ctx.path)
         .filter(|e| ctx.deps_hold(&e.deps))
-        .map(|e| (std::sync::Arc::clone(&e.deps), e.nodes.clone()));
+        .map(|e| {
+            (
+                std::sync::Arc::clone(&e.deps),
+                e.nodes.clone(),
+                std::sync::Arc::clone(&e.montadas),
+            )
+        });
 
-    let Some((deps, nodes)) = hit else {
+    let Some((deps, nodes, montadas)) = hit else {
         return false;
     };
+    for m in montadas.iter() {
+        registre_instancia(m.clone());
+    }
     if let Some(r) = ctx.reads {
         r.merge(&deps, ctx.depth, ctx);
     }
@@ -1154,12 +1183,14 @@ fn reuse(ctx: &EvalCtx, cache: &mut EvalCache, out: &mut Vec<UiNode>) -> bool {
 /// subárvore recém-avaliada com as dependências que ela declarou.
 fn store(ctx: &EvalCtx, cache: &mut EvalCache, nodes: &[UiNode]) {
     let Some(reads) = ctx.reads else { return };
+    let montadas = reads.montadas();
     let deps = reads.pop();
     cache.entries.insert(
         ctx.path,
         CacheEntry {
             deps: std::sync::Arc::new(deps),
             nodes: nodes.to_vec().into(),
+            montadas,
         },
     );
     cache.live.insert(ctx.path);
