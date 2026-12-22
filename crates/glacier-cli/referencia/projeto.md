@@ -107,3 +107,5 @@ link(rel = import, href = "@ui-kit/stat_card.gv", as = StatCard)
 - Uma biblioteca não usa o `ctx` global (só `props`, `state` e ViewModel), nem `global = true`,
   nem outra biblioteca. O `glacier check` do app confere as instaladas e aponta o arquivo; para
   conferir uma que você escreve, rode `glacier check ../ui-kit` de dentro de um app.
+- Estilo comum a todos os componentes de uma biblioteca: `styles = "styles"` no manifesto dela, e
+  os `.gss` nessa pasta. Para trocar uma cor dela, declare o mesmo `--token` no `:root` do app.

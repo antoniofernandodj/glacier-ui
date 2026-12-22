@@ -110,6 +110,90 @@ static SEM_LIB: Arquivos = &[(
 }",
 )];
 
+static FOLHA_COMUM: Arquivos = &[
+    (
+        ".glacier/libs/kit/glacier-lib.toml",
+        b"name = \"kit\"\ncomponents = \"components\"\nstyles = \"styles\"\n",
+    ),
+    (
+        ".glacier/libs/kit/styles/a.gss",
+        b":root { --tinta: #AAAAAA; --so-da-lib: #BBBBBB; }
+          .t { color: var(--tinta); }
+          .u { color: var(--so-da-lib); }
+          .v { color: #111111; }
+          column > .w { color: #CCCCCC; }
+          @media (min-width: 1) { .x { color: #DDDDDD; } }",
+    ),
+    // Depois na ordem alfabética: vence a de cima.
+    (".glacier/libs/kit/styles/b.gss", b".v { color: #222222; }"),
+    (
+        ".glacier/libs/kit/components/cartao.gv",
+        b"component {
+  resources {
+    style { .proprio { color: #333333; } .u { size: 9; } }
+    component(name = Linha) { text(\"linha\", class = v) }
+    link(rel = import, href = \"selo.gv\", as = Selo)
+  }
+  column {
+    text(\"t\", class = t)
+    text(\"u\", class = u)
+    text(\"w\", class = w)
+    text(\"x\", class = x)
+    text(\"proprio\", class = [v, proprio])
+    Linha()
+    Selo()
+    slot
+  }
+}",
+    ),
+    (
+        ".glacier/libs/kit/components/selo.gv",
+        b"component { text(\"selo\", class = v) }",
+    ),
+    (
+        "app.gss",
+        b":root { --tinta: #EEEEEE; } .v { color: #000000; }",
+    ),
+    (
+        "tela.gv",
+        b"screen {
+  resources {
+    link(rel = stylesheet, href = \"app.gss\")
+    link(rel = import, href = \"@kit/cartao.gv\", as = Cartao)
+  }
+  column {
+    Cartao() { text(\"conteudo do app\", class = v) }
+    text(\"app\", class = v)
+    text(\"app u\", class = u)
+  }
+}",
+    ),
+];
+
+/// A pasta `styles` vale para todo componente da biblioteca, e para mais ninguém. O
+/// `:root` dela é só o padrão: o token que o app declara manda.
+#[test]
+fn a_folha_comum_vale_na_biblioteca_inteira_e_nao_no_app() {
+    let mut m = motor(FOLHA_COMUM);
+    m.register_component("tela", "tela.gv").unwrap();
+    let t = |s: &str, c: Option<&str>| (s.to_string(), c.map(str::to_string));
+    assert_eq!(
+        textos(&mut m, "tela"),
+        [
+            t("t", Some("#EEEEEE")),
+            t("u", Some("#BBBBBB")),
+            t("w", Some("#CCCCCC")),
+            t("x", Some("#DDDDDD")),
+            t("proprio", Some("#333333")),
+            t("linha", Some("#222222")),
+            t("selo", Some("#222222")),
+            t("conteudo do app", Some("#000000")),
+            t("app", Some("#000000")),
+            t("app u", None),
+        ]
+    );
+}
+
 /// Os testes rodam em debug. O outro lado (erro no release) está no `lib.rs`.
 #[test]
 #[cfg(debug_assertions)]

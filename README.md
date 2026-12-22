@@ -1338,6 +1338,7 @@ glacier = ">=0.193"          # opcional: a versão mínima do motor
 components = "components"    # opcional: a raiz dos href
 luau = "luau"                # opcional: a raiz dos require
 locales = "locales"          # opcional: as traduções, locales/pt-BR.json
+styles = "styles"            # opcional: os .gss que valem em todos os componentes dela
 ```
 
 ```bash
@@ -1359,6 +1360,8 @@ resources {
 - As folhas e os componentes da biblioteca valem só dentro dela. Do app ela enxerga o que é
   global (`var(--…)` e classes do `app.gss`), e é erro ela usar `global = true`, `rel = theme`
   ou `rel = data`.
+- As folhas da pasta `styles` valem em todos os componentes dela, sem `link`, e em nenhum do
+  app. Um token no `:root` de uma biblioteca é só o padrão: o do app, se houver, manda.
 - As traduções dela carregam junto, sob o nome dela: `t("ui-kit.salvar")`. Para trocar uma
   frase, ponha `{ "ui-kit": { "salvar": "Gravar" } }` no catálogo do app.
 - O `glacier check` do app confere as bibliotecas instaladas e aponta o arquivo dela que

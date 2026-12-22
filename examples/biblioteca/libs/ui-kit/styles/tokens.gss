@@ -1,0 +1,3 @@
+/* Vale em todos os componentes da biblioteca. O app troca `--marca` no `:root` dele. */
+:root { --marca: #A6E3A1; }
+.marca { size: 11; color: var(--marca); }

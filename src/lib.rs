@@ -4503,7 +4503,11 @@ impl GlacierUI {
         // later rules winning on a tie. A `style(global = true)` is promoted to
         // the global sheet set, keyed by its position among `component`'s own
         // global blocks so a template reload replaces it in place.
-        let mut locais = Vec::new();
+        // As folhas comuns de uma biblioteca vêm primeiro: a do componente as vence.
+        let mut locais = importer_path
+            .as_deref()
+            .map(|p| self.folhas_da_biblioteca(p))
+            .unwrap_or_default();
         let mut global_css = Vec::new();
         collect_styles(ast, &mut locais, &mut global_css);
         self.instala_folhas_locais(component, locais, importer_path.clone())?;
@@ -4542,6 +4546,16 @@ impl GlacierUI {
         })
     }
 
+    /// As folhas comuns da biblioteca dona de `arquivo`; nenhuma num arquivo do app.
+    fn folhas_da_biblioteca(&self, arquivo: &str) -> Vec<FolhaLocal> {
+        bibliotecas::dona(arquivo)
+            .map(|lib| bibliotecas::folhas_comuns(&lib, self.assets.as_ref()))
+            .unwrap_or_default()
+            .into_iter()
+            .map(FolhaLocal::Comum)
+            .collect()
+    }
+
     /// Lê as folhas locais de `component` (na ordem do arquivo) e troca as que
     /// estavam lá. Nada é instalado se uma delas falhar — no hot-reload, a versão
     /// anterior continua valendo inteira.
@@ -4554,7 +4568,7 @@ impl GlacierUI {
         let mut sheets = Vec::with_capacity(folhas.len());
         let mut arquivos = Vec::new();
         for folha in &folhas {
-            match folha {
+            let path = match folha {
                 FolhaLocal::Inline { css, line } => {
                     sheets.push(parse_inline(
                         component,
@@ -4562,30 +4576,40 @@ impl GlacierUI {
                         css,
                         *line,
                     )?);
+                    continue;
                 }
+                FolhaLocal::Comum(path) => path.clone(),
                 FolhaLocal::Arquivo(href) => {
                     if let Some(lib) = bibliotecas::nome_no_href(href)
                         && !self.confere_biblioteca(component, lib, !cfg!(debug_assertions))?
                     {
                         continue;
                     }
-                    let path = self.resolve_import_href(href, importer_path.as_deref());
-                    let content = self
-                        .assets
-                        .read_to_string(&path)
-                        .map_err(|e| GlacierError::io("stylesheet", &path, e))?;
-                    let sheet = stylesheet::StyleSheet::parse_in(&content, Some(&path), 1)?;
-                    if sheet.theme.is_some() {
-                        eprintln!(
-                            "glacier-ui: {path}: o @theme é ignorado numa folha `scoped = true` — \
-                             a paleta é do app, declare-a numa folha global"
-                        );
-                    }
-                    let modificado = self.assets.modified(&path).unwrap_or_else(SystemTime::now);
-                    sheets.push(sheet);
-                    arquivos.push((path, modificado));
+                    self.resolve_import_href(href, importer_path.as_deref())
                 }
+            };
+            let content = self
+                .assets
+                .read_to_string(&path)
+                .map_err(|e| GlacierError::io("stylesheet", &path, e))?;
+            let sheet = stylesheet::StyleSheet::parse_in(&content, Some(&path), 1)?;
+            if sheet.theme.is_some() {
+                eprintln!(
+                    "glacier-ui: {path}: o @theme é ignorado numa folha local — \
+                     a paleta é do app, declare-a numa folha global"
+                );
             }
+            let modificado = self.assets.modified(&path).unwrap_or_else(SystemTime::now);
+            sheets.push(sheet);
+            arquivos.push((path, modificado));
+        }
+        // Os tokens de uma biblioteca são o padrão dela: os do app os trocam.
+        let de_lib = folhas.iter().any(|f| matches!(f, FolhaLocal::Comum(_)))
+            || importer_path
+                .as_deref()
+                .is_some_and(|p| bibliotecas::dona(p).is_some());
+        for sheet in &mut sheets {
+            sheet.variables_padrao = de_lib;
         }
         self.inputs.set_scoped_stylesheets(component, sheets);
         if arquivos.is_empty() {
@@ -4875,6 +4899,18 @@ impl GlacierUI {
                     self.inputs.insert_template(name.clone(), corpo.clone());
                     self.builtin_component_names.remove(name);
                     self.defined_components.insert(name.clone());
+                    // `Linha@arquivo#local`, a chave que `prepara_biblioteca` deu.
+                    let comuns = name
+                        .split_once('@')
+                        .and_then(|(_, r)| r.strip_suffix("#local"))
+                        .map(|arquivo| self.folhas_da_biblioteca(arquivo))
+                        .unwrap_or_default();
+                    // A mesma folha com erro já derrubou a carga do arquivo que a declara.
+                    if !comuns.is_empty()
+                        && let Err(e) = self.instala_folhas_locais(name, comuns, None)
+                    {
+                        eprintln!("glacier-ui: '{}': {e}", nome_visivel(name));
+                    }
                 }
             }
         }
@@ -6808,6 +6844,8 @@ enum FolhaLocal {
     Inline { css: String, line: u32 },
     /// O `href` de um `link(rel = stylesheet, scoped = true)`.
     Arquivo(String),
+    /// Uma folha da pasta `styles` de uma biblioteca, com o caminho já resolvido.
+    Comum(String),
 }
 
 /// O que o hot-reload precisa para refazer as folhas locais de um componente.

@@ -1,6 +1,6 @@
 # Plano: bibliotecas de UI (extensibilidade por markup)
 
-**Estado:** F1, F2, F3, F5 e o núcleo da F4 (`glacier add`, `glacier deps sync`,
+**Estado:** F1, F2, F3, F5, F7 e o núcleo da F4 (`glacier add`, `glacier deps sync`,
 `glacier_build::sync_deps()`) implementados em 2026-12-22, ainda não publicados; o resto é
 proposta. Escrito em 2026-12-17 e revisto em 2026-12-22 contra a 0.192.1.
 
@@ -73,7 +73,7 @@ name = "ui-kit"                 # vira o namespace
 version = "1.2.0"
 glacier = ">=0.X"               # motor mínimo: erro claro se o app for velho
 components = "components"       # opcional, padrão: a própria raiz
-styles = ["styles"]             # folhas da lib (ver 4.4)
+styles = "styles"               # folhas de todos os componentes da lib (ver 4.4.b)
 locales = "locales"             # locales/<locale>.json
 luau = "luau"                   # raiz de require
 ```
@@ -274,7 +274,16 @@ existem, a F2 pode inverter o padrão: `link` de lib nasce escopado, e `global` 
 Limite conhecido, igual ao do `style {}`: a folha é do arquivo, mas não alcança um
 `component(name = X)` declarado dentro dele, que tem escopo próprio.
 
-**4.4.b (caro) — reescrever uma folha de terceiro.** Se uma lib mantém classes
+**4.4.b (feito, F7) — a folha comum da lib, por escopo e não por prefixo.** Os `.gss` da
+pasta `styles` do manifesto entram, em ordem alfabética, entre as folhas globais do app e as do
+próprio componente, em todo componente da lib (inclusive os `component(name = X)`). É o que o
+prefixo daria, e nada é reescrito: seletor composto, `@media`, `var()` numérico e classe
+montada na hora (`"state-cell--@kind"`), que um prefixo não alcançaria, já funcionam. O
+`:root` de uma lib é só o padrão: o token de mesmo nome do app manda, e é assim que se troca
+a paleta. O que não muda: uma classe global do app continua alcançando a lib (o app ajusta
+`.ws .stat-card`); onde as duas declaram a mesma propriedade, vale a da lib.
+
+O desenho antigo, que não foi preciso: se uma lib mantém classes
 numa folha só para compartilhá-las entre componentes, o motor precisa, ao
 carregar folha de lib, prefixar `.card` → `.ui_kit__card` em **todo** o seletor
 (compostos, `>`, descendente, `:not()`, `:is()`, pseudo-estados no último),
@@ -380,16 +389,15 @@ rustploy-gui.
 *Aceitação:* a GUI abre; `cargo test --no-fail-fast` e `../tools/check-gui.sh`
 verdes; cada tela conferida à mão.
 
-**F7 — opcional.** Prefixar folha de lib (4.4.b). Só se F1–F6 mostrarem libs
-reais querendo folha global compartilhada.
+**F7 — a folha comum da lib** (4.4.b). *Feita em 2026-12-22*, por escopo em vez de prefixo.
+Quem a usa é a `rustploy-ui`: a paleta padrão dela mora num arquivo só.
 
 ---
 
 ## 7. Riscos
 
-- **Folha global de terceiro (4.4.b)** é a parte com mais superfície de
-  engano: seletor composto, `:not()`, `var()` em campo numérico, `@media`. Daí
-  a decisão de adiá-la atrás da 4.4.a.
+- **Folha global de terceiro (4.4.b)**: o risco era reescrever seletor. A F7 não reescreve
+  nada, então ele não existe mais.
 - **Binário cresce** por lib embutida. `docs/MEDICOES.md` já tem o método; a
   linha nova é "tamanho do binário com uma lib de N componentes".
 - **`ctx.d.luau` gerado** passa a depender do conteúdo das libs — diff grande
@@ -433,3 +441,5 @@ reais querendo folha global compartilhada.
   **derruba o build** (confirmado por ele).
 - 2026-12-22, `glacier add dono/repo.git` (pedido do dono): sem referência, usa a maior tag
   `x.y.z` e escreve a tag em `deps`; sem tags, o branch padrão, com o commit no lock.
+- 2026-12-22, folha comum (F7): **camada de escopo, não prefixo**, e o `:root` da lib como
+  padrão que o app troca (4.4.b).

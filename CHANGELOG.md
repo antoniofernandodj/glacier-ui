@@ -31,6 +31,9 @@ incompatíveis. Toda quebra vem listada em **Quebras** com o que fazer para migr
   biblioteca não baixada ou de arquivo que ela não tem. Rodado na pasta da biblioteca
   (`glacier check ../ui-kit`), acrescenta as regras de sempre, para o autor.
 - `glacier check --tipos` inclui os ViewModels das bibliotecas.
+- **Folha comum de uma biblioteca**: `styles = "styles"` no `glacier-lib.toml` põe os `.gss`
+  da pasta em todos os componentes dela, e em nenhum do app. O `:root` de uma biblioteca é
+  só o padrão; o token de mesmo nome do app manda.
 - **`glacier add dono/repo.git`** (CLI): baixa a biblioteca do GitHub, declara em `deps` no
   `glacier.jsonc` e fixa o commit em `.glacier/glacier.lock`. `dono/repo@v1.2.0` escolhe a
   versão; sem ela, a maior tag. `glacier deps` lista e `glacier deps sync` baixa o que falta, o

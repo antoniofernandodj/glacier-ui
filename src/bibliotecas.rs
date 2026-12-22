@@ -73,6 +73,8 @@ pub(crate) struct Manifesto {
     pub luau: Option<String>,
     /// Pasta dos catálogos de tradução (`locales/pt-BR.json`).
     pub locales: Option<String>,
+    /// Pasta das folhas que valem para todos os componentes da biblioteca.
+    pub styles: Option<String>,
 }
 
 impl Manifesto {
@@ -104,6 +106,7 @@ impl Manifesto {
                 "components" => m.components = Some(valor),
                 "luau" => m.luau = Some(valor),
                 "locales" => m.locales = Some(valor),
+                "styles" => m.styles = Some(valor),
                 _ => {}
             }
         }
@@ -196,6 +199,28 @@ pub(crate) fn carrega_locales(nome: &str, assets: &dyn AssetSource) {
         }
     }
     crate::i18n::registra_biblioteca(nome, &catalogos);
+}
+
+/// Os `.gss` da pasta `styles` da biblioteca, em ordem alfabética: as folhas comuns a
+/// todos os componentes dela.
+pub(crate) fn folhas_comuns(nome: &str, assets: &dyn AssetSource) -> Vec<String> {
+    let Some(pasta) = manifesto(nome, assets).and_then(|m| m.styles) else {
+        return Vec::new();
+    };
+    let dir = normalize_key(Path::new(&format!("{}/{nome}/{pasta}", raiz())));
+    let mut folhas: Vec<String> = assets
+        .list(&dir)
+        .into_iter()
+        .filter(|f| f.ends_with(".gss"))
+        .map(|f| format!("{dir}/{f}"))
+        .collect();
+    folhas.sort();
+    if folhas.is_empty() {
+        eprintln!(
+            "glacier-ui: a biblioteca `{nome}` declara `styles = \"{pasta}\"`, e não há .gss em {dir}"
+        );
+    }
+    folhas
 }
 
 /// Por que um nó não cabe num arquivo de biblioteca: o que só existe para mexer no app

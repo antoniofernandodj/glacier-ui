@@ -1042,6 +1042,9 @@ pub struct StyleSheet {
     /// `@breakpoints { mobile: 0 600; }` — uma fonte só para `is("mobile")`
     /// no template, no Luau e em `@media (breakpoint: mobile)` no `.gss`.
     pub breakpoints: Vec<Breakpoint>,
+    /// As [`Self::variables`] são só o valor padrão: perdem para as de qualquer outra
+    /// folha. É assim numa folha de biblioteca de UI, para o `:root` do app mandar.
+    pub variables_padrao: bool,
 }
 
 impl StyleSheet {
@@ -1378,9 +1381,11 @@ pub fn resolve_state_classes_in(
 /// continua a forma de markup.
 fn variables_ativas(sheets: &[&StyleSheet]) -> HashMap<String, String> {
     let mut vars: HashMap<String, String> = HashMap::default();
-    for sheet in sheets {
-        for (k, v) in &sheet.variables {
-            vars.insert(k.clone(), v.clone());
+    for padrao in [true, false] {
+        for sheet in sheets.iter().filter(|s| s.variables_padrao == padrao) {
+            for (k, v) in &sheet.variables {
+                vars.insert(k.clone(), v.clone());
+            }
         }
     }
     let insets = crate::safearea::current();

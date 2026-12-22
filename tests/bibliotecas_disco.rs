@@ -49,7 +49,8 @@ fn exemplo_biblioteca_abre_e_recarrega_sem_vazar() {
     let mut m = GlacierUI::new();
     m.register_app("examples/biblioteca/app.gv").unwrap();
     let t = |s: &str, c: Option<&str>| (s.to_string(), c.map(str::to_string));
-    let esperado = |cor: &str, selo: &str| {
+    let mut marca = "#A6E3A1";
+    let esperado = |cor: &str, selo: &str, marca: &str| {
         vec![
             t("O título do app", Some("#CDD6F4")),
             t("o Selo do app", Some("#CDD6F4")),
@@ -58,10 +59,13 @@ fn exemplo_biblioteca_abre_e_recarrega_sem_vazar() {
             t("últimos 7 dias", None),
             // A frase que o app trocou no catálogo dele.
             t("fonte: servidor de produção", None),
-            t(selo, Some("#A6E3A1")),
+            t(selo, Some(marca)),
         ]
     };
-    assert_eq!(textos(&mut m), esperado("#89B4FA", "o Selo da biblioteca"));
+    assert_eq!(
+        textos(&mut m),
+        esperado("#89B4FA", "o Selo da biblioteca", marca)
+    );
 
     // Trocar o idioma: a biblioteca tem o dela em inglês, e a troca do app era só em pt.
     let _ = m.dispatch(&EngineMessage::LocaleChanged("en".into()));
@@ -79,7 +83,19 @@ fn exemplo_biblioteca_abre_e_recarrega_sem_vazar() {
     m.check_reload();
     assert_eq!(
         textos(&mut m),
-        esperado("#ABCDEF", "outro Selo da biblioteca")
+        esperado("#ABCDEF", "outro Selo da biblioteca", marca)
+    );
+
+    // A folha comum recarrega em quem a usa.
+    marca = "#FEDCBA";
+    grava(
+        &raiz.join("ui-kit/styles/tokens.gss"),
+        ":root { --marca: #FEDCBA; } .marca { color: var(--marca); }",
+    );
+    m.check_reload();
+    assert_eq!(
+        textos(&mut m),
+        esperado("#ABCDEF", "outro Selo da biblioteca", marca)
     );
 
     // Um arquivo que passou a querer o app inteiro: fica a versão anterior.
@@ -90,6 +106,6 @@ fn exemplo_biblioteca_abre_e_recarrega_sem_vazar() {
     m.check_reload();
     assert_eq!(
         textos(&mut m),
-        esperado("#ABCDEF", "outro Selo da biblioteca")
+        esperado("#ABCDEF", "outro Selo da biblioteca", marca)
     );
 }

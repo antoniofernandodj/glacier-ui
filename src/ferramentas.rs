@@ -1133,6 +1133,7 @@ fn verificar_manifesto(lib: &Path, m: &crate::bibliotecas::Manifesto) -> Vec<Ach
         ("components", &m.components),
         ("luau", &m.luau),
         ("locales", &m.locales),
+        ("styles", &m.styles),
     ] {
         if let Some(p) = pasta
             && !lib.join(p).is_dir()
