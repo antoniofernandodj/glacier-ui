@@ -3089,18 +3089,10 @@ fn render_autocomplete<'a>(
     use crate::anchored::{Align, Largura, Placement, anchored};
 
     let digitado = context.get(value_var).cloned().unwrap_or_default();
-    let candidatos: Vec<SelectOption> = crate::ctx_path::get(context, items_var)
-        .and_then(|j| serde_json::from_str::<serde_json::Value>(&j).ok())
-        .and_then(|v| match v {
-            serde_json::Value::Array(a) => Some(a),
-            _ => None,
-        })
-        .map(|arr| {
-            arr.iter()
-                .map(|item| SelectOption::from_json(item, "label", "id"))
-                .collect()
-        })
-        .unwrap_or_default();
+    let candidatos: Vec<SelectOption> = crate::ctx_path::lista(context, items_var)
+        .iter()
+        .map(|item| SelectOption::from_json(item, "label", "id"))
+        .collect();
 
     let visiveis = sugestoes(&candidatos, &digitado, filter, min_chars, max_items);
 
@@ -3459,9 +3451,7 @@ fn ordena(linhas: &mut [serde_json::Value], campo: &str, desc: bool) {
 /// As colunas de um `tableview`: do array JSON na chave, ou — quando o
 /// atributo não nomeia chave nenhuma — da própria especificação de trilhas.
 fn colunas_de(context: &ContextMap, spec: &str) -> Vec<Coluna> {
-    if let Some(json) = context.get(spec)
-        && let Ok(serde_json::Value::Array(arr)) = serde_json::from_str::<serde_json::Value>(json)
-    {
+    if let Some(serde_json::Value::Array(arr)) = context.container(spec).map(|v| &**v) {
         return arr.iter().map(Coluna::from_json).collect();
     }
     // Sem chave, `columns="140 fill 80"` ainda descreve a grade — só que sem
@@ -3641,19 +3631,13 @@ fn render_tableview<'a>(
     // coluna do rótulo e a da célula tenham a mesma largura sem ninguém
     // combinar nada. Um cabeçalho numa grade e um corpo noutra sairiam
     // desalinhados no primeiro texto longo.
-    let mut linhas: Vec<serde_json::Value> = if header_only {
-        Vec::new()
+    let mut linhas: std::borrow::Cow<[serde_json::Value]> = if header_only {
+        Vec::new().into()
     } else {
-        crate::ctx_path::get(context, items_var)
-            .and_then(|j| serde_json::from_str::<serde_json::Value>(&j).ok())
-            .and_then(|v| match v {
-                serde_json::Value::Array(a) => Some(a),
-                _ => None,
-            })
-            .unwrap_or_default()
+        crate::ctx_path::lista(context, items_var).into()
     };
     if !ordem.campo.is_empty() {
-        ordena(&mut linhas, &ordem.campo, ordem.desc);
+        ordena(linhas.to_mut(), &ordem.campo, ordem.desc);
     }
 
     let selecao = context.get(value_var).cloned().unwrap_or_default();
@@ -3981,21 +3965,15 @@ fn render_tabela_decorada<'a>(
     }
 
     // ── O corpo ────────────────────────────────────────────────────────────
-    let mut linhas: Vec<serde_json::Value> = if k.header_only {
-        Vec::new()
+    let mut linhas: std::borrow::Cow<[serde_json::Value]> = if k.header_only {
+        Vec::new().into()
     } else {
-        crate::ctx_path::get(context, k.items_var)
-            .and_then(|j| serde_json::from_str::<serde_json::Value>(&j).ok())
-            .and_then(|v| match v {
-                serde_json::Value::Array(a) => Some(a),
-                _ => None,
-            })
-            .unwrap_or_default()
+        crate::ctx_path::lista(context, k.items_var).into()
     };
     // A MESMA ordenação que o eval aplicou às células avaliadas — é o que
     // casa a linha `i` daqui com o `i`-ésimo bloco de `corpo_avaliado`.
     if !ordem.campo.is_empty() {
-        ordena(&mut linhas, &ordem.campo, ordem.desc);
+        ordena(linhas.to_mut(), &ordem.campo, ordem.desc);
     }
 
     let faixa_cab = cab.map(|r| faixa_de(r, None)).unwrap_or_default();
@@ -4187,17 +4165,6 @@ fn achata_arvore(
     }
 }
 
-/// Lê o array JSON de uma chave, ou vazio.
-fn array_de(context: &ContextMap, chave: &str) -> Vec<serde_json::Value> {
-    crate::ctx_path::get(context, chave)
-        .and_then(|j| serde_json::from_str::<serde_json::Value>(&j).ok())
-        .and_then(|v| match v {
-            serde_json::Value::Array(a) => Some(a),
-            _ => None,
-        })
-        .unwrap_or_default()
-}
-
 /// `treeview` — ver [`NodeType::TreeView`].
 fn render_treeview<'a>(
     node: &'a UiNode,
@@ -4208,12 +4175,12 @@ fn render_treeview<'a>(
     indent: f32,
     on_select: &'a str,
 ) -> Element<'a, EngineMessage> {
-    let raiz = array_de(context, items_var);
+    let raiz = crate::ctx_path::lista(context, items_var);
     let abertos = context.get(open_var).cloned().unwrap_or_default();
     let escolhido = context.get(value_var).cloned().unwrap_or_default();
 
     let mut planos = Vec::new();
-    achata_arvore(&raiz, "", 0, &abertos, &mut planos);
+    achata_arvore(raiz, "", 0, &abertos, &mut planos);
 
     let mut col = column![].width(Length::Fill);
     for no in &planos {
@@ -4291,14 +4258,14 @@ fn render_columnview<'a>(
     column_width: f32,
     on_select: &'a str,
 ) -> Element<'a, EngineMessage> {
-    let raiz = array_de(context, items_var);
+    let raiz = crate::ctx_path::lista(context, items_var);
     let caminho = context.get(value_var).cloned().unwrap_or_default();
     let trilho: Vec<&str> = caminho.split('/').filter(|s| !s.is_empty()).collect();
 
     // Um nível por coluna: a raiz, mais um por segmento do caminho que tenha
     // filhos. É o Finder — e é quase de graça depois da árvore, porque a
     // identidade continua sendo o caminho.
-    let mut niveis: Vec<(Vec<serde_json::Value>, String)> = vec![(raiz, String::new())];
+    let mut niveis: Vec<(&[serde_json::Value], String)> = vec![(raiz, String::new())];
     for (i, seg) in trilho.iter().enumerate() {
         let Some((itens, prefixo)) = niveis.last() else {
             break;
@@ -4310,8 +4277,7 @@ fn render_columnview<'a>(
             .get("items")
             .or_else(|| no.get("children"))
             .and_then(|v| v.as_array())
-            .cloned()
-            .unwrap_or_default();
+            .map_or(&[][..], Vec::as_slice);
         if filhos.is_empty() {
             break;
         }
@@ -4327,7 +4293,7 @@ fn render_columnview<'a>(
     let mut linha = row![].spacing(1);
     for (itens, prefixo) in &niveis {
         let mut col = column![].width(Length::Fixed(column_width)).spacing(1);
-        for item in itens {
+        for item in *itens {
             let id = celula_texto(item, "id");
             let rotulo = {
                 let l = celula_texto(item, "label");
@@ -5640,18 +5606,10 @@ pub fn render_node<'a>(
             color,
         } => {
             // Options come from a context JSON array (same shape as ForEach).
-            let opts: Vec<SelectOption> = crate::ctx_path::get(context, options)
-                .and_then(|j| serde_json::from_str::<serde_json::Value>(&j).ok())
-                .and_then(|v| match v {
-                    serde_json::Value::Array(a) => Some(a),
-                    _ => None,
-                })
-                .map(|arr| {
-                    arr.iter()
-                        .map(|item| SelectOption::from_json(item, label_field, value_field))
-                        .collect()
-                })
-                .unwrap_or_default();
+            let opts: Vec<SelectOption> = crate::ctx_path::lista(context, options)
+                .iter()
+                .map(|item| SelectOption::from_json(item, label_field, value_field))
+                .collect();
 
             let current = context.get(value_var).map(|s| s.as_str()).unwrap_or("");
             let selected = opts.iter().find(|o| o.value == current).cloned();

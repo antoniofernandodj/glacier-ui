@@ -4410,7 +4410,8 @@ pub struct UiNode {
     pub interact: Option<Box<Interact>>,
     /// Overlays de estilo por pseudo-estado, resolvidos em `eval.rs`.
     /// Alocado só quando algum dos campos de [`Pseudo`] é usado.
-    pub pseudo: Option<Box<Pseudo>>,
+    /// Dividido (`Arc`) entre os nós de mesmo estilo; os `set_*` copiam antes de escrever.
+    pub pseudo: Option<std::sync::Arc<Pseudo>>,
     /// Aparência de segunda ordem: alinhamento, fonte, gradiente e cores que
     /// Alocado só quando algum dos campos de [`Look`] é usado.
     pub look: Option<Box<Look>>,
@@ -4844,6 +4845,9 @@ impl UiNode {
             .get_or_insert_with(Default::default)
             .tooltip_position = v;
     }
+    fn pseudo_mut(&mut self) -> &mut Pseudo {
+        std::sync::Arc::make_mut(self.pseudo.get_or_insert_with(Default::default))
+    }
     /// Ver [`Pseudo::hover_style`].
     pub fn hover_style(&self) -> Option<&StyleRule> {
         self.pseudo.as_ref()?.hover_style.as_deref()
@@ -4853,7 +4857,7 @@ impl UiNode {
         if v.is_none() && self.pseudo.is_none() {
             return;
         }
-        self.pseudo.get_or_insert_with(Default::default).hover_style = v;
+        self.pseudo_mut().hover_style = v;
     }
     /// Ver [`Pseudo::focus_style`].
     pub fn focus_style(&self) -> Option<&StyleRule> {
@@ -4864,7 +4868,7 @@ impl UiNode {
         if v.is_none() && self.pseudo.is_none() {
             return;
         }
-        self.pseudo.get_or_insert_with(Default::default).focus_style = v;
+        self.pseudo_mut().focus_style = v;
     }
     /// Ver [`Pseudo::active_style`].
     pub fn active_style(&self) -> Option<&StyleRule> {
@@ -4875,9 +4879,7 @@ impl UiNode {
         if v.is_none() && self.pseudo.is_none() {
             return;
         }
-        self.pseudo
-            .get_or_insert_with(Default::default)
-            .active_style = v;
+        self.pseudo_mut().active_style = v;
     }
     /// Ver [`Pseudo::disabled_style`].
     pub fn disabled_style(&self) -> Option<&StyleRule> {
@@ -4888,9 +4890,7 @@ impl UiNode {
         if v.is_none() && self.pseudo.is_none() {
             return;
         }
-        self.pseudo
-            .get_or_insert_with(Default::default)
-            .disabled_style = v;
+        self.pseudo_mut().disabled_style = v;
     }
     /// Ver [`Pseudo::invalid_style`].
     pub fn invalid_style(&self) -> Option<&StyleRule> {
@@ -4901,9 +4901,7 @@ impl UiNode {
         if v.is_none() && self.pseudo.is_none() {
             return;
         }
-        self.pseudo
-            .get_or_insert_with(Default::default)
-            .invalid_style = v;
+        self.pseudo_mut().invalid_style = v;
     }
     /// Ver [`Look::align_x`].
     pub fn align_x(&self) -> Option<&str> {
@@ -7066,6 +7064,12 @@ impl UiNode {
     /// escreveu, que é o que ele espera ver de volta na mensagem de erro. Como
     /// as passadas preservam a contagem de linhas, a linha serve para os dois.
     pub fn parse_xml_with_source(xml: &str, source: &str, file: Option<&str>) -> Result<Self> {
+        crate::perf::fase(crate::perf::Fase::Markup, || {
+            Self::monta_do_xml(xml, source, file)
+        })
+    }
+
+    fn monta_do_xml(xml: &str, source: &str, file: Option<&str>) -> Result<Self> {
         // `&nbsp;` isn't a predefined XML entity, so roxmltree would reject it.
         // Rewrite it to a literal non-breaking space (U+00A0) up front; the text
         // normalizer then preserves it as a hard space (see `normalize_text`).

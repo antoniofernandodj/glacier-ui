@@ -1,6 +1,6 @@
 # Plano — tela tipada, ferramentas para agentes e compilação no release
 
-**Estado:** em andamento. F1, F2, F3 e F4 implementadas (glacier-ui 0.195.0, glacier-cli 0.44.0). Escrito em
+**Estado:** em andamento. F1 a F5 implementadas (glacier-ui 0.195.0, glacier-cli 0.44.0). Escrito em
 2026-12-23, sobre a glacier-ui 0.194.0 e a glacier-cli 0.43.1.
 **Origem:** o arquivo `next` da raiz (a mesma pergunta feita a várias IAs: como seria o
 framework de GUI ideal?) e a discussão que o seguiu. Aqui fica só o que cabe no projeto.
@@ -298,21 +298,31 @@ teste; exemplo novo em `examples/` com servidor local.
 
 Esta fase decide quanto resta para o AOT ganhar.
 
-- [ ] **Perfil** da reavaliação completa nas telas do `tests/perf_arvore.rs`: quanto é estilo,
+- [x] **Perfil** da reavaliação completa nas telas do `tests/perf_arvore.rs`: quanto é estilo,
       montagem da `UiNode`, interpolação, leitura de contexto. Registrar em `docs/MEDICOES.md`.
-- [ ] **Primeira tela**: quanto dos 110 ms é ler e parsear `.gv`/`.gss`, quanto é a VM do Luau,
+- [x] **Primeira tela**: quanto dos 110 ms é ler e parsear `.gv`/`.gss`, quanto é a VM do Luau,
       quanto é o resto.
-- [ ] **Estilo reaproveitado**: nós com a mesma classe, tag, ancestrais e posição têm o mesmo
+- [x] **Estilo reaproveitado**: nós com a mesma classe, tag, ancestrais e posição têm o mesmo
       estilo. Numa lista, as 100 linhas resolvem a mesma coisa 100 vezes. Guardar o resultado por
       essa chave, dentro do `EvalCache`, invalidado pela mesma época.
-- [ ] **Valor estruturado no `ctx`**: `Entrada` guarda o valor, e o texto só é montado quando
+- [x] **Valor estruturado no `ctx`**: `Entrada` guarda o valor, e o texto só é montado quando
       alguém lê como texto. Alvos: lista que muda, a ponte com o Luau e o vínculo dentro de `each`
       (`insert_no_caminho` parseia e serializa a lista inteira a cada tecla).
       `ContextMap::get` devolve `&String` e é API pública: manter, com o texto montado sob demanda.
-- [ ] Medir de novo, com as mesmas telas e a mesma máquina.
+- [x] Medir de novo, com as mesmas telas e a mesma máquina.
 
 **Aceite:** a reavaliação completa cai de forma mensurável nas quatro telas, a coluna "com cache"
 não piora, e o perfil está escrito. A meta é a metade do tempo; **é meta, não previsão**.
+
+**Como ficou:** a meta foi passada em instruções (−60% sem `.gss`, −82% com), e a coluna "com cache"
+melhorou. Os números e o perfil estão em `docs/MEDICOES.md`. O estilo guardado (`estilo_de`, em
+`src/eval.rs`) respondeu pela maior parte. O valor estruturado (`Entrada`, em `src/ctx_types.rs`) quase
+não mexe na reavaliação completa, como o plano previa: o ganho dele está em mudar **um** item. O teste
+é `tests/linguagem_avaliacao_incremental.rs`, que compara, depois de cada mudança, a árvore
+reaproveitada com a refeita do zero.
+
+Para a F6: o que sobrou é montar e descartar a `UiNode`, alocar e interpolar. Na primeira tela, o
+maior pedaço do motor é registrar os componentes embutidos, que o AOT também pode compilar.
 
 ## F6 — Interpretado no debug, compilado no release
 

@@ -997,11 +997,7 @@ impl<'a> Context<'a> {
                 "set_json: só uma lista ou um objeto cabe numa chave JSON",
             ));
         }
-        self.set_tagged(
-            key,
-            serde_json::to_string(&json)?,
-            Some(crate::ctx_types::Tag::Json),
-        );
+        self.data.insert_json(key.to_string(), json);
         Ok(())
     }
 
@@ -1042,7 +1038,8 @@ impl<'a> Context<'a> {
 
     /// Aplica uma [`ContextVar`] (chave + valor) ao contexto.
     pub fn set_var(&mut self, var: &ContextVar) {
-        self.data.insert(var.key.clone(), var.value.clone());
+        self.data
+            .insert_tagged(var.key.clone(), var.value.clone(), None);
     }
 
     /// Pede ao motor para navegar para outra tela após o `update`.

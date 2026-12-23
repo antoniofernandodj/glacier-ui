@@ -372,10 +372,10 @@ pub struct GlacierUI {
     /// combo's own edit (leave the in-progress `State` alone) — same idea as
     /// `editor_synced`.
     combo_synced: ContextMap,
-    /// Last raw `options` JSON synced into each combo's `State`, keyed by the
+    /// Version of the `options` list (`ContextMap::versao`) synced into each combo's `State`, keyed by the
     /// same `value` binding. A `ComboEdit`'s option list changing (e.g. a
     /// new saved server added) needs a rebuild even when `value` didn't.
-    combo_options_synced: ContextMap,
+    combo_options_synced: HashMap<String, Option<u64>>,
     /// The reorderable list drag in progress, if any — outside the Context
     /// (like `editors` above) because it's transient render/interaction state,
     /// not something a host app's `Component::update` should see or persist.
@@ -855,7 +855,7 @@ impl GlacierUI {
             edit_history: HashMap::default(),
             combos: HashMap::default(),
             combo_synced: ContextMap::default(),
-            combo_options_synced: ContextMap::default(),
+            combo_options_synced: HashMap::default(),
             drag: None,
             dialog: None,
             dialog_resume: None,
@@ -904,7 +904,7 @@ impl GlacierUI {
             ui.context_data
                 .insert("__data_dir".to_string(), dir.to_string_lossy().into_owned());
         }
-        ui.register_builtins();
+        perf::fase(perf::Fase::Embutidos, || ui.register_builtins());
         ui
     }
 
@@ -5001,7 +5001,8 @@ impl GlacierUI {
 
     /// Defines or updates a value in the state context and re-evaluates all templates
     pub fn define_data(&mut self, key: &str, value: &str) {
-        self.context_data.insert(key.to_string(), value.to_string());
+        self.context_data
+            .insert_tagged(key.to_string(), value.to_string(), None);
         let _ = self.reevaluate_all();
     }
 
@@ -5878,6 +5879,10 @@ impl GlacierUI {
     /// [`GlacierUI::reevaluate_all`]; chamar isto direto é o que evita o laço de
     /// estabilizar recursar a si mesmo.
     fn avalia_telas(&mut self) -> Result<()> {
+        perf::fase(perf::Fase::Avaliacao, || self.avalia_as_telas())
+    }
+
+    fn avalia_as_telas(&mut self) -> Result<()> {
         // Uma tela do app só é registrada quando vira a ativa.
         if let Some(atual) = self.current_screen.clone() {
             self.ensure_app_screen(&atual);
@@ -6239,19 +6244,12 @@ impl GlacierUI {
                 .get(&value_var)
                 .cloned()
                 .unwrap_or_default();
-            let opts_json = self
-                .context_data
-                .get(&options_key)
-                .cloned()
-                .unwrap_or_default();
+            let versao = self.context_data.versao(&options_key);
             let value_changed = self.combo_synced.get(&value_var) != Some(&ctx_val);
-            let options_changed = self.combo_options_synced.get(&value_var) != Some(&opts_json);
+            let options_changed = self.combo_options_synced.get(&value_var) != Some(&versao);
             if !self.combos.contains_key(&value_var) || value_changed || options_changed {
                 let opts: Vec<widget::SelectOption> =
-                    serde_json::from_str::<serde_json::Value>(&opts_json)
-                        .ok()
-                        .and_then(|v| v.as_array().cloned())
-                        .unwrap_or_default()
+                    ctx_path::lista(&self.context_data, &options_key)
                         .iter()
                         .map(|item| {
                             widget::SelectOption::from_json(item, &label_field, &value_field)
@@ -6284,7 +6282,7 @@ impl GlacierUI {
                     iced::widget::combo_box::State::with_selection(opts, selected.as_ref()),
                 );
                 self.combo_synced.insert(value_var.clone(), ctx_val);
-                self.combo_options_synced.insert(value_var, opts_json);
+                self.combo_options_synced.insert(value_var, versao);
             }
         }
     }
@@ -7321,11 +7319,7 @@ fn menu_escape_from_event(
 /// (shouldn't happen — `order` is a snapshot of the same array) are kept, in
 /// their original relative order, after the ones that are.
 fn reorder_context_json(context: &mut ContextMap, list: &str, reorder_key: &str, order: &[String]) {
-    let Some(json_str) = context.get(list) else {
-        return;
-    };
-    let Ok(serde_json::Value::Array(arr)) = serde_json::from_str::<serde_json::Value>(json_str)
-    else {
+    let Some(serde_json::Value::Array(arr)) = context.container(list).map(|v| (**v).clone()) else {
         return;
     };
 
@@ -7347,8 +7341,11 @@ fn reorder_context_json(context: &mut ContextMap, list: &str, reorder_key: &str,
     reordered.extend(by_key.into_values());
     reordered.extend(leftovers);
 
-    if let Ok(new_json) = serde_json::to_string(&serde_json::Value::Array(reordered)) {
-        context.insert(list.to_string(), new_json);
+    let reordered = serde_json::Value::Array(reordered);
+    if context.tag(list) == Some(ctx_types::Tag::Json) {
+        context.insert_json(list.to_string(), reordered);
+    } else {
+        context.insert(list.to_string(), reordered.to_string());
     }
 }
 

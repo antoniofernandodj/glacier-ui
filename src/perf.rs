@@ -375,33 +375,147 @@ pub(crate) fn conta_nos(no: &crate::parser::UiNode) -> usize {
 /// o `wgpu` apresentar o pixel — falta o layout e o primeiro desenho do `iced`,
 /// que são o mesmo custo para qualquer app `iced`. Só Linux (lê `/proc`), e assume
 /// 100 ticks/s (`CLK_TCK`), o valor de todo Linux comum.
+///
+/// Embaixo do total sai a repartição: o que o motor gastou em cada [`Fase`] até ali e,
+/// por diferença, o que é da janela e da placa de vídeo.
 pub(crate) fn primeira_tela() {
     static UMA_VEZ: std::sync::Once = std::sync::Once::new();
-    if std::env::var_os("GLACIER_PRIMEIRA_TELA").is_none() {
+    if !medindo_inicio() {
         return;
     }
     UMA_VEZ.call_once(|| {
-        let ms = (|| -> Option<f64> {
-            let stat = std::fs::read_to_string("/proc/self/stat").ok()?;
-            // Os campos depois do `comm` (que pode ter espaço e parêntese).
-            let resto = &stat[stat.rfind(')')? + 2..];
-            // `starttime` é o campo 22 do stat; aqui o campo 3 é o primeiro.
-            let inicio: f64 = resto.split_whitespace().nth(19)?.parse().ok()?;
-            let uptime: f64 = std::fs::read_to_string("/proc/uptime")
-                .ok()?
-                .split_whitespace()
-                .next()?
-                .parse()
-                .ok()?;
-            Some((uptime - inicio / 100.0) * 1000.0)
-        })();
-        match ms {
+        match ms_do_processo() {
             Some(ms) => {
                 eprintln!("[glacier] primeira tela montada {ms:.0}ms após o início do processo")
             }
             None => eprintln!("[glacier] primeira tela montada (sem /proc: tempo indisponível)"),
         }
+        FASES.with(|f| {
+            let f = f.borrow();
+            for (fase, (tempo, vezes)) in Fase::TODAS.iter().zip(&f.gasto) {
+                let ms = tempo.as_secs_f64() * 1000.0;
+                eprintln!("[glacier]   {:<34}{ms:>7.1} ms  ({vezes}×)", fase.rotulo());
+            }
+            if let (Some(antes), Some(total)) = (f.antes_do_motor, ms_do_processo()) {
+                let motor: f64 = f.gasto.iter().map(|(t, _)| t.as_secs_f64() * 1000.0).sum();
+                eprintln!("[glacier]   {:<34}{antes:>7.1} ms", "antes do motor");
+                let resto = (total - antes - motor).max(0.0);
+                eprintln!(
+                    "[glacier]   {:<34}{resto:>7.1} ms",
+                    "janela, wgpu e o resto"
+                );
+            }
+        });
     });
+}
+
+/// Milissegundos desde o início do processo, com a resolução do `/proc` (10 ms).
+fn ms_do_processo() -> Option<f64> {
+    let stat = std::fs::read_to_string("/proc/self/stat").ok()?;
+    // Os campos depois do `comm` (que pode ter espaço e parêntese).
+    let resto = &stat[stat.rfind(')')? + 2..];
+    // `starttime` é o campo 22 do stat; aqui o campo 3 é o primeiro.
+    let inicio: f64 = resto.split_whitespace().nth(19)?.parse().ok()?;
+    let uptime: f64 = std::fs::read_to_string("/proc/uptime")
+        .ok()?
+        .split_whitespace()
+        .next()?
+        .parse()
+        .ok()?;
+    Some((uptime - inicio / 100.0) * 1000.0)
+}
+
+fn medindo_inicio() -> bool {
+    static LIGADO: std::sync::OnceLock<bool> = std::sync::OnceLock::new();
+    *LIGADO.get_or_init(|| std::env::var_os("GLACIER_PRIMEIRA_TELA").is_some())
+}
+
+/// Os trechos do motor que a medida da primeira tela separa. O tempo de cada um é
+/// **exclusivo**: um `.gss` lido enquanto se registra um template conta só como `.gss`.
+#[derive(Clone, Copy, PartialEq, Debug)]
+pub(crate) enum Fase {
+    /// Registrar os componentes embutidos, com o parse dos `.gv` deles dentro.
+    Embutidos,
+    /// Ler e parsear os `.gv` do app.
+    Markup,
+    /// Parsear as folhas `.gss` do app.
+    Estilo,
+    /// Criar o interpretador Luau e o prelúdio.
+    Luau,
+    /// Rodar os scripts: o corpo e os handlers.
+    Scripts,
+    /// Avaliar os templates.
+    Avaliacao,
+}
+
+impl Fase {
+    const TODAS: [Fase; 6] = [
+        Fase::Embutidos,
+        Fase::Markup,
+        Fase::Estilo,
+        Fase::Luau,
+        Fase::Scripts,
+        Fase::Avaliacao,
+    ];
+
+    fn rotulo(self) -> &'static str {
+        match self {
+            Fase::Embutidos => "registrar os componentes embutidos",
+            Fase::Markup => "ler e parsear .gv",
+            Fase::Estilo => "parsear .gss",
+            Fase::Luau => "criar a VM do Luau",
+            Fase::Scripts => "rodar os scripts",
+            Fase::Avaliacao => "avaliar as telas",
+        }
+    }
+}
+
+#[derive(Default)]
+struct Fases {
+    gasto: [(Duration, u32); Fase::TODAS.len()],
+    /// As fases abertas e o tempo que já se descontou de cada uma.
+    pilha: Vec<(Fase, Duration)>,
+    antes_do_motor: Option<f64>,
+}
+
+thread_local! {
+    static FASES: std::cell::RefCell<Fases> = std::cell::RefCell::default();
+}
+
+/// Conta o tempo de `f` como `fase`, com `GLACIER_PRIMEIRA_TELA=1`; sem ela, só chama `f`.
+pub(crate) fn fase<R>(fase: Fase, f: impl FnOnce() -> R) -> R {
+    if !medindo_inicio() {
+        return f();
+    }
+    // Tudo o que acontece dentro do registro dos embutidos é dele.
+    let conta = FASES.with(|g| {
+        let mut g = g.borrow_mut();
+        if g.antes_do_motor.is_none() {
+            g.antes_do_motor = ms_do_processo();
+        }
+        let conta = !g.pilha.iter().any(|(x, _)| *x == Fase::Embutidos);
+        if conta {
+            g.pilha.push((fase, Duration::ZERO));
+        }
+        conta
+    });
+    if !conta {
+        return f();
+    }
+    let t0 = std::time::Instant::now();
+    let r = f();
+    let total = t0.elapsed();
+    FASES.with(|g| {
+        let mut g = g.borrow_mut();
+        let de_dentro = g.pilha.pop().map_or(Duration::ZERO, |(_, d)| d);
+        if let Some(pai) = g.pilha.last_mut() {
+            pai.1 += total;
+        }
+        let (tempo, vezes) = &mut g.gasto[fase as usize];
+        *tempo += total.saturating_sub(de_dentro);
+        *vezes += 1;
+    });
+    r
 }
 
 #[cfg(test)]

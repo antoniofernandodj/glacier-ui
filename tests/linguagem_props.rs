@@ -17,7 +17,7 @@ fn textos(no: &UiNode) -> Vec<String> {
 }
 
 fn tela(nome: &str, uso: &str) -> Result<GlacierUI, String> {
-    let d = std::env::temp_dir().join("glacier_linguagem_props");
+    let d = std::env::temp_dir().join(format!("glacier_linguagem_props_{nome}"));
     std::fs::create_dir_all(&d).unwrap();
     std::fs::write(
         d.join("selo.component.gv"),

@@ -85,7 +85,7 @@ fn folha(v: &Value) -> Option<String> {
 }
 
 /// Desce por `segmentos` a partir de `v`.
-fn descer<'v>(mut v: &'v Value, segmentos: &str) -> Option<&'v Value> {
+pub(crate) fn descer<'v>(mut v: &'v Value, segmentos: &str) -> Option<&'v Value> {
     for seg in segmentos.split('.') {
         v = match v {
             Value::Object(m) => m.get(seg)?,
@@ -188,6 +188,28 @@ pub(crate) fn resolver<'a>(
     None
 }
 
+/// O valor JSON de `chave`, sem passar por texto: a lista ou o objeto que ela guarda, ou o que
+/// o caminho alcança dentro de um. `None` para um texto comum. É a leitura dos widgets de
+/// lista, que desenham a cada quadro.
+pub(crate) fn json<'a>(ctx: &'a crate::ContextMap, chave: &str) -> Option<&'a Value> {
+    if ctx.contains_key(chave) {
+        return ctx.container(chave).map(|v| &**v);
+    }
+    for (p, _) in chave.rmatch_indices('.') {
+        if let Some(raiz) = ctx.container(&chave[..p]) {
+            return descer(raiz, &chave[p + 1..]);
+        }
+    }
+    None
+}
+
+/// Os itens da lista em `chave`; vazio se ela não é uma lista.
+pub(crate) fn lista<'a>(ctx: &'a crate::ContextMap, chave: &str) -> &'a [Value] {
+    json(ctx, chave)
+        .and_then(Value::as_array)
+        .map_or(&[], Vec::as_slice)
+}
+
 /// O mesmo para quem só tem o `ContextMap` (os widgets): a chave exata, ou o caminho.
 pub(crate) fn get<'a>(ctx: &'a crate::ContextMap, chave: &str) -> Option<Cow<'a, str>> {
     if let Some(v) = ctx.get(chave) {
@@ -195,6 +217,9 @@ pub(crate) fn get<'a>(ctx: &'a crate::ContextMap, chave: &str) -> Option<Cow<'a,
     }
     if !chave.contains('.') {
         return None;
+    }
+    if let Some(v) = json(ctx, chave) {
+        return folha(v).map(Cow::Owned);
     }
     resolver(chave, |k| {
         ctx.get(k).map(|v| (Cow::Borrowed(v.as_str()), 0))

@@ -1641,6 +1641,12 @@ pub fn parse_gss(input: &str) -> Result<StyleSheet> {
 /// nenhuma. Para um arquivo `.gss` de verdade, `line_offset` é 1 e as duas
 /// numerações coincidem.
 pub fn parse_gss_in(input: &str, file: Option<&str>, line_offset: u32) -> Result<StyleSheet> {
+    crate::perf::fase(crate::perf::Fase::Estilo, || {
+        monta_folha(input, file, line_offset)
+    })
+}
+
+fn monta_folha(input: &str, file: Option<&str>, line_offset: u32) -> Result<StyleSheet> {
     // Comentários viram espaços — preservando linhas e colunas, para as posições
     // que reportamos serem as do arquivo original (ver `strip_comments`).
     let cleaned = strip_comments(input).map_err(|d| gss_error(*d, input, file, line_offset))?;

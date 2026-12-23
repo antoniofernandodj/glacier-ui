@@ -8,7 +8,7 @@ incompatíveis. Toda quebra vem listada em **Quebras** com o que fazer para migr
 
 ## glacier-ui 0.195.0, glacier-cli 0.44.0, extensão glacier-view 0.44.0 — não publicado
 
-A F1, a F2, a F3 e a F4 do `docs/PLANO_TELA_TIPADA_E_AOT.md`.
+Da F1 à F5 do `docs/PLANO_TELA_TIPADA_E_AOT.md`.
 
 ### Quebras
 - **`glacier check --strict` reprova controle sem nome para o leitor de tela**: botão só com ícone
@@ -16,6 +16,8 @@ A F1, a F2, a F3 e a F4 do `docs/PLANO_TELA_TIPADA_E_AOT.md`.
   Acrescente `aria_label = "…"`, ou `aria_hidden = true` no que é decorativo.
 - Em Rust, `ferramentas::Achado` e `previa::Pedido` ganharam campos. Quem os constrói à mão
   completa com `..Default::default()`.
+- Em Rust, `UiNode::pseudo` é `Option<Arc<Pseudo>>`, e não mais `Option<Box<Pseudo>>`: nós de mesmo
+  estilo dividem os estados. Quem altera usa `Arc::make_mut`.
 
 ### Adicionado
 - **A tela tipada**: `type Servico = { … }`, `type Servico from "models/servicos.luau"`, e `nome: T`
@@ -57,8 +59,15 @@ A F1, a F2, a F3 e a F4 do `docs/PLANO_TELA_TIPADA_E_AOT.md`.
   título também não chegava fora do `prose`.
 - O relatório do `glacier test --layout` podia sair sem as classes (`column` em vez de
   `column.form`).
+- Um `::value` numérico sobre um campo de item (`each @itens as i`) gravava `2.0` no lugar de `2`.
 
 ### Mudado
+- **Reavaliar uma tela custa menos da metade**: 60% menos instruções numa lista sem `.gss` e 82%
+  menos numa com. Mudar um item só, por um `::value` ou pelo script, também ficou mais barato. O
+  estilo de um nó é guardado entre avaliações, e uma lista ou um objeto no `ctx` deixou de ir e
+  voltar por JSON em texto. Nada muda na escrita. Ver `docs/MEDICOES.md`.
+- Abrir uma janela registra os componentes embutidos na metade do tempo.
+- `GLACIER_PRIMEIRA_TELA=1` reparte o tempo até a primeira tela por fase.
 - O leitor de tela lê o `tooltip` de uma imagem, e de um botão só com ícone ou símbolo, quando não
   há `aria_label`.
 

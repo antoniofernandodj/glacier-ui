@@ -48,6 +48,10 @@ pub(crate) fn read_markup(
     assets: &Arc<dyn AssetSource>,
     path: &str,
 ) -> std::io::Result<Cow<'static, str>> {
+    crate::perf::fase(crate::perf::Fase::Markup, || le_markup(assets, path))
+}
+
+fn le_markup(assets: &Arc<dyn AssetSource>, path: &str) -> std::io::Result<Cow<'static, str>> {
     let content = assets.read_to_string(path)?;
     if !crate::gv::eh_gv(path) {
         return Ok(content);

@@ -409,11 +409,14 @@ impl Reads {
             // A entrada de cache guarda o valor, não a origem — recalculamos a
             // profundidade contra as camadas de agora (as mesmas contra as quais
             // as dependências acabaram de ser validadas).
-            if ctx.src_depth(k) < depth {
-                frame
-                    .reads
-                    .entry(k.clone())
-                    .or_insert_with(|| (v.clone(), ctx.src_depth(k)));
+            // Numa lista reaproveitada, a chave de fora do item é a mesma em toda linha:
+            // já registrada, não há o que procurar de novo.
+            if frame.reads.contains_key(k) {
+                continue;
+            }
+            let origem = ctx.src_depth(k);
+            if origem < depth {
+                frame.reads.insert(k.clone(), (v.clone(), origem));
             }
         }
     }
@@ -454,6 +457,12 @@ pub struct EvalCache {
     /// porta para o que um hash de 64 bits abriria — servir a lista velha por
     /// colisão, silenciosamente.
     json: FxMap<String, (String, std::sync::Arc<Vec<serde_json::Value>>)>,
+    /// O estilo de folha já resolvido, por [`PedidoDeEstilo`]: as cem linhas de uma lista
+    /// pedem o mesmo. As folhas não entram na chave porque a época as cobre.
+    estilos: FxMap<u64, EstiloGuardado>,
+    /// Os insets da área segura com que [`Self::estilos`] foi resolvido (`var(--safe-top)`),
+    /// que mudam sem avançar a época.
+    insets: Option<crate::safearea::Insets>,
 }
 
 struct CacheEntry {
@@ -490,6 +499,7 @@ impl EvalCache {
         self.entries.clear();
         self.live.clear();
         self.json.clear();
+        self.estilos.clear();
         true
     }
 
@@ -594,6 +604,27 @@ impl ItemVars<'_> {
         Some(crate::expr::de_json(v.clone()))
     }
 
+    /// O JSON de `key` neste item: ele inteiro, um campo, ou o que o caminho alcança.
+    fn cru(&self, key: &str) -> Option<&serde_json::Value> {
+        if key == self.var {
+            return Some(self.inteiro.0);
+        }
+        let resto = key.strip_prefix(self.var)?.strip_prefix('.')?;
+        if let Some((_, v, _)) = self.campos.iter().find(|(k, _, _)| *k == resto) {
+            return Some(v);
+        }
+        crate::ctx_path::descer(self.inteiro.0, resto)
+    }
+
+    /// `true` se [`ItemVars::get`] acharia `key`, sem serializar nada.
+    fn tem(&self, key: &str) -> bool {
+        key == self.var
+            || key
+                .strip_prefix(self.var)
+                .and_then(|r| r.strip_prefix('.'))
+                .is_some_and(|campo| self.campos.iter().any(|(k, _, _)| *k == campo))
+    }
+
     /// O valor de `key` neste item, ou `None` se a chave não é dele.
     fn get(&self, key: &str) -> Option<&str> {
         if key == self.var {
@@ -683,12 +714,78 @@ pub(crate) type FxMap<K, V> = HashMap<K, V, Fx>;
 /// O mesmo, visível fora do avaliador.
 pub type FxMapPub<K, V> = HashMap<K, V, Fx>;
 
+/// O texto de uma variável de camada: próprio, ou o de uma chave do contexto que guarda
+/// uma lista ou um objeto, que só vira texto (ou só é lida como valor) se alguém pedir.
+enum Texto<'a> {
+    Pronto(String),
+    DoContexto(&'a ContextMap, String),
+}
+
+impl Texto<'_> {
+    fn as_str(&self) -> &str {
+        match self {
+            Texto::Pronto(s) => s,
+            Texto::DoContexto(ctx, chave) => ctx.get(chave).map_or("", String::as_str),
+        }
+    }
+
+    /// O contexto e a chave, quando a variável é uma lista ou um objeto dele.
+    fn do_contexto(&self) -> Option<(&ContextMap, &str)> {
+        match self {
+            Texto::Pronto(_) => None,
+            Texto::DoContexto(ctx, chave) => Some((ctx, chave)),
+        }
+    }
+}
+
+/// De onde sai uma lista ou um objeto ainda como valor. Ver [`EvalCtx::fonte`].
+enum Fonte<'x, 'k> {
+    /// Uma chave do contexto (direto, ou pelo estado de uma instância).
+    Chave(&'x ContextMap, &'k str),
+    /// Existe, mas só como texto (uma prop, um campo de item, um texto comum).
+    SoTexto,
+    Ausente,
+}
+
+/// Os itens de um `each`.
+enum Itens<'x> {
+    /// Uma lista dentro do item de um `each` de fora.
+    DoItem(&'x Vec<serde_json::Value>),
+    /// Dentro de uma chave do contexto, no caminho (vazio = a chave inteira).
+    DaChave(std::sync::Arc<serde_json::Value>, String),
+    /// Interpretada de um texto.
+    DoTexto(std::sync::Arc<Vec<serde_json::Value>>),
+}
+
+impl Itens<'_> {
+    fn lista(&self) -> &[serde_json::Value] {
+        match self {
+            Itens::DoItem(l) => l,
+            Itens::DoTexto(l) => l,
+            Itens::DaChave(raiz, caminho) => folha_do_caminho(raiz, caminho)
+                .and_then(serde_json::Value::as_array)
+                .map_or(&[], Vec::as_slice),
+        }
+    }
+}
+
+fn folha_do_caminho<'v>(
+    raiz: &'v serde_json::Value,
+    caminho: &str,
+) -> Option<&'v serde_json::Value> {
+    if caminho.is_empty() {
+        Some(raiz)
+    } else {
+        crate::ctx_path::descer(raiz, caminho)
+    }
+}
+
 /// Um conjunto de variáveis locais empilhado sobre o contexto. Ver [`EvalCtx`].
 pub struct Layer<'a> {
     /// `(chave, texto, tipo)` — o tipo acompanha o valor para dentro do componente
     /// e do item, senão um bool `false` passado como prop viraria o texto
     /// "false", que é verdadeiro.
-    vars: Vec<(String, String, Option<Tag>)>,
+    vars: Vec<(String, Texto<'a>, Option<Tag>)>,
     /// As variáveis de um item de `for-each`, preguiçosas. Ver [`ItemVars`].
     item: Option<ItemVars<'a>>,
     outer: Option<&'a Layer<'a>>,
@@ -728,6 +825,10 @@ impl<'a> Layer<'a> {
     }
 
     fn set(&mut self, key: String, value: String, tag: Option<Tag>) {
+        self.set_texto(key, Texto::Pronto(value), tag);
+    }
+
+    fn set_texto(&mut self, key: String, value: Texto<'a>, tag: Option<Tag>) {
         // Uma chave repetida na MESMA camada sobrescreve (semântica de `insert`).
         match self.vars.iter_mut().find(|(k, _, _)| *k == key) {
             Some(slot) => {
@@ -745,7 +846,7 @@ impl<'a> Layer<'a> {
         self.vars
             .iter()
             .find(|(k, _, _)| k == key)
-            .map(|(_, v, t)| (v.clone(), *t))
+            .map(|(_, v, t)| (v.as_str().to_string(), *t))
     }
 
     /// O valor **com tipo** de `key` nas camadas, na mesma ordem de busca do
@@ -754,7 +855,13 @@ impl<'a> Layer<'a> {
         let mut cur = Some(self);
         while let Some(l) = cur {
             if let Some((_, v, tag)) = l.vars.iter().find(|(k, _, _)| k == key) {
-                return Some(valor_do_tipo(v.clone(), *tag));
+                if *tag == Some(Tag::Json)
+                    && let Some((ctx, chave)) = v.do_contexto()
+                    && let Some(j) = ctx.container(chave)
+                {
+                    return Some(crate::expr::de_json((**j).clone()));
+                }
+                return Some(valor_do_tipo(v.as_str().to_string(), *tag));
             }
             if let Some(v) = l.item.as_ref().and_then(|i| i.valor(key)) {
                 return Some(v);
@@ -802,7 +909,7 @@ impl<'a> Layer<'a> {
             // (o `{var.__dragging}`, por exemplo, que sobrescreve um campo
             // homônimo — a mesma precedência que o `set` ansioso dava).
             if let Some((_, v, _)) = l.vars.iter().find(|(k, _, _)| k == key) {
-                return Some((v, d));
+                return Some((v.as_str(), d));
             }
             if let Some(v) = l.item.as_ref().and_then(|i| i.get(key)) {
                 return Some((v, d));
@@ -814,7 +921,111 @@ impl<'a> Layer<'a> {
     }
 }
 
+impl<'a> Layer<'a> {
+    /// Quem dá `key`, sem montar texto: a variável ou o item, e a profundidade.
+    fn fonte(&self, key: &str, depth: u32) -> Option<(Fonte<'_, '_>, u32)> {
+        let mut cur = Some(self);
+        let mut d = depth;
+        while let Some(l) = cur {
+            if let Some((_, v, _)) = l.vars.iter().find(|(k, _, _)| k == key) {
+                let f = match v.do_contexto() {
+                    Some((ctx, chave)) => Fonte::Chave(ctx, chave),
+                    None => Fonte::SoTexto,
+                };
+                return Some((f, d));
+            }
+            if l.item.as_ref().is_some_and(|i| i.tem(key)) {
+                return Some((Fonte::SoTexto, d));
+            }
+            cur = l.outer;
+            d = d.saturating_sub(1);
+        }
+        None
+    }
+
+    /// A lista em `key`, quando ela é (ou está dentro de) um campo de item de `each`.
+    fn lista_do_item(&self, key: &str) -> Option<&Vec<serde_json::Value>> {
+        let mut cur = Some(self);
+        while let Some(l) = cur {
+            if l.vars.iter().any(|(k, _, _)| k == key) {
+                return None;
+            }
+            if let Some(v) = l.item.as_ref().and_then(|i| i.cru(key)) {
+                return v.as_array();
+            }
+            cur = l.outer;
+        }
+        None
+    }
+}
+
 impl<'a> EvalCtx<'a> {
+    /// Quem dá `key` **exata**, sem montar o texto dela, e a profundidade.
+    fn fonte<'x: 'k, 'k>(&'x self, key: &'k str) -> (Fonte<'x, 'k>, u32) {
+        if let Some(achada) = self.layer.and_then(|l| l.fonte(key, self.depth)) {
+            return achada;
+        }
+        if self.base.versao_do_container(key).is_some() {
+            (Fonte::Chave(self.base, key), 0)
+        } else if self.base.contains_key(key) {
+            (Fonte::SoTexto, 0)
+        } else {
+            (Fonte::Ausente, 0)
+        }
+    }
+
+    /// O contexto e a chave da lista ou do objeto que contém `key`, com o caminho que falta
+    /// descer (vazio quando `key` é a própria chave). `None` quando `key` não sai de um
+    /// valor do contexto: aí vale o texto.
+    fn raiz<'x: 'k, 'k>(&'x self, key: &'k str) -> Option<(&'x ContextMap, &'k str, &'k str, u32)> {
+        if key.starts_with("media.") {
+            return None;
+        }
+        match self.fonte(key) {
+            (Fonte::Chave(ctx, chave), d) => return Some((ctx, chave, "", d)),
+            (Fonte::SoTexto, _) => return None,
+            (Fonte::Ausente, _) => {}
+        }
+        // O maior prefixo que existe decide, como em `ctx_path::resolver`.
+        for (p, _) in key.rmatch_indices('.') {
+            match self.fonte(&key[..p]) {
+                (Fonte::Chave(ctx, chave), d) => return Some((ctx, chave, &key[p + 1..], d)),
+                (Fonte::SoTexto, _) => return None,
+                (Fonte::Ausente, _) => {}
+            }
+        }
+        None
+    }
+
+    /// O valor de `key` dentro de uma lista ou de um objeto do contexto, sem passar por
+    /// texto, e a profundidade. `None` = não é o caso; `Some((None, _))` = o caminho não
+    /// existe lá dentro.
+    fn no_valor<'x>(&'x self, key: &str) -> Option<(Option<&'x serde_json::Value>, u32)> {
+        let (ctx, chave, caminho, d) = self.raiz(key)?;
+        Some((folha_do_caminho(ctx.container(chave)?, caminho), d))
+    }
+
+    /// Os itens que `each @key` percorre, registrando a leitura.
+    fn itens<'x>(&'x self, key: &str, cache: &mut EvalCache) -> Option<Itens<'x>> {
+        if let Some((ctx, chave, caminho, d)) = self.raiz(key)
+            && let Some(raiz) = ctx.container(chave)
+        {
+            if folha_do_caminho(raiz, caminho).is_some() {
+                self.leu_versao(key, ctx, chave, d);
+            } else {
+                self.leu(key, None, d);
+            }
+            return folha_do_caminho(raiz, caminho)?
+                .is_array()
+                .then(|| Itens::DaChave(std::sync::Arc::clone(raiz), caminho.to_string()));
+        }
+        let bruto = self.get(key)?;
+        if let Some(l) = self.layer.and_then(|l| l.lista_do_item(key)) {
+            return Some(Itens::DoItem(l));
+        }
+        cache.array(key, &bruto).map(Itens::DoTexto)
+    }
+
     /// Contexto de avaliação sobre `base`, sem camadas nem rastreamento.
     pub fn new(base: &'a ContextMap) -> Self {
         Self {
@@ -867,11 +1078,23 @@ impl<'a> EvalCtx<'a> {
             if let Some((v, d)) = self.layer.and_then(|l| l.get_path(key, self.depth)) {
                 return (Some(std::borrow::Cow::Owned(v)), d);
             }
-            if let Some((v, d)) = crate::ctx_path::resolver(key, |k| {
-                self.exata(k)
-                    .map(|(v, d)| (std::borrow::Cow::Borrowed(v), d))
-            }) {
-                return (Some(v), d);
+            // Uma tabela do contexto também.
+            match self.no_valor(key) {
+                Some((Some(serde_json::Value::String(s)), d)) => {
+                    return (Some(std::borrow::Cow::Borrowed(s)), d);
+                }
+                Some((None | Some(serde_json::Value::Null), _)) => {}
+                Some((Some(outro), d)) => {
+                    return (Some(std::borrow::Cow::Owned(outro.to_string())), d);
+                }
+                None => {
+                    if let Some((v, d)) = crate::ctx_path::resolver(key, |k| {
+                        self.exata(k)
+                            .map(|(v, d)| (std::borrow::Cow::Borrowed(v), d))
+                    }) {
+                        return (Some(v), d);
+                    }
+                }
             }
         }
         // `@app.x` — o global **explícito** (Frente 2 do `TODO.md`): não existe
@@ -889,7 +1112,27 @@ impl<'a> EvalCtx<'a> {
     /// Registra a leitura de `key` — e a da chave global que um `@app.x` abriu.
     fn leu(&self, key: &str, value: Option<&str>, src: u32) {
         let Some(reads) = self.reads else { return };
+        // Uma lista ou um objeto inteiro entra pela versão, e não pelo texto.
+        if value.is_some_and(crate::ctx_types::parece_container)
+            && let (Fonte::Chave(ctx, chave), d) = self.fonte(key)
+        {
+            self.leu_versao(key, ctx, chave, d);
+            return;
+        }
         reads.record(key, self.assinatura(key, value).as_deref(), src);
+        self.leu_por_tras(key, src);
+    }
+
+    /// Registra a leitura de `key`, que saiu da lista ou do objeto em `ctx[chave]`.
+    fn leu_versao(&self, key: &str, ctx: &ContextMap, chave: &str, src: u32) {
+        let Some(reads) = self.reads else { return };
+        reads.record(key, assinatura_da_chave(ctx, chave).as_deref(), src);
+        self.leu_por_tras(key, src);
+    }
+
+    /// As chaves do contexto por trás de uma leitura feita por outro nome.
+    fn leu_por_tras(&self, key: &str, src: u32) {
+        let Some(reads) = self.reads else { return };
         // O estado de uma instância chega por camada, mas mora no contexto: a leitura é
         // também uma dependência dessa chave, que é a que sobe até a tela e a invalida
         // quando o estado muda. Um caminho (`errors.campo`) resolve a profundidade 0 mesmo
@@ -897,21 +1140,22 @@ impl<'a> EvalCtx<'a> {
         if (src != 0 || key.contains('.'))
             && let Some(chave) = self.layer.and_then(|l| l.chave_de_estado(key))
         {
-            let atual = self.base.get(chave).map(String::as_str);
-            reads.record(chave, self.assinatura(chave, atual).as_deref(), 0);
+            reads.record(chave, self.assinatura_da_base(chave).as_deref(), 0);
         }
         if src != 0 {
             return;
         }
         if let Some(global) = key.strip_prefix("app.")
-            && let Some(v) = self.base.get(global)
+            && self.base.contains_key(global)
         {
-            reads.record(
-                global,
-                self.assinatura(global, Some(v.as_str())).as_deref(),
-                0,
-            );
+            reads.record(global, self.assinatura_da_base(global).as_deref(), 0);
         }
+    }
+
+    /// A assinatura de uma chave da base, vista **como chave da base** (a camada que a
+    /// espelha com outro nome não entra).
+    fn assinatura_da_base(&self, chave: &str) -> Option<String> {
+        assinatura_da_chave(self.base, chave)
     }
 
     /// A chave exata, sem caminho: camadas locais primeiro, base depois.
@@ -924,6 +1168,12 @@ impl<'a> EvalCtx<'a> {
 
     /// A profundidade da camada que resolve `key` hoje (0 = base/ausente).
     fn src_depth(&self, key: &str) -> u32 {
+        if !key.starts_with("media.") {
+            match self.fonte(key) {
+                (Fonte::Ausente, _) => {}
+                (_, d) => return d,
+            }
+        }
         self.lookup(key).1
     }
 
@@ -944,6 +1194,15 @@ impl<'a> EvalCtx<'a> {
     ///
     /// Continua sendo UMA leitura pelo caminho único de rastreamento.
     pub(crate) fn valor(&self, key: &str) -> Option<crate::expr::Valor> {
+        // Uma lista com tipo sai do valor guardado, sem virar texto no caminho.
+        if let (Fonte::Chave(ctx, chave), d) = self.fonte(key)
+            && !key.starts_with("media.")
+            && ctx.tag(chave) == Some(Tag::Json)
+            && let Some(v) = ctx.container(chave)
+        {
+            self.leu_versao(key, ctx, chave, d);
+            return Some(crate::expr::de_json((**v).clone()));
+        }
         let (value, src) = self.lookup(key);
         self.leu(key, value.as_deref(), src);
         let texto = value?.into_owned();
@@ -970,6 +1229,9 @@ impl<'a> EvalCtx<'a> {
         if key.contains('.') {
             if let Some(v) = self.layer.and_then(|l| l.valor_path(key)) {
                 return v;
+            }
+            if let Some((Some(v), _)) = self.no_valor(key) {
+                return crate::expr::de_json(v.clone());
             }
             if let Some(v) = crate::ctx_path::folha_tipada(key, |k| {
                 self.exata(k)
@@ -1067,10 +1329,29 @@ impl<'a> EvalCtx<'a> {
     /// com o contexto de agora. É a pergunta "algo de que essa subárvore depende
     /// mudou?" — e nada além disso decide um acerto de cache.
     fn deps_hold(&self, deps: &[(String, Option<String>)]) -> bool {
-        deps.iter().all(|(k, v)| {
-            let atual = self.lookup(k).0;
-            self.assinatura(k, atual.as_deref()).as_deref() == v.as_deref()
-        })
+        deps.iter().all(|(k, v)| self.vale(k, v.as_deref()))
+    }
+
+    /// A leitura de `key` guardada com a assinatura `guardada` daria o mesmo hoje?
+    fn vale(&self, key: &str, guardada: Option<&str>) -> bool {
+        // Lida pela versão da lista: basta comparar o número.
+        if let Some(versao) = guardada.and_then(|g| g.strip_prefix(MARCA_VERSAO)) {
+            return self.raiz(key).is_some_and(|(ctx, chave, _, _)| {
+                ctx.versao_do_container(chave)
+                    .is_some_and(|v| versao.parse() == Ok(v))
+            });
+        }
+        let atual = self.lookup(key).0;
+        // Era texto e hoje é uma lista inteira: mudou, ainda que se escreva igual.
+        if guardada.is_some()
+            && atual
+                .as_deref()
+                .is_some_and(crate::ctx_types::parece_container)
+            && matches!(self.fonte(key).0, Fonte::Chave(..))
+        {
+            return false;
+        }
+        self.assinatura(key, atual.as_deref()).as_deref() == guardada
     }
 }
 
@@ -1388,7 +1669,7 @@ fn expand_table(
         let mut cabeca = bruta.clone();
         cabeca.children = Vec::new().into();
         let cabeca = eval_owned(
-            &cabeca, context, templates, styles, scope, owner, None, None, None, None, slot, cache,
+            &cabeca, context, templates, styles, scope, owner, None, None, slot, cache,
         )?;
         if cabeca.hidden == Some(true) {
             continue;
@@ -1400,15 +1681,15 @@ fn expand_table(
         return Ok(());
     }
 
-    let mut linhas: Vec<serde_json::Value> = context
-        .get(items_var)
-        .and_then(|j| serde_json::from_str::<serde_json::Value>(&j).ok())
-        .and_then(|v| match v {
-            serde_json::Value::Array(a) => Some(a),
-            _ => None,
-        })
-        .unwrap_or_default();
-    crate::widget::ordena_tabela(&mut linhas, context.get(sort_var).as_deref());
+    let itens = context.itens(items_var, cache);
+    let linhas = itens.as_ref().map_or(&[][..], Itens::lista);
+    let ordem = context.get(sort_var);
+    let ordenadas = ordem.as_deref().filter(|o| !o.is_empty()).map(|o| {
+        let mut copia = linhas.to_vec();
+        crate::widget::ordena_tabela(&mut copia, Some(o));
+        copia
+    });
+    let linhas = ordenadas.as_deref().unwrap_or(linhas);
 
     for (i, linha) in linhas.iter().enumerate() {
         let (layer, _) = item_layer(linha, row_var, None, context, None);
@@ -1888,11 +2169,29 @@ pub fn acao_livre_para_reentrada(nome: &str) -> bool {
 /// [`EvalCtx::assinatura`]).
 const MARCA_TEXTO: char = '\u{1}';
 
+/// O prefixo de uma dependência que é uma lista ou um objeto do contexto: o que vem depois
+/// é a versão da entrada ([`ContextMap::versao_do_container`]), e não o texto dela.
+const MARCA_VERSAO: char = '\u{2}';
+
+/// O que uma dependência guarda de `ctx[chave]`: a versão, numa lista ou num objeto; o
+/// texto, no resto. O texto que se escreve como um valor falso leva a [`MARCA_TEXTO`]
+/// quando a chave não tem tipo.
+fn assinatura_da_chave(ctx: &ContextMap, chave: &str) -> Option<String> {
+    if let Some(v) = ctx.versao_do_container(chave) {
+        return Some(format!("{MARCA_VERSAO}{v}"));
+    }
+    let texto = ctx.get(chave)?;
+    if ctx.tag(chave).is_none() && crate::ctx_types::texto_ambiguo(texto) {
+        return Some(format!("{MARCA_TEXTO}{texto}"));
+    }
+    Some(texto.clone())
+}
+
 /// A comparação "a dependência guardada ainda vale?" contra a base, para o motor
 /// (que confere as dependências da tela sem um [`EvalCtx`] em mãos).
 pub(crate) fn dependencia_vale(base: &ContextMap, key: &str, guardada: Option<&str>) -> bool {
-    let atual = base.get(key).map(String::as_str);
-    EvalCtx::new(base).assinatura(key, atual).as_deref() == guardada
+    // `media.*` sai do viewport da última avaliação, que pode ser a de outra janela.
+    !key.starts_with("media.") && EvalCtx::new(base).vale(key, guardada)
 }
 
 /// O texto guardado volta ao tipo com que foi gravado: `Bool` é booleano, `Number`
@@ -2237,10 +2536,18 @@ pub struct MediaTemplate {
 pub fn media_do_template(node: &UiNode) -> MediaTemplate {
     let fonte = format!("{node:?}");
     let mut out = MediaTemplate::default();
+    // Quase todo template (e todo componente embutido) sai aqui.
+    if !fonte.contains("@media") {
+        return out;
+    }
     let cs: Vec<char> = fonte.chars().collect();
     let mut i = 0usize;
 
     while i < cs.len() {
+        if cs[i] != '@' {
+            i += 1;
+            continue;
+        }
         let rest: String = cs[i..].iter().take(24).collect();
         if rest.starts_with("@media.between") {
             if let Some(close) = cs[i..].iter().position(|c| *c == ')') {
@@ -2386,12 +2693,219 @@ pub struct StyleContext<'a> {
     /// Os elementos de cima do nó em avaliação, da raiz até o pai. Empilhado em
     /// volta da avaliação dos filhos de cada nó; é o que um seletor `a > b` ou
     /// `a b` consulta. Ver [`Lineage`].
-    pub ancestors: std::cell::RefCell<Vec<Element>>,
+    pub ancestors: std::cell::RefCell<Ancestrais>,
     /// A identidade do USO de um componente (`Card`, a classe e o id escritos
     /// nele), à espera da raiz avaliada do template — que é o mesmo elemento
     /// na tela. Posto logo antes de avaliar o template e consumido pelo
     /// primeiro `eval_owned` que vier (ver o topo dele).
     pub pending_root: std::cell::RefCell<Option<Element>>,
+}
+
+/// A cadeia de ancestrais do nó em avaliação, com o hash dela acumulado a cada nível:
+/// quem pergunta por ele (todo nó, para a chave do estilo) não percorre a cadeia.
+#[derive(Default)]
+pub struct Ancestrais {
+    elementos: Vec<Element>,
+    hashes: Vec<u64>,
+}
+
+impl Ancestrais {
+    fn push(&mut self, el: Element) {
+        self.hashes.push(hash_do_elemento(self.assinatura(), &el));
+        self.elementos.push(el);
+    }
+
+    fn pop(&mut self) {
+        self.hashes.pop();
+        self.elementos.pop();
+    }
+
+    /// Zero na raiz.
+    fn assinatura(&self) -> u64 {
+        self.hashes.last().copied().unwrap_or(0)
+    }
+
+    pub fn is_empty(&self) -> bool {
+        self.elementos.is_empty()
+    }
+}
+
+/// Mistura em `h` tudo de um elemento que um seletor pode perguntar.
+fn hash_do_elemento(mut h: u64, el: &Element) -> u64 {
+    for (marca, partes) in [(1, &el.tags), (2, &el.classes), (3, &el.ids)] {
+        for parte in partes {
+            h = mix(mix(h, marca), hash_str(parte));
+        }
+    }
+    if let Some((i, n)) = el.posicao {
+        h = mix(mix(h, i as u64), n as u64);
+    }
+    mix(h, 0x2f00 | (el.hover as u64) << 1 | el.active as u64)
+}
+
+/// O estilo que as folhas dão a um nó: a regra base e os pseudo-estados que existem.
+#[derive(Clone, Default, PartialEq, Debug)]
+struct EstiloResolvido {
+    base: StyleRule,
+    estados: Option<std::sync::Arc<crate::parser::Pseudo>>,
+}
+
+impl EstiloResolvido {
+    fn novo(base: StyleRule, estados: StateStyles) -> Self {
+        let caixa = |r: StyleRule| (r != StyleRule::default()).then(|| Box::new(r));
+        let p = crate::parser::Pseudo {
+            hover_style: caixa(estados.hover),
+            focus_style: caixa(estados.focus),
+            active_style: caixa(estados.active),
+            disabled_style: caixa(estados.disabled),
+            invalid_style: caixa(estados.invalid),
+        };
+        Self {
+            base,
+            estados: (p != Default::default()).then(|| std::sync::Arc::new(p)),
+        }
+    }
+
+    /// Sobrepõe `outro` campo a campo ([`StyleRule::merge_from`]).
+    fn sobrepoe(&mut self, outro: &Self) {
+        self.base.merge_from(&outro.base);
+        let Some(de) = &outro.estados else { return };
+        let Some(em) = &mut self.estados else {
+            self.estados = Some(std::sync::Arc::clone(de));
+            return;
+        };
+        let em = std::sync::Arc::make_mut(em);
+        for (em, de) in [
+            (&mut em.hover_style, &de.hover_style),
+            (&mut em.focus_style, &de.focus_style),
+            (&mut em.active_style, &de.active_style),
+            (&mut em.disabled_style, &de.disabled_style),
+            (&mut em.invalid_style, &de.invalid_style),
+        ] {
+            if let Some(de) = de {
+                em.get_or_insert_with(Default::default).merge_from(de);
+            }
+        }
+    }
+
+    /// Fase 7 — a semântica de cor do CSS nos quatro widgets que pintam o próprio fundo:
+    /// o fundo da classe vira o `color` do widget, e a cor da classe, o rótulo.
+    fn para_cor_css(&mut self) {
+        let fundo = self.base.background.take();
+        let rotulo = self.base.text_color.take().or(self.base.color.take());
+        self.base.color = fundo;
+        self.base.text_color = rotulo;
+        let Some(p) = &mut self.estados else { return };
+        let p = std::sync::Arc::make_mut(p);
+        for r in [
+            &mut p.hover_style,
+            &mut p.focus_style,
+            &mut p.active_style,
+            &mut p.disabled_style,
+            &mut p.invalid_style,
+        ]
+        .into_iter()
+        .flatten()
+        {
+            if let Some(c) = r.color.take() {
+                r.text_color.get_or_insert(c);
+            }
+        }
+    }
+}
+
+/// O que decide o estilo de folha de um nó, além das próprias folhas (que são da época
+/// do cache): dois nós com o mesmo pedido têm o mesmo [`EstiloResolvido`].
+#[derive(Clone, Copy)]
+struct PedidoDeEstilo<'p> {
+    escopo: Option<&'p str>,
+    tag: Option<&'p str>,
+    classes: &'p str,
+    id: Option<&'p str>,
+    /// O nó como elemento, quando há regra composta. Os ancestrais vêm do contexto.
+    sujeito: Option<&'p Element>,
+    /// Ver [`EstiloResolvido::para_cor_css`].
+    cor_css: bool,
+}
+
+/// Uma entrada do cache de estilo. Os textos são conferidos por igualdade, e não só pelo
+/// hash; a cadeia de ancestrais vale pelo hash, como em [`StyleContext::salt`].
+struct EstiloGuardado {
+    escopo: Option<String>,
+    tag: Option<String>,
+    classes: String,
+    id: Option<String>,
+    linhagem: u64,
+    cor_css: bool,
+    estilo: std::sync::Arc<EstiloResolvido>,
+}
+
+/// Quantos estilos distintos o cache guarda antes de recomeçar. Uma classe interpolada com
+/// um valor sempre novo (`class = "c-{@id}"`) o encheria sem fim.
+const MAX_ESTILOS: usize = 4096;
+
+/// O estilo de folha de `p`, do cache quando um nó igual já o pediu nesta época.
+fn estilo_de(
+    p: PedidoDeEstilo,
+    styles: &StyleContext,
+    cache: &mut EvalCache,
+) -> std::sync::Arc<EstiloResolvido> {
+    use std::hash::{Hash, Hasher};
+    let linhagem = match p.sujeito {
+        Some(el) => mix(
+            hash_do_elemento(styles.ancestors.borrow().assinatura(), el),
+            1,
+        ),
+        None => 0,
+    };
+    let mut h = FxHasher::default();
+    (p.escopo, p.tag, p.classes, p.id, linhagem, p.cor_css).hash(&mut h);
+    let chave = h.finish();
+    if let Some(g) = cache.estilos.get(&chave)
+        && g.classes == p.classes
+        && g.tag.as_deref() == p.tag
+        && g.escopo.as_deref() == p.escopo
+        && g.id.as_deref() == p.id
+        && g.linhagem == linhagem
+        && g.cor_css == p.cor_css
+    {
+        return std::sync::Arc::clone(&g.estilo);
+    }
+    let estilo = std::sync::Arc::new(resolve_estilo(p, styles));
+    if cache.estilos.len() >= MAX_ESTILOS {
+        cache.estilos.clear();
+    }
+    cache.estilos.insert(
+        chave,
+        EstiloGuardado {
+            escopo: p.escopo.map(str::to_string),
+            tag: p.tag.map(str::to_string),
+            classes: p.classes.to_string(),
+            id: p.id.map(str::to_string),
+            linhagem,
+            cor_css: p.cor_css,
+            estilo: std::sync::Arc::clone(&estilo),
+        },
+    );
+    estilo
+}
+
+/// O estilo de `p` direto das folhas, sem cache.
+fn resolve_estilo(p: PedidoDeEstilo, styles: &StyleContext) -> EstiloResolvido {
+    let folhas = styles.active(p.escopo);
+    let ancestrais = styles.ancestors.borrow();
+    let linhagem = p.sujeito.map(|subject| Lineage {
+        subject,
+        ancestors: &ancestrais.elementos,
+    });
+    let mut e = EstiloResolvido::novo(
+        resolve_classes_in(p.tag, p.classes, p.id, linhagem, &folhas, styles.viewport),
+        resolve_state_classes_in(p.tag, p.classes, p.id, linhagem, &folhas, styles.viewport),
+    );
+    if p.cor_css {
+        e.para_cor_css();
+    }
+    e
 }
 
 impl<'a> StyleContext<'a> {
@@ -2411,20 +2925,7 @@ impl<'a> StyleContext<'a> {
         if !self.has_complex_rules {
             return 0;
         }
-        let mut h = 0u64;
-        for el in self.ancestors.borrow().iter() {
-            for parte in el.tags.iter().chain(&el.classes).chain(&el.ids) {
-                h = mix(h, hash_str(parte));
-            }
-            if el.hover {
-                h = mix(h, 0x48);
-            }
-            if el.active {
-                h = mix(h, 0x41);
-            }
-            h = mix(h, 0x2f);
-        }
-        h
+        self.ancestors.borrow().assinatura()
     }
 
     /// The ordered sheets that apply for the given component scope: global
@@ -2520,10 +3021,8 @@ fn expand_children(
             let on_reorder = child
                 .on_reorder()
                 .map(|s| namespace_action(process_tpl(s, context), owner));
-            if let Some(arr) = context
-                .get(&items_evaluated)
-                .and_then(|bruto| cache.array(&items_evaluated, &bruto))
-            {
+            if let Some(itens) = context.itens(&items_evaluated, cache) {
+                let arr = itens.lista();
                 // Full identity snapshot, needed by the handle's `DragStart`.
                 let full_order: Vec<String> = match &reorder_key {
                     Some(rk) => arr
@@ -2541,6 +3040,13 @@ fn expand_children(
                 // reavaliá-las sempre não custa nada.
                 let cacheable = on_reorder.is_none();
                 let mut vistas = HashMap::new();
+                // O corpo do laço, sem as diretivas: um só para todos os itens, a menos que
+                // o arrasto precise escrever nele.
+                let mut corpo = child.clone();
+                corpo.set_for_each(None);
+                corpo.set_for_each_var(None);
+                corpo.set_on_reorder(None);
+                corpo.set_reorder_key(None);
 
                 for (index, item) in arr.iter().enumerate() {
                     // Variáveis do item numa CAMADA sobre o contexto, sem
@@ -2566,18 +3072,12 @@ fn expand_children(
                         continue;
                     }
 
-                    // Clone the child without the for_each directive
-                    let mut clone = child.clone();
-                    clone.set_for_each(None);
-                    clone.set_for_each_var(None);
-                    clone.set_on_reorder(None);
-                    clone.set_reorder_key(None);
-
+                    let mut do_item = None;
                     if let (Some(on_reorder), Some(key), Some(rk)) =
                         (&on_reorder, &this_key, &reorder_key)
                     {
                         hydrate_drag_item(
-                            std::slice::from_mut(&mut clone),
+                            std::slice::from_mut(do_item.insert(corpo.clone())),
                             &items_evaluated,
                             key,
                             &full_order,
@@ -2597,7 +3097,7 @@ fn expand_children(
                         styles.posicao_fixa.set(true);
                     }
                     expand_children(
-                        std::slice::from_ref(&clone),
+                        std::slice::from_ref(do_item.as_ref().unwrap_or(&corpo)),
                         &item_ctx,
                         templates,
                         styles,
@@ -2625,8 +3125,7 @@ fn expand_children(
                 let mut clone = child.clone();
                 clone.is_else = false;
                 out.push(eval_owned(
-                    &clone, context, templates, styles, scope, owner, None, None, None, None, slot,
-                    cache,
+                    &clone, context, templates, styles, scope, owner, None, None, slot, cache,
                 )?);
             }
             last_if = None;
@@ -2666,8 +3165,7 @@ fn expand_children(
                     clone.if_empty = false;
                     clone.if_not_empty = false;
                     out.push(eval_owned(
-                        &clone, context, templates, styles, scope, owner, None, None, None, None,
-                        slot, cache,
+                        &clone, context, templates, styles, scope, owner, None, None, slot, cache,
                     )?);
                 }
                 last_if = Some(truthy);
@@ -2700,8 +3198,7 @@ fn expand_children(
                 clone.if_empty = false;
                 clone.if_not_empty = false;
                 out.push(eval_owned(
-                    &clone, context, templates, styles, scope, owner, None, None, None, None, slot,
-                    cache,
+                    &clone, context, templates, styles, scope, owner, None, None, slot, cache,
                 )?);
             }
             last_if = Some(truthy);
@@ -2740,11 +3237,9 @@ fn expand_children(
                     .map(|s| namespace_action(process_tpl(s, context), owner));
                 // Lista vazia e chave sem array são o mesmo caso para o
                 // `fallback` — a mesma leitura do `if(empty)`.
-                let arr = context
-                    .get(&items_evaluated)
-                    .and_then(|bruto| cache.array(&items_evaluated, &bruto))
-                    .filter(|arr| !arr.is_empty());
-                if let Some(arr) = arr {
+                let itens = context.itens(&items_evaluated, cache);
+                let arr = itens.as_ref().map_or(&[][..], Itens::lista);
+                if !arr.is_empty() {
                     let full_order: Vec<String> = match &reorder_key {
                         Some(rk) => arr
                             .iter()
@@ -2780,15 +3275,13 @@ fn expand_children(
                             continue;
                         }
 
-                        // The `ForEach` tag's body isn't a single node like
-                        // the attribute form's — clone its children so the
-                        // hydration below has somewhere of its own to live.
-                        let mut body: Vec<UiNode> = child.children.to_vec();
+                        // O corpo é o do bloco, sem cópia; só o arrasto escreve nele.
+                        let mut do_item = None;
                         if let (Some(on_reorder), Some(key), Some(rk)) =
                             (&on_reorder, &this_key, &reorder_key)
                         {
                             hydrate_drag_item(
-                                &mut body,
+                                do_item.insert(child.children.to_vec()),
                                 &items_evaluated,
                                 key,
                                 &full_order,
@@ -2796,6 +3289,7 @@ fn expand_children(
                                 rk,
                             );
                         }
+                        let body: &[UiNode] = do_item.as_deref().unwrap_or(&child.children);
                         // Re-run the structural expansion on the body so that
                         // nested `if`/`else`/`ForEach` are honoured per item.
                         let mut item_out = Vec::new();
@@ -2810,7 +3304,7 @@ fn expand_children(
                             styles.posicao_fixa.set(true);
                         }
                         expand_children(
-                            &body,
+                            body,
                             &item_ctx,
                             templates,
                             styles,
@@ -2929,8 +3423,7 @@ fn expand_children(
             }
             _ => {
                 let n = eval_owned(
-                    child, context, templates, styles, scope, owner, None, None, None, None, slot,
-                    cache,
+                    child, context, templates, styles, scope, owner, None, None, slot, cache,
                 )?;
                 // A `Fragment` (a multi-root component template, or an explicit
                 // `Fragment { … }`) is transparent: splice its already-evaluated
@@ -3013,7 +3506,7 @@ fn expand_fallback(
     // ids), que é o que o cache de componente precisa para reaproveitar.
     uso.node_id = mix(lista.node_id, hash_str(nome));
     let n = eval_owned(
-        &uso, context, templates, styles, scope, owner, None, None, None, None, None, cache,
+        &uso, context, templates, styles, scope, owner, None, None, None, cache,
     )?;
     if matches!(n.kind, NodeType::Fragment) {
         out.extend(n.children.into_vec());
@@ -3053,7 +3546,7 @@ pub fn evaluate_node(
     let ctx = EvalCtx::new(context);
     let mut cache = EvalCache::default();
     eval_owned(
-        node, &ctx, templates, styles, scope, None, None, None, None, None, None, &mut cache,
+        node, &ctx, templates, styles, scope, None, None, None, None, &mut cache,
     )
 }
 
@@ -3082,11 +3575,16 @@ pub fn evaluate_template(
     } else {
         MEDIA.with(|m| *m.borrow_mut() = None);
     }
+    let insets = crate::safearea::current();
+    if cache.insets != Some(insets) {
+        cache.insets = Some(insets);
+        cache.estilos.clear();
+    }
     let reads = Reads::default();
     reads.push(0);
     let ctx = EvalCtx::tracked(context, &reads);
     let tree = eval_owned(
-        node, &ctx, templates, styles, scope, None, None, None, None, None, None, cache,
+        node, &ctx, templates, styles, scope, None, None, None, None, cache,
     )?;
     let deps = reads.pop();
     // A pilha de quadros tem de terminar vazia: cada `push_frame` fecha no
@@ -3396,16 +3894,14 @@ fn eval_owned(
     // avaliada do template de um componente: entra como o tier de MENOR
     // especificidade (abaixo de tag builtin/classe/id/inline). `None` no caso
     // comum. Aninhamento: o componente interno recebe o do externo já mesclado.
-    underlay: Option<&StyleRule>,
-    underlay_states: Option<&StateStyles>,
+    underlay: Option<&EstiloResolvido>,
     // Overlay de **classe/id escritos no USO** de um componente, passado só para
     // a raiz avaliada do template dele. Gêmeo do `underlay` acima, no outro
     // extremo: entra ACIMA da classe do template e ABAIXO dos atributos inline
     // dele. A regra em uma frase: a classe escrita no uso vence as classes do
     // template, e perde para o que o template cravou inline. `None` no caso
     // comum. Ver `PLANO_CLASS_EM_COMPONENTE.md`.
-    overlay: Option<&StyleRule>,
-    overlay_states: Option<&StateStyles>,
+    overlay: Option<&EstiloResolvido>,
     // Conteúdo escrito entre as tags do componente que está sendo expandido —
     // **já avaliado**, no contexto e com o dono de QUEM USOU, repartido por
     // destino. É o que um `slot` no template devolve. `None` fora de um
@@ -3416,35 +3912,13 @@ fn eval_owned(
     let decls = computados(&node.children, true);
     if decls.is_empty() {
         return eval_no(
-            node,
-            context,
-            templates,
-            styles,
-            scope,
-            owner,
-            underlay,
-            underlay_states,
-            overlay,
-            overlay_states,
-            slot,
-            cache,
+            node, context, templates, styles, scope, owner, underlay, overlay, slot, cache,
         );
     }
     let camada = camada_computada(&decls, context);
     let context = &context.sobre(&camada);
     eval_no(
-        node,
-        context,
-        templates,
-        styles,
-        scope,
-        owner,
-        underlay,
-        underlay_states,
-        overlay,
-        overlay_states,
-        slot,
-        cache,
+        node, context, templates, styles, scope, owner, underlay, overlay, slot, cache,
     )
 }
 
@@ -3464,16 +3938,14 @@ fn eval_no(
     // avaliada do template de um componente: entra como o tier de MENOR
     // especificidade (abaixo de tag builtin/classe/id/inline). `None` no caso
     // comum. Aninhamento: o componente interno recebe o do externo já mesclado.
-    underlay: Option<&StyleRule>,
-    underlay_states: Option<&StateStyles>,
+    underlay: Option<&EstiloResolvido>,
     // Overlay de **classe/id escritos no USO** de um componente, passado só para
     // a raiz avaliada do template dele. Gêmeo do `underlay` acima, no outro
     // extremo: entra ACIMA da classe do template e ABAIXO dos atributos inline
     // dele. A regra em uma frase: a classe escrita no uso vence as classes do
     // template, e perde para o que o template cravou inline. `None` no caso
     // comum. Ver `PLANO_CLASS_EM_COMPONENTE.md`.
-    overlay: Option<&StyleRule>,
-    overlay_states: Option<&StateStyles>,
+    overlay: Option<&EstiloResolvido>,
     // Conteúdo escrito entre as tags do componente que está sendo expandido —
     // **já avaliado**, no contexto e com o dono de QUEM USOU, repartido por
     // destino. É o que um `slot` no template devolve. `None` fora de um
@@ -3557,18 +4029,7 @@ fn eval_no(
         uso.node_id = mix(node.node_id, hash_str(nome));
         *styles.pending_root.borrow_mut() = pendente;
         return eval_owned(
-            &uso,
-            context,
-            templates,
-            styles,
-            scope,
-            owner,
-            underlay,
-            underlay_states,
-            overlay,
-            overlay_states,
-            slot,
-            cache,
+            &uso, context, templates, styles, scope, owner, underlay, overlay, slot, cache,
         );
     }
     // A component reference — either the legacy `Include(src = "...")` or a tag
@@ -3867,6 +4328,16 @@ fn eval_no(
                     // leitura de `{nome}` DENTRO da expansão que o cache da instância
                     // valida (a mesma regra de uma prop comum). Registrar aqui fazia a
                     // tela toda depender da chave digitada, e cada tecla reavaliava tudo.
+                    if context.base.versao_do_container(&chave).is_some() {
+                        let tag = context.base.tag(&chave);
+                        layer.set_texto(
+                            decl.name.clone(),
+                            Texto::DoContexto(context.base, chave.clone()),
+                            tag,
+                        );
+                        layer.estado.push((decl.name.clone(), chave));
+                        continue;
+                    }
                     let (valor, tag) = match context.lookup(&chave).0 {
                         Some(v) => resolve_gravado(&chave, v.into_owned(), context),
                         None => pelo_contrato(
@@ -4132,51 +4603,48 @@ fn eval_no(
         // resolvido aqui (sheets do escopo do USO) e passado como underlay de
         // menor especificidade para a raiz avaliada do template. Herda o
         // underlay do componente externo (aninhamento), com este por cima.
-        let mut underlay_rule = underlay.cloned().unwrap_or_default();
-        let mut underlay_st = underlay_states.cloned().unwrap_or_default();
-        if styles.has_tag_rules {
-            let active = styles.active(scope);
+        let pela_tag = styles.has_tag_rules.then(|| {
             let tag = crate::nome_visivel(name).to_lowercase();
-            underlay_rule.merge_from(&resolve_classes(
-                Some(&tag),
-                "",
-                None,
-                &active,
-                styles.viewport,
-            ));
-            underlay_st.merge_from(&resolve_state_classes(
-                Some(&tag),
-                "",
-                None,
-                &active,
-                styles.viewport,
-            ));
-        }
+            estilo_de(
+                PedidoDeEstilo {
+                    escopo: scope,
+                    tag: Some(&tag),
+                    classes: "",
+                    id: None,
+                    sujeito: None,
+                    cor_css: false,
+                },
+                styles,
+                cache,
+            )
+        });
+        let underlay_do_uso = match (underlay, pela_tag) {
+            (Some(de_fora), Some(daqui)) => {
+                let mut u = de_fora.clone();
+                u.sobrepoe(&daqui);
+                Some(std::sync::Arc::new(u))
+            }
+            (Some(de_fora), None) => Some(std::sync::Arc::new(de_fora.clone())),
+            (None, daqui) => daqui,
+        };
 
         // Overlay: a classe/id do uso, resolvida no escopo do uso (`scope`), no
         // outro extremo da escada de especificidade em relação ao underlay
         // acima. Só custa a busca quando alguém de fato escreveu uma.
-        let (overlay_rule, overlay_st) = if uso_class.is_empty() && uso_id.is_none() {
-            (None, None)
-        } else {
-            let active = styles.active(scope);
-            (
-                Some(resolve_classes(
-                    None,
-                    &uso_class,
-                    uso_id.as_deref(),
-                    &active,
-                    styles.viewport,
-                )),
-                Some(resolve_state_classes(
-                    None,
-                    &uso_class,
-                    uso_id.as_deref(),
-                    &active,
-                    styles.viewport,
-                )),
+        let overlay_do_uso = (!uso_class.is_empty() || uso_id.is_some()).then(|| {
+            estilo_de(
+                PedidoDeEstilo {
+                    escopo: scope,
+                    tag: None,
+                    classes: &uso_class,
+                    id: uso_id.as_deref(),
+                    sujeito: None,
+                    cor_css: false,
+                },
+                styles,
+                cache,
             )
-        };
+        });
 
         // The referenced subtree's actions and scoped styles belong to `name`
         // (innermost wins).
@@ -4196,10 +4664,8 @@ fn eval_no(
                     .or(dono_herdado)
                     .unwrap_or(name),
             ),
-            Some(&underlay_rule),
-            Some(&underlay_st),
-            overlay_rule.as_ref(),
-            overlay_st.as_ref(),
+            underlay_do_uso.as_deref(),
+            overlay_do_uso.as_deref(),
             (!slot_conteudo.is_empty()).then_some(&slot_conteudo),
             cache,
         );
@@ -4234,9 +4700,24 @@ fn eval_no(
         .then(|| pendente.unwrap_or_default());
     let mut hover_key: Option<String> = None;
     let mut active_key: Option<String> = None;
-    let (style, state_styles): (StyleRule, StateStyles) = {
-        let mut base = underlay.cloned().unwrap_or_default();
-        let mut states = underlay_states.cloned().unwrap_or_default();
+    // Fase 7 — semântica de cor do CSS (`app(gss_color = css)`): `background` é o
+    // fundo e `color` a cor do conteúdo, em TODO widget. Quatro widgets pintam o
+    // próprio fundo e guardam a cor dele no campo `color` (o sentido antigo do
+    // `.gss`): `button`, `select`, `comboedit` e `menu`. Para eles a regra é
+    // traduzida para o formato interno ([`EstiloResolvido::para_cor_css`]), e o
+    // resto do motor segue igual. Os builtins da lib são escritos no sentido do
+    // CSS: dentro de um deles a regra vale mesmo num app que ainda pede
+    // `gss_color = legacy`.
+    let css_proprio = (cor_css() || escopo_builtin(scope))
+        && matches!(
+            node.kind,
+            NodeType::Button { .. }
+                | NodeType::Select { .. }
+                | NodeType::ComboEdit { .. }
+                | NodeType::Menu { .. }
+        );
+    // `None` = nenhuma folha diz nada deste nó.
+    let resolvido: Option<std::sync::Arc<EstiloResolvido>> = {
         let tag = node.kind.tag_name();
         // A interpolação vem ANTES da decisão de buscar folhas: os builtins
         // escrevem `class="{item_class}"` em nós internos para que o app possa
@@ -4283,82 +4764,48 @@ fn eval_no(
         }
         let needs_lookup =
             !processed.trim().is_empty() || id.is_some() || (tag.is_some() && styles.has_tag_rules);
-        if needs_lookup {
-            let active = styles.active(scope);
-            let ancestors = styles.ancestors.borrow();
-            let lineage = subject.as_ref().map(|subject| Lineage {
-                subject,
-                ancestors: &ancestors,
-            });
-            base.merge_from(&resolve_classes_in(
-                tag,
-                &processed,
-                id.as_deref(),
-                lineage,
-                &active,
-                styles.viewport,
-            ));
-            states.merge_from(&resolve_state_classes_in(
-                tag,
-                &processed,
-                id.as_deref(),
-                lineage,
-                &active,
-                styles.viewport,
-            ));
-        }
-        // O overlay entra por ÚLTIMO entre os tiers de folha — depois da classe
-        // e do id deste nó — porque ele é a classe que quem USOU o componente
-        // escreveu, e ela precisa poder redefinir o que o template deixou como
-        // padrão. Os atributos inline do template ainda vencem: eles são
-        // aplicados no `match` por campo mais abaixo, sobre este resultado.
-        if let Some(o) = overlay {
-            base.merge_from(o);
-        }
-        if let Some(o) = overlay_states {
-            states.merge_from(o);
-        }
-        (base, states)
-    };
-
-    // Fase 7 — semântica de cor do CSS (`app(gss_color = css)`): `background` é o
-    // fundo e `color` a cor do conteúdo, em TODO widget. Quatro widgets pintam o
-    // próprio fundo e guardam a cor dele no campo `color` (o sentido antigo do
-    // `.gss`): `button`, `select`, `comboedit` e `menu`. Para eles a regra é
-    // traduzida aqui para o formato interno — o fundo da classe vira o `color`
-    // do widget, a cor da classe vira o rótulo —, e o resto do motor segue igual.
-    // Os builtins da lib são escritos no sentido do CSS: dentro de um deles a
-    // regra vale mesmo num app que ainda pede `gss_color = legacy`.
-    let css_proprio = (cor_css() || escopo_builtin(scope))
-        && matches!(
-            node.kind,
-            NodeType::Button { .. }
-                | NodeType::Select { .. }
-                | NodeType::ComboEdit { .. }
-                | NodeType::Menu { .. }
-        );
-    let (style, state_styles) = if css_proprio {
-        let mut base = style;
-        let fundo = base.background.take();
-        let rotulo = base.text_color.take().or(base.color.take());
-        base.color = fundo;
-        base.text_color = rotulo;
-        let mut st = state_styles;
-        for r in [
-            &mut st.hover,
-            &mut st.focus,
-            &mut st.active,
-            &mut st.disabled,
-            &mut st.invalid,
-        ] {
-            if let Some(c) = r.color.take() {
-                r.text_color.get_or_insert(c);
+        // O underlay (a tag do componente de fora) e o overlay (a classe escrita no
+        // USO) só existem na raiz de um template. Sem eles, o estilo guardado é o do
+        // nó, sem copiar nada.
+        let puro = underlay.is_none() && overlay.is_none();
+        let das_folhas = needs_lookup.then(|| {
+            estilo_de(
+                PedidoDeEstilo {
+                    escopo: scope,
+                    tag,
+                    classes: &processed,
+                    id: id.as_deref(),
+                    sujeito: subject.as_ref(),
+                    cor_css: css_proprio && puro,
+                },
+                styles,
+                cache,
+            )
+        });
+        if puro {
+            das_folhas
+        } else {
+            // O overlay entra por ÚLTIMO entre os tiers de folha — depois da classe
+            // e do id deste nó — porque ele é a classe que quem USOU o componente
+            // escreveu, e ela precisa poder redefinir o que o template deixou como
+            // padrão. Os atributos inline do template ainda vencem: eles são
+            // aplicados no `match` por campo mais abaixo, sobre este resultado.
+            let mut e = underlay.cloned().unwrap_or_default();
+            if let Some(f) = &das_folhas {
+                e.sobrepoe(f);
             }
+            if let Some(o) = overlay {
+                e.sobrepoe(o);
+            }
+            if css_proprio {
+                e.para_cor_css();
+            }
+            Some(std::sync::Arc::new(e))
         }
-        (base, st)
-    } else {
-        (style, state_styles)
     };
+    let sem_estilo = StyleRule::default();
+    let style = resolvido.as_ref().map_or(&sem_estilo, |r| &r.base);
+
     // O fundo de um desses quatro, no modo CSS: o `background` inline, ou o da
     // classe (já traduzido para `style.color` acima). No modo antigo, o `color`.
     let fundo_proprio = |color: &Option<String>| -> Option<String> {
@@ -5627,22 +6074,6 @@ fn eval_no(
         Some(true) => Some(true),
         _ => disabled_eval,
     };
-    // Overlays por pseudo-estado: só embrulha num `Box` quando o `.gss`
-    // realmente declarou algo para aquele estado, para não pagar uma
-    // alocação por nó no caso comum (nenhum `:hover`/`:focus`/etc. no sheet).
-    let box_state = |r: StyleRule| -> Option<Box<StyleRule>> {
-        if r == StyleRule::default() {
-            None
-        } else {
-            Some(Box::new(r))
-        }
-    };
-    let hover_style_eval = box_state(state_styles.hover);
-    let focus_style_eval = box_state(state_styles.focus);
-    let active_style_eval = box_state(state_styles.active);
-    let disabled_style_eval = box_state(state_styles.disabled);
-    let invalid_style_eval = box_state(state_styles.invalid);
-
     // Evaluate children recursively. ForEach/if/else/Import are structural:
     // they are expanded or dropped rather than rendered directly.
     let mut children_eval = Vec::new();
@@ -5849,13 +6280,9 @@ fn eval_no(
             aria_hidden: aria_hidden_eval,
             busy: node.busy_attr().map(|b| process_tpl(b, context)),
         }),
-        pseudo: crate::parser::caixa(crate::parser::Pseudo {
-            hover_style: hover_style_eval,
-            focus_style: focus_style_eval,
-            active_style: active_style_eval,
-            disabled_style: disabled_style_eval,
-            invalid_style: invalid_style_eval,
-        }),
+        // Os overlays por pseudo-estado são os do estilo guardado, divididos entre todos
+        // os nós iguais.
+        pseudo: resolvido.as_ref().and_then(|r| r.estados.clone()),
         // As diretivas de fluxo são consumidas pela própria avaliação — o que
         // sai daqui já é o resultado delas, nunca a condição.
         cond: None,

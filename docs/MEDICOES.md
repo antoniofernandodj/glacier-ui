@@ -124,6 +124,103 @@ espelho para uma vez por passada (como um turno de ação já faz) levou os 2,44
 720 µs atuais. Fica a lição: o custo de um espelho do contexto é O(contexto), não
 O(1), e um laço por instância paga ele por instância.
 
+## Medir e baratear a avaliação (F5 do `PLANO_TELA_TIPADA_E_AOT.md`, 2026-12-23)
+
+Outra máquina que a das seções de cima (Xeon 2,10 GHz, 4 núcleos, num contêiner): só compare os
+números desta seção entre si. A máquina oscila até 1,7× de uma rodada para outra, então há duas
+medidas: o **tempo** (mediana de 7 rodadas, antes e depois alternados) e as **instruções**
+(`callgrind`), que não oscilam. Quando as duas discordam, vale a segunda.
+
+```
+cargo test --release --features suite-completa --test perf_arvore -- --ignored --nocapture custo_da com_folha
+```
+
+### Para onde ia o tempo
+
+Reavaliação completa, em instruções. A tela sem `.gss` é a das medições de cima; a com `.gss`
+(`com_folha_de_estilo`, nova) é a mesma lista escrita como um app a escreve, com classe em todo nó,
+cores em `:root`, `:hover` e um `@media`.
+
+| | sem `.gss` | com `.gss` |
+|---|---|---|
+| **Resolver o estilo** (regra base e estados) | **48%** | **71%** |
+| Interpolar texto e atributo | 5% | 2% |
+| Interpretar o JSON da lista | 3% | 2% |
+| O resto: montar e descartar a `UiNode`, ler o contexto, alocar | 44% | 25% |
+
+De 40% a 55% do estilo era montar, **a cada nó**, a tabela de variáveis do `:root`.
+
+### O que mudou
+
+1. **O estilo de um nó é guardado** no `EvalCache`, pela tag, classe, id, escopo, ancestrais e
+   posição. As linhas de uma lista resolvem uma vez só.
+2. **Lista e objeto no `ctx` são guardados como valor**; o texto só é montado se alguém o lê. O
+   `each`, os widgets de lista, o Luau e o vínculo num item deixaram de passar por JSON em texto.
+3. **A dependência de uma lista é a versão dela**, um número, e não uma cópia do texto.
+4. O corpo do `each` não é mais copiado por item.
+
+### Antes e depois
+
+Instruções, até 500 linhas:
+
+| | antes | depois | |
+|---|---|---|---|
+| Reavaliação completa, sem `.gss` | 2.528 M | 1.009 M | **−60%** |
+| Reavaliação completa, com `.gss` | 5.817 M | 1.045 M | **−82%** |
+| Com cache, sem `.gss` | 144 M | 111 M | −23% |
+| Com cache, com `.gss` | 184 M | 153 M | −17% |
+
+Tempo, com `.gss`. "Uma linha" troca um campo de um item, por três caminhos: o app regrava a lista
+inteira como texto, o script altera a tabela, ou um `::value` grava no item.
+
+| N | reaval. completa | com cache | uma linha (texto) | uma linha (Luau) | uma linha (vínculo) |
+|---|---|---|---|---|---|
+| 25 | 1,2 → 0,26 ms | 57 → 32 µs | 120 → 58 µs | 224 → 106 µs | 147 → 53 µs |
+| 100 | 5,6 → 1,2 ms | 210 → 119 µs | 435 → 213 µs | 915 → 441 µs | 591 → 127 µs |
+| 500 | 41 → 7,8 ms | 2,1 → 1,1 ms | 3,2 → 1,4 ms | 4,7 → 2,4 ms | 3,4 → 1,1 ms |
+| 2000 | 191 → 50 ms | 19 → 12 ms | 26 → 15 ms | 39 → 22 ms | 33 → 8,5 ms |
+
+Tempo, sem `.gss`:
+
+| N | reaval. completa | com cache |
+|---|---|---|
+| 25 | 0,75 → 0,32 ms | 50 → 34 µs |
+| 100 | 2,2 → 1,4 ms | 99 → 117 µs |
+| 500 | 17,8 → 8,6 ms | 1,3 → 0,9 ms |
+| 2000 | 92 → 57 ms | 9,0 → 9,0 ms |
+
+A linha de 100 "com cache" subiu no relógio e desceu nas instruções: é a oscilação da máquina.
+
+### O que sobrou
+
+Resolver estilo caiu para menos de 10%. O maior custo agora é a própria `UiNode`: descartar a árvore
+velha é perto de um quinto da reavaliação, e alocar, outro tanto (as fatias se sobrepõem).
+Interpolar é cerca de 15%. É isso, e não o estilo, que o AOT (F6) tem para ganhar.
+
+### Primeira tela
+
+`GLACIER_PRIMEIRA_TELA=1` passou a repartir o total por fase. O painel de referência, mediana de 7
+aberturas, desenhando por software (sem GPU, o que infla a última linha):
+
+| | antes | depois |
+|---|---|---|
+| Registrar os componentes embutidos | 30 ms | **14 ms** |
+| Criar a VM do Luau | 5 ms | 6 ms |
+| Avaliar as telas | 5 ms | 5 ms |
+| Ler e parsear os `.gv` do app | 2 ms | 2 ms |
+| Rodar os scripts | 0,3 ms | 0,4 ms |
+| Parsear `.gss` | < 0,1 ms | < 0,1 ms |
+| Antes do motor | 10 ms | 10 ms |
+| Janela, `wgpu` e o resto | 104 ms | 112 ms |
+| **Total** | 150 ms | 150 ms |
+
+- **O `.gv` do app não pesa.** O que pesava eram os componentes embutidos: uma função procurava
+  `@media` neles alocando um texto por caractere. Sem isso o registro caiu de 626 para 159 milhões de
+  instruções. Vale também para cada janela que o app abre.
+- **O total não mudou de forma visível**: os 16 ms ganhos somem na variação da janela.
+- **Compilar os scripts não pesa**, então o bytecode do Luau embutido (hipótese da F6) não se paga
+  neste painel.
+
 ## O que estas medições NÃO dizem
 
 - **Não é um benchmark de aplicação real.** É um painel pequeno. Uma página com
