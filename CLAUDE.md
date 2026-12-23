@@ -159,6 +159,8 @@ A gramática inteira está em **`docs/LINGUAGEM.md`**; o porquê, em
   inclusive no `button` — é o padrão. `app(gss_color = legacy)` (depreciado) volta ao
   sentido antigo (o `color` de um `button` é o fundo); `glacier fmt --migrate-color`
   converte.
+- **Nome para o leitor de tela** (0.195): botão só com ícone ou símbolo leva `aria_label`; campo de
+  texto, `aria_label`, `placeholder` ou um `field(label = …)`. O `check --strict` reprova sem.
 
 Antes de dizer que um `.gv`/`.gss` está certo: `glacier check --strict`; antes de dizer
 que uma tela desenha: `glacier test --layout`.

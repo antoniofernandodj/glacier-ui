@@ -28,7 +28,8 @@ glacier docs buscar padding   # onde um termo aparece
 
 ```sh
 glacier fmt                  # reindenta
-glacier check --strict       # .gv/.gss: classe órfã, ação sem handler, propriedade desconhecida
+glacier check --strict       # .gv/.gss: classe órfã, ação sem handler, botão sem nome
+                             # (`--json`: com a correção pronta, quando ela é mecânica)
 glacier test --layout        # testes Luau e a geometria: acusa nó com área zero
 glacier preview views/x.gv   # um PNG da tela ou do componente (`glacier docs previa`)
 ```
@@ -52,6 +53,8 @@ Só diga que uma tela está pronta depois dos três, e de abrir o app (`make run
   do widget (`size` de um `colorwheel`) e estrutura/ação.
 - `::value = @x` liga nos dois sentidos; `:attr = expr` é expressão de uma via.
 - Ação é sempre chamada: `on_click = salvar()`.
+- Botão só com ícone ou símbolo leva `aria_label = "Fechar"`; campo de texto, `placeholder`,
+  `aria_label` ou um `field(label = …)` em volta.
 - Condição é expressão: `if @n > 0 && !@ocupado`, `@lista is empty`.
 - Indentação de dois espaços.
 

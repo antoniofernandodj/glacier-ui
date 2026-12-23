@@ -108,7 +108,7 @@ screen(title = "Glacier — Galeria de Estilos", size = [560, 640]) {
           )
         }
 
-        textarea(class = notas, ::value = @notas)
+        textarea(class = notas, ::value = @notas, aria_label = "Notas")
       }
 
       rule

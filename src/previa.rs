@@ -23,7 +23,8 @@ pub const ENV_PREVIEW: &str = "GLACIER_PREVIEW";
 /// O PNG de saída.
 pub const ENV_SAIDA: &str = "GLACIER_PREVIEW_OUT";
 /// As opções da linha de comando, um objeto JSON no formato do `.preview.json`
-/// mais `scale`, `cursor`, `screen`, `theme`, `locale` e `run`.
+/// mais `scale`, `cursor`, `screen`, `theme`, `locale`, `run` e, para uma imagem por
+/// combinação, `sizes` e `locales`.
 pub const ENV_OPCOES: &str = "GLACIER_PREVIEW_OPTIONS";
 
 /// Sem `size` em lugar nenhum.
@@ -46,6 +47,8 @@ pub(crate) struct Pedido {
     pub tema: Option<String>,
     pub locale: Option<String>,
     pub rodar: bool,
+    pub tamanhos: Vec<Size>,
+    pub locales: Vec<String>,
 }
 
 impl Pedido {
@@ -61,6 +64,19 @@ impl Pedido {
                 "size" => {
                     let (l, a) = par(&v).ok_or("`size` é [largura, altura]")?;
                     self.tamanho = Some(Size::new(l, a));
+                }
+                "sizes" => {
+                    let pares = v.as_array().map(|l| l.iter().map(par).collect());
+                    let pares: Option<Vec<_>> = pares.flatten();
+                    self.tamanhos = pares
+                        .ok_or("`sizes` é uma lista de [largura, altura]")?
+                        .into_iter()
+                        .map(|(l, a)| Size::new(l, a))
+                        .collect();
+                }
+                "locales" => {
+                    self.locales =
+                        serde_json::from_value(v).map_err(|_| "`locales` é uma lista de textos")?;
                 }
                 "cursor" => {
                     let (x, y) = par(&v).ok_or("`cursor` é [x, y]")?;
@@ -79,13 +95,53 @@ impl Pedido {
                 _ => {
                     return Err(format!(
                         "campo desconhecido: `{nome}` (há size, scale, cursor, screen, props, \
-                         ctx, state, theme, locale e run)"
+                         ctx, state, theme, locale, run, sizes e locales)"
                     ));
                 }
             }
         }
         Ok(())
     }
+
+    /// Um pedido por combinação de tamanho e idioma, com o pedaço do nome do arquivo que
+    /// a distingue (`.360x640.pt-BR`; vazio quando é uma imagem só).
+    fn combinacoes(&self) -> Vec<(String, Pedido)> {
+        let tamanhos: Vec<Option<Size>> = match self.tamanhos.as_slice() {
+            [] => vec![None],
+            l => l.iter().copied().map(Some).collect(),
+        };
+        let locales: Vec<Option<&String>> = match self.locales.as_slice() {
+            [] => vec![None],
+            l => l.iter().map(Some).collect(),
+        };
+        let mut out = Vec::new();
+        for t in &tamanhos {
+            for l in &locales {
+                let mut p = self.clone();
+                let mut sufixo = String::new();
+                if let Some(t) = t {
+                    sufixo.push_str(&format!(".{}x{}", t.width, t.height));
+                    p.tamanho = Some(*t);
+                }
+                if let Some(l) = l {
+                    sufixo.push_str(&format!(".{l}"));
+                    p.locale = Some((*l).clone());
+                }
+                out.push((sufixo, p));
+            }
+        }
+        out
+    }
+}
+
+/// `cartao.png` com `.360x640` → `cartao.360x640.png`.
+fn com_sufixo(saida: &Path, sufixo: &str) -> PathBuf {
+    if sufixo.is_empty() {
+        return saida.to_path_buf();
+    }
+    let nome = saida.file_stem().unwrap_or_default().to_string_lossy();
+    let ext = saida.extension().unwrap_or("png".as_ref());
+    saida.with_file_name(format!("{nome}{sufixo}.{}", ext.to_string_lossy()))
 }
 
 fn par(v: &Value) -> Option<(f32, f32)> {
@@ -156,10 +212,22 @@ fn atende(arquivo: &str, app: impl FnOnce() -> App) -> Result<String, String> {
         pedido.aplica(&json)?;
     }
 
-    let captura = desenha(&app(), &relativo_a_pasta_atual(arquivo), &pedido)?;
-    let png = captura.png().map_err(|e| e.to_string())?;
-    grava(Path::new(&saida), &png).map_err(|e| format!("{saida}: {e}"))?;
-    Ok(format!("{saida}: {}x{}", captura.largura, captura.altura))
+    let app = app();
+    let arquivo = relativo_a_pasta_atual(arquivo);
+    let mut linhas = Vec::new();
+    for (sufixo, pedido) in pedido.combinacoes() {
+        let saida = com_sufixo(Path::new(&saida), &sufixo);
+        let captura = desenha(&app, &arquivo, &pedido)?;
+        let png = captura.png().map_err(|e| e.to_string())?;
+        grava(&saida, &png).map_err(|e| format!("{}: {e}", saida.display()))?;
+        linhas.push(format!(
+            "{}: {}x{}",
+            saida.display(),
+            captura.largura,
+            captura.altura
+        ));
+    }
+    Ok(linhas.join("\n"))
 }
 
 /// Grava ao lado e renomeia: quem olha o arquivo (o editor) nunca lê metade.
@@ -568,6 +636,35 @@ mod testes {
             &previa("views/app.gv", r#"{"ctx": {"rodou": true}}"#).unwrap(),
             VERDE,
         );
+    }
+
+    #[test]
+    fn a_matriz_da_uma_imagem_por_combinacao() {
+        let mut p = Pedido::default();
+        p.aplica(
+            r#"{"size": [9, 9], "sizes": [[360, 640], [50, 40]], "locales": ["pt-BR", "en"]}"#,
+        )
+        .unwrap();
+        let nomes: Vec<_> = p
+            .combinacoes()
+            .iter()
+            .map(|(s, p)| {
+                let t = p.tamanho.unwrap();
+                assert!(s.contains(&format!("{}x{}", t.width, t.height)));
+                assert!(s.ends_with(p.locale.as_deref().unwrap()));
+                com_sufixo(Path::new("a/cartao.png"), s)
+            })
+            .collect();
+        assert_eq!(nomes.len(), 4);
+        assert_eq!(nomes[0], Path::new("a/cartao.360x640.pt-BR.png"));
+
+        let uma = Pedido::default().combinacoes();
+        assert_eq!(uma.len(), 1);
+        assert_eq!(
+            com_sufixo(Path::new("x.png"), &uma[0].0),
+            Path::new("x.png")
+        );
+        assert!(Pedido::default().aplica(r#"{"sizes": [[1]]}"#).is_err());
     }
 
     #[test]

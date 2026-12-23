@@ -1,7 +1,7 @@
 # Plano — tela tipada, ferramentas para agentes e compilação no release
 
-**Estado:** proposta, nada implementado (2026-12-23, sobre a glacier-ui 0.194.0 e a
-glacier-cli 0.43.1).
+**Estado:** em andamento. F1 implementada (glacier-ui 0.195.0, glacier-cli 0.44.0). Escrito em
+2026-12-23, sobre a glacier-ui 0.194.0 e a glacier-cli 0.43.1.
 **Origem:** o arquivo `next` da raiz (a mesma pergunta feita a várias IAs: como seria o
 framework de GUI ideal?) e a discussão que o seguiu. Aqui fica só o que cabe no projeto.
 
@@ -87,30 +87,33 @@ um pesa **não foi medido**.
 
 ### `glacier check --json`
 
-- [ ] Um objeto por achado: `arquivo`, `linha`, `codigo` (estável, ex.: `classe-orfa`),
-      `gravidade`, `msg` e, quando a troca for mecânica, `correcao` com `inicio`, `fim` e
+- [x] Um objeto por achado: `arquivo`, `linha`, `codigo` (estável, ex.: `classe-orfa`),
+      `gravidade` (`erro`, `aviso`, `dica`), `msg` e, quando a troca for mecânica, `correcao` com `inicio`, `fim` e
       `texto`. `Achado` (`src/ferramentas.rs`) ganha os campos novos; a saída em texto não muda.
-- [ ] A `correcao` sai do mesmo código do `fmt --migrate` ou da sugestão de nome que já existe
-      (`handlers::sugerir`). Sem troca segura, o campo não aparece: nunca um palpite.
-- [ ] O JSON sai sozinho no `stdout`. A saída do `cargo` e os avisos vão para o `stderr`.
+- [x] A `correcao` sai do mesmo código do `fmt --migrate` e é conferida: aplicada sozinha, o
+      arquivo ainda parseia e a regra acusa menos. **Mudou do desenho:** a sugestão de nome
+      (`handlers::sugerir`) fica só na mensagem. O nome parecido é um palpite.
+- [x] O JSON sai sozinho no `stdout`. A saída do `cargo` e os avisos vão para o `stderr`.
 
 ### Acessibilidade no `check`
 
-- [ ] Botão sem texto e sem `aria_label`: achado.
-- [ ] `image`/`svg` com ação e sem `aria_label`: achado.
-- [ ] Campo sem `aria_label`, sem `placeholder` e fora de um `field`: achado.
-- [ ] Nome que vem de expressão conta como nome. `aria_hidden = true` tira o nó da conferência.
-- [ ] Com `--strict` reprova, como os outros. Rodar nos presets, exemplos e no rustploy-gui
-      **antes** de publicar e registrar aqui quantos achados aparecem.
+- [x] Botão sem texto e sem `aria_label`: achado.
+- [x] `image`/`svg` com ação e sem `aria_label`: achado.
+- [x] Campo sem `aria_label`, sem `placeholder` e fora de um `field`: achado.
+- [x] Nome que vem de expressão conta como nome. `aria_hidden = true` tira o nó da conferência.
+- [x] `tooltip` também dá nome, no `check` e no leitor de tela (`a11y::descreve`).
+- [x] Com `--strict` reprova, como os outros. Nos exemplos: 9 botões e 6 campos; nos presets: 11
+      botões. Todos verdadeiros (`-`, `+`, `✕`, campo sem rótulo) e corrigidos.
+- [ ] Rodar no rustploy-gui **antes** de publicar.
 
 ### Dica de `virtualize`
 
-- [ ] `each` dentro de `scrollable` sem `virtualize`: dica, que **não** reprova no `--strict`. A
-      lista pode ser curta, e a altura do item só o autor conhece.
+- [x] `each` dentro de `scrollable` sem `virtualize`: dica, que **não** reprova no `--strict`. A
+      lista pode ser curta, e a altura do item só o autor conhece. Nos exemplos: 1.
 
 ### `glacier preview` em matriz
 
-- [ ] `--size 360x640,1280x820 --locale pt-BR,en`: um PNG por combinação
+- [x] `--size 360x640,1280x820 --locale pt-BR,en`: um PNG por combinação
       (`cartao.360x640.pt-BR.png`), numa execução só do app. O `glacier test --layout` já aceita
       a lista de tamanhos; usar a mesma leitura.
 
@@ -305,14 +308,9 @@ não piora, e o perfil está escrito. A meta é a metade do tempo; **é meta, n�
 O autor não escreve nada diferente. O `build.rs` olha o `PROFILE`, como o `sync_deps` do
 `glacier-build` já faz.
 
-### F6.0 — O protótipo que decide
-
-- [ ] Escrever **à mão** o Rust que o compilador geraria para a tela do `tests/perf_arvore.rs` e
-      medir contra o interpretador já com a F5. Isso dá o teto do ganho antes de construir
-      qualquer coisa.
-- [ ] **Seguir** se a reavaliação completa ficar pelo menos 2× mais rápida, ou se a primeira tela
-      cair 30% ou mais. **Parar** se não: registrar os números aqui e encerrar a fase. O segundo
-      executor tem custo permanente, e um ganho menor não o paga.
+**Decisão do dono (2026-12-23): o release compila as telas sempre**, desde a primeira versão, sem
+protótipo que decida antes e sem opção para ligar. A equivalência da F6.2 é, por isso, condição
+para publicar.
 
 ### F6.1 — O compilador
 
@@ -347,14 +345,14 @@ O risco é o pior do projeto: funciona em debug, aparece vazio no release, sem e
 - [ ] Expressões geradas ao acaso, comparando os dois resultados: coerção, `??`, vazio, tipos
       misturados.
 - [ ] `glacier test --aot`: a suíte Luau do app rodando sobre o código compilado.
-- [ ] Rustploy-gui com `GLACIER_AOT=1` numa cópia de trabalho antes de virar padrão.
-- [ ] Na primeira versão publicada o AOT é **opt-in**. Vira padrão do release numa versão
-      seguinte, depois de o dono conferir as telas.
+- [ ] Rustploy-gui com `GLACIER_AOT=1` numa cópia de trabalho, e as telas conferidas pelo dono,
+      antes de publicar.
 
 ### F6.3 — Medir e contar
 
 - [ ] Reavaliação, primeira tela, PSS, tamanho do binário e **tempo do build de release**, antes e
-      depois. Código gerado engorda o binário e o build; se o custo for alto, o padrão muda.
+      depois. Código gerado engorda o binário e o build; se o custo for alto, reduzir o que se
+      gera por nó.
 
 **Fora desta fase:** compilar Luau para nativo, gerar widgets `iced` direto, IR pública. O
 bytecode do Luau embutido no release pode valer a pena se a F5 mostrar que compilar os scripts
@@ -395,11 +393,10 @@ de árvore e na captura do dono. **É a fase de maior risco**; se o sensor não 
 F1 ferramentas ─→ F2 árvore semântica
 F3 tipos ─→ F4 consulta
 F3 tipos ─┐
-F5 medir ─┴─→ F6.0 protótipo ─→ F6 AOT ─→ F7 container
+F5 medir ─┴─→ F6 AOT ─→ F7 container
 ```
 
-A F1 e a F2 são pequenas e ajudam a conferir todo o resto. A F3 vale sozinha, mesmo que a F6
-pare no protótipo. Cada fase é uma versão publicável.
+A F1 e a F2 são pequenas e ajudam a conferir todo o resto. A F3 vale sozinha. Cada fase é uma versão publicável.
 
 Na sintaxe nada quebra. Em Rust, `Achado` é `pub` e ganha campos (F1), e a F6.1 move módulos de
 crate: a glacier-ui reexporta os caminhos de hoje, e o que não der entra em **Quebras**.

@@ -2466,6 +2466,7 @@ e as bibliotecas do app:
 ```bash
 glacier preview views/components/cartao.gv --prop titulo="Vendas" --size 360x240
 glacier preview views/app.gv --screen login --cursor 200,140   # com o mouse no botão
+glacier preview views/app.gv --size 360x640,1280x820 --locale pt-BR,en   # quatro imagens
 ```
 
 Os dados de exemplo podem ficar em `cartao.preview.json`, ao lado do `.gv`:

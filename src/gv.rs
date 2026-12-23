@@ -23,6 +23,8 @@ use crate::eval;
 use crate::parser::UiNode;
 use std::sync::Arc;
 
+pub(crate) mod conferencia;
+
 /// A extensão do markup de blocos.
 pub const EXTENSAO: &str = "gv";
 

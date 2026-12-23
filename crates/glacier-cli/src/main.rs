@@ -202,6 +202,8 @@ fn ajuda(e: &Estilo) {
                                   do app e sem abrir janela
     glacier check [pasta]         confere .gv/.gss: formas depreciadas, classes
                                   órfãs, fundo igual ao do tema (--strict reprova);
+                                  --json escreve os achados em JSON, com a
+                                  correção quando ela é mecânica;
                                   --tipos escreve views/scripts/ctx.d.luau com o
                                   tipo de cada chave do ctx para o luau-lsp;
                                   --tipos-check só confere (falha se desatualizado);
@@ -256,7 +258,7 @@ fn ajuda(e: &Estilo) {
 
   {opcoes_preview}
     -o, --output <png>            padrão: target/glacier-preview/<arquivo>.png
-        --size <LxA>              tamanho da janela (padrão: o da tela, ou 800x600)
+        --size <LxA>[,<LxA>…]     tamanho da janela (padrão: o da tela, ou 800x600)
         --scale <n>               densidade: 2 dobra os pixels
         --cursor <X,Y>            onde está o mouse, para ver um :hover
         --screen <nome>           a tela, quando o arquivo é o app.gv
@@ -264,7 +266,8 @@ fn ajuda(e: &Estilo) {
         --ctx <chave=valor>       uma chave do contexto global
         --state <campo=valor>     um campo do state ou do ViewModel
         --theme <light|dark>      a aparência do sistema
-        --locale <l>              o idioma
+        --locale <l>[,<l>…]       o idioma; com mais de um tamanho ou idioma, sai
+                                  uma imagem por combinação (nome.360x640.en.png)
         --run                     roda os scripts do app (por padrão, não rodam)
         --release, -F, -c         como em `test`
     Os dados de exemplo podem ficar em <arquivo>.preview.json, ao lado do .gv.

@@ -6,6 +6,29 @@ O crate está em **0.x**: pela convenção do Cargo, um bump de *minor* (`0.40` 
 `0.41`) **pode quebrar API**, e é o que este projeto usa para mudanças
 incompatíveis. Toda quebra vem listada em **Quebras** com o que fazer para migrar.
 
+## glacier-ui 0.195.0, glacier-cli 0.44.0 — não publicado
+
+A F1 do `docs/PLANO_TELA_TIPADA_E_AOT.md`.
+
+### Quebras
+- **`glacier check --strict` reprova controle sem nome para o leitor de tela**: botão só com ícone
+  ou símbolo, `image`/`svg` com ação, e campo de texto sem `placeholder` e fora de um `field`.
+  Acrescente `aria_label = "…"`, ou `aria_hidden = true` no que é decorativo.
+- Em Rust, `ferramentas::Achado` e `previa::Pedido` ganharam campos. Quem os constrói à mão
+  completa com `..Default::default()`.
+
+### Adicionado
+- **`glacier check --json`**: os achados num array JSON, sozinho no `stdout`, com um `codigo`
+  estável por regra, a `gravidade` e, quando a troca é mecânica, a `correcao` em bytes.
+- `glacier check` sugere `virtualize` numa coluna de `scrollable` cheia por um `each`. É uma
+  `dica:`, que não reprova com `--strict`.
+- **`glacier preview --size 360x640,1280x820 --locale pt-BR,en`** grava uma imagem por combinação,
+  numa execução só.
+
+### Mudado
+- O leitor de tela lê o `tooltip` de uma imagem, e de um botão só com ícone ou símbolo, quando não
+  há `aria_label`.
+
 ## glacier-cli 0.43.1, extensão glacier-view 0.43.1 — 2026-12-23
 
 - **O painel da prévia mostra a compilação andando** (`Compilando o projeto: 123 de 649`). A

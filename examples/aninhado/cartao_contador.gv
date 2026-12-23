@@ -12,8 +12,8 @@ component {
       text(content = "Contador: @valor", class = titulo)
 
       row(class = [coluna, linha]) {
-        button(text = -, on_click = decrementar(), class = botao)
-        button(text = +, on_click = incrementar(), class = botao_2)
+        button(text = -, aria_label = "Diminuir", on_click = decrementar(), class = botao)
+        button(text = +, aria_label = "Aumentar", on_click = incrementar(), class = botao_2)
       }
     }
   }

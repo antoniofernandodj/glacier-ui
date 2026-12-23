@@ -6,7 +6,7 @@ component {
       name = dlg_do_comp, title = X
     ) {
       column {
-        textinput(::value = @__dialog.v)
+        textinput(::value = @__dialog.v, aria_label = "Valor")
       }
 
       actions {

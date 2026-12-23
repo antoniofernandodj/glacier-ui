@@ -638,6 +638,23 @@ O `@theme` vence um `link(rel = theme)`, que é ignorado com aviso.
 `app(gss_strict = true)` (e `glacier check --strict`): propriedade desconhecida é erro.
 
 ## Ferramentas
+
+`glacier check` acusa, um por linha, `arquivo:linha: mensagem`; com `--strict`, qualquer achado
+reprova, menos o que começa com `dica:`. `glacier check --json` escreve os mesmos achados num
+array, sozinho no `stdout`:
+
+```json
+[{ "arquivo": "views/app.gv", "linha": 12, "codigo": "forma-depreciada", "gravidade": "aviso",
+   "msg": "…", "correcao": { "inicio": 310, "fim": 316, "texto": "salvar()" } }]
+```
+
+`codigo` é o nome estável da regra e `gravidade` é `erro`, `aviso` ou `dica`. A `correcao` só
+aparece quando a troca é mecânica: troque os **bytes** `inicio..fim` do arquivo por `texto`, do
+fim para o começo quando houver várias.
+
+O `check` também pede um nome para o leitor de tela (ver `docs/ACESSIBILIDADE.md`) e sugere
+`virtualize` numa coluna de `scrollable` cheia por um `each`.
+
 `glacier check --tipos` escreve `views/scripts/ctx.d.luau`: o `ctx` declarado com o
 tipo de cada chave que a árvore conhece — `boolean` do que um `.luau` gravou como
 bool, `string` de um `prop(type = string)`, `table` de uma lista, `any` do que só o
@@ -657,7 +674,8 @@ O viewport de cada medida entra no `.gv` também: um `if @media.between(…)` é
 avaliado em cada uma das larguras pedidas.
 
 `glacier preview arquivo.gv` desenha uma tela ou um componente num PNG, com o estilo do app e
-sem rodar os scripts dele. As props e o contexto de exemplo vêm da linha de comando ou de um
+sem rodar os scripts dele. Com listas (`--size 360x640,1280x820 --locale pt-BR,en`), uma imagem
+por combinação. As props e o contexto de exemplo vêm da linha de comando ou de um
 `arquivo.preview.json` ao lado. Ver `glacier docs previa`.
 
 ## Formas antigas: erro desde a 0.171

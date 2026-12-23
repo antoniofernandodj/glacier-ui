@@ -37,6 +37,8 @@ pub const ENV_CHECK_SEM_CTX: &str = "GLACIER_CHECK_SEM_CTX";
 /// num `.luau` dentro da pasta (mesmo caminho relativo, mesmas linhas), para o
 /// luau-lsp conferir o que só existe dentro do markup.
 pub const ENV_CHECK_VM_INLINE: &str = "GLACIER_CHECK_VM_INLINE";
+/// `glacier check --json`: os achados num array JSON, sozinho no `stdout`.
+pub const ENV_CHECK_JSON: &str = "GLACIER_CHECK_JSON";
 /// `glacier fmt`: a variável com o diretório das views.
 pub const ENV_FMT: &str = "GLACIER_FMT";
 /// `glacier fmt --migrate`: reescreve as formas depreciadas.
@@ -54,17 +56,72 @@ pub const ENV_CHECK_TIPOS: &str = "GLACIER_CHECK_TIPOS";
 /// geraria agora (a porta de CI). Nada é escrito.
 pub const ENV_CHECK_TIPOS_CONFERE: &str = "GLACIER_CHECK_TIPOS_CONFERE";
 
-/// Um achado do `check`, já no formato `arquivo:linha: mensagem`.
-#[derive(Debug, Clone, PartialEq)]
+/// Um achado do `check`. Em texto, `arquivo:linha: mensagem`.
+#[derive(Debug, Clone, PartialEq, Default)]
 pub struct Achado {
     pub arquivo: String,
     pub linha: u32,
     pub msg: String,
+    /// O nome estável da regra (`classe-orfa`), para quem lê a saída de `--json`.
+    pub codigo: &'static str,
+    /// A troca que resolve o achado, só quando ela é mecânica.
+    pub correcao: Option<Correcao>,
+}
+
+/// Troque os bytes `inicio..fim` do arquivo por `texto`. Duas correções do mesmo arquivo
+/// não se sobrepõem; aplique-as do fim para o começo, para as posições continuarem valendo.
+#[derive(Debug, Clone, PartialEq, Eq)]
+pub struct Correcao {
+    pub inicio: usize,
+    pub fim: usize,
+    pub texto: String,
+}
+
+/// O peso de um [`Achado`]. Uma dica nunca reprova, nem com `--strict`.
+#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+pub enum Gravidade {
+    Erro,
+    Aviso,
+    Dica,
+}
+
+impl Achado {
+    pub fn gravidade(&self) -> Gravidade {
+        match self.codigo {
+            "sintaxe" | "estilo-invalido" => Gravidade::Erro,
+            "lista-sem-virtualize" => Gravidade::Dica,
+            _ => Gravidade::Aviso,
+        }
+    }
+
+    fn json(&self) -> serde_json::Value {
+        let mut v = serde_json::json!({
+            "arquivo": self.arquivo,
+            "linha": self.linha,
+            "codigo": self.codigo,
+            "gravidade": match self.gravidade() {
+                Gravidade::Erro => "erro",
+                Gravidade::Aviso => "aviso",
+                Gravidade::Dica => "dica",
+            },
+            "msg": self.msg,
+        });
+        if let Some(c) = &self.correcao {
+            v["correcao"] =
+                serde_json::json!({ "inicio": c.inicio, "fim": c.fim, "texto": c.texto });
+        }
+        v
+    }
 }
 
 impl std::fmt::Display for Achado {
     fn fmt(&self, f: &mut std::fmt::Formatter<'_>) -> std::fmt::Result {
-        write!(f, "{}:{}: {}", self.arquivo, self.linha, self.msg)
+        let dica = if self.gravidade() == Gravidade::Dica {
+            "dica: "
+        } else {
+            ""
+        };
+        write!(f, "{}:{}: {dica}{}", self.arquivo, self.linha, self.msg)
     }
 }
 
@@ -334,6 +391,8 @@ pub fn check(raiz: &Path, estrito: bool) -> std::io::Result<Vec<Achado>> {
             Ok(formas) => {
                 for (linha, msg) in formas {
                     achados.push(Achado {
+                        codigo: "forma-depreciada",
+                        correcao: None,
                         arquivo: nome.clone(),
                         linha,
                         msg: msg.to_string(),
@@ -341,6 +400,8 @@ pub fn check(raiz: &Path, estrito: bool) -> std::io::Result<Vec<Achado>> {
                 }
             }
             Err(d) => achados.push(Achado {
+                codigo: "sintaxe",
+                correcao: None,
                 arquivo: nome.clone(),
                 linha: d.line,
                 msg: d.message,
@@ -352,6 +413,8 @@ pub fn check(raiz: &Path, estrito: bool) -> std::io::Result<Vec<Achado>> {
         for (linha0, corpo) in styles_do_gv(&src) {
             if let Err(e) = crate::stylesheet::StyleSheet::parse_in(&corpo, Some(&nome), linha0) {
                 achados.push(Achado {
+                    codigo: "estilo-invalido",
+                    correcao: None,
                     arquivo: nome.clone(),
                     linha: linha0,
                     msg: e.to_string(),
@@ -386,6 +449,8 @@ pub fn check(raiz: &Path, estrito: bool) -> std::io::Result<Vec<Achado>> {
                 }
             }
             Err(e) => achados.push(Achado {
+                codigo: "estilo-invalido",
+                correcao: None,
                 arquivo: nome.clone(),
                 linha: 1,
                 msg: e.to_string(),
@@ -411,6 +476,8 @@ pub fn check(raiz: &Path, estrito: bool) -> std::io::Result<Vec<Achado>> {
         for (arq, linha, sel, bg) in &regras_com_fundo {
             if bg.trim().eq_ignore_ascii_case(tema.trim()) {
                 achados.push(Achado {
+                    codigo: "fundo-do-tema",
+                    correcao: None,
                     arquivo: arq.clone(),
                     linha: (*linha).max(1),
                     msg: format!(
@@ -442,6 +509,8 @@ pub fn check(raiz: &Path, estrito: bool) -> std::io::Result<Vec<Achado>> {
     for (c, arq, l) in &usadas {
         if !def.contains(c.as_str()) && vistas.insert(("u", c.clone())) {
             achados.push(Achado {
+                codigo: "classe-indefinida",
+                correcao: None,
                 arquivo: arq.clone(),
                 linha: *l,
                 msg: format!("a classe `{c}` é usada e nenhum `.gss` nem `style` a define"),
@@ -458,6 +527,8 @@ pub fn check(raiz: &Path, estrito: bool) -> std::io::Result<Vec<Achado>> {
             && vistas.insert(("d", c.clone()))
         {
             achados.push(Achado {
+                codigo: "classe-orfa",
+                correcao: None,
                 arquivo: arq.clone(),
                 linha: *l,
                 msg: format!("a classe `{c}` é definida e nenhum `.gv` a usa"),
@@ -476,6 +547,8 @@ pub fn check(raiz: &Path, estrito: bool) -> std::io::Result<Vec<Achado>> {
     achados.extend(verificar_conflitos(&pan));
     achados.extend(verificar_cor(&gvs, &gsss));
     achados.extend(verificar_media(&gvs, &gsss, &lus, breakpoints));
+    achados.extend(verificar_arvore(&gvs));
+    corrigir(&mut achados, &pan);
     match pasta_da_lib(raiz) {
         Some(lib) => achados.extend(verificar_lib(lib, &gvs, &lus)?),
         None => {
@@ -494,6 +567,109 @@ pub fn check(raiz: &Path, estrito: bool) -> std::io::Result<Vec<Achado>> {
 
     crate::stylesheet::set_estrito(false);
     Ok(achados)
+}
+
+/// Nomes para o leitor de tela e listas sem `virtualize` ([`crate::gv::conferencia`]).
+/// Um `.gv` que não parseia já tem o achado dele.
+fn verificar_arvore(gvs: &[PathBuf]) -> Vec<Achado> {
+    let mut out = Vec::new();
+    for p in gvs {
+        let problemas = std::fs::read_to_string(p)
+            .ok()
+            .and_then(|src| crate::gv::conferencia::conferir(&src, p).ok());
+        for (linha, problema) in problemas.into_iter().flatten() {
+            out.push(Achado {
+                arquivo: p.display().to_string(),
+                linha,
+                msg: problema.msg().to_string(),
+                codigo: problema.codigo(),
+                correcao: None,
+            });
+        }
+    }
+    out
+}
+
+/// Preenche a [`Correcao`] dos achados que o `fmt --migrate` sabe reescrever. Uma por
+/// linha: no segundo achado da mesma linha ela seria a mesma troca, aplicada duas vezes.
+fn corrigir(achados: &mut [Achado], pan: &Panorama) {
+    let bools = chaves_bool(pan);
+    let mut arquivos: std::collections::HashMap<String, Option<(String, String)>> =
+        Default::default();
+    let mut linhas = std::collections::HashSet::new();
+    for a in achados {
+        if !matches!(a.codigo, "forma-depreciada" | "acao-nua") {
+            continue;
+        }
+        let textos = arquivos.entry(a.arquivo.clone()).or_insert_with(|| {
+            let src = std::fs::read_to_string(&a.arquivo).ok()?;
+            let (novo, _) = migrar_gv_com(&src, Some(&bools));
+            let (novo, _) = migrar_props_de_acao(&novo, &pan.props_de_acao);
+            Some((src, novo))
+        });
+        if let Some((src, novo)) = textos
+            && !linhas.contains(&(a.arquivo.clone(), a.linha))
+            && let Some(c) = troca_na_linha(src, novo, a.linha)
+            && resolve(src, &c, a.codigo, pan)
+        {
+            a.correcao = Some(c);
+            linhas.insert((a.arquivo.clone(), a.linha));
+        }
+    }
+}
+
+/// A diferença entre os dois textos na linha `linha` (a partir de 1), sem o começo e o
+/// fim em comum. `None` se a reescrita mudou o número de linhas: aí a troca não cabe numa.
+fn troca_na_linha(src: &str, novo: &str, linha: u32) -> Option<Correcao> {
+    if src.split('\n').count() != novo.split('\n').count() {
+        return None;
+    }
+    let i = (linha as usize).checked_sub(1)?;
+    let (velha, nova) = (src.split('\n').nth(i)?, novo.split('\n').nth(i)?);
+    if velha == nova {
+        return None;
+    }
+    let comeco: usize = src.split('\n').take(i).map(|l| l.len() + 1).sum();
+    let iguais = |a: &mut dyn Iterator<Item = char>, b: &mut dyn Iterator<Item = char>| {
+        a.zip(b)
+            .take_while(|(x, y)| x == y)
+            .map(|(x, _)| x.len_utf8())
+            .sum::<usize>()
+    };
+    let antes = iguais(&mut velha.chars(), &mut nova.chars());
+    let depois = iguais(
+        &mut velha[antes..].chars().rev(),
+        &mut nova[antes..].chars().rev(),
+    );
+    Some(Correcao {
+        inicio: comeco + antes,
+        fim: comeco + velha.len() - depois,
+        texto: nova[antes..nova.len() - depois].to_string(),
+    })
+}
+
+/// Aplicada sozinha, a troca deixa o arquivo parseando e com menos achados da regra dela?
+fn resolve(src: &str, c: &Correcao, codigo: &str, pan: &Panorama) -> bool {
+    let novo = format!("{}{}{}", &src[..c.inicio], c.texto, &src[c.fim..]);
+    let conta = |s: &str| {
+        let formas = crate::gv::formas_depreciadas(s).ok()?;
+        Some(match codigo {
+            "acao-nua" => acoes_nuas_em_props(s, &pan.props_de_acao).len(),
+            _ => formas.len(),
+        })
+    };
+    matches!((conta(src), conta(&novo)), (Some(a), Some(b)) if b < a)
+}
+
+/// As chaves que a árvore grava como bool: só nelas o `== "true"` vira teste de verdade
+/// (Frente 1). O resto é texto comparando com texto.
+fn chaves_bool(pan: &Panorama) -> std::collections::HashSet<String> {
+    pan.chaves
+        .tipos
+        .iter()
+        .filter(|(_, t)| **t == crate::handlers::Tipo::Bool)
+        .map(|(k, _)| k.clone())
+        .collect()
 }
 
 /// Widgets cujo texto digitado mora no próprio widget enquanto não há `::value`:
@@ -621,6 +797,8 @@ fn verificar_media(
             let nome_bp = c[1].trim().trim_matches(['"', '\'']);
             if !bps.contains(nome_bp) {
                 out.push(Achado {
+                    codigo: "media",
+                    correcao: None,
                     arquivo: nome.clone(),
                     linha: linha_de(&src, c.get(1).unwrap().start()),
                     msg: format!("o breakpoint '{nome_bp}' não existe em `@breakpoints`"),
@@ -643,6 +821,8 @@ fn verificar_media(
             let nome_bp = c[1].trim();
             if !bps.contains(nome_bp) {
                 out.push(Achado {
+                    codigo: "media",
+                    correcao: None,
                     arquivo: nome.clone(),
                     linha: linha_de(&src, c.get(1).unwrap().start()),
                     msg: format!("o breakpoint '{nome_bp}' não existe em `@breakpoints`"),
@@ -655,6 +835,8 @@ fn verificar_media(
                 && a >= b
             {
                 out.push(Achado {
+                    codigo: "media",
+                    correcao: None,
                     arquivo: nome.clone(),
                     linha: linha_de(&src, c.get(0).unwrap().start()),
                     msg: format!("`@media.between({a}, {b})` é vazia: a faixa é `[min, max)`"),
@@ -670,6 +852,8 @@ fn verificar_media(
             let tem_limiar = janela.contains(['<', '>']);
             if !tem_limiar {
                 out.push(Achado {
+                    codigo: "media",
+                    correcao: None,
                     arquivo: nome.clone(),
                     linha: linha_de(&src, ini),
                     msg: "`@media.width`/`height` fora de `<`/`>` reavalia a cada resize; use `@media.between` ou uma comparação simples".into(),
@@ -700,6 +884,8 @@ fn verificar_media(
                 continue;
             }
             out.push(Achado {
+                codigo: "media",
+                correcao: None,
                 arquivo: nome.clone(),
                 linha: linha_de(&src, c.get(0).unwrap().start()),
                 msg: "`@media` aqui é uma chave de contexto, e `media` é prefixo reservado do viewport: o nome solto ainda é lido, mas `@media.width` não — renomeie a chave de contexto".into(),
@@ -707,6 +893,8 @@ fn verificar_media(
         }
         for c in re!(r"\{media\}").find_iter(&src) {
             out.push(Achado {
+                codigo: "media",
+                correcao: None,
                 arquivo: nome.clone(),
                 linha: linha_de(&src, c.start()),
                 msg: "`{media}` lê uma chave de contexto chamada `media`, que é prefixo reservado — renomeie".into(),
@@ -714,6 +902,8 @@ fn verificar_media(
         }
         for c in re!(r#"\bctx\.media\b|\bctx\[\s*["']media["']\s*\]"#).find_iter(&src) {
             out.push(Achado {
+                codigo: "media",
+                correcao: None,
                 arquivo: nome.clone(),
                 linha: linha_de(&src, c.start()),
                 msg:
@@ -728,6 +918,8 @@ fn verificar_media(
             }
             if !CAMPOS_DO_MEDIA.contains(&campo) {
                 out.push(Achado {
+                    codigo: "media",
+                    correcao: None,
                     arquivo: nome.clone(),
                     linha: linha_de(&src, c.get(1).unwrap().start()),
                     msg: format!(
@@ -751,6 +943,8 @@ fn verificar_media(
             let curto = re!(r"(?i)(?:^|[,(\s])(?:if|else_if)\s*=\s*[^)]*@media").is_match(attrs);
             if dentro || curto {
                 out.push(Achado {
+                    codigo: "media",
+                    correcao: None,
                     arquivo: nome.clone(),
                     linha: linha_de(&src, off),
                     msg: format!(
@@ -774,6 +968,8 @@ fn verificar_media(
         };
         for c in re!(r#"\bctx\.media\b|\bctx\[\s*["']media["']\s*\]"#).find_iter(&src) {
             out.push(Achado {
+                codigo: "media",
+                correcao: None,
                 arquivo: nome.clone(),
                 linha: linha_de(&src, c.start()),
                 msg:
@@ -966,6 +1162,8 @@ fn verificar_sem_ctx(raiz: &Path, gvs: &[PathBuf]) -> std::io::Result<Vec<Achado
         for (linha, codigo) in linhas_de_luau(&src) {
             if uso.is_match(codigo) {
                 out.push(Achado {
+                    codigo: "ctx-global",
+                    correcao: None,
                     arquivo: nome.clone(),
                     linha,
                     msg: "usa o `ctx` global (o app declarou --sem-ctx): ponha o dado num `app_store` ou no `state` do ViewModel".into(),
@@ -1017,6 +1215,8 @@ fn leituras_globais(gvs: &[PathBuf]) -> std::io::Result<Vec<Achado>> {
         for (linha, k) in lidas {
             if vistas.insert(k.clone()) {
                 out.push(Achado {
+                    codigo: "ctx-global",
+                    correcao: None,
                     arquivo: p.display().to_string(),
                     linha,
                     msg: format!(
@@ -1079,6 +1279,8 @@ fn verificar_sintaxe(gvs: &[PathBuf], gsss: &[PathBuf]) -> std::io::Result<Vec<A
     for p in gvs {
         if let Err(d) = crate::gv::formas_depreciadas_em(&std::fs::read_to_string(p)?, p) {
             out.push(Achado {
+                codigo: "sintaxe",
+                correcao: None,
                 arquivo: p.display().to_string(),
                 linha: d.line,
                 msg: d.message,
@@ -1090,6 +1292,8 @@ fn verificar_sintaxe(gvs: &[PathBuf], gsss: &[PathBuf]) -> std::io::Result<Vec<A
         let src = std::fs::read_to_string(p)?;
         if let Err(e) = crate::stylesheet::StyleSheet::parse_in(&src, Some(&nome), 1) {
             out.push(Achado {
+                codigo: "sintaxe",
+                correcao: None,
                 arquivo: nome,
                 linha: 1,
                 msg: e.to_string(),
@@ -1143,6 +1347,8 @@ fn verificar_manifesto(lib: &Path, m: &crate::bibliotecas::Manifesto) -> Vec<Ach
     }
     msgs.into_iter()
         .map(|msg| Achado {
+            codigo: "biblioteca",
+            correcao: None,
             arquivo: lib
                 .join(crate::bibliotecas::MANIFESTO)
                 .display()
@@ -1188,6 +1394,8 @@ fn alcances(p: &Path) -> std::io::Result<Vec<Achado>> {
                 .and_then(|r| r.find_iter(&src).nth(*n).map(|m| m.start()));
             *n += 1;
             Achado {
+                codigo: "biblioteca",
+                correcao: None,
                 arquivo: p.display().to_string(),
                 linha: onde.map_or(1, |o| linha_de(&src, o)),
                 msg: format!("{motivo}, e um arquivo de biblioteca não pode"),
@@ -1254,6 +1462,8 @@ fn verificar_ctx_de_lib(
                 .find(|c| c.get(1).is_none_or(|k| !nomes.contains(k.as_str())));
             if let Some(c) = solto {
                 out.push(Achado {
+                    codigo: "biblioteca",
+                    correcao: None,
                     arquivo: p.display().to_string(),
                     linha: antes + linha,
                     msg: format!(
@@ -1323,6 +1533,8 @@ fn verificar_referencias_a_libs(gvs: &[PathBuf], luaus: &[PathBuf]) -> Vec<Achad
                 continue;
             };
             out.push(Achado {
+                codigo: "biblioteca",
+                correcao: None,
                 arquivo: p.display().to_string(),
                 linha,
                 msg,
@@ -1369,6 +1581,8 @@ fn verificar_arquivos_pedidos(
     Ok(msgs
         .into_iter()
         .map(|(linha, msg)| Achado {
+            codigo: "biblioteca",
+            correcao: None,
             arquivo: p.display().to_string(),
             linha,
             msg,
@@ -1413,6 +1627,8 @@ fn verificar_chaves_de_lib(
                     Some(_) => continue,
                 };
                 out.push(Achado {
+                    codigo: "biblioteca",
+                    correcao: None,
                     arquivo: p.display().to_string(),
                     linha: i as u32 + 1,
                     msg,
@@ -1676,6 +1892,8 @@ fn verificar_handlers(gvs: &[PathBuf], pan: &Panorama, estrito: bool) -> Vec<Ach
                     && let Some(msg) = h::conferir_embutida(&a)
                 {
                     out.push(Achado {
+                        codigo: "handler",
+                        correcao: None,
                         arquivo: nome.clone(),
                         linha: a.linha,
                         msg,
@@ -1694,6 +1912,8 @@ fn verificar_handlers(gvs: &[PathBuf], pan: &Panorama, estrito: bool) -> Vec<Ach
                     && let Some(msg) = mensagem_do_problema(&a, problema, &assinatura)
                 {
                     out.push(Achado {
+                        codigo: "handler",
+                        correcao: None,
                         arquivo: nome.clone(),
                         linha,
                         msg,
@@ -1713,6 +1933,8 @@ fn verificar_handlers(gvs: &[PathBuf], pan: &Panorama, estrito: bool) -> Vec<Ach
                 && !pan.donos.contains(d)
             {
                 out.push(Achado {
+                    codigo: "handler",
+                    correcao: None,
                     arquivo: nome.clone(),
                     linha,
                     msg: format!(
@@ -1723,6 +1945,8 @@ fn verificar_handlers(gvs: &[PathBuf], pan: &Panorama, estrito: bool) -> Vec<Ach
             }
             if a.nua {
                 out.push(Achado {
+                    codigo: "handler",
+                    correcao: None,
                     arquivo: nome.clone(),
                     linha,
                     msg: format!(
@@ -1739,6 +1963,8 @@ fn verificar_handlers(gvs: &[PathBuf], pan: &Panorama, estrito: bool) -> Vec<Ach
                 Some(problema) => {
                     if let Some(msg) = mensagem_do_problema(&a, problema, &pan.funcoes) {
                         out.push(Achado {
+                            codigo: "handler",
+                            correcao: None,
                             arquivo: nome.clone(),
                             linha,
                             msg,
@@ -1754,6 +1980,8 @@ fn verificar_handlers(gvs: &[PathBuf], pan: &Panorama, estrito: bool) -> Vec<Ach
     for (arquivo, nome, linha) in &pan.nunca_chamados {
         if !pan.chamados.contains(nome) {
             out.push(Achado {
+                codigo: "handler",
+                correcao: None,
                 arquivo: arquivo.clone(),
                 linha: *linha,
                 msg: format!(
@@ -1862,6 +2090,8 @@ fn escritas_no_global(vm: &crate::viewmodel::Declaracao, estrito: bool) -> Vec<A
         .enumerate()
         .filter(|(_, linha)| escrita.is_match(linha))
         .map(|(i, _)| Achado {
+            codigo: "ctx-global",
+            correcao: None,
             arquivo: vm.arquivo.clone(),
             linha: i as u32 + 1,
             msg: "o ViewModel escreve no `ctx` global; prefira um campo do `state`".into(),
@@ -1921,6 +2151,8 @@ fn verificar_verdade(gvs: &[PathBuf], pan: &Panorama) -> Vec<Achado> {
                 continue;
             }
             out.push(Achado {
+                codigo: "texto-verdadeiro",
+                correcao: None,
                 arquivo: nome.clone(),
                 linha: linha_do(&src, &c[0]),
                 msg: format!(
@@ -2237,6 +2469,8 @@ fn verificar_imports(gvs: &[PathBuf], pan: &Panorama) -> Vec<Achado> {
                 continue;
             }
             out.push(Achado {
+                codigo: "import-ausente",
+                correcao: None,
                 arquivo: nome.clone(),
                 linha: linha_do(&src, &c[0]),
                 msg: format!(
@@ -2262,6 +2496,8 @@ fn verificar_lazy_imports(gvs: &[PathBuf], luaus: &[PathBuf], raiz: &Path) -> Ve
             aliases.insert(l.nome.clone().unwrap_or_else(|| crate::file_stem(&l.href)));
             if resolve_href(p, &l.href, raiz).is_none() {
                 out.push(Achado {
+                    codigo: "lazy-import",
+                    correcao: None,
                     arquivo: p.display().to_string(),
                     linha: linha_do(&src, &l.href),
                     msg: format!("`lazy_import`: o arquivo '{}' não existe", l.href),
@@ -2280,6 +2516,8 @@ fn verificar_lazy_imports(gvs: &[PathBuf], luaus: &[PathBuf], raiz: &Path) -> Ve
                 continue;
             }
             out.push(Achado {
+                codigo: "lazy-import",
+                correcao: None,
                 arquivo: p.display().to_string(),
                 linha: linha_do(&src, &c[0]),
                 msg: format!(
@@ -2398,6 +2636,8 @@ fn verificar_sombra(gvs: &[PathBuf], pan: &Panorama) -> Vec<Achado> {
                 _ => continue,
             };
             out.push(Achado {
+                codigo: "nome-sombreado",
+                correcao: None,
                 arquivo: nome.clone(),
                 linha: d.linha,
                 msg,
@@ -2414,6 +2654,8 @@ fn verificar_conflitos(pan: &Panorama) -> Vec<Achado> {
         .conflitos
         .iter()
         .map(|c| Achado {
+            codigo: "tipo-em-conflito",
+            correcao: None,
             arquivo: c.agora.1.clone(),
             linha: c.agora.2.max(1),
             msg: format!(
@@ -2449,6 +2691,8 @@ fn verificar_cor(gvs: &[PathBuf], gsss: &[PathBuf]) -> Vec<Achado> {
     }
     if let Some(a) = legacy {
         out.push(Achado {
+            codigo: "cor-legada",
+            correcao: None,
             arquivo: a,
             linha: 1,
             msg: "`app(gss_color = legacy)` está depreciado e sai numa versão seguinte — `glacier fmt --migrate-color` passa o `.gss` para a semântica do CSS (`background` é o fundo, `color` é o conteúdo)".to_string(),
@@ -2461,6 +2705,8 @@ fn verificar_cor(gvs: &[PathBuf], gsss: &[PathBuf]) -> Vec<Achado> {
             // Um achado por arquivo: o primeiro `text_color`.
             if let Some(c) = re.captures_iter(&src).next() {
                 out.push(Achado {
+                    codigo: "cor-legada",
+                    correcao: None,
                     arquivo: p.display().to_string(),
                     linha: linha_do(&src, &c[0]),
                     msg: "`text_color` é da semântica `legacy`; com a cor do CSS (o padrão) o conteúdo é o `color` — `glacier fmt --migrate-color`".to_string(),
@@ -2473,6 +2719,8 @@ fn verificar_cor(gvs: &[PathBuf], gsss: &[PathBuf]) -> Vec<Achado> {
                 for (linha0, corpo) in styles_do_gv(&src) {
                     if re.is_match(&corpo) {
                         out.push(Achado {
+                            codigo: "cor-legada",
+                            correcao: None,
                             arquivo: p.display().to_string(),
                             linha: linha0,
                             msg: "`text_color` num `style` é da semântica `legacy`; com a cor do CSS (o padrão) o conteúdo é o `color` — `glacier fmt --migrate-color`".to_string(),
@@ -2967,11 +3215,16 @@ pub(crate) fn tipos_dos_viewmodels(raiz: &Path) -> String {
 pub fn check_from_env() -> Option<i32> {
     let raiz = std::env::var(ENV_CHECK).ok()?;
     let estrito = std::env::var(ENV_CHECK_STRICT).is_ok_and(|v| v == "1");
+    // Em JSON, o `stdout` é só dos achados.
+    let em_json = std::env::var(ENV_CHECK_JSON).is_ok_and(|v| v == "1");
+    macro_rules! diz {
+        ($($a:tt)*) => { if em_json { eprintln!($($a)*) } else { println!($($a)*) } };
+    }
     // `--tipos`: escreve o `ctx.d.luau` antes de qualquer outra coisa — o tipo das
     // chaves é o que o editor precisa, e não depende dos achados abaixo.
     if let Ok(pasta) = std::env::var(ENV_CHECK_VM_INLINE) {
         match extrair_viewmodels_inline(Path::new(&raiz), Path::new(&pasta)) {
-            Ok(n) => println!("{pasta}: {n} ViewModel(s) escrito(s) no `.gv` extraído(s)"),
+            Ok(n) => diz!("{pasta}: {n} ViewModel(s) escrito(s) no `.gv` extraído(s)"),
             Err(e) => {
                 eprintln!("glacier check --vm-inline: {e}");
                 return Some(2);
@@ -2989,13 +3242,13 @@ pub fn check_from_env() -> Option<i32> {
             Ok(texto) if std::env::var(ENV_CHECK_TIPOS_CONFERE).is_ok_and(|v| v == "1") => {
                 let anterior = std::fs::read_to_string(&caminho).unwrap_or_default();
                 if anterior != texto {
-                    println!(
+                    diz!(
                         "{}: desatualizado — rode `glacier check --tipos` e faça o commit do arquivo",
                         caminho.display()
                     );
                     return Some(1);
                 }
-                println!("{}: em dia", caminho.display());
+                diz!("{}: em dia", caminho.display());
             }
             Ok(texto) => {
                 let anterior = std::fs::read_to_string(&caminho).unwrap_or_default();
@@ -3009,7 +3262,7 @@ pub fn check_from_env() -> Option<i32> {
                     eprintln!("glacier check --tipos: {e}");
                     return Some(2);
                 }
-                println!(
+                diz!(
                     "{}: {}",
                     caminho.display(),
                     if anterior == texto {
@@ -3026,7 +3279,7 @@ pub fn check_from_env() -> Option<i32> {
                     if std::fs::read_to_string(&irmao)
                         .is_ok_and(|t| t.lines().any(|l| l.trim_start().starts_with("declare ctx")))
                     {
-                        println!(
+                        diz!(
                             "{}: tem um `declare ctx` — tire-o de lá, senão o editor vê dois",
                             irmao.display()
                         );
@@ -3041,11 +3294,17 @@ pub fn check_from_env() -> Option<i32> {
     }
     match check(Path::new(&raiz), estrito) {
         Ok(achados) => {
-            for a in &achados {
-                println!("{a}");
+            if em_json {
+                let lista: Vec<_> = achados.iter().map(Achado::json).collect();
+                println!("{}", serde_json::Value::from(lista));
+            } else {
+                for a in &achados {
+                    println!("{a}");
+                }
+                println!("{} achado(s) em {raiz}", achados.len());
             }
-            println!("{} achado(s) em {raiz}", achados.len());
-            Some(if estrito && !achados.is_empty() { 1 } else { 0 })
+            let reprova = achados.iter().any(|a| a.gravidade() != Gravidade::Dica);
+            Some(if estrito && reprova { 1 } else { 0 })
         }
         Err(e) => {
             eprintln!("glacier check: {e}");
@@ -4468,6 +4727,8 @@ fn verificar_acao_nua(gvs: &[PathBuf], pan: &Panorama) -> Vec<Achado> {
         };
         for (linha, attr, valor) in acoes_nuas_em_props(&src, &pan.props_de_acao) {
             out.push(Achado {
+                codigo: "acao-nua",
+                correcao: None,
                 arquivo: p.display().to_string(),
                 linha,
                 msg: format!(
@@ -4684,6 +4945,8 @@ fn verificar_nome_solto(gvs: &[PathBuf]) -> Vec<Achado> {
         };
         for (linha, nome) in nomes_soltos_em_expressoes(&src) {
             out.push(Achado {
+                codigo: "nome-solto",
+                correcao: None,
                 arquivo: p.display().to_string(),
                 linha,
                 msg: format!(
@@ -4912,20 +5175,8 @@ pub fn fmt(
         o.push('\n');
         o
     };
-    // As chaves que a árvore grava como bool: só nelas o `== "true"` vira teste
-    // de verdade (Frente 1). O resto é texto comparando com texto.
     let pan = panorama(raiz).ok();
-    let bools: std::collections::HashSet<String> = pan
-        .as_ref()
-        .map(|p| {
-            p.chaves
-                .tipos
-                .iter()
-                .filter(|(_, t)| **t == crate::handlers::Tipo::Bool)
-                .map(|(k, _)| k.clone())
-                .collect()
-        })
-        .unwrap_or_default();
+    let bools = pan.as_ref().map(chaves_bool).unwrap_or_default();
     // Frente 11: o import é local ao arquivo — o `--migrate` acrescenta os que o
     // registro global cobria em silêncio.
     let faltam = if migrar {
@@ -5551,6 +5802,74 @@ mod testes_frentes {
 
     fn m(src: &str) -> (String, usize) {
         migrar_gv_com(src, None)
+    }
+
+    /// Um projeto com os arquivos dados, conferido e apagado.
+    fn achados_de(nome: &str, arquivos: &[(&str, &str)]) -> Vec<Achado> {
+        let d = std::env::temp_dir().join(format!("glacier_check_{nome}_{}", std::process::id()));
+        std::fs::create_dir_all(&d).unwrap();
+        for (a, texto) in arquivos {
+            std::fs::write(d.join(a), texto).unwrap();
+        }
+        let r = check(&d, false).unwrap();
+        std::fs::remove_dir_all(&d).ok();
+        r
+    }
+
+    #[test]
+    fn a_correcao_resolve_o_achado_e_so_uma_por_linha() {
+        let src = "component {\n  row {\n    button(\"Olá é\", on_click = salvar) button(\"b\", on_click = sair)\n    text(\"fim\")\n  }\n}\n";
+        let achados = achados_de("correcao", &[("a.gv", src)]);
+        let com: Vec<&Correcao> = achados.iter().filter_map(|a| a.correcao.as_ref()).collect();
+        assert_eq!(com.len(), 1, "{achados:#?}");
+        let c = com[0];
+        let novo = format!("{}{}{}", &src[..c.inicio], c.texto, &src[c.fim..]);
+        assert!(novo.contains("on_click = salvar()"), "{novo}");
+        assert!(novo.contains("on_click = sair()"), "{novo}");
+        assert!(crate::gv::formas_depreciadas(&novo).unwrap().is_empty());
+    }
+
+    #[test]
+    fn sem_troca_mecanica_nao_ha_correcao() {
+        let achados = achados_de(
+            "palpite",
+            &[
+                ("a.gv", "component {\n  text(\"x\", class = titlo)\n}\n"),
+                ("a.gss", ".titulo { size: 12; }\n"),
+            ],
+        );
+        let a = achados.iter().find(|a| a.codigo == "classe-indefinida");
+        assert_eq!(a.unwrap().correcao, None, "{achados:#?}");
+    }
+
+    #[test]
+    fn o_json_tem_os_campos_prometidos() {
+        let a = Achado {
+            arquivo: "a.gv".into(),
+            linha: 3,
+            msg: "m \"x\"".into(),
+            codigo: "forma-depreciada",
+            correcao: Some(Correcao {
+                inicio: 1,
+                fim: 2,
+                texto: "()".into(),
+            }),
+        };
+        assert_eq!(
+            a.json(),
+            serde_json::json!({
+                "arquivo": "a.gv", "linha": 3, "codigo": "forma-depreciada",
+                "gravidade": "aviso", "msg": "m \"x\"",
+                "correcao": { "inicio": 1, "fim": 2, "texto": "()" },
+            })
+        );
+        let sem = Achado {
+            codigo: "sintaxe",
+            ..Default::default()
+        }
+        .json();
+        assert_eq!(sem["gravidade"], "erro");
+        assert!(sem.get("correcao").is_none());
     }
 
     #[test]

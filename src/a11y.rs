@@ -276,6 +276,17 @@ pub fn descreve(no: &UiNode, ler: &dyn Fn(&str) -> Option<String>) -> Descricao 
             ),
         }
     }
+    // Um botão "✕" ou só com ícone, e uma imagem, se chamam pela dica deles: o símbolo e
+    // o caminho do arquivo não dizem o que fazem.
+    let mudo = !d
+        .nome
+        .as_deref()
+        .is_some_and(|n| n.chars().any(char::is_alphanumeric));
+    if (d.papel == Some("img") || d.papel == Some("button") && mudo)
+        && let Some(t) = no.tooltip().filter(|t| !t.trim().is_empty())
+    {
+        d.nome = Some(t.to_string());
+    }
     if let Some(l) = no.aria_label() {
         d.nome = Some(l.to_string());
     }
