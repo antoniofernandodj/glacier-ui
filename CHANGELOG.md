@@ -6,6 +6,20 @@ O crate está em **0.x**: pela convenção do Cargo, um bump de *minor* (`0.40` 
 `0.41`) **pode quebrar API**, e é o que este projeto usa para mudanças
 incompatíveis. Toda quebra vem listada em **Quebras** com o que fazer para migrar.
 
+## glacier-ui 0.195.0
+
+### Adicionado
+- **`splitter(max = "360 - 640")`**: teto por painel.
+- **`image(zoom = "{fator}")`**: zoom sobre o tamanho ajustado, com rolagem.
+
+### Corrigido
+- A alça entre um painel flexível e um fixo à direita dele agora redimensiona o fixo, em vez de
+  congelar o flexível.
+
+### Atenção
+- Em Rust, `NodeType::Splitter` ganhou `max`, `NodeType::Image` ganhou `zoom` e `grip::Alvo` ganhou
+  `TrilhaInvertida`.
+
 ## glacier-cli 0.43.1, extensão glacier-view 0.43.1 — 2026-12-23
 
 - **O painel da prévia mostra a compilação andando** (`Compilando o projeto: 123 de 649`). A

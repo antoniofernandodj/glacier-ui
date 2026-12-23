@@ -178,7 +178,9 @@ fn splitter_guarda_o_nome_da_chave_e_nao_o_valor() {
             vertical,
             handle,
             min,
+            max,
         } => {
+            assert_eq!(max, "", "sem `max`, sem teto");
             assert_eq!(sizes_var, "painel", "é o NOME da chave, não '240 fill'");
             assert!(*vertical, "direction=\"v\" empilha");
             assert_eq!(*handle, 8.0);
