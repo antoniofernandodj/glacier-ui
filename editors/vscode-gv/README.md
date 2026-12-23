@@ -97,6 +97,8 @@ auto-closing are gone with the XML spelling they served.
   0.43 or newer) and glacier-ui 0.194 in the project; the first run compiles the project. Sample
   props, context and size go in `<file>.preview.json` next to the `.gv`. App scripts don't run
   unless the *Rodar os scripts do app* box in the panel is ticked.
+  A component is cropped to its own size unless the JSON sets `size`. The first preview compiles
+  the whole app, which can take minutes; the panel shows the progress.
   Since it builds and executes the project, it is disabled in restricted mode. `glacier.cliPath`
   (user settings only) points at the CLI when it is not in the `PATH`.
 

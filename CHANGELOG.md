@@ -6,6 +6,16 @@ O crate está em **0.x**: pela convenção do Cargo, um bump de *minor* (`0.40` 
 `0.41`) **pode quebrar API**, e é o que este projeto usa para mudanças
 incompatíveis. Toda quebra vem listada em **Quebras** com o que fazer para migrar.
 
+## glacier-cli 0.43.1, extensão glacier-view 0.43.1 — 2026-12-23
+
+- **O painel da prévia mostra a compilação andando** (`Compilando o projeto: 123 de 649`). A
+  primeira prévia compila o app inteiro, e minutos com uma frase parada pareciam um travamento.
+  No terminal, o `glacier preview` também deixou de esconder a saída do `cargo`.
+- **Um componente aparece recortado no tamanho dele**, a menos que o `.preview.json` defina
+  `size`: um interruptor de 32 px num quadro de 800x600 parecia um desenho vazio.
+- O painel avisa quando as props estão só com o valor padrão e quando o desenho saiu vazio.
+- Fechar o painel encerra também o `cargo`, que continuava compilando sozinho.
+
 ## glacier-ui 0.194.0, glacier-cli 0.43.0, extensão glacier-view 0.43.0 — 2026-12-23
 
 ### Adicionado

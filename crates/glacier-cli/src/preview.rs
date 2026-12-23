@@ -59,7 +59,9 @@ pub fn preview(e: &Estilo, argv: Vec<String>) -> io::Result<()> {
     crate::deps::antes_do_build(e, &raiz, op.release)?;
 
     let mut cmd = Command::new("cargo");
-    cmd.args(["run", "--quiet"]).current_dir(&raiz);
+    // Sem `--quiet`: a primeira prévia compila o app inteiro, e minutos em silêncio
+    // parecem um travamento.
+    cmd.arg("run").current_dir(&raiz);
     if op.release {
         cmd.arg("--release");
     }
