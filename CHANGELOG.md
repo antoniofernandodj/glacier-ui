@@ -12,6 +12,8 @@ incompatíveis. Toda quebra vem listada em **Quebras** com o que fazer para migr
 - **`image(zoom = …, on_zoom = …)`**: clique amplia, clique secundário reduz, `Ctrl` + rolagem
   faz os dois, ancorados no mouse, e `Espaço` + arrasto move a imagem.
 
+- Uma lupa desenhada pelo widget segue o mouse sobre a imagem.
+
 ### Mudou
 - A imagem com `zoom` deixou de usar barras de rolagem arrastáveis: os indicadores só mostram a
   posição.

@@ -5,6 +5,8 @@
 //! tem de continuar sob o mouse depois de ampliar —, então o deslocamento mora
 //! neste widget.
 //!
+//! - uma lupa segue o mouse sobre a imagem, desenhada aqui: o cursor `zoom-in`
+//!   do sistema falta em vários temas e cai na seta sem avisar;
 //! - clique amplia e clique secundário reduz;
 //! - `Ctrl` + rolagem amplia e reduz;
 //! - `Espaço` + arrasto move a imagem; a rolagem sozinha também.
@@ -16,8 +18,10 @@ use iced::advanced::image::{self as core_image, Renderer as _};
 use iced::advanced::widget::{Tree, tree};
 use iced::advanced::{Clipboard, Layout, Shell, Widget, layout, renderer};
 use iced::keyboard::{self, key::Named};
-use iced::widget::image;
+use iced::widget::{image, svg};
 use iced::{Border, Color, Element, Event, Length, Point, Rectangle, Size, Vector, mouse, window};
+
+use std::sync::LazyLock;
 
 use crate::EngineMessage;
 
@@ -29,6 +33,28 @@ const MAXIMO: f32 = 20.0;
 const FOLGA: f32 = 5.0;
 /// Pixels por linha de rolagem.
 const LINHA: f32 = 60.0;
+
+/// Lado da lupa, e onde fica nela o centro da lente, que é o ponto do mouse.
+const LUPA: f32 = 30.0;
+const LENTE: f32 = 12.0 * LUPA / 32.0;
+
+/// A lupa com `+` ou `−`: traço claro sobre contorno escuro, para aparecer em
+/// qualquer imagem.
+fn lupa(menos: bool) -> svg::Handle {
+    static MAIS: LazyLock<svg::Handle> = LazyLock::new(|| desenho("M8 12h8M12 8v8"));
+    static MENOS: LazyLock<svg::Handle> = LazyLock::new(|| desenho("M8 12h8"));
+    if menos { MENOS.clone() } else { MAIS.clone() }
+}
+
+fn desenho(sinal: &str) -> svg::Handle {
+    let traco = format!("M12 3a9 9 0 1 0 0 18a9 9 0 1 0 0-18M18.5 18.5L28 28{sinal}");
+    let svg = format!(
+        "<svg xmlns='http://www.w3.org/2000/svg' viewBox='0 0 32 32' fill='none' \
+         stroke-linecap='round'><path d='{traco}' stroke='#000' stroke-width='5'/>\
+         <path d='{traco}' stroke='#fff' stroke-width='2'/></svg>"
+    );
+    svg::Handle::from_memory(svg.into_bytes())
+}
 
 /// O tamanho da imagem na tela: o que cabe em `area`, vezes o zoom.
 pub(crate) fn zoomed_size(natural: (u32, u32), area: Size, fator: f32) -> Size {
@@ -81,6 +107,8 @@ struct Estado {
     clique: Option<(mouse::Button, Point)>,
     /// Ponto e deslocamento no começo do arrasto.
     arrasto: Option<(Point, Vector)>,
+    /// A lupa está na tela e precisa sumir quando o mouse sair.
+    lupa_visivel: bool,
 }
 
 pub(crate) struct Zoomable {
@@ -94,6 +122,14 @@ pub(crate) struct Zoomable {
 }
 
 impl Zoomable {
+    /// Onde desenhar a lupa: sobre a imagem, quando um clique daria zoom.
+    fn mira(&self, estado: &Estado, area: Rectangle, cursor: mouse::Cursor) -> Option<Point> {
+        if self.on_zoom.is_empty() || estado.espaco || estado.arrasto.is_some() {
+            return None;
+        }
+        cursor.position_over(area)
+    }
+
     fn pedir(&self, estado: &mut Estado, shell: &mut Shell<'_, EngineMessage>, fator: f32) {
         if self.on_zoom.is_empty() {
             return;
@@ -169,6 +205,15 @@ impl Widget<EngineMessage, iced::Theme, iced::Renderer> for Zoomable {
         let area = layout.bounds();
         let sobre = cursor.position_in(area);
         let imagem = zoomed_size(self.natural, area.size(), self.fator);
+
+        // A lupa anda com o mouse, e o motor só redesenha quando pedem.
+        if matches!(event, Event::Mouse(_)) {
+            let visivel = self.mira(estado, area, cursor).is_some();
+            if visivel || estado.lupa_visivel {
+                shell.request_redraw();
+            }
+            estado.lupa_visivel = visivel;
+        }
 
         match event {
             Event::Keyboard(keyboard::Event::ModifiersChanged(m)) => estado.ctrl = m.command(),
@@ -288,7 +333,8 @@ impl Widget<EngineMessage, iced::Theme, iced::Renderer> for Zoomable {
         } else if self.on_zoom.is_empty() {
             mouse::Interaction::None
         } else {
-            mouse::Interaction::ZoomIn
+            // A lupa desenhada faz as vezes do cursor.
+            mouse::Interaction::Hidden
         }
     }
 
@@ -299,10 +345,11 @@ impl Widget<EngineMessage, iced::Theme, iced::Renderer> for Zoomable {
         _theme: &iced::Theme,
         _style: &renderer::Style,
         layout: Layout<'_>,
-        _cursor: mouse::Cursor,
+        cursor: mouse::Cursor,
         viewport: &Rectangle,
     ) {
         use iced::advanced::Renderer as _;
+        use iced::advanced::svg::Renderer as _;
 
         let area = layout.bounds();
         let Some(visivel) = area.intersection(viewport) else {
@@ -347,6 +394,19 @@ impl Widget<EngineMessage, iced::Theme, iced::Renderer> for Zoomable {
             let h = area.height * area.height / tamanho.height;
             let y = area.y + estado.desloc.y * area.height / tamanho.height;
             barra(area.x + area.width - 4.0, y, 4.0, h);
+        }
+
+        if let Some(p) = self.mira(estado, area, cursor) {
+            let reduzindo = matches!(estado.clique, Some((mouse::Button::Right, _)));
+            let quadro =
+                Rectangle::new(Point::new(p.x - LENTE, p.y - LENTE), Size::new(LUPA, LUPA));
+            renderer.with_layer(visivel, |renderer| {
+                renderer.draw_svg(
+                    iced::advanced::svg::Svg::new(lupa(reduzindo)),
+                    quadro,
+                    visivel,
+                );
+            });
         }
     }
 }
@@ -496,7 +556,13 @@ mod tests {
     #[test]
     fn clique_amplia_e_o_secundario_reduz() {
         let mut b = Bancada::nova(1.0);
-        assert_eq!(b.cursor(MEIO), mouse::Interaction::ZoomIn);
+        assert_eq!(b.cursor(MEIO), mouse::Interaction::Hidden);
+        let area = Layout::new(&b.node).bounds();
+        let estado = b.tree.state.downcast_ref::<Estado>();
+        let em = mouse::Cursor::Available(MEIO);
+        assert_eq!(b.widget.mira(estado, area, em), Some(MEIO));
+        let fora = mouse::Cursor::Available(Point::new(900.0, 900.0));
+        assert_eq!(b.widget.mira(estado, area, fora), None);
         assert!(b.evento(apertar(mouse::Button::Left), MEIO).is_empty());
         let pedido = b.evento(soltar(mouse::Button::Left), MEIO);
         assert_eq!(pedido, vec!["mudar([1.25])".to_string()]);
