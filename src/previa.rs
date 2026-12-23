@@ -468,14 +468,14 @@ mod testes {
         (
             "views/app.gv",
             b"app(id = teste, size = [300, 200]) {
-  resources { link(rel = stylesheet, href = \"app.gss\") }
+  resources { link(rel = stylesheet, href = \"views/app.gss\") }
   screen(name = inicio, initial = true) {
     resources { script \"\"\"
       function init() ctx.rodou = true end
     \"\"\" }
     column(class = caixa) { column(if = @rodou, class = azul) { } }
   }
-  screen(name = outra, size = [90, 60]) { column(class = azul) { } }
+  screen(name = outra) { column(class = azul) { } }
 }",
         ),
         (
@@ -575,7 +575,7 @@ mod testes {
         let lados = |c: Captura| (c.largura, c.altura);
         assert_eq!(lados(previa("views/app.gv", "{}").unwrap()), (300, 200));
         let outra = previa("views/app.gv", r#"{"screen": "outra", "scale": 2}"#).unwrap();
-        assert_eq!(lados(outra), (180, 120));
+        assert_eq!(lados(outra), (600, 400));
         let pedida = previa("views/app.gv", r#"{"size": [50, 40]}"#).unwrap();
         assert_eq!(lados(pedida), (50, 40));
         assert!(previa("views/app.gv", r#"{"size": [99999, 40]}"#).is_err());
