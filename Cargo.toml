@@ -63,6 +63,11 @@ path = "examples/linguagem_frentes/main.rs"
 name = "derivados"
 path = "examples/derivados/main.rs"
 
+# Desenha um template num PNG, sem janela (ver `src/captura.rs`).
+[[example]]
+name = "gv_png"
+path = "examples/gv_png/main.rs"
+
 # ViewModel com escopo (ver `docs/PLANO_VIEWMODEL.md`).
 [[example]]
 name = "viewmodel"

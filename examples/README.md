@@ -22,7 +22,8 @@ Ferramentas, em `examples/gv_*` (cada uma com o seu `main.rs`):
 
 - `gv_check --load <arquivos>` — registra os arquivos pelo carregador real
   (`--same A B` compara a árvore de duas escritas; `--xml A` mostra o XML interno gerado);
-- `gv_run <arquivo>` — abre um template numa janela.
+- `gv_run <arquivo>` — abre um template numa janela;
+- `gv_png <arquivo> <saida.png>` — desenha um template num PNG, sem janela.
 
 `examples/conteudo_prose/` guarda os textos de artigo (HTML, `.gv`, Markdown) que
 `prose_artigo` e `prose_artigo_luau` leem do disco.

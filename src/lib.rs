@@ -75,6 +75,8 @@ pub mod audio;
 pub mod bibliotecas;
 pub mod bindings;
 pub mod builtins;
+#[cfg(not(target_arch = "wasm32"))]
+pub mod captura;
 mod camada;
 pub mod canvas;
 pub mod charts;
@@ -1078,6 +1080,30 @@ impl GlacierUI {
             Some(e) => Err(e),
             None => Ok(colapsos),
         }
+    }
+
+    /// Desenha `name` numa janela de `tamanho`, **sem abrir janela**, e devolve os
+    /// pixels. `escala` amplia (2.0 para telas de alta densidade) e `cursor` é onde
+    /// o mouse está, para ver um `:hover`. Muda o viewport deste motor para
+    /// `tamanho`, para o `@media` valer. Ver [`crate::captura`].
+    #[cfg(not(target_arch = "wasm32"))]
+    pub fn screenshot(
+        &mut self,
+        name: &str,
+        tamanho: iced::Size,
+        escala: f32,
+        cursor: Option<iced::Point>,
+    ) -> Result<crate::captura::Captura> {
+        self.set_viewport(tamanho.width, tamanho.height);
+        self.evaluate_into_cache(name)?;
+        let elemento = self.render(name)?;
+        Ok(crate::captura::desenhar(
+            elemento,
+            &self.theme(),
+            tamanho,
+            escala,
+            cursor,
+        ))
     }
 
     /// Mantém `name` avaliado a cada reavaliação, mesmo não sendo a tela atual —
