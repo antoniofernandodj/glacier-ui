@@ -40,6 +40,26 @@ e o editor leem sozinhos (a linha de comando vence; campo desconhecido é erro):
 }
 ```
 
+## A árvore em texto (`glacier tree`)
+
+`glacier tree views/app.gv` recebe as mesmas opções, menos o `-o`, e escreve o que a tela oferece:
+
+```
+views/home.gv 1280x820
+  textbox "Filtrar" valor=""
+  button "Reiniciar" -> reiniciar:api
+  button (sem nome) -> abrir_menu  <button.icone>
+
+sem área (tem conteúdo e não aparece):
+  column.painel > row.lista: largura zero (0×20.8)
+```
+
+`--json` dá a mesma coisa num array, uma entrada por tamanho e idioma. É a árvore que o leitor de
+tela recebe: diz se o controle existe, se tem nome e se tem área, e não se está bonito. Precisa do
+glacier-ui 0.195.
+
+## O que vale para os dois
+
 - **Os scripts não rodam**, para uma prévia não conectar em nada nem gravar arquivo. O que o
   `init` poria no `ctx` vem de `ctx`; os campos de um ViewModel aparecem com o valor padrão, e
   os derivados, vazios, até o `state` os preencher. Com `--run` o código roda, inclusive o que

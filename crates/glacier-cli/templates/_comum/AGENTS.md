@@ -31,6 +31,7 @@ glacier fmt                  # reindenta
 glacier check --strict       # .gv/.gss: classe órfã, ação sem handler, botão sem nome
                              # (`--json`: com a correção pronta, quando ela é mecânica)
 glacier test --layout        # testes Luau e a geometria: acusa nó com área zero
+glacier tree views/x.gv      # o que a tela oferece, em texto: papel, nome, ação, o que sumiu
 glacier preview views/x.gv   # um PNG da tela ou do componente (`glacier docs previa`)
 ```
 

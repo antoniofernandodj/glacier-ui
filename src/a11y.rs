@@ -194,8 +194,13 @@ pub fn descreve(no: &UiNode, ler: &dyn Fn(&str) -> Option<String>) -> Descricao 
                 d.valor = ler(value_var);
             }
         }
-        N::TextArea { value_var, .. } => {
+        N::TextArea {
+            placeholder,
+            value_var,
+            ..
+        } => {
             d.papel = Some("textbox");
+            d.nome = Some(placeholder.clone()).filter(|p| !p.is_empty());
             d.valor = ler(value_var);
         }
         N::Checkbox {
@@ -293,7 +298,159 @@ pub fn descreve(no: &UiNode, ler: &dyn Fn(&str) -> Option<String>) -> Descricao 
     d
 }
 
-// ───────────────────────────── a árvore e o AT-SPI ─────────────────────────────
+// ───────────────────────────── a árvore semântica ─────────────────────────────
+
+/// Um nó do que o leitor de tela percorre. É a mesma árvore para o AT-SPI, para o
+/// `glacier tree` e para os testes, então os três não têm como discordar.
+pub struct NoSemantico<'a> {
+    /// O nó da tela; `None` num bloco de `prose`.
+    pub no: Option<&'a UiNode>,
+    pub descricao: Descricao,
+    /// O que o clique dispara.
+    pub acao: Option<String>,
+    pub desabilitado: bool,
+    /// Os índices desde a raiz: estáveis entre reavaliações.
+    pub caminho: Vec<usize>,
+    pub filhos: Vec<NoSemantico<'a>>,
+}
+
+impl NoSemantico<'_> {
+    /// Um controle que o leitor de tela anuncia sem dizer qual é.
+    pub fn sem_nome(&self) -> bool {
+        let controle = matches!(
+            self.descricao.papel,
+            Some(
+                "button"
+                    | "link"
+                    | "checkbox"
+                    | "radio"
+                    | "switch"
+                    | "textbox"
+                    | "searchbox"
+                    | "slider"
+                    | "combobox"
+                    | "spinbutton"
+                    | "menuitem"
+            )
+        );
+        let diz_algo = |n: &NoSemantico| {
+            let nome = n.descricao.nome.as_deref().unwrap_or_default();
+            nome.chars().any(char::is_alphanumeric)
+        };
+        fn algum(n: &NoSemantico, f: &dyn Fn(&NoSemantico) -> bool) -> bool {
+            f(n) || n.filhos.iter().any(|c| algum(c, f))
+        }
+        controle && !algum(self, &diz_algo)
+    }
+}
+
+/// A árvore semântica de `raiz`. Um nó sem papel, nome nem valor é só agrupamento visual:
+/// os filhos dele sobem um nível.
+pub fn percorre<'a>(
+    raiz: &'a UiNode,
+    ler: &dyn Fn(&str) -> Option<String>,
+) -> Vec<NoSemantico<'a>> {
+    percorre_no(raiz, &mut vec![0], ler)
+}
+
+fn percorre_no<'a>(
+    no: &'a UiNode,
+    caminho: &mut Vec<usize>,
+    ler: &dyn Fn(&str) -> Option<String>,
+) -> Vec<NoSemantico<'a>> {
+    if no.hidden == Some(true) {
+        return Vec::new();
+    }
+    let descricao = descreve(no, ler);
+    if descricao.oculto {
+        return Vec::new();
+    }
+    let mut filhos = Vec::new();
+    for (i, f) in no.children.iter().enumerate() {
+        caminho.push(i);
+        filhos.extend(percorre_no(f, caminho, ler));
+        caminho.pop();
+    }
+    if let crate::parser::NodeType::Prose { blocos, .. } = &no.kind {
+        for (i, b) in blocos.iter().enumerate() {
+            caminho.push(10_000 + i);
+            filhos.extend(percorre_bloco(b, caminho));
+            caminho.pop();
+        }
+    }
+    let mudo = descricao
+        .nome
+        .as_deref()
+        .is_none_or(|n| n.trim().is_empty());
+    if descricao.papel.is_none() && mudo && descricao.valor.is_none() {
+        return filhos;
+    }
+    let acao = match &no.kind {
+        crate::parser::NodeType::Button {
+            on_click: Some(a), ..
+        } if !a.is_empty() => Some(a.clone()),
+        _ => no.on_press().map(str::to_string),
+    };
+    vec![NoSemantico {
+        no: Some(no),
+        descricao,
+        acao,
+        desabilitado: no.disabled.unwrap_or(false),
+        caminho: caminho.clone(),
+        filhos,
+    }]
+}
+
+fn percorre_bloco<'a>(b: &crate::prose::Bloco, caminho: &[usize]) -> Option<NoSemantico<'a>> {
+    use crate::prose::Bloco;
+    let texto = |spans: &[crate::parser::TextSpan]| {
+        spans.iter().map(|s| s.content.as_str()).collect::<String>()
+    };
+    let bloco = |papel, nome: Option<String>, nivel, caminho: Vec<usize>| NoSemantico {
+        no: None,
+        descricao: Descricao {
+            papel: Some(papel),
+            nome,
+            nivel,
+            ..Default::default()
+        },
+        acao: None,
+        desabilitado: false,
+        caminho,
+        filhos: Vec::new(),
+    };
+    let aqui = caminho.to_vec();
+    Some(match b {
+        Bloco::Paragrafo(s) => bloco("paragraph", Some(texto(s)), None, aqui),
+        Bloco::Titulo { nivel, spans } => bloco("heading", Some(texto(spans)), Some(*nivel), aqui),
+        Bloco::Citacao {
+            paragrafos,
+            autoria,
+        } => {
+            let mut t: Vec<String> = paragrafos.iter().map(|p| texto(p)).collect();
+            if !autoria.is_empty() {
+                t.push(format!("— {}", texto(autoria)));
+            }
+            bloco("blockquote", Some(t.join(" ")), None, aqui)
+        }
+        Bloco::Lista { itens, .. } => {
+            let mut lista = bloco("list", None, None, aqui);
+            lista.filhos = itens
+                .iter()
+                .enumerate()
+                .map(|(i, item)| {
+                    let mut c = caminho.to_vec();
+                    c.push(i);
+                    bloco("listitem", Some(texto(item)), None, c)
+                })
+                .collect();
+            lista
+        }
+        _ => return None,
+    })
+}
+
+// ───────────────────────────── o AT-SPI ─────────────────────────────
 
 #[cfg(all(feature = "a11y", target_os = "linux"))]
 pub mod arvore {
@@ -357,14 +514,14 @@ pub mod arvore {
     /// A tabela de ações do AT: nó → ação do markup (o `on_click` do botão).
     type Acoes = Arc<Mutex<HashMap<NodeId, String>>>;
 
-    struct Construtor<'a> {
+    #[derive(Default)]
+    struct Construtor {
         nos: Vec<(NodeId, Node)>,
         acoes: HashMap<NodeId, String>,
         usados: std::collections::HashSet<u64>,
-        ler: &'a dyn Fn(&str) -> Option<String>,
     }
 
-    impl Construtor<'_> {
+    impl Construtor {
         fn id(&mut self, caminho: &[usize]) -> NodeId {
             // FNV-1a do caminho, e desempate linear: o id é estável entre reavaliações.
             let mut h: u64 = 0xcbf29ce484222325;
@@ -379,121 +536,48 @@ pub mod arvore {
             NodeId(h)
         }
 
-        /// Constrói o nó de `no` e devolve o id (ou `None` se é oculto/sem significado e sem filhos).
-        fn no(&mut self, no: &UiNode, caminho: &mut Vec<usize>) -> Vec<NodeId> {
-            let d = descreve(no, self.ler);
-            if d.oculto {
-                return Vec::new();
-            }
-            // Filhos (e os blocos do `prose`).
-            let mut filhos = Vec::new();
-            for (i, f) in no.children.iter().enumerate() {
-                caminho.push(i);
-                filhos.extend(self.no(f, caminho));
-                caminho.pop();
-            }
-            if let crate::parser::NodeType::Prose { blocos, .. } = &no.kind {
-                for (i, b) in blocos.iter().enumerate() {
-                    caminho.push(10_000 + i);
-                    if let Some(id) = self.bloco(b, caminho) {
-                        filhos.push(id);
-                    }
-                    caminho.pop();
-                }
-            }
-            // Um nó sem papel nem nome é só agrupamento visual: seus filhos sobem um nível.
-            if d.papel.is_none() && d.nome.is_none() && d.valor.is_none() {
-                return filhos;
-            }
-            let id = self.id(caminho);
+        fn no(&mut self, s: NoSemantico<'_>) -> NodeId {
+            let filhos: Vec<NodeId> = s.filhos.into_iter().map(|f| self.no(f)).collect();
+            let d = s.descricao;
+            let id = self.id(&s.caminho);
             let role = match d.papel {
                 Some(p) => role_de(p),
                 None => Role::Label,
             };
             let mut n = Node::new(role);
-            if let Some(nome) = &d.nome {
+            if let Some(nome) = d.nome {
                 if role == Role::Label {
-                    n.set_value(nome.clone());
+                    n.set_value(nome);
                 } else {
-                    n.set_label(nome.clone());
+                    n.set_label(nome);
                 }
             }
-            if let Some(v) = &d.valor {
+            if let Some(v) = d.valor {
                 match v.trim().parse::<f64>() {
                     Ok(x) if matches!(role, Role::Slider | Role::ProgressIndicator) => {
                         n.set_numeric_value(x)
                     }
-                    _ => n.set_value(v.clone()),
+                    _ => n.set_value(v),
                 }
             }
             if let Some(m) = d.marcado {
                 n.set_toggled(if m { Toggled::True } else { Toggled::False });
             }
-            if no.disabled.unwrap_or(false) {
+            if let Some(l) = d.nivel {
+                n.set_level(l as usize);
+            }
+            if s.desabilitado {
                 n.set_disabled();
             }
             if matches!(role, Role::Button | Role::Link | Role::MenuItem) {
                 n.add_action(Action::Click);
-                let acao = match &no.kind {
-                    crate::parser::NodeType::Button {
-                        on_click: Some(a), ..
-                    } if !a.is_empty() => Some(a.clone()),
-                    _ => no.on_press().map(str::to_string),
-                };
-                if let Some(a) = acao {
+                if let Some(a) = s.acao {
                     self.acoes.insert(id, a);
                 }
             }
             n.set_children(filhos);
             self.nos.push((id, n));
-            vec![id]
-        }
-
-        fn bloco(&mut self, b: &crate::prose::Bloco, caminho: &[usize]) -> Option<NodeId> {
-            use crate::prose::Bloco;
-            let texto = |spans: &[crate::parser::TextSpan]| {
-                spans.iter().map(|s| s.content.as_str()).collect::<String>()
-            };
-            let (role, nome, nivel) = match b {
-                Bloco::Paragrafo(s) => (Role::Paragraph, texto(s), None),
-                Bloco::Titulo { nivel, spans } => (Role::Heading, texto(spans), Some(*nivel)),
-                Bloco::Citacao {
-                    paragrafos,
-                    autoria,
-                } => {
-                    let mut t: Vec<String> = paragrafos.iter().map(|p| texto(p)).collect();
-                    if !autoria.is_empty() {
-                        t.push(format!("— {}", texto(autoria)));
-                    }
-                    (Role::Blockquote, t.join(" "), None)
-                }
-                Bloco::Lista { itens, .. } => {
-                    let id = self.id(caminho);
-                    let mut filhos = Vec::new();
-                    for (i, item) in itens.iter().enumerate() {
-                        let mut c = caminho.to_vec();
-                        c.push(i);
-                        let iid = self.id(&c);
-                        let mut n = Node::new(Role::ListItem);
-                        n.set_label(texto(item));
-                        self.nos.push((iid, n));
-                        filhos.push(iid);
-                    }
-                    let mut n = Node::new(Role::List);
-                    n.set_children(filhos);
-                    self.nos.push((id, n));
-                    return Some(id);
-                }
-                _ => return None,
-            };
-            let id = self.id(caminho);
-            let mut n = Node::new(role);
-            n.set_label(nome);
-            if let Some(l) = nivel {
-                n.set_level(l as usize);
-            }
-            self.nos.push((id, n));
-            Some(id)
+            id
         }
     }
 
@@ -503,14 +587,9 @@ pub mod arvore {
         titulo: &str,
         ler: &dyn Fn(&str) -> Option<String>,
     ) -> (TreeUpdate, HashMap<NodeId, String>) {
-        let mut c = Construtor {
-            nos: Vec::new(),
-            acoes: HashMap::new(),
-            usados: Default::default(),
-            ler,
-        };
+        let mut c = Construtor::default();
         c.usados.insert(RAIZ.0);
-        let filhos = c.no(raiz, &mut vec![0]);
+        let filhos: Vec<NodeId> = percorre(raiz, ler).into_iter().map(|s| c.no(s)).collect();
         let mut janela = Node::new(Role::Window);
         janela.set_label(titulo.to_string());
         janela.set_children(filhos);
@@ -606,4 +685,23 @@ pub mod arvore {
 pub mod arvore {
     use super::*;
     pub fn publica(_: &UiNode, _: &str, _: &dyn Fn(&str) -> Option<String>) {}
+}
+
+#[cfg(all(test, feature = "a11y", target_os = "linux"))]
+mod testes {
+    use accesskit::Role;
+
+    /// O que chega ao AT-SPI é o que o `glacier tree` mostra.
+    #[test]
+    fn o_at_spi_recebe_a_arvore_do_percurso() {
+        let mut ui = crate::GlacierUI::new();
+        let gv = "component {\n column {\n  text(\"Oi\")\n  button(\"Ir\", on_click = ir())\n  button(\"Some\", hidden = true, on_click = x())\n }\n}";
+        ui.registra_inline("T", gv).unwrap();
+        let raiz = ui.evaluated("T").unwrap();
+        let (tree, acoes) = super::arvore::constroi(raiz, "janela", &|_| None);
+        let papeis: Vec<Role> = tree.nodes.iter().map(|(_, n)| n.role()).collect();
+        assert_eq!(papeis, [Role::Label, Role::Button, Role::Window]);
+        assert_eq!(tree.nodes[1].1.label(), Some("Ir"));
+        assert_eq!(acoes.len(), 1);
+    }
 }

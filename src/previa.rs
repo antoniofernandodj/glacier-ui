@@ -6,6 +6,8 @@
 //! janela. Os scripts do app **não** rodam, a menos de [`Pedido::rodar`]: uma prévia
 //! refeita a cada salvamento não pode conectar num servidor nem gravar arquivo.
 
+mod arvore;
+use arvore::{No, Tela};
 use std::borrow::Cow;
 use std::path::{Path, PathBuf};
 use std::rc::Rc;
@@ -22,6 +24,8 @@ use crate::{AssetSource, GlacierUI, Point, Size, gv, i18n, parse_markup};
 pub const ENV_PREVIEW: &str = "GLACIER_PREVIEW";
 /// O PNG de saída.
 pub const ENV_SAIDA: &str = "GLACIER_PREVIEW_OUT";
+/// `glacier tree`: `texto` ou `json`. Escreve a árvore no `stdout`, no lugar do PNG.
+pub const ENV_ARVORE: &str = "GLACIER_TREE";
 /// As opções da linha de comando, um objeto JSON no formato do `.preview.json`
 /// mais `scale`, `cursor`, `screen`, `theme`, `locale`, `run` e, para uma imagem por
 /// combinação, `sizes` e `locales`.
@@ -186,20 +190,23 @@ fn arquivo_de_exemplo(gv: &Path) -> PathBuf {
 /// `GLACIER_PREVIEW=arquivo.gv`: desenha e devolve o código de saída do processo.
 pub(crate) fn run_from_env(app: impl FnOnce() -> App) -> Option<i32> {
     let arquivo = std::env::var(ENV_PREVIEW).ok()?;
+    let comando = match std::env::var_os(ENV_ARVORE) {
+        Some(_) => "glacier tree",
+        None => "glacier preview",
+    };
     match atende(&arquivo, app) {
         Ok(linha) => {
             println!("{linha}");
             Some(0)
         }
         Err(e) => {
-            eprintln!("glacier preview: {e}");
+            eprintln!("{comando}: {e}");
             Some(1)
         }
     }
 }
 
 fn atende(arquivo: &str, app: impl FnOnce() -> App) -> Result<String, String> {
-    let saida = std::env::var(ENV_SAIDA).map_err(|_| format!("falta {ENV_SAIDA}"))?;
     let mut pedido = Pedido::default();
     let exemplo = arquivo_de_exemplo(Path::new(arquivo));
     if exemplo.is_file() {
@@ -214,6 +221,10 @@ fn atende(arquivo: &str, app: impl FnOnce() -> App) -> Result<String, String> {
 
     let app = app();
     let arquivo = relativo_a_pasta_atual(arquivo);
+    if let Ok(formato) = std::env::var(ENV_ARVORE) {
+        return arvore(&app, &arquivo, &pedido, formato == "json");
+    }
+    let saida = std::env::var(ENV_SAIDA).map_err(|_| format!("falta {ENV_SAIDA}"))?;
     let mut linhas = Vec::new();
     for (sufixo, pedido) in pedido.combinacoes() {
         let saida = com_sufixo(Path::new(&saida), &sufixo);
@@ -228,6 +239,41 @@ fn atende(arquivo: &str, app: impl FnOnce() -> App) -> Result<String, String> {
         ));
     }
     Ok(linhas.join("\n"))
+}
+
+/// O `glacier tree`: a árvore semântica de cada combinação do pedido.
+fn arvore(app: &App, arquivo: &str, pedido: &Pedido, json: bool) -> Result<String, String> {
+    let mut telas = Vec::new();
+    for (_, pedido) in pedido.combinacoes() {
+        telas.push(tela_semantica(app, arquivo, &pedido)?);
+    }
+    if json {
+        let telas: Vec<Value> = telas.iter().map(Tela::json).collect();
+        return Ok(Value::from(telas).to_string());
+    }
+    let telas: Vec<String> = telas.iter().map(Tela::to_string).collect();
+    Ok(telas.join("\n\n"))
+}
+
+fn tela_semantica(app: &App, arquivo: &str, pedido: &Pedido) -> Result<Tela, String> {
+    let mut p = prepara(app, arquivo, pedido)?;
+    p.ui.set_viewport(p.tamanho.width, p.tamanho.height);
+    let sem_area =
+        p.ui.layout_collapses(&p.tela, p.tamanho)
+            .map_err(|e| e.to_string())?;
+    let ctx = &p.ui.context_data;
+    let raiz =
+        p.ui.evaluated_templates
+            .get(&p.tela)
+            .ok_or("a tela não foi avaliada")?;
+    let nos = crate::a11y::percorre(raiz, &|k| ctx.get(k).cloned());
+    Ok(Tela {
+        arquivo: arquivo.to_string(),
+        tamanho: p.tamanho,
+        locale: pedido.locale.clone(),
+        nos: nos.iter().map(No::de).collect(),
+        sem_area,
+    })
 }
 
 /// Grava ao lado e renomeia: quem olha o arquivo (o editor) nunca lê metade.
@@ -252,11 +298,34 @@ fn relativo_a_pasta_atual(arquivo: &str) -> String {
     relativo().unwrap_or_else(|| arquivo.to_string())
 }
 
+/// Um app montado com o que o pedido descreve, pronto para desenhar ou medir.
+struct Preparada {
+    ui: GlacierUI,
+    tela: String,
+    tamanho: Size,
+    /// O `storage` de quem usa o app não é lugar de prévia escrever.
+    _pasta: Option<StorageTemporario>,
+}
+
 /// Monta um motor com o que é do app, registra `arquivo` e o desenha.
 pub(crate) fn desenha(app: &App, arquivo: &str, pedido: &Pedido) -> Result<Captura, String> {
+    let mut p = prepara(app, arquivo, pedido)?;
+    let tamanho = p.tamanho;
+    let escala = pedido.escala.unwrap_or(1.0);
+    let cabe = |lado: f32| (1.0..=LADO_MAXIMO).contains(&(lado * escala));
+    if !(cabe(tamanho.width) && cabe(tamanho.height)) {
+        return Err(format!(
+            "{}x{} na escala {escala} não dá uma imagem de 1 a {LADO_MAXIMO} pixels de lado",
+            tamanho.width, tamanho.height
+        ));
+    }
+    p.ui.screenshot(&p.tela, tamanho, escala, pedido.cursor)
+        .map_err(|e| e.to_string())
+}
+
+fn prepara(app: &App, arquivo: &str, pedido: &Pedido) -> Result<Preparada, String> {
     let mut ui = GlacierUI::new().with_asset_source(app.assets.clone());
     ui.sem_codigo = !pedido.rodar;
-    // O `storage` de quem usa o app não é lugar de prévia escrever.
     let _pasta = pedido.rodar.then(StorageTemporario::novo);
     if let Some(estilo) = &app.estilo {
         ui.set_style(estilo).map_err(|e| e.to_string())?;
@@ -283,16 +352,12 @@ pub(crate) fn desenha(app: &App, arquivo: &str, pedido: &Pedido) -> Result<Captu
             Some(Size::new(l, a))
         })
         .unwrap_or(TAMANHO_PADRAO);
-    let escala = pedido.escala.unwrap_or(1.0);
-    let cabe = |lado: f32| (1.0..=LADO_MAXIMO).contains(&(lado * escala));
-    if !(cabe(tamanho.width) && cabe(tamanho.height)) {
-        return Err(format!(
-            "{}x{} na escala {escala} não dá uma imagem de 1 a {LADO_MAXIMO} pixels de lado",
-            tamanho.width, tamanho.height
-        ));
-    }
-    ui.screenshot(&tela, tamanho, escala, pedido.cursor)
-        .map_err(|e| e.to_string())
+    Ok(Preparada {
+        ui,
+        tela,
+        tamanho,
+        _pasta,
+    })
 }
 
 /// Um componente escrito em Rust só existe depois que o `.main(…)` do app o registra.
@@ -513,7 +578,7 @@ impl GlacierUI {
     }
 
     /// Registra um template escrito em Rust, sem arquivo.
-    fn registra_inline(&mut self, name: &str, gv: &str) -> crate::Result<()> {
+    pub(crate) fn registra_inline(&mut self, name: &str, gv: &str) -> crate::Result<()> {
         let markup = gv::desugar_inline(gv).map_err(|e| e.in_component(name))?;
         let (ast, _) = parse_markup(None, &markup).map_err(|e| e.in_component(name))?;
         self.inputs.insert_template(name.to_string(), ast);
@@ -665,6 +730,58 @@ mod testes {
             Path::new("x.png")
         );
         assert!(Pedido::default().aplica(r#"{"sizes": [[1]]}"#).is_err());
+    }
+
+    #[test]
+    fn a_arvore_diz_o_que_a_tela_oferece_e_o_que_sumiu() {
+        static TELA: &[(&str, &[u8])] = &[(
+            "views/t.gv",
+            br#"component {
+  props { prop(name = nome, type = string) }
+  column {
+    text("Ola, {nome}")
+    button("Salvar", on_click = salvar(), disabled = true)
+    button("+", class = mais, on_click = somar())
+    button("x", hidden = true, on_click = nada())
+    text("enfeite", aria_hidden = true)
+    row(width = shrink) { column(width = fill) { text("sumiu", width = fill) } }
+  }
+}"#,
+        )];
+        let app = App {
+            principal: None,
+            gancho: None,
+            estilo: None,
+            assets: Arc::new(EmbeddedAssets::new(TELA)),
+        };
+        let mut p = Pedido::default();
+        p.aplica(r#"{"size": [400, 300], "props": {"nome": "Ana"}}"#)
+            .unwrap();
+        let texto = arvore(&app, "views/t.gv", &p, false).unwrap();
+        assert!(
+            texto.starts_with("views/t.gv 400x300\n  text \"Ola, Ana\"\n"),
+            "{texto}"
+        );
+        assert!(
+            texto.contains("button \"Salvar\" desabilitado -> T::salvar"),
+            "{texto}"
+        );
+        assert!(
+            texto.contains("button \"+\" (sem nome) -> T::somar"),
+            "{texto}"
+        );
+        assert!(texto.contains("<button.mais>"), "{texto}");
+        assert!(
+            !texto.contains("nada") && !texto.contains("enfeite"),
+            "{texto}"
+        );
+        assert!(texto.contains("sem área"), "{texto}");
+
+        let json = arvore(&app, "views/t.gv", &p, true).unwrap();
+        let v: Value = serde_json::from_str(&json).unwrap();
+        assert_eq!(v[0]["nos"][0]["nome"], "Ola, Ana");
+        assert_eq!(v[0]["nos"][2]["sem_nome"], true);
+        assert_eq!(v[0]["sem_area"].as_array().unwrap().len(), 1, "{json}");
     }
 
     #[test]

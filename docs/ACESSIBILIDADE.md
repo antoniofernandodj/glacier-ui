@@ -25,6 +25,9 @@ O `glacier check` acusa o que ficaria sem nome: botão só com ícone ou símbol
 ação, e campo de texto sem `aria_label`, sem `placeholder` e fora de um `field`. Valor que vem do
 estado (`text = @rotulo`) conta como nome, e `aria_hidden = true` tira o nó da conferência.
 
+`glacier tree arquivo.gv` escreve a árvore que o leitor de tela recebe, sem abrir janela e sem a
+feature `a11y`; é o mesmo percurso (`a11y::percorre`).
+
 No `.gv`: `button(text = "✕", on_click = fechar, aria_label = "Fechar janela")`.
 
 ## A árvore (feature `a11y`, só Linux)

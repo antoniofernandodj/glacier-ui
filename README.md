@@ -2469,6 +2469,9 @@ glacier preview views/app.gv --screen login --cursor 200,140   # com o mouse no 
 glacier preview views/app.gv --size 360x640,1280x820 --locale pt-BR,en   # quatro imagens
 ```
 
+`glacier tree`, com as mesmas opções, escreve em texto (ou `--json`) o que a tela oferece: papel,
+nome, valor e ação de cada nó, o que ficou sem nome e o que ficou sem área.
+
 Os dados de exemplo podem ficar em `cartao.preview.json`, ao lado do `.gv`:
 
 ```json

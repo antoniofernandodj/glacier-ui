@@ -1068,7 +1068,9 @@ impl GlacierUI {
         tamanho: iced::Size,
     ) -> Result<Vec<crate::medida::Colapso>> {
         // Reavalia com a identidade (classe e id) no nó avaliado, para o
-        // relatório dizer `column.form` e não só `column`.
+        // relatório dizer `column.form` e não só `column`. O cache guarda nós já
+        // avaliados sem ela.
+        self.eval_cache = eval::EvalCache::default();
         crate::eval::manter_identidade(|| self.evaluate_into_cache(name))?;
         let arvore = self
             .evaluated_templates

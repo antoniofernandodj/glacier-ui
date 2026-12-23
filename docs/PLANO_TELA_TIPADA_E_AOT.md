@@ -1,6 +1,6 @@
 # Plano — tela tipada, ferramentas para agentes e compilação no release
 
-**Estado:** em andamento. F1 implementada (glacier-ui 0.195.0, glacier-cli 0.44.0). Escrito em
+**Estado:** em andamento. F1 e F2 implementadas (glacier-ui 0.195.0, glacier-cli 0.44.0). Escrito em
 2026-12-23, sobre a glacier-ui 0.194.0 e a glacier-cli 0.43.1.
 **Origem:** o arquivo `next` da raiz (a mesma pergunta feita a várias IAs: como seria o
 framework de GUI ideal?) e a discussão que o seguiu. Aqui fica só o que cabe no projeto.
@@ -127,25 +127,33 @@ AccessKit. Falta percorrer a tela e imprimir.
 
 ```
 $ glacier tree views/home.gv --size 1280x820
-screen "Serviços"
-  heading "Serviços ativos"
-  textbox "Filtrar" value=""
-  list
-    listitem
-      paragraph "api"
-      button "Reiniciar" -> reiniciar("api")
-  button (sem nome) -> abrir_menu()        views/home.gv:31
+views/home.gv 1280x820
+  heading 1 "Serviços ativos"
+  textbox "Filtrar" valor=""
+  button "Reiniciar" -> reiniciar:api
+  button (sem nome) -> abrir_menu  <button.icone>
+
+sem área (tem conteúdo e não aparece):
+  column.painel > row.lista: largura zero (0×20.8)
 ```
 
-- [ ] Usa o `Pedido` da prévia (`src/previa.rs`): props, contexto, estado, tamanho e locale do
+- [x] Usa o `Pedido` da prévia (`src/previa.rs`): props, contexto, estado, tamanho e locale do
       `.preview.json`, sem rodar script a menos de `--run`.
-- [ ] Marca o nó **sem nome** e, reaproveitando `layout_collapses`, o que ficou **sem área**. O
+- [x] Marca o nó **sem nome** e, reaproveitando `layout_collapses`, o que ficou **sem área**. O
       segundo é o "widget vazio na tela" do `CLAUDE.md`.
-- [ ] `--json` para a mesma árvore.
-- [ ] Nos testes Luau, `Criterio` ganha `role` e `name`:
+- [x] `--json` para a mesma árvore.
+- [x] Nos testes Luau, `Criterio` ganha `role` e `name`:
       `tela:find({ role = "button", name = "Salvar" })`.
-- [ ] O percurso é o mesmo que monta a árvore do AT-SPI, tirado de trás da feature `a11y`. Dois
+- [x] O percurso é o mesmo que monta a árvore do AT-SPI, tirado de trás da feature `a11y`. Dois
       percursos divergiriam.
+
+**Mudou do desenho:** o nó sem nome sai com a tag e as classes, e não com a linha: a árvore
+avaliada não guarda a linha do fonte (quem a dá é o `glacier check`). O nó sem área sai numa lista à
+parte, porque quase sempre é um contêiner, que não aparece na árvore semântica.
+
+**Corrigido no caminho:** o leitor de tela recebia também o que está com `hidden`/`display: none`;
+o `placeholder` de uma `textarea` não virava nome; e o `test --layout` perdia as classes no
+relatório quando a tela já tinha sido avaliada.
 
 **Aceite:** a árvore da tela do exemplo `i18n` bate com a que `docs/ACESSIBILIDADE.md` registra
 do barramento AT-SPI. **O que isto não prova:** que a tela está bonita ou no lugar. A conferência

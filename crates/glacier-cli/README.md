@@ -122,6 +122,9 @@ de `--run`. Os dados de exemplo podem morar em `cartao.preview.json`, ao lado do
 
 `--size 360x640,1280x820 --locale pt-BR,en` grava uma imagem por combinação (glacier-ui 0.195).
 
+`glacier tree`, com as mesmas opções, escreve em texto (ou `--json`) o papel, o nome, o valor e a
+ação de cada nó, e o que ficou sem nome ou sem área (glacier-ui 0.195).
+
 Precisa do glacier-ui 0.194 no projeto. As opções estão em `glacier docs previa`.
 
 ## `docs`: a referência da lib

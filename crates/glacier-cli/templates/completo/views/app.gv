@@ -57,7 +57,7 @@ app(
               class = titlebar_drag, on_press = window.drag(),
               on_double_click = window.maximize(),
             ) {
-              text(class = titlebar_ponto, content = "*")
+              text("*", class = titlebar_ponto, aria_hidden = true)
               text(class = titlebar_nome, content = "{{titulo}}")
             }
 

@@ -70,6 +70,7 @@ fn main() -> ExitCode {
         Some("serve") => serve::serve(&e, args.collect()),
         Some("test") => serve::testar(&e, args.collect()),
         Some("preview") => preview::preview(&e, args.collect()),
+        Some("tree") => preview::arvore(&e, args.collect()),
         Some("check") => serve::ferramenta(&e, serve::Ferramenta::Check, args.collect()),
         Some("fmt") => serve::ferramenta(&e, serve::Ferramenta::Fmt, args.collect()),
         Some(outro) => {
@@ -200,6 +201,9 @@ fn ajuda(e: &Estilo) {
     glacier test [arquivo|pasta]  roda os testes Luau (*.test.luau em views/ e tests/)
     glacier preview <arquivo.gv>  desenha a tela ou o componente num PNG, com o estilo
                                   do app e sem abrir janela
+    glacier tree <arquivo.gv>     escreve o que a tela oferece: papel, nome, valor e
+                                  ação de cada nó, e o que ficou sem nome ou sem área
+                                  (--json; as opções são as do preview)
     glacier check [pasta]         confere .gv/.gss: formas depreciadas, classes
                                   órfãs, fundo igual ao do tema (--strict reprova);
                                   --json escreve os achados em JSON, com a

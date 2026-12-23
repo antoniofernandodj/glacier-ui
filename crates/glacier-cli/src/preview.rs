@@ -7,7 +7,7 @@ use std::io;
 use std::path::{Path, PathBuf};
 use std::process::{Command, Stdio};
 
-use crate::config;
+use crate::config::{self, Config};
 use crate::json;
 use crate::prompt::Estilo;
 use crate::serve::{carregar_config, exigir_sucesso, invalido, localizar_acima, passo};
@@ -15,7 +15,7 @@ use crate::serve::{carregar_config, exigir_sucesso, invalido, localizar_acima, p
 /// A primeira versão do motor que conhece `GLACIER_PREVIEW`. Uma anterior ignoraria a
 /// variável e abriria o app.
 const MOTOR_MINIMO: (u32, u32) = (0, 194);
-/// A primeira que aceita vários tamanhos e idiomas.
+/// A primeira que aceita vários tamanhos e idiomas, e que conhece o `glacier tree`.
 const MOTOR_DAS_LISTAS: (u32, u32) = (0, 195);
 
 const USO: &str = "uso: `glacier preview <arquivo.gv> [-o saida.png] [--size LxA] \
@@ -32,8 +32,26 @@ struct Opcoes {
 }
 
 pub fn preview(e: &Estilo, argv: Vec<String>) -> io::Result<()> {
+    desenha(e, argv, None)
+}
+
+/// `glacier tree <arquivo.gv> [--json]`: as opções da prévia, mas o que sai é a árvore
+/// semântica, no `stdout`.
+pub fn arvore(e: &Estilo, mut argv: Vec<String>) -> io::Result<()> {
+    let n = argv.len();
+    argv.retain(|a| a != "--json");
+    let formato = if argv.len() < n { "json" } else { "texto" };
+    desenha(e, argv, Some(formato))
+}
+
+fn desenha(e: &Estilo, argv: Vec<String>, arvore: Option<&str>) -> io::Result<()> {
     let (escolhida, argv) = config::extrair_configuracao(argv)?;
     let op = opcoes(argv)?;
+    if arvore.is_some() && op.saida.is_some() {
+        return Err(invalido(
+            "`glacier tree` escreve no terminal; `-o` é do `preview`".into(),
+        ));
+    }
 
     let cwd = std::env::current_dir()?;
     let arquivo = cwd.join(&op.arquivo).canonicalize().map_err(|erro| {
@@ -52,7 +70,9 @@ pub fn preview(e: &Estilo, argv: Vec<String>) -> io::Result<()> {
             ))
         })?;
     let varias = |c: &String| c.starts_with("\"sizes\"") || c.starts_with("\"locales\"");
-    if op.campos.iter().any(varias) {
+    if arvore.is_some() {
+        exigir_motor(&raiz, MOTOR_DAS_LISTAS, "o `glacier tree`")?;
+    } else if op.campos.iter().any(varias) {
         exigir_motor(
             &raiz,
             MOTOR_DAS_LISTAS,
@@ -66,7 +86,11 @@ pub fn preview(e: &Estilo, argv: Vec<String>) -> io::Result<()> {
         Some(s) => cwd.join(s),
         None => saida_padrao(&raiz, &arquivo),
     };
-    let cfg = carregar_config(e, &raiz, escolhida.as_deref())?;
+    // O `stdout` do `tree` é só da árvore.
+    let cfg = match arvore {
+        Some(_) => Config::carregar(&raiz, escolhida.as_deref())?,
+        None => carregar_config(e, &raiz, escolhida.as_deref())?,
+    };
     crate::deps::antes_do_build(e, &raiz, op.release)?;
 
     let mut cmd = Command::new("cargo");
@@ -85,6 +109,10 @@ pub fn preview(e: &Estilo, argv: Vec<String>) -> io::Result<()> {
             "GLACIER_PREVIEW_OPTIONS",
             format!("{{{}}}", op.campos.join(",")),
         );
+    if let Some(formato) = arvore {
+        cmd.env("GLACIER_TREE", formato);
+        return exigir_sucesso(cmd.status(), "glacier tree");
+    }
     passo(e, "cargo run (glacier preview)");
     exigir_sucesso(cmd.status(), "glacier preview")
 }

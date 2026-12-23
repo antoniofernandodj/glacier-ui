@@ -1617,6 +1617,9 @@ struct Criterio {
     text: Option<String>,
     class: Option<String>,
     id: Option<String>,
+    /// O papel e o nome que o leitor de tela anuncia (`a11y::descreve`).
+    role: Option<String>,
+    name: Option<String>,
 }
 
 impl Criterio {
@@ -1626,7 +1629,23 @@ impl Criterio {
             text: t.get("text")?,
             class: t.get("class")?,
             id: t.get("id")?,
+            role: t.get("role")?,
+            name: t.get("name")?,
         })
+    }
+
+    fn casa_semantica(&self, n: &crate::parser::UiNode) -> bool {
+        if self.role.is_none() && self.name.is_none() {
+            return true;
+        }
+        let d = crate::a11y::descreve(n, &|_| None);
+        !d.oculto
+            && !escondido(n)
+            && self.role.as_deref().is_none_or(|r| d.papel == Some(r))
+            && self
+                .name
+                .as_deref()
+                .is_none_or(|x| d.nome.as_deref() == Some(x))
     }
 
     fn casa(&self, n: &crate::parser::UiNode) -> bool {
@@ -1646,6 +1665,7 @@ impl Criterio {
                     .as_deref()
                     .is_some_and(|cs| cs.split_whitespace().any(|x| x == c))
             })
+            && self.casa_semantica(n)
     }
 }
 
@@ -2175,6 +2195,8 @@ mod tests {
                    assert_eq(t:find({{ id = 'raiz' }}).kind, 'column')\n\
                    assert_eq(t:find({{ class = 'b' }}).attrs.on_click, 'salvar')\n\
                    assert_nil(t:find({{ text = 'nada' }}))\n\
+                   assert_eq(t:find({{ role = 'button' }}).attrs.on_click, 'salvar')\n\
+                   assert_nil(t:find({{ role = 'button', name = 'nada' }}))\n\
                    assert_eq(t:style(t:find({{ class = 'b' }})).width, '240')\n\
                    t:set_viewport(400, 800)\n\
                    assert_eq(t:style(t:find({{ class = 'b' }})).width, '100')\n\

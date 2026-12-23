@@ -678,6 +678,9 @@ sem rodar os scripts dele. Com listas (`--size 360x640,1280x820 --locale pt-BR,e
 por combinação. As props e o contexto de exemplo vêm da linha de comando ou de um
 `arquivo.preview.json` ao lado. Ver `glacier docs previa`.
 
+`glacier tree arquivo.gv` escreve o que a mesma tela oferece, em texto ou `--json`: papel, nome,
+valor e ação de cada nó, o controle sem nome e o que ficou sem área. Serve a quem não vê a janela.
+
 ## Formas antigas: erro desde a 0.171
 
 Num arquivo `.gv`, as formas que a 0.170 só avisava são **erro de parse**, com a linha e

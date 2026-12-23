@@ -150,7 +150,9 @@ fn zero_de_proposito(no: &UiNode) -> bool {
     zero(&no.width) || zero(&no.height)
 }
 
-fn rotulo(no: &UiNode) -> String {
+/// `button.icone`: a tag e as classes (que só existem avaliando com
+/// [`crate::eval::manter_identidade`]).
+pub(crate) fn rotulo(no: &UiNode) -> String {
     let mut s = no.kind.tag_name().unwrap_or("?").to_string();
     if let Some(c) = no.class.as_deref() {
         for parte in c.split_whitespace() {

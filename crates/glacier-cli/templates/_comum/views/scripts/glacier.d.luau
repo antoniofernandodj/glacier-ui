@@ -527,7 +527,15 @@ export type RenderNode = {
     style: { [string]: any },
     children: { RenderNode },
 }
-export type RenderQuery = { kind: string?, text: string?, class: string?, id: string? }
+export type RenderQuery = {
+    kind: string?,
+    text: string?,
+    class: string?,
+    id: string?,
+    -- O papel e o nome que o leitor de tela anuncia: { role = "button", name = "Salvar" }.
+    role: string?,
+    name: string?,
+}
 declare function assert_eq(got: any, expected: any): ()
 declare function assert_ne(got: any, unexpected: any): ()
 declare function assert_nil(value: any): ()

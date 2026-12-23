@@ -8,7 +8,7 @@ incompatíveis. Toda quebra vem listada em **Quebras** com o que fazer para migr
 
 ## glacier-ui 0.195.0, glacier-cli 0.44.0 — não publicado
 
-A F1 do `docs/PLANO_TELA_TIPADA_E_AOT.md`.
+A F1 e a F2 do `docs/PLANO_TELA_TIPADA_E_AOT.md`.
 
 ### Quebras
 - **`glacier check --strict` reprova controle sem nome para o leitor de tela**: botão só com ícone
@@ -24,6 +24,18 @@ A F1 do `docs/PLANO_TELA_TIPADA_E_AOT.md`.
   `dica:`, que não reprova com `--strict`.
 - **`glacier preview --size 360x640,1280x820 --locale pt-BR,en`** grava uma imagem por combinação,
   numa execução só.
+- **`glacier tree arquivo.gv`**: o que a tela oferece, em texto ou `--json`: papel, nome, valor,
+  estado e ação de cada nó, com o controle **sem nome** e o que ficou **sem área** no layout. É a
+  mesma árvore que o leitor de tela recebe, e aceita as opções do `preview`.
+- Nos testes Luau, `find`/`find_all` aceitam `role` e `name`:
+  `tela:find({ role = "button", name = "Salvar" })`.
+
+### Corrigido
+- O leitor de tela recebia também os nós com `hidden` ou `display: none`.
+- O `placeholder` de uma `textarea` não chegava ao leitor de tela como nome dela, e o nível de um
+  título também não chegava fora do `prose`.
+- O relatório do `glacier test --layout` podia sair sem as classes (`column` em vez de
+  `column.form`).
 
 ### Mudado
 - O leitor de tela lê o `tooltip` de uma imagem, e de um botão só com ícone ou símbolo, quando não
