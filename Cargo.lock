@@ -1378,6 +1378,14 @@ dependencies = [
 ]
 
 [[package]]
+name = "exemplo-aot"
+version = "0.0.0"
+dependencies = [
+ "glacier-build",
+ "glacier-ui",
+]
+
+[[package]]
 name = "exr"
 version = "1.74.0"
 source = "registry+https://github.com/rust-lang/crates.io-index"

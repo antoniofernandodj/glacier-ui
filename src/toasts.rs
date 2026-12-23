@@ -20,12 +20,12 @@
 
 use iced::advanced::widget::{Operation, Tree};
 use iced::advanced::{Clipboard, Layout, Shell, Widget, layout, mouse, overlay, renderer};
+use iced::time::{Duration, Instant};
 use iced::widget::{Space, button, column, container, row, text};
 use iced::{
     Alignment, Background, Border, Color, Element, Event, Length, Rectangle, Shadow, Size, Vector,
     window,
 };
-use std::time::{Duration, Instant};
 
 use crate::widget::EngineMessage;
 

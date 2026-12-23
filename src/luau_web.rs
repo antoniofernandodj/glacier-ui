@@ -41,6 +41,15 @@ pub(crate) fn has_script(markup: &str) -> bool {
     crate::eval::find_script_open(markup).is_some()
 }
 
+/// Uma chave de `state { … }`. Ver `luau/mod.rs`; aqui ninguém a lê, porque nenhum
+/// [`LuauComponent`] existe.
+#[allow(dead_code)]
+pub(crate) struct EstadoDecl {
+    pub nome: String,
+    pub default: String,
+    pub tag: Option<crate::ctx_types::Tag>,
+}
+
 /// Nunca é construído na web: os construtores só devolvem erro. `enum` sem
 /// variantes para o compilador provar isso nos `match` abaixo.
 pub enum LuauComponent {}
@@ -56,6 +65,19 @@ impl LuauComponent {
         _assets: Arc<dyn AssetSource>,
     ) -> Result<Self> {
         Err(sem_luau(name.into()))
+    }
+
+    pub(crate) fn from_markup_with(
+        _markup: &str,
+        _path: impl Into<String>,
+        name: impl Into<String>,
+        _assets: Arc<dyn AssetSource>,
+    ) -> Result<Self> {
+        Err(sem_luau(name.into()))
+    }
+
+    pub(crate) fn set_estado(&self, _decls: Vec<EstadoDecl>) {
+        match *self {}
     }
 
     pub(crate) fn wrap(

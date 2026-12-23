@@ -16,7 +16,7 @@ make web-contador          # compila, gera o JS e serve em http://localhost:8080
 
 ```sh
 rustup target add wasm32-unknown-unknown
-cargo binstall wasm-bindgen-cli@0.2.126   # ou: cargo install wasm-bindgen-cli --version 0.2.126
+cargo binstall wasm-bindgen-cli@0.2.128   # ou: cargo install wasm-bindgen-cli --version 0.2.128
 ```
 
 A versão do `wasm-bindgen-cli` **tem de ser igual** à do crate `wasm-bindgen` no
@@ -86,7 +86,7 @@ gravado apenas em `.gz`, servido com `gzip_static always` + `gunzip on`. O
 
 | Recurso | No navegador | Por quê |
 | --- | --- | --- |
-| `script` Luau | **erro no registro do componente** | O Luau é C++ e o `luau0-src` só gera wasm para emscripten; o iced roda em `wasm32-unknown-unknown`. |
+| `script` e `viewmodel` (Luau) | **erro no registro do componente** | O Luau é C++ e o `luau0-src` só gera wasm para emscripten; o iced roda em `wasm32-unknown-unknown`. |
 | `LuaExtension`, `glacier_ui::mlua` | não compilam | Idem. |
 | `fetch`, SSE, WebSocket | erro com a URL | O `net.rs` é hyper/rustls sobre socket. Hoje só a camada Luau chega aqui. |
 | `notify()` | vai para o console | Sem D-Bus/WinRT. |

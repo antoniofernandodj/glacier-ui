@@ -1,0 +1,11 @@
+// O que muda entre debug e release é só o selo: `compilado` e `textos` vêm do `main.rs`.
+app(id = exemplo_aot, size = [760, 640]) {
+  resources {
+    link(rel = import, href = "views/pedidos.component.gv", as = Pedidos)
+    link(rel = stylesheet, href = "views/app.gss")
+  }
+
+  screen(name = principal, initial = true, title = "Telas compiladas") {
+    Pedidos(compilado = @compilado, textos = @textos)
+  }
+}

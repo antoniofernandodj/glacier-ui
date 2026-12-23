@@ -1,0 +1,13 @@
+[package]
+name = "exemplo-aot"
+version = "0.0.0"
+edition = "2024"
+publish = false
+
+# Um crate próprio, e não um `[[example]]`: compilar as telas é trabalho do `build.rs`, como
+# num app de verdade.
+[dependencies]
+glacier-ui = { path = "../.." }
+
+[build-dependencies]
+glacier-build = { path = "../../crates/glacier-build", default-features = false }

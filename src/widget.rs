@@ -5026,7 +5026,7 @@ pub fn render_node<'a>(
                     match (transicao_estilo, slot_estilo.borrow().clone()) {
                         (Some(tr), Some(anim)) => {
                             anim.borrow_mut()
-                                .estilo(estilo, &tr, std::time::Instant::now())
+                                .estilo(estilo, &tr, iced::time::Instant::now())
                         }
                         _ => estilo,
                     }

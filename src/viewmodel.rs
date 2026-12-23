@@ -17,6 +17,7 @@
 //! da tela e chamar o comando é do [`crate::luau`].
 
 use crate::asset_source::AssetSource;
+#[cfg(not(target_arch = "wasm32"))]
 use crate::luau::LuauComponent;
 use std::path::{Path, PathBuf};
 use std::sync::Arc;
@@ -92,7 +93,7 @@ pub(crate) fn resolver(caminho_do_gv: &Path, src: &str) -> String {
 /// registro — e montar uma VM por leitura não é barato. O mtime é o que faz o hot
 /// reload ver o arquivo novo; fonte embutida devolve `None` e é imutável de
 /// propósito, então o cache dela vale para sempre.
-type Chave = (String, Option<std::time::SystemTime>);
+type Chave = (String, Option<iced::time::SystemTime>);
 
 thread_local! {
     static CACHE: std::cell::RefCell<std::collections::HashMap<Chave, Arc<Declaracao>>> =
@@ -152,6 +153,20 @@ pub(crate) fn invalida(arquivo: &str) {
     CACHE.with(|c| c.borrow_mut().retain(|(a, _), _| a != arquivo));
 }
 
+/// Sem Luau não há como ler o ViewModel: a tela falha no registro, com o motivo, em vez
+/// de aparecer com os botões mortos (ver `luau_web.rs`).
+#[cfg(target_arch = "wasm32")]
+fn declaracoes(
+    _assets: &Arc<dyn AssetSource>,
+    arquivo: &str,
+    _fonte: &str,
+) -> std::result::Result<Declaracao, String> {
+    Err(format!(
+        "{arquivo}: um `viewmodel` é Luau, e o Luau não roda no alvo web (wasm32). Mova o \
+         comportamento para um `Component` Rust — ver docs/WEB.md"
+    ))
+}
+
 /// A VM descartável e a extração das chaves.
 ///
 /// A VM é a de um `LuauComponent` com script vazio — o que dá, de graça e por
@@ -160,6 +175,7 @@ pub(crate) fn invalida(arquivo: &str) {
 /// rede) falha aqui com a linha do arquivo, que é o erro certo: o topo é puro por
 /// contrato. As chaves que `viewmodel{}` aceita são validadas no prelúdio, onde a
 /// linha do autor ainda existe.
+#[cfg(not(target_arch = "wasm32"))]
 fn declaracoes(
     assets: &Arc<dyn AssetSource>,
     arquivo: &str,
@@ -306,9 +322,11 @@ fn declaracoes(
 /// campo ausente não é erro aqui (quase tudo é opcional); um campo que não é
 /// Um par `nome → valor` do `.vm.luau`, já com o erro convertido para mensagem com
 /// caminho. A forma aninhada dos `Result` é o que clippy chama de tipo complexo.
+#[cfg(not(target_arch = "wasm32"))]
 type Par = std::result::Result<(String, mlua::Value), String>;
 
 /// tabela já foi barrado pelo prelúdio, na linha do autor.
+#[cfg(not(target_arch = "wasm32"))]
 fn pares(
     modulo: &mlua::Table,
     campo: &str,
@@ -324,6 +342,7 @@ fn pares(
         .collect())
 }
 
+#[cfg(not(target_arch = "wasm32"))]
 fn nomes(
     saida: &mut Vec<String>,
     modulo: &mlua::Table,
@@ -343,6 +362,7 @@ fn nomes(
 ///
 /// Lista e objeto viram o JSON compacto — que é a forma que `pelo_contrato` lê para
 /// `type = list|object`.
+#[cfg(not(target_arch = "wasm32"))]
 fn padrao_do_valor(lua: &mlua::Lua, v: &mlua::Value) -> Option<(String, &'static str)> {
     use mlua::Value;
     Some(match v {

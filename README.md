@@ -224,7 +224,7 @@ completo está em `examples/web_contador`:
 
 ```sh
 rustup target add wasm32-unknown-unknown
-cargo binstall wasm-bindgen-cli@0.2.126   # mesma versão do Cargo.lock
+cargo binstall wasm-bindgen-cli@0.2.128   # mesma versão do Cargo.lock
 make web-contador                         # http://localhost:8080
 ```
 

@@ -26,7 +26,7 @@ Da F1 à F6 do `docs/PLANO_TELA_TIPADA_E_AOT.md`.
   hot-reload. `GLACIER_AOT=1` liga o compilado no debug (também ao compilar), e `GLACIER_AOT=0` volta ao
   interpretador. `cargo build --release -vv` lista o que foi compilado por arquivo, e o que não foi vira
   aviso do Cargo. Os presets já vêm assim. Num app existente, ver `glacier docs rust`.
-- **`glacier test --aot`** roda os testes Luau sobre as telas compiladas.
+- **`glacier test --aot`** roda os testes Luau sobre as telas compiladas. O exemplo é `examples/aot`.
 - Crate `glacier-markup`: a linguagem `.gv` sem `iced` nem Luau, para o `build.rs` não compilar o
   motor. É interno; os caminhos de `glacier_ui` são os mesmos.
 - `glacier-build`: a feature `recursos` (padrão) cobre logos e o recurso do Windows. Sem ela o
@@ -61,6 +61,9 @@ Da F1 à F6 do `docs/PLANO_TELA_TIPADA_E_AOT.md`.
   `tela:find({ role = "button", name = "Salvar" })`.
 
 ### Corrigido
+- **O motor voltou a compilar para o navegador** (`wasm32`). Uma tela com `viewmodel` ali falha no
+  registro, com o motivo, como já falhava uma com `script`. A CI passa a compilar o alvo.
+- No navegador, um toast ou um botão com `transition` derrubava o app, por usar o relógio do sistema.
 - `on_click = foo.bar()` em que `foo` não é ação do motor passava calado pelo `glacier check`, e o
   botão não fazia nada.
 - O `glacier check` lia o Luau de um `viewmodel { … }` como se fosse expressão do `.gv`, e acusava

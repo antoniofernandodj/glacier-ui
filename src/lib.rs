@@ -503,7 +503,7 @@ pub struct GlacierUI {
     /// O `mtime` visto por [`GlacierUI::check_reload`] em cada `.vm.luau` em uso. É o
     /// que faz editar o módulo de um ViewModel recarregar a componente dele — o
     /// arquivo `.gv` em si não mudou, e sem esta tabela nada perceberia.
-    vm_mod_times: HashMap<String, std::time::SystemTime>,
+    vm_mod_times: HashMap<String, SystemTime>,
     /// O estado da montagem de cada instância de ViewModel: as props da última passada (é
     /// o que `reset_on` compara) e se o `init` dela já rodou. Uma por dono (`Comp@@inst`).
     /// Desmontar não apaga daqui — o id de instância é um hash do nó, e a memória de mais

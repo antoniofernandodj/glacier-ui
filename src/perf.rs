@@ -506,7 +506,7 @@ pub(crate) fn fase<R>(fase: Fase, f: impl FnOnce() -> R) -> R {
     if !conta {
         return f();
     }
-    let t0 = std::time::Instant::now();
+    let t0 = iced::time::Instant::now();
     let r = f();
     let total = t0.elapsed();
     FASES.with(|g| {
