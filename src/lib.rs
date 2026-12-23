@@ -153,6 +153,7 @@ mod viewmodel;
 mod wayland_activation;
 pub mod widget;
 pub mod wizard;
+mod zoom;
 
 /// Re-exported so a host app can depend on `glacier-ui` alone: `iced` types
 /// (`Task`, `Element`, `Theme`, `Font`, ...) and `iced::application` itself

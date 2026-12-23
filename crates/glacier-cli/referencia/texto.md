@@ -146,8 +146,12 @@ arquivo. No `.gv`: `audio(name = musica, src = "sons/tema.mp3", on_ended = proxi
 a imagem pede o tamanho natural do arquivo.
 
 **`image(source = "{foto}", zoom = "{fator}")`** — com `zoom`, `1` é a imagem ajustada ao espaço,
-`2` o dobro disso, e o que passar do espaço rola nos dois eixos. Sem `width`/`height`, ocupa
-tudo o que houver.
+`2` o dobro disso. Sem `width`/`height`, ocupa tudo o que houver. A rolagem move a imagem, e
+`Espaço` + arrasto também.
+
+Com `on_zoom = mudar()`, o clique amplia, o clique secundário reduz e `Ctrl` + rolagem faz os
+dois, mantendo sob o mouse o mesmo ponto. O handler recebe o fator pedido e grava a chave — os
+limites são dele.
 
 **`svg(source = "icone.svg", color = #89B4FA)`** — vetor; `color` tinge o traço
 inteiro.

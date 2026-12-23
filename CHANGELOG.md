@@ -6,6 +6,19 @@ O crate está em **0.x**: pela convenção do Cargo, um bump de *minor* (`0.40` 
 `0.41`) **pode quebrar API**, e é o que este projeto usa para mudanças
 incompatíveis. Toda quebra vem listada em **Quebras** com o que fazer para migrar.
 
+## glacier-ui 0.195.1
+
+### Adicionado
+- **`image(zoom = …, on_zoom = …)`**: clique amplia, clique secundário reduz, `Ctrl` + rolagem
+  faz os dois, ancorados no mouse, e `Espaço` + arrasto move a imagem.
+
+### Mudou
+- A imagem com `zoom` deixou de usar barras de rolagem arrastáveis: os indicadores só mostram a
+  posição.
+
+### Atenção
+- Em Rust, `NodeType::Image` ganhou `on_zoom`.
+
 ## glacier-ui 0.195.0
 
 ### Adicionado

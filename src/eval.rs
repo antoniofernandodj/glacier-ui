@@ -4536,7 +4536,9 @@ fn eval_no(
             source,
             clip_circle,
             zoom,
+            on_zoom,
         } => NodeType::Image {
+            on_zoom: namespace_action(process_tpl(on_zoom, context), owner),
             source: process_tpl(source, context),
             clip_circle: *clip_circle,
             zoom: process_tpl(zoom, context),
