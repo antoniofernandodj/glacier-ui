@@ -6,6 +6,17 @@ O crate está em **0.x**: pela convenção do Cargo, um bump de *minor* (`0.40` 
 `0.41`) **pode quebrar API**, e é o que este projeto usa para mudanças
 incompatíveis. Toda quebra vem listada em **Quebras** com o que fazer para migrar.
 
+## extensão glacier-view 0.42.2 — não publicada
+
+### Corrigido
+- **Extensão do `.gv`: `"@ui-kit/stat_card.gv"` era lido como a chave `@ui`.** O caminho de uma
+  biblioteca de UI ganhou cor própria, link e F12 até o arquivo em `.glacier/libs/` (ou numa
+  `libs/`), e aviso quando a biblioteca não foi baixada ou não tem o arquivo. A tag importada
+  dela também: link, props no hover e diagnóstico de props.
+- `require("…")` num `script`/`viewmodel` do `.gv`, de biblioteca ou não, tem link e F12.
+- Classe, componente e `--var` internos a uma biblioteca não são mais destino de link do app.
+- O `as = Nome` de um import tinha a cor do `as` do `each`, e o nome não tinha nenhuma.
+
 ## glacier-ui 0.193.1 — 2026-12-22
 
 ### Corrigido

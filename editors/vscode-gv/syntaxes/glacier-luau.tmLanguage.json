@@ -8,6 +8,9 @@
       "include": "#comment"
     },
     {
+      "include": "#library-require"
+    },
+    {
       "include": "#string"
     },
     {
@@ -84,6 +87,24 @@
           }
         }
       ]
+    },
+    "library-require": {
+      "comment": "`require(\"@ui-kit/modulo\")`: um módulo de uma biblioteca de UI.",
+      "match": "(?<![\\w.:])(require)\\s*\\(\\s*(([\"'])(@[a-z0-9_-]+)(/)[^\"'\\n]*(\\3))",
+      "captures": {
+        "1": {
+          "name": "support.function.builtin.lua"
+        },
+        "2": {
+          "name": "string.quoted.double.lua"
+        },
+        "4": {
+          "name": "entity.name.namespace.library.lua"
+        },
+        "5": {
+          "name": "punctuation.separator.namespace.lua"
+        }
+      }
     },
     "string": {
       "patterns": [

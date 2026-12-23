@@ -53,6 +53,8 @@ auto-closing are gone with the XML spelling they served.
   | `var(--text)` | the `--text:` declaration — the `:root` this document reaches, else a `:root` anywhere in the workspace (usually `app.gss`) |
   | `id = "unico"` | the matching `#unico` rule, same search order |
   | `link(rel = import, href = …)`, `import(from = …)`, `include(src = …)` | the imported template |
+  | `href = "@ui-kit/stat_card.gv"` (`link`, `import`, `lazy_import`, `style`, `screen(src)`) | that file in the UI library: `.glacier/libs/ui-kit/` (or a `libs/` folder), honouring `components` in its `glacier-lib.toml` |
+  | `require("@ui-kit/formato")`, `require("lib/x")` in an inline `script`/`viewmodel` | the Luau module |
   | `link(rel = theme)` / `link(rel = data)` | the JSON file |
   | `image(src = …)`, `svg(src = …)` | the asset |
   | `screen(name = log, src = "views/log.gv")` in an `app(...)` | the screen's template |
@@ -74,7 +76,11 @@ auto-closing are gone with the XML spelling they served.
   **file path** that resolves to nothing also gets a **warning** on the value
   (`arquivo não encontrado`), so a wrong `screen(src = …)` or `script(src = …)`
   doesn't pass for "the extension doesn't link this". Interpolated (`{…}`) and
-  remote (`https://…`) paths are left alone.
+  remote (`https://…`) paths are left alone. An `@lib/…` whose library was not
+  downloaded says so, and suggests `glacier deps sync`.
+
+  What a UI library declares (classes, components, `--vars`) stays inside it, as in
+  the engine: a `class = titulo` of the app never links to the library's `.titulo`.
 
   `class`/`id` resolve the same way: this document's own `link(rel = stylesheet)`/`style` first, then — since a linked sheet styles the
   **whole app**, not just the file that links it (see `CLAUDE.md`'s markup

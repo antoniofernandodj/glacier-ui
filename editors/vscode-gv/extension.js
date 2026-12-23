@@ -21,6 +21,8 @@
 //                                           search order
 //       link(rel = import, href = …),
 //       import(from = …), include(src = …) -> the imported template
+//       href = "@ui-kit/x.gv"              -> the file inside that UI library
+//       require("@ui-kit/x")               -> the library's Luau module
 //       link(rel = "theme|data", href = …)   -> the JSON file
 //       image(src = …), svg(src = …)       -> the asset
 //       PerfilCard                    -> the .gv/.xml declaring the component
@@ -547,7 +549,8 @@ const RESPONSIVO_HEADING = /^###\s*Responsivo: o tamanho da janela/m;
 // ou o ponto direto, senão a palavra "media" em texto comum (uma prop `media`, um
 // rótulo) seria sequestrada. E exclui `@media (` — no `style { … }` embutido de um
 // `.gv` isso é a at-rule do CSS, e o `embeddedRanges` só cobre a forma `<style>`.
-const MEDIA_USE_RE = /@media(?!\s*\()(?:\.\w+)?|\bmedia\.\w+/g;
+// O `(?![\w-]*\/)` deixa de fora uma biblioteca chamada `@media-kit/…`.
+const MEDIA_USE_RE = /@media(?!\s*\()(?![\w-]*\/)(?:\.\w+)?|\bmedia\.\w+/g;
 const RESERVED_MEDIA = /^media(?:\.|$)/;
 
 // `on*`/`ao*` attributes that name something other than a handler.
@@ -708,6 +711,96 @@ function readFileCached(fsPath) {
 // Path resolution
 // ---------------------------------------------------------------------------
 
+// --- Bibliotecas de UI (`@nome/…`) — espelha src/bibliotecas.rs -----------
+
+const LIB_MANIFEST = "glacier-lib.toml";
+const LIB_PATH_RE = /^@([a-z0-9_-]+)\/(.*)$/;
+
+/** Os pares `chave = "texto"` do topo do `glacier-lib.toml` de `dir`, ou null. */
+function libraryManifest(dir) {
+  const text = readFileCached(path.join(dir, LIB_MANIFEST));
+  if (text === null) return null;
+  const out = {};
+  for (const line of text.split("\n")) {
+    if (line.trim().startsWith("[")) break;
+    const m = /^\s*([\w-]+)\s*=\s*(?:"([^"]*)"|'([^']*)')/.exec(line);
+    if (m) out[m[1]] = m[2] !== undefined ? m[2] : m[3];
+  }
+  return out;
+}
+
+/** `dir` e todos os diretórios acima dele, do mais próximo ao mais distante. */
+function ancestors(dir) {
+  const out = [];
+  for (let atual = dir; ; atual = path.dirname(atual)) {
+    out.push(atual);
+    if (path.dirname(atual) === atual) return out;
+  }
+}
+
+/**
+ * A pasta da biblioteca `name` para um arquivo em `fromDir`: a cópia do
+ * `glacier add` (`.glacier/libs/`) ou uma `libs/` (o uso comum do
+ * `GlacierDaemon::libs`) de algum diretório acima, ou a própria biblioteca,
+ * quando é o repositório dela que está aberto. Null se não foi baixada.
+ */
+function libraryDir(fromDir, name) {
+  const dirs = fromDir ? ancestors(fromDir) : [];
+  for (const folder of vscode.workspace.workspaceFolders || []) dirs.push(folder.uri.fsPath);
+  for (const dir of dirs) {
+    for (const libs of [path.join(".glacier", "libs"), "libs"]) {
+      const candidate = path.join(dir, libs, name);
+      if (libraryManifest(candidate)) return candidate;
+    }
+    const own = libraryManifest(dir);
+    if (own && own.name === name) return dir;
+  }
+  return null;
+}
+
+/**
+ * As pastas onde o resto de um `@nome/resto` é procurado — a que o manifesto diz
+ * em `key` (`components` ou `luau`) e a raiz da biblioteca — ou null quando
+ * `raw` não é de biblioteca ou ela não está no projeto.
+ */
+function libraryRoots(fromDir, raw, key) {
+  const m = LIB_PATH_RE.exec(raw);
+  const dir = m && libraryDir(fromDir, m[1]);
+  if (!dir) return null;
+  const sub = libraryManifest(dir)[key];
+  return { dir, rest: m[2], roots: sub ? [path.join(dir, sub), dir] : [dir] };
+}
+
+/** `file` está dentro de `dir`? Um `..` não tira o caminho da biblioteca. */
+function isInside(dir, file) {
+  return file.startsWith(dir + path.sep);
+}
+
+/**
+ * A raiz da biblioteca a que `fsPath` pertence, ou null. Um `Cargo.toml` no
+ * caminho é um app (o de demonstração, no repositório dela), não a biblioteca.
+ */
+function owningLibrary(fsPath) {
+  for (const dir of ancestors(path.dirname(fsPath))) {
+    if (fs.existsSync(path.join(dir, LIB_MANIFEST))) return dir;
+    if (fs.existsSync(path.join(dir, "Cargo.toml"))) return null;
+  }
+  return null;
+}
+
+/**
+ * Tira de `hits` o que é interno a uma biblioteca que não é a do documento:
+ * classe, componente e variável dela não alcançam o app nem outra biblioteca.
+ */
+function visibleHits(hits, documentUri) {
+  if (!hits || !hits.length) return [];
+  const mine = documentUri && documentUri.scheme === "file" ? owningLibrary(documentUri.fsPath) : null;
+  return hits.filter((h) => {
+    const lib = owningLibrary(h.fsPath);
+    return !lib || lib === mine;
+  });
+}
+
 /**
  * Resolve a path written in a template to a file on disk, mirroring the engine:
  * a relative path is tried against the declaring file's own directory first
@@ -722,6 +815,14 @@ function resolveAssetPath(documentUri, raw) {
   if (!clean || clean.includes("{")) return null; // `src="{icone}.svg"` — dynamic
   if (/^[a-z][a-z0-9+.-]*:\/\//i.test(clean)) return null; // http://, file://…
   if (path.isAbsolute(clean)) return fs.existsSync(clean) ? clean : null;
+
+  if (LIB_PATH_RE.test(clean)) {
+    const from = documentUri && documentUri.scheme === "file" ? path.dirname(documentUri.fsPath) : "";
+    const lib = libraryRoots(from, clean, "components");
+    if (!lib) return null;
+    const files = lib.roots.map((root) => path.resolve(root, lib.rest));
+    return files.find((f) => isInside(lib.dir, f) && fs.existsSync(f)) || null;
+  }
 
   const roots = [];
   if (documentUri && documentUri.scheme === "file") {
@@ -1074,12 +1175,35 @@ function findLuaFunctionOffset(text, name) {
   return -1;
 }
 
-/** Module names a Luau chunk pulls in with `require("…")`. */
+/** The `require("…")`s of a Luau chunk, as `{ name, start, end }` (of the name). */
 function luauRequires(text) {
   const out = [];
   const re = /\brequire\s*\(\s*["']([^"']+)["']\s*\)/g;
+  const code = maskLuaComments(text);
   let m;
-  while ((m = re.exec(text)) !== null) out.push(m[1]);
+  while ((m = re.exec(code)) !== null) {
+    const start = m.index + m[0].indexOf(m[1], "require".length);
+    out.push({ name: m[1], start, end: start + m[1].length });
+  }
+  return out;
+}
+
+/**
+ * The `require("…")`s written in the document itself (inline `script` and
+ * `viewmodel` bodies) that resolve to a file, as `{ fsPath, start, end }`.
+ */
+function inlineRequires(documentUri, text) {
+  if (documentUri.scheme !== "file") return [];
+  const out = [];
+  const re = /<(script|viewmodel)\b[^>]*>([\s\S]*?)<\/\1\s*>/gi;
+  let m;
+  while ((m = re.exec(text)) !== null) {
+    const body = m.index + m[0].indexOf(">") + 1;
+    for (const r of luauRequires(m[2])) {
+      const fsPath = resolveLuauModule(documentUri.fsPath, r.name);
+      if (fsPath) out.push({ fsPath, start: body + r.start, end: body + r.end });
+    }
+  }
   return out;
 }
 
@@ -1089,10 +1213,17 @@ function luauRequires(text) {
  * navigation), and each root is tried as `rel.luau`, `rel/init.luau`, then the
  * same in `.lua`. Roots are the requiring file's directory, its `lib/`, and
  * whatever `GLACIER_LUAU_PATH` adds — the same list `luau::module_roots` builds.
+ * A `@lib/module` is looked up in that UI library only.
  */
 function resolveLuauModule(fromFsPath, modname) {
+  const base = path.dirname(fromFsPath);
+  let lib = null;
+  if (LIB_PATH_RE.test(modname)) {
+    lib = libraryRoots(base, modname, "luau");
+    if (!lib) return null;
+  }
   let prefix = "";
-  let rest = modname;
+  let rest = lib ? lib.rest : modname;
   for (;;) {
     if (rest.startsWith("../")) {
       prefix += "../";
@@ -1103,17 +1234,17 @@ function resolveLuauModule(fromFsPath, modname) {
   }
   const rel = prefix + rest.replace(/\./g, "/");
 
-  const base = path.dirname(fromFsPath);
-  const roots = [base, path.join(base, "lib")];
-  for (const extra of (process.env.GLACIER_LUAU_PATH || "").split(":")) {
+  const roots = lib ? lib.roots : [base, path.join(base, "lib")];
+  for (const extra of lib ? [] : (process.env.GLACIER_LUAU_PATH || "").split(":")) {
     if (extra) roots.push(extra);
   }
+  const ok = (f) => (!lib || isInside(lib.dir, f)) && fs.existsSync(f);
   for (const ext of ["luau", "lua"]) {
     for (const root of roots) {
       const file = path.resolve(root, `${rel}.${ext}`);
-      if (fs.existsSync(file)) return file;
+      if (ok(file)) return file;
       const init = path.resolve(root, rel, `init.${ext}`);
-      if (fs.existsSync(init)) return init;
+      if (ok(init)) return init;
     }
   }
   return null;
@@ -1166,8 +1297,8 @@ function scriptSources(documentUri, text) {
   for (let i = 0; i < out.length && out.length < MAX_SCRIPT_SOURCES; i++) {
     const src = out[i];
     if (!src.anchor) continue;
-    for (const modname of luauRequires(src.text)) {
-      const p = resolveLuauModule(src.anchor, modname);
+    for (const { name } of luauRequires(src.text)) {
+      const p = resolveLuauModule(src.anchor, name);
       if (!p || seen.has(p)) continue;
       seen.add(p);
       const content = readFileCached(p);
@@ -1575,7 +1706,7 @@ async function resolveCssVar(documentUri, sources, name) {
   const aqui = localVarDecls(sources, name);
   const raiz = aqui.find((d) => d.root);
   if (raiz) return raiz;
-  const hits = (await workspaceIndex()).cssVars.get(name) || [];
+  const hits = visibleHits((await workspaceIndex()).cssVars.get(name), documentUri);
   const roots = hits.filter((h) => h.root);
   const hit = nearestHit(roots.length ? roots : aqui.length ? [] : hits, documentUri);
   if (hit) return { uri: vscode.Uri.file(hit.fsPath), position: hit.position };
@@ -2311,7 +2442,8 @@ function resolveLuaFunctionInWorkspace(index, documentUri, name) {
  * most likely meant. Returns null for an empty/missing list.
  */
 function nearestHit(hits, documentUri) {
-  if (!hits || !hits.length) return null;
+  hits = visibleHits(hits, documentUri);
+  if (!hits.length) return null;
   const dir = documentUri.scheme === "file" ? path.dirname(documentUri.fsPath) : "";
   let best = hits[0];
   let bestDepth = -1;
@@ -2385,7 +2517,7 @@ function lookupComponent(index, imports, tag, documentUri) {
 
   const candidates = [];
   for (const key of componentKeys(tag)) {
-    for (const hit of index.components.get(key) || []) {
+    for (const hit of visibleHits(index.components.get(key), documentUri)) {
       if (!candidates.includes(hit.fsPath)) candidates.push(hit.fsPath);
     }
   }
@@ -2977,6 +3109,13 @@ async function provideDocumentLinks(document) {
     }
   }
 
+  // `require("@ui-kit/x")`, `require("lib/x")` → o módulo Luau.
+  for (const r of inlineRequires(document.uri, text)) {
+    const link = new vscode.DocumentLink(range(r.start, r.end), uriAt(r.fsPath));
+    link.tooltip = pathTooltip(r.fsPath);
+    links.push(link);
+  }
+
   // `var(--nome)` → a declaração `--nome:`.
   for (const use of varUses(text)) {
     const decl = await resolveCssVar(document.uri, styles, use.name);
@@ -3006,6 +3145,9 @@ function classify(document, position) {
 
   const cssVar = varUses(text).find((u) => offset >= u.start && offset <= u.end);
   if (cssVar) return { kind: "cssVar", name: cssVar.name };
+
+  const req = inlineRequires(document.uri, text).find((r) => offset >= r.start && offset <= r.end);
+  if (req) return { kind: "file", fsPath: req.fsPath };
 
   // `{chave}` wins wherever it sits — attribute value or loose text.
   const skip = commentRanges(text).concat(embeddedRanges(text));
@@ -3243,6 +3385,10 @@ async function resolveDefinition(document, position) {
       : undefined;
   }
 
+  if (hit.kind === "file") {
+    return [new vscode.Location(vscode.Uri.file(hit.fsPath), new vscode.Position(0, 0))];
+  }
+
   if (hit.kind === "path") {
     const p = resolveAssetPath(document.uri, hit.value);
     return p ? [new vscode.Location(vscode.Uri.file(p), new vscode.Position(0, 0))] : undefined;
@@ -3346,6 +3492,21 @@ async function refreshDiagnostics(document, collection) {
   collection.set(document.uri, out);
 }
 
+/** Why `raw` resolved to nothing, saying where it was looked for. */
+function missingPathMessage(documentUri, raw) {
+  const m = LIB_PATH_RE.exec(raw);
+  if (!m) {
+    return (
+      `arquivo não encontrado: "${raw}" — procurado a partir da pasta deste ` +
+      `arquivo e da raiz do projeto (a pasta com views/ ou Cargo.toml)`
+    );
+  }
+  const from = documentUri.scheme === "file" ? path.dirname(documentUri.fsPath) : "";
+  return libraryDir(from, m[1])
+    ? `a biblioteca \`${m[1]}\` não tem o arquivo "${m[2]}"`
+    : `a biblioteca \`${m[1]}\` não está em .glacier/libs/${m[1]}; rode \`glacier deps sync\``;
+}
+
 /**
  * Path attributes (`PATH_ATTRS`) that point at a file nobody can find — the
  * same lookup the DocumentLink uses, so "no link" and "warning" always agree.
@@ -3374,8 +3535,7 @@ function pathDiagnostics(document, text, out) {
         out.push(
           new vscode.Diagnostic(
             new vscode.Range(document.positionAt(attr.start), document.positionAt(attr.end)),
-            `arquivo não encontrado: "${raw}" — procurado a partir da pasta deste ` +
-              `arquivo e da raiz do projeto (a pasta com views/ ou Cargo.toml)`,
+            missingPathMessage(document.uri, raw),
             vscode.DiagnosticSeverity.Warning
           )
         );
@@ -3561,6 +3721,10 @@ async function resolveAtName(document, position) {
   if (document.languageId !== "glacier-view") return undefined;
   const range = document.getWordRangeAtPosition(position, /@[A-Za-z_][\w]*(\.[\w]+)*/);
   if (!range) return undefined;
+  // `"@ui-kit/x.gv"`: o `@ui` é parte do nome da biblioteca, não uma chave.
+  const antes = document.lineAt(range.start.line).text.slice(0, range.start.character);
+  const depois = document.lineAt(range.end.line).text.slice(range.end.character);
+  if (/["']$/.test(antes) && /^[\w-]*\//.test(depois)) return undefined;
   const name = document.getText(range).slice(1);
   if (RESERVED_MEDIA.test(name)) {
     const doc = referenceLocation(RESPONSIVO_HEADING);

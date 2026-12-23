@@ -19,6 +19,9 @@
       "include": "#prose"
     },
     {
+      "include": "#load-element"
+    },
+    {
       "include": "#control"
     },
     {
@@ -246,6 +249,122 @@
           "name": "support.function.glacier-view"
         }
       ]
+    },
+    "load-element": {
+      "comment": "As tags cujo caminho é lido na carga (`caminho_de_carga`, src/gv.rs): só nelas o `@nome/` de uma string é uma biblioteca de UI. Num `image(src = \"@x/…\")` ele segue sendo interpolação.",
+      "begin": "(?:^|(?<=[{)}]))\\s*(link|import|lazy_import|style|screen)\\s*(\\()",
+      "beginCaptures": {
+        "1": {
+          "name": "entity.name.tag.glacier-view"
+        },
+        "2": {
+          "name": "punctuation.section.block.glacier-view"
+        }
+      },
+      "end": "\\)",
+      "endCaptures": {
+        "0": {
+          "name": "punctuation.section.block.glacier-view"
+        }
+      },
+      "patterns": [
+        {
+          "include": "#library-path"
+        },
+        {
+          "comment": "`as = StatCard`: o nome da tag que o import cria, com a cor dela (sem isto o `as` seria o do `each`).",
+          "match": "(?<![\\w.:])(as)(\\s*=\\s*)([A-Za-z_][\\w-]*)",
+          "captures": {
+            "1": {
+              "name": "entity.other.attribute-name.glacier-view"
+            },
+            "2": {
+              "name": "punctuation.separator.key-value.glacier-view"
+            },
+            "3": {
+              "name": "entity.name.tag.component.glacier-view"
+            }
+          }
+        },
+        {
+          "include": "#load-element-body"
+        }
+      ]
+    },
+    "load-element-body": {
+      "patterns": [
+        {
+          "comment": "Parênteses de um valor (`on_close = sair(@x)`): não fecham a tag.",
+          "begin": "\\(",
+          "beginCaptures": {
+            "0": {
+              "name": "punctuation.section.block.glacier-view"
+            }
+          },
+          "end": "\\)",
+          "endCaptures": {
+            "0": {
+              "name": "punctuation.section.block.glacier-view"
+            }
+          },
+          "patterns": [
+            {
+              "include": "#load-element-body"
+            }
+          ]
+        },
+        {
+          "include": "#comment"
+        },
+        {
+          "include": "#prose"
+        },
+        {
+          "include": "#control"
+        },
+        {
+          "include": "#property"
+        },
+        {
+          "include": "#string"
+        },
+        {
+          "include": "#interpolation"
+        },
+        {
+          "include": "#number"
+        },
+        {
+          "include": "#block"
+        }
+      ]
+    },
+    "library-path": {
+      "comment": "`href = \"@ui-kit/card.gv\"`: um arquivo de uma biblioteca de UI.",
+      "match": "(?<![\\w.:])(href|src|from|path)(\\s*=\\s*)((\")(@[a-z0-9_-]+)(/)[^\"\\n]*(\"))",
+      "captures": {
+        "1": {
+          "name": "entity.other.attribute-name.glacier-view"
+        },
+        "2": {
+          "name": "punctuation.separator.key-value.glacier-view"
+        },
+        "3": {
+          "name": "string.quoted.double.glacier-view"
+        },
+        "4": {
+          "name": "punctuation.definition.string.begin.glacier-view"
+        },
+        "5": {
+          "name": "entity.name.namespace.library.glacier-view"
+        },
+        "6": {
+          "name": "punctuation.separator.namespace.glacier-view"
+        },
+        "7": {
+          "name": "punctuation.definition.string.end.glacier-view"
+        }
+      }
     },
     "element": {
       "comment": "O nome da tag do elemento (classe e id são atributos, `class =`/`id =`). A negativa `(?![\\w-]*\\s*=)` é o que separa um elemento de uma propriedade.",

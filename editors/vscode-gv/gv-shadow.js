@@ -626,6 +626,17 @@ function listaDeClasses(raw) {
   return raw.replace(/\/\/[^\n]*|\/\*[\s\S]*?(?:\*\/|$)|[\[\],"]/g, (m) => m.replace(/[^\n]/g, " "));
 }
 
+/**
+ * O caminho que o motor lê na carga, antes de haver contexto: ali o `@` é o prefixo
+ * de uma biblioteca de UI (`"@ui-kit/card.gv"`), não uma chave. Espelha
+ * `caminho_de_carga` (src/gv.rs); o `src` de um `image` fica de fora, esse interpola.
+ */
+function caminhoDeCarga(tag, attr) {
+  if (tag === "screen") return attr === "src";
+  if (tag === "import" && attr === "path") return true;
+  return /^(?:link|import|lazy_import|style)$/.test(tag) && /^(?:href|src|from)$/.test(attr);
+}
+
 // ── emissão ──────────────────────────────────────────────────────────────
 
 class Out {
@@ -655,8 +666,11 @@ class Out {
     this.at(e || ch, off);
   }
 
-  /** O conteúdo de `src` (string do `.gv`), com `@x` → `{x}` e o escape de XML. */
-  src(v, attr, raw) {
+  /**
+   * O conteúdo de `src` (string do `.gv`), com `@x` → `{x}` e o escape de XML.
+   * `literal` mantém o `@` como está (ver `caminhoDeCarga`).
+   */
+  src(v, attr, raw, literal) {
     const s = v.raw;
     for (let i = 0; i < s.length; i++) {
       const off = v.off + i;
@@ -670,7 +684,7 @@ class Out {
         this.esc(s[i], v.off + i, attr);
         continue;
       }
-      if (c !== "@") {
+      if (c !== "@" || literal) {
         this.esc(c, off, attr);
         continue;
       }
@@ -699,7 +713,7 @@ class Out {
     }
   }
 
-  attr(a, prevEnd) {
+  attr(a, prevEnd, tag) {
     // o espaço aponta para o fim do que veio antes (o nome da tag, o valor
     // anterior): é aí que um provedor que mede `nameStart + nome.length` termina
     this.at(" ", prevEnd);
@@ -716,7 +730,7 @@ class Out {
     } else if (v.kind === "lit") {
       if (v.map) this.seq(v.text, v.off);
       else this.at(v.text, v.off);
-    } else this.src(v, true, false);
+    } else this.src(v, true, false, !v.triple && caminhoDeCarga(tag, a.name));
     const endOff = v.kind === "src" ? v.off + v.raw.length : v.kind === "ref" ? v.off + v.name.length : (v.off || 0) + (v.text || "").length;
     this.at('"', endOff);
   }
@@ -726,7 +740,7 @@ class Out {
     this.seq(n.tag, n.tagOff);
     let prevEnd = n.tagOff + n.tag.length;
     for (const a of n.attrs) {
-      this.attr(a, prevEnd);
+      this.attr(a, prevEnd, n.tag);
       const v = a.v;
       prevEnd = v.kind === "src" ? v.off + v.raw.length : v.kind === "ref" ? v.off + v.name.length : (v.off || 0) + (v.text || "").length;
     }
