@@ -79,6 +79,10 @@ Cada filho direto é um painel.
 | `vertical="true"` ou `direction="v"` | empilha na vertical |
 | `handle` (default `6`, entre 2 e 24) | espessura da alça |
 | `min` (default `60`) | tamanho mínimo de um painel, em pixels |
+| `max` | teto de cada painel, na ordem deles (`"360 - 640"`, `-` = sem teto); um número só vale para todos |
+
+A alça redimensiona o painel da esquerda. Quando ele é o flexível e o da direita tem
+medida fixa (`"240 fill 400"`), é o da direita que ela redimensiona.
 
 **`stack`** — empilha os filhos **no mesmo espaço**, o primeiro embaixo. É a
 única tag em que `x`, `y` e `anchor` de um filho significam alguma coisa:

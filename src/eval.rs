@@ -5025,9 +5025,11 @@ fn eval_no(
         NodeType::Image {
             source,
             clip_circle,
+            zoom,
         } => NodeType::Image {
             source: process_tpl(source, context),
             clip_circle: *clip_circle,
+            zoom: process_tpl(zoom, context),
         },
         NodeType::MdiArea => NodeType::MdiArea,
         NodeType::MdiSubWindow {
@@ -5288,7 +5290,9 @@ fn eval_no(
             vertical,
             handle,
             min,
+            max,
         } => NodeType::Splitter {
+            max: process_tpl(max, context),
             sizes_var: process_tpl(sizes_var, context),
             vertical: *vertical,
             handle: *handle,

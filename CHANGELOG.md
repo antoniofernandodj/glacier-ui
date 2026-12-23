@@ -97,6 +97,20 @@ Da F1 à F7 do `docs/PLANO_TELA_TIPADA_E_AOT.md`.
 - O leitor de tela lê o `tooltip` de uma imagem, e de um botão só com ícone ou símbolo, quando não
   há `aria_label`.
 
+## glacier-ui 0.195.0
+
+### Adicionado
+- **`splitter(max = "360 - 640")`**: teto por painel.
+- **`image(zoom = "{fator}")`**: zoom sobre o tamanho ajustado, com rolagem.
+
+### Corrigido
+- A alça entre um painel flexível e um fixo à direita dele agora redimensiona o fixo, em vez de
+  congelar o flexível.
+
+### Atenção
+- Em Rust, `NodeType::Splitter` ganhou `max`, `NodeType::Image` ganhou `zoom` e `grip::Alvo` ganhou
+  `TrilhaInvertida`.
+
 ## glacier-cli 0.43.1, extensão glacier-view 0.43.1 — 2026-12-23
 
 - **O painel da prévia mostra a compilação andando** (`Compilando o projeto: 123 de 649`). A

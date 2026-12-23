@@ -145,6 +145,10 @@ arquivo. No `.gv`: `audio(name = musica, src = "sons/tema.mp3", on_ended = proxi
 (qualquer outro valor não recorta). Combine com `width`/`height` fixos: sem eles
 a imagem pede o tamanho natural do arquivo.
 
+**`image(source = "{foto}", zoom = "{fator}")`** — com `zoom`, `1` é a imagem ajustada ao espaço,
+`2` o dobro disso, e o que passar do espaço rola nos dois eixos. Sem `width`/`height`, ocupa
+tudo o que houver.
+
 **`svg(source = "icone.svg", color = #89B4FA)`** — vetor; `color` tinge o traço
 inteiro.
 

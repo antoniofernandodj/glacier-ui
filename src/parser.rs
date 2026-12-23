@@ -1932,6 +1932,9 @@ pub enum NodeType {
     Image {
         source: String,
         clip_circle: bool,
+        /// Fator de zoom sobre o tamanho que cabe no espaço (`1` = ajustado),
+        /// com rolagem quando passa dele. Vazio = imagem comum.
+        zoom: String,
     },
     /// A vector (SVG) image, e.g. `Svg(source = "icons/rocket.svg")`. Rendered
     /// with `iced`'s svg widget; `color` (inline/class) tints it.
@@ -3390,6 +3393,9 @@ pub enum NodeType {
         /// Piso de um painel arrastado, em pixels. Default 60 — abaixo disso o
         /// painel some da tela junto com a alça dele.
         min: f32,
+        /// Teto de cada painel, na ordem deles (`"360 - 640"`; `-` é sem teto).
+        /// Um número só vale para todos. Vazio = sem teto.
+        max: String,
     },
     /// `QDockWidget`: um painel acoplável — o habilitador D da Onda 12.
     ///
@@ -5568,6 +5574,7 @@ impl UiNode {
                 NodeType::Image {
                     source,
                     clip_circle,
+                    zoom: Self::get_attr(&node, &["zoom"]).unwrap_or_default(),
                 }
             }
             "svg" | "icon" => {
@@ -6079,6 +6086,7 @@ impl UiNode {
             // fosse com um componente do app.
             "splitter" | "panegrid" => {
                 NodeType::Splitter {
+                    max: Self::get_attr(&node, &["max"]).unwrap_or_default(),
                     sizes_var: Self::get_attr(&node, &["sizes", "value"]).unwrap_or_default(),
                     // `direction="v"`, `vertical="true"` e `orientation="vertical"`
                     // dizem a mesma coisa; a primeira letra decide.

@@ -83,6 +83,7 @@ pub fn render_splitter<'a>(
     vertical: bool,
     handle: f32,
     min: f32,
+    max: &str,
     filhos: Vec<Element<'a, EngineMessage>>,
 ) -> Element<'a, EngineMessage> {
     let n = filhos.len();
@@ -102,6 +103,17 @@ pub fn render_splitter<'a>(
         t.resize(n, Trilha::Flexivel(1));
         t
     };
+    let tetos = tetos(max, n);
+    // Uma medida acima do teto (vinda de fora, ou de um teto que mudou) é
+    // aparada já no desenho.
+    let trilhas: Vec<Trilha> = trilhas
+        .into_iter()
+        .zip(&tetos)
+        .map(|(t, &teto)| match t {
+            Trilha::Fixa(px) => Trilha::Fixa(px.min(teto)),
+            outra => outra,
+        })
+        .collect();
 
     let vao = node.spacing.unwrap_or(0.0);
     let arrastavel = !sizes_var.is_empty();
@@ -121,7 +133,20 @@ pub fn render_splitter<'a>(
 
         // Uma alça a cada par — a última não tem depois de quem ficar.
         if arrastavel && i + 1 < n {
-            pecas.push(alca(sizes_var, i, vertical, handle, min, trilhas[i]));
+            // A alça mexe no painel da esquerda, salvo quando ele é o flexível e
+            // o da direita é o fixo: aí é o da direita que se redimensiona.
+            let depois =
+                !matches!(trilhas[i], Trilha::Fixa(_)) && matches!(trilhas[i + 1], Trilha::Fixa(_));
+            let alvo = if depois { i + 1 } else { i };
+            pecas.push(alca(
+                sizes_var,
+                alvo,
+                vertical,
+                handle,
+                (min, tetos[alvo]),
+                trilhas[alvo],
+                depois,
+            ));
         }
     }
 
@@ -132,14 +157,29 @@ pub fn render_splitter<'a>(
     }
 }
 
+/// O teto de cada um dos `n` painéis, a partir do atributo `max`.
+fn tetos(max: &str, n: usize) -> Vec<f32> {
+    let lidos: Vec<f32> = max
+        .split_whitespace()
+        .map(|t| t.parse::<f32>().map_or(MAXIMO_PAINEL, |v| v.max(0.0)))
+        .collect();
+    match lidos[..] {
+        [unico] => vec![unico; n],
+        _ => (0..n)
+            .map(|i| lidos.get(i).copied().unwrap_or(MAXIMO_PAINEL))
+            .collect(),
+    }
+}
+
 /// Uma alça: a faixa fina entre dois painéis que começa o arrasto.
 fn alca<'a>(
     sizes_var: &str,
     indice: usize,
     vertical: bool,
     espessura: f32,
-    min: f32,
+    (min, max): (f32, f32),
     trilha: Trilha,
+    invertida: bool,
 ) -> Element<'a, EngineMessage> {
     // **Nunca `Fill` no eixo transverso quando o pai pode ser infinito.** Um
     // `splitter` dentro de um `scrollable` recebe altura infinita, e um
@@ -183,9 +223,10 @@ fn alca<'a>(
         // custou um `iced::advanced::Widget` inteiro.
         valor0: medida_inicial(trilha, min),
         valor0_y: 0.0,
-        alvo: Alvo::Trilha {
-            min,
-            max: MAXIMO_PAINEL,
+        alvo: if invertida {
+            Alvo::TrilhaInvertida { min, max }
+        } else {
+            Alvo::Trilha { min, max }
         },
     }))
     .into()
@@ -701,12 +742,19 @@ pub fn render_dock<'a>(
     } else {
         vec![center, painel_col]
     };
-    render_splitter(node, context, size_var, vertical, handle, min, filhos)
+    render_splitter(node, context, size_var, vertical, handle, min, "", filhos)
 }
 
 #[cfg(test)]
 mod tests {
     use super::*;
+
+    #[test]
+    fn o_teto_vale_por_painel_e_um_numero_so_vale_para_todos() {
+        assert_eq!(tetos("360 - 640", 3), vec![360.0, MAXIMO_PAINEL, 640.0]);
+        assert_eq!(tetos("500", 2), vec![500.0, 500.0]);
+        assert_eq!(tetos("", 2), vec![MAXIMO_PAINEL; 2]);
+    }
 
     #[test]
     fn trilha_auto_de_painel_e_fill_e_nao_shrink() {

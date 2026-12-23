@@ -122,6 +122,10 @@ pub enum Alvo {
         min_y: f32,
         max_y: f32,
     },
+    /// Como [`Alvo::Trilha`], mas a trilha fica **depois** da alça: arrastar no
+    /// sentido negativo a aumenta. É o painel fixo à direita de um `splitter`
+    /// cujo vizinho da esquerda é o flexível.
+    TrilhaInvertida { min: f32, max: f32 },
     /// Arrasto que **não escreve nada durante o gesto** e comete um valor
     /// discreto **na soltura** — o habilitador D da Onda 12, para o `dock`.
     ///
@@ -200,6 +204,7 @@ impl Arrasto {
     pub fn escrever(&self) -> String {
         let (tipo, a, b, c, d) = match self.alvo {
             Alvo::Trilha { min, max } => ("trilha", min, max, 0.0, 0.0),
+            Alvo::TrilhaInvertida { min, max } => ("trilha_inv", min, max, 0.0, 0.0),
             Alvo::Indice { passo, max } => ("indice", passo, max as f32, 0.0, 0.0),
             Alvo::Ponto {
                 min_x,
@@ -280,6 +285,7 @@ impl Arrasto {
                     max_y: d,
                 },
                 "zona" => Alvo::Zona { limiar: a.max(1.0) },
+                "trilha_inv" => Alvo::TrilhaInvertida { min: a, max: b },
                 _ => Alvo::Trilha { min: a, max: b },
             },
         })
@@ -343,8 +349,14 @@ impl Arrasto {
         };
         let delta = c - origem;
         let novo = match self.alvo {
-            Alvo::Trilha { min, max } => {
-                let medida = (self.valor0 + delta).clamp(min, max);
+            Alvo::Trilha { min, max } | Alvo::TrilhaInvertida { min, max } => {
+                let delta = if matches!(self.alvo, Alvo::TrilhaInvertida { .. }) {
+                    -delta
+                } else {
+                    delta
+                };
+                // `max` menor que `min` não pode derrubar o app no `clamp`.
+                let medida = (self.valor0 + delta).clamp(min, max.max(min));
                 let atual = context.get(&self.chave).map(String::as_str).unwrap_or("");
                 let mut trilhas: Vec<String> = if atual.trim().is_empty() {
                     Vec::new()
@@ -533,6 +545,21 @@ mod tests {
         // Puxar 400px para a esquerda daria -280: some da tela junto com a alça.
         let saida = a.aplica(Point::new(-100.0, 0.0), &ctx(&[]));
         assert_eq!(saida, vec![("cols".to_string(), "48".to_string())]);
+    }
+
+    #[test]
+    fn a_trilha_invertida_cresce_no_sentido_contrario_e_para_no_teto() {
+        let alvo = Alvo::TrilhaInvertida {
+            min: 100.0,
+            max: 500.0,
+        };
+        let mut a = arrasto_1d("p", 1, Eixo::X, Some(300.0), 400.0, alvo);
+        let c = ctx(&[("p", "fill 400")]);
+        let saida = a.aplica(Point::new(250.0, 0.0), &c);
+        assert_eq!(saida, vec![("p".to_string(), "fill 450".to_string())]);
+        let saida = a.aplica(Point::new(-900.0, 0.0), &c);
+        assert_eq!(saida, vec![("p".to_string(), "fill 500".to_string())]);
+        assert_eq!(Arrasto::ler(&a.escrever()).map(|b| b.alvo), Some(alvo));
     }
 
     #[test]
