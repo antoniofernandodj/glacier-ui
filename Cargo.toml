@@ -60,6 +60,10 @@ path = "examples/linguagem_frentes/main.rs"
 
 # `each (key = …)`, `match` e `computed` (ver `docs/arquivados/PLANO_CHAVE_MATCH_COMPUTED.md`).
 [[example]]
+name = "tela_tipada"
+path = "examples/tela_tipada/main.rs"
+
+[[example]]
 name = "derivados"
 path = "examples/derivados/main.rs"
 

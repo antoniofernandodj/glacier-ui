@@ -88,7 +88,7 @@ pub enum Gravidade {
 impl Achado {
     pub fn gravidade(&self) -> Gravidade {
         match self.codigo {
-            "sintaxe" | "estilo-invalido" => Gravidade::Erro,
+            "sintaxe" | "estilo-invalido" | "nome-repetido" => Gravidade::Erro,
             "lista-sem-virtualize" => Gravidade::Dica,
             _ => Gravidade::Aviso,
         }
@@ -548,6 +548,8 @@ pub fn check(raiz: &Path, estrito: bool) -> std::io::Result<Vec<Achado>> {
     achados.extend(verificar_cor(&gvs, &gsss));
     achados.extend(verificar_media(&gvs, &gsss, &lus, breakpoints));
     achados.extend(verificar_arvore(&gvs));
+    let de_tipo = verificar_tipos(raiz, &gvs, &lus, estrito, &achados);
+    achados.extend(de_tipo);
     corrigir(&mut achados, &pan);
     match pasta_da_lib(raiz) {
         Some(lib) => achados.extend(verificar_lib(lib, &gvs, &lus)?),
@@ -588,6 +590,36 @@ fn verificar_arvore(gvs: &[PathBuf]) -> Vec<Achado> {
         }
     }
     out
+}
+
+/// O tipo de cada `@caminho` ([`crate::gv::tipagem`]). `ja` são os achados anteriores: o
+/// argumento de uma ação que a conferência de assinaturas já acusou não sai duas vezes.
+fn verificar_tipos(
+    raiz: &Path,
+    gvs: &[PathBuf],
+    luaus: &[PathBuf],
+    estrito: bool,
+    ja: &[Achado],
+) -> Vec<Achado> {
+    crate::gv::tipagem::conferir(raiz, gvs, luaus, estrito)
+        .into_iter()
+        .map(|p| Achado {
+            arquivo: p.arquivo.display().to_string(),
+            linha: p.linha,
+            msg: p.msg,
+            codigo: p.codigo,
+            correcao: None,
+        })
+        .filter(|a| {
+            let Some(inicio) = a.msg.split(" (`").next() else {
+                return true;
+            };
+            a.codigo != "argumento-incompativel"
+                || !ja.iter().any(|j| {
+                    j.arquivo == a.arquivo && j.linha == a.linha && j.msg.starts_with(inicio)
+                })
+        })
+        .collect()
 }
 
 /// Preenche a [`Correcao`] dos achados que o `fmt --migrate` sabe reescrever. Uma por
@@ -1233,7 +1265,7 @@ fn leituras_globais(gvs: &[PathBuf]) -> std::io::Result<Vec<Achado>> {
 
 /// As bibliotecas instaladas (as pastas com manifesto em [`crate::bibliotecas::raiz`]),
 /// em ordem. Nenhuma quando `raiz` já é uma: biblioteca não depende de biblioteca.
-fn libs_do_app(raiz: &Path) -> Vec<PathBuf> {
+pub(crate) fn libs_do_app(raiz: &Path) -> Vec<PathBuf> {
     if pasta_da_lib(raiz).is_some() {
         return Vec::new();
     }
@@ -1843,7 +1875,7 @@ fn panorama(raiz: &Path) -> std::io::Result<Panorama> {
 
 /// `service_card` → `ServiceCard` (o nome com que um arquivo `.component.gv` é
 /// usado no markup, quando ninguém dá `as =`).
-fn nome_de_arquivo(stem: &str) -> String {
+pub(crate) fn nome_de_arquivo(stem: &str) -> String {
     let mut out = String::new();
     let mut maiuscula = true;
     for c in stem.chars() {
@@ -2064,19 +2096,29 @@ fn viewmodel_do_arquivo(
 
 /// A assinatura de um comando como o markup o chama: os parâmetros depois do `vm`.
 fn assinatura_do_comando(fonte: &str, comando: &str) -> Vec<crate::handlers::Funcao> {
-    let curta = regex::Regex::new(&format!(r"\b{comando}\s*=\s*function\s*\(([^)]*)\)"));
-    let longa = regex::Regex::new(&format!(
-        r"(?s)\b{comando}\s*=\s*\{{.*?\brun\s*=\s*function\s*\(([^)]*)\)"
-    ));
-    let parametros = [curta, longa]
-        .into_iter()
-        .filter_map(|re| re.ok())
-        .find_map(|re| re.captures(fonte).map(|c| c[1].to_string()));
-    let Some(parametros) = parametros else {
+    let Some(parametros) = lista_de_parametros(fonte, comando) else {
         return Vec::new();
     };
     let resto = parametros.split_once(',').map_or("", |(_, r)| r);
     crate::handlers::assinaturas(&format!("function {comando}({resto}) end"))
+}
+
+/// A anotação de cada parâmetro de um comando, contando o `vm`; vazia = sem anotação.
+pub(crate) fn parametros_do_comando(fonte: &str, comando: &str) -> Vec<String> {
+    lista_de_parametros(fonte, comando)
+        .map(|p| crate::handlers::anotacoes_da_lista(&p))
+        .unwrap_or_default()
+}
+
+fn lista_de_parametros(fonte: &str, comando: &str) -> Option<String> {
+    let curta = regex::Regex::new(&format!(r"\b{comando}\s*=\s*function\s*\(([^)]*)\)"));
+    let longa = regex::Regex::new(&format!(
+        r"(?s)\b{comando}\s*=\s*\{{.*?\brun\s*=\s*function\s*\(([^)]*)\)"
+    ));
+    [curta, longa]
+        .into_iter()
+        .filter_map(|re| re.ok())
+        .find_map(|re| re.captures(fonte).map(|c| c[1].to_string()))
 }
 
 /// `--strict`: um ViewModel que escreve no `ctx` fura o isolamento da instância.
@@ -2236,7 +2278,7 @@ pub(crate) fn links_de_import(src: &str) -> Vec<LinkDeImport> {
 /// O arquivo de um `href` como o motor o resolve: relativo ao importador, ou como
 /// está (relativo ao diretório de trabalho), ou relativo à raiz das views.
 /// `@lib/x.gv` é da biblioteca, na pasta dela.
-fn resolve_href(importador: &Path, href: &str, raiz: &Path) -> Option<PathBuf> {
+pub(crate) fn resolve_href(importador: &Path, href: &str, raiz: &Path) -> Option<PathBuf> {
     if let Some(p) = crate::bibliotecas::resolve(href, &crate::asset_source::DiskAssets) {
         return PathBuf::from(p).canonicalize().ok();
     }
@@ -2839,6 +2881,9 @@ declare ctx: {
             .filter(|k| pan.chaves.tipos.contains_key(k.as_str()))
             .filter(|k| pan.chaves.origem.get(k.as_str()).copied().unwrap_or("ctx") == origem)
             .map(|k| {
+                if let Some(t) = pan.chaves.inteiros.get(k.as_str()) {
+                    return format!("    {k}: {t},\n");
+                }
                 let t = match pan.chaves.tipos.get(k.as_str()) {
                     Some(Tipo::Bool) => "boolean",
                     Some(Tipo::Num) => "number",
@@ -2886,7 +2931,8 @@ declare ctx: {
 
 /// O `glacier check --tipos`: a árvore lida e o texto do `ctx.d.luau`.
 pub fn tipos(raiz: &Path) -> std::io::Result<String> {
-    let mut texto = tipos_do_ctx(&panorama(raiz)?);
+    let mut texto = tipos_do_ctx(&panorama_com_tipos(raiz)?);
+    texto.push_str(&tipos_das_telas(raiz));
     texto.push_str(&tipos_dos_viewmodels(raiz));
     Ok(texto)
 }
@@ -2895,9 +2941,63 @@ pub fn tipos(raiz: &Path) -> std::io::Result<String> {
 /// existe SEM a reserva `[string]: any` continua sem ela.
 fn tipos_mantendo_contrato(raiz: &Path, anterior: &str) -> std::io::Result<String> {
     let fechado = anterior.contains("declare ctx") && !anterior.contains("    [string]: any,");
-    let mut texto = tipos_do_ctx_com(&panorama(raiz)?, !fechado);
+    let mut texto = tipos_do_ctx_com(&panorama_com_tipos(raiz)?, !fechado);
+    texto.push_str(&tipos_das_telas(raiz));
     texto.push_str(&tipos_dos_viewmodels(raiz));
     Ok(texto)
+}
+
+fn exportados(raiz: &Path) -> crate::gv::tipagem::Exportados {
+    crate::gv::tipagem::exportar(raiz, &arquivos(raiz, &["gv"]))
+}
+
+/// O [`panorama`] com o tipo inteiro das chaves anotadas. Uma chave que dois componentes
+/// anotam com tipos diferentes fica com o tipo raso.
+fn panorama_com_tipos(raiz: &Path) -> std::io::Result<Panorama> {
+    let mut pan = panorama(raiz)?;
+    let mut arquivos: Vec<_> = exportados(raiz).campos.into_iter().collect();
+    arquivos.sort_by(|a, b| a.0.cmp(&b.0));
+    let mut divergentes = std::collections::HashSet::new();
+    for (nome, estado, tipo) in arquivos.into_iter().flat_map(|(_, c)| c) {
+        if pan.chaves.origem.get(&nome) == Some(&"ctx") || divergentes.contains(&nome) {
+            continue;
+        }
+        match pan.chaves.inteiros.get(&nome) {
+            Some(antes) if *antes != tipo => {
+                pan.chaves.inteiros.remove(&nome);
+                divergentes.insert(nome);
+            }
+            _ => {
+                // Um tipo importado não tem tipo raso, mas aqui já se sabe qual é. `string`
+                // sem tipo raso é uma ação.
+                if tipo != "string" && !pan.chaves.tipos.contains_key(&nome) {
+                    pan.chaves
+                        .tipos
+                        .insert(nome.clone(), crate::handlers::Tipo::Outro);
+                    let origem = if estado { "estado" } else { "prop" };
+                    pan.chaves.origem.insert(nome.clone(), origem);
+                }
+                pan.chaves.inteiros.insert(nome, tipo);
+            }
+        }
+    }
+    Ok(pan)
+}
+
+/// Os `type` escritos em `.gv`, como `export type`.
+fn tipos_das_telas(raiz: &Path) -> String {
+    let tipos = exportados(raiz).tipos;
+    if tipos.is_empty() {
+        return String::new();
+    }
+    let mut out = String::from(
+        "\n-- ── Tipos das telas ─────────────────────────────────────────────────────────\n",
+    );
+    for (nome, (arquivo, tipo)) in tipos {
+        let relativo = arquivo.strip_prefix(raiz).unwrap_or(&arquivo).display();
+        out.push_str(&format!("\n-- {relativo}\nexport type {nome} = {tipo}\n"));
+    }
+    out
 }
 
 /// `nome = function(…)` dentro de um construtor de tabela (`setup { after = function() … end }`):
@@ -3110,6 +3210,7 @@ fn blocos_de_viewmodel(
     blocos: &mut std::collections::BTreeMap<String, String>,
 ) {
     let mut da_raiz = std::collections::BTreeMap::new();
+    let exportados = exportados(raiz);
     for gv in arquivos(raiz, &["gv"]) {
         let Ok(src) = std::fs::read_to_string(&gv) else {
             continue;
@@ -3131,7 +3232,12 @@ fn blocos_de_viewmodel(
         let mut t = format!("-- {prefixo}{relativo}\nexport type {nome} = {{\n");
         let do_store: std::collections::HashSet<&str> =
             vm.chaves.iter().map(|(n, _)| n.as_str()).collect();
+        let anotados = exportados.do_vm.get(&gv);
         for c in &vm.estado {
+            if let Some(tipo) = anotados.and_then(|a| a.get(&c.nome)) {
+                t.push_str(&format!("    {}: {tipo},\n", c.nome));
+                continue;
+            }
             // `{}` vazio não diz se é lista ou mapa (`picked = {}`).
             let tipo = if c.tipo == "list" && c.default.trim() == "[]" {
                 "{ [any]: any }"
@@ -3154,16 +3260,22 @@ fn blocos_de_viewmodel(
         {
             t.push_str(&format!("    {d}: unknown,\n"));
         }
-        let props = props_do_gv(&src);
+        let mut props: Vec<(String, String)> = props_do_gv(&src)
+            .into_iter()
+            .map(|(p, tipo)| (p, tipo_luau_de_prop(tipo.as_deref()).to_string()))
+            .collect();
+        let anotadas = exportados.campos.get(&gv).into_iter().flatten();
+        for (p, _, tipo) in anotadas.filter(|(_, estado, _)| !estado) {
+            if !props.iter().any(|(m, _)| m == p) {
+                props.push((p.clone(), tipo.clone()));
+            }
+        }
         if props.is_empty() {
             t.push_str("    props: {},\n");
         } else {
             t.push_str("    props: {\n");
             for (p, tipo) in &props {
-                t.push_str(&format!(
-                    "        {p}: {},\n",
-                    tipo_luau_de_prop(tipo.as_deref())
-                ));
+                t.push_str(&format!("        {p}: {tipo},\n"));
             }
             t.push_str("    },\n");
         }
@@ -3200,7 +3312,7 @@ pub(crate) fn tipos_dos_viewmodels(raiz: &Path) -> String {
 -- ── ViewModels ──────────────────────────────────────────────────────────────
 -- O `vm` de cada `.vm.luau`: anote o parâmetro (`function(vm: NomeVm)`). Campo
 -- de `store` é só leitura (grava-se pelo `Stores.x.set`), e lista ou objeto de
--- store chega ao `vm` como o JSON em texto. Prop sem `type =` é `any`.
+-- store chega ao `vm` como o JSON em texto. Prop sem tipo é `any`.
 ",
     );
     for (_, t) in blocos {
@@ -4936,6 +5048,23 @@ pub(crate) fn nomes_soltos_em_expressoes(src: &str) -> Vec<(u32, String)> {
     out
 }
 
+/// `src` com o Luau do `viewmodel { … }` apagado, nas mesmas linhas.
+fn sem_viewmodel_inline(src: &str) -> String {
+    let Some(m) = re!(r#"\bviewmodel\s*\{"#).find(src) else {
+        return src.to_string();
+    };
+    let chars: Vec<char> = src.chars().collect();
+    let ini = src[..m.end()].chars().count();
+    let Some(fim) = crate::gv::fim_do_bloco_luau(&chars, ini) else {
+        return src.to_string();
+    };
+    chars[..ini]
+        .iter()
+        .chain(chars[ini..fim].iter().filter(|c| **c == '\n'))
+        .chain(&chars[fim..])
+        .collect()
+}
+
 /// O achado de [`nomes_soltos_em_expressoes`].
 fn verificar_nome_solto(gvs: &[PathBuf]) -> Vec<Achado> {
     let mut out = Vec::new();
@@ -4943,7 +5072,7 @@ fn verificar_nome_solto(gvs: &[PathBuf]) -> Vec<Achado> {
         let Ok(src) = std::fs::read_to_string(p) else {
             continue;
         };
-        for (linha, nome) in nomes_soltos_em_expressoes(&src) {
+        for (linha, nome) in nomes_soltos_em_expressoes(&sem_viewmodel_inline(&src)) {
             out.push(Achado {
                 codigo: "nome-solto",
                 correcao: None,
@@ -6731,6 +6860,15 @@ mod tipagem_tests {
         assert!(linhas[2].ends_with("views/scripts/s\")"), "{saida}");
         assert!(linhas[3].contains("return { state"), "{saida}");
         let _ = std::fs::remove_dir_all(&base);
+    }
+
+    #[test]
+    fn o_luau_do_viewmodel_nao_e_expressao() {
+        let src = "component {\n  viewmodel {\n    return { computed = { x = function(vm)\n      return if vm.a then `{#vm.b} itens` else \"\" end } }\n  }\n  text(\"{solto > 1}\")\n}\n";
+        assert_eq!(
+            nomes_soltos_em_expressoes(&sem_viewmodel_inline(src)),
+            nomes_soltos_em_expressoes("\n\n\n\n\n  text(\"{solto > 1}\")\n")
+        );
     }
 
     #[test]

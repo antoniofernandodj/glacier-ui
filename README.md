@@ -689,6 +689,25 @@ component {
   mostrado na janela e no terminal; um valor do contexto do tipo errado avisa
   uma vez. Exemplo: [`examples/linguagem_props`](examples/linguagem_props).
 
+A forma curta diz também os **campos**, e o `glacier check` confere cada `@s.campo`:
+
+```gv
+type Servico = { id: number, nome: string, situacao: "live" | "stopped" }
+
+component {
+  props {
+    servicos: {Servico}
+    compacto: bool = false
+  }
+  state { escolhido: Servico? = null }
+  each @servicos as s (key = id) { text(@s.nome) }
+}
+```
+
+`@s.nmoe` é acusado na linha dele, com "você quis dizer `nome`?". O tipo pode vir do Luau
+(`type Servico from "models/servicos.luau"`). Ver "Tipos na tela" em
+[`docs/LINGUAGEM.md`](docs/LINGUAGEM.md) e [`examples/tela_tipada`](examples/tela_tipada).
+
 O motivo de isto ser uma feature e não um comentário no topo do arquivo: as props
 entram como uma **camada** sobre o contexto de quem usa, e um lookup que falha na
 camada cai para o contexto de baixo. Sem contrato, `Cartao(nomee = Alice)` não
@@ -2682,6 +2701,7 @@ Todos em [`examples/`](examples), rodáveis com `cargo run --example nome`.
 | `linguagem_expressoes` | a linguagem de expressão da 0.169: `&&`/`\|\|`/`!`, comparação numérica, `in`, `is empty`, ternário, `class:x = expr` e `if`/`else` curto e de bloco. |
 | `linguagem_props` | props com tipo (`string`, `bool`, `number`, `list`); troque um literal para ver o erro de tipo na janela. |
 | `linguagem_ocupado` | `app(busy_buttons = true)`: o botão desabilita sozinho durante um diálogo e um `fetch`; `busy = false` num nó. |
+| `tela_tipada` | `type`, `nome: T` em `props` e `state`, `T? = null` e um tipo que vem do Luau. |
 | `derivados` | `each … (key = id)` com `state` por item, `match` e `computed`. |
 | `linguagem_frentes` | a linguagem da 0.170: `:`/`::` (uma via e vínculo), ação sempre chamada, `state` por instância num componente importado, slot com reserva, botão ocupado com `submit` e `busy_release = toast`, contexto tipado. |
 | `linguagem_gss` | GSS da 0.169: aninhamento com `&`, `:not()`/`:is()`, `font_weight`, `line_height`, `box_shadow`, `@theme` e `gss_strict`. |

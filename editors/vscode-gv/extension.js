@@ -46,6 +46,7 @@ const fs = require("fs");
 const path = require("path");
 const gvShadow = require("./gv-shadow");
 const gvTyping = require("./gv-typing");
+const gvTypes = require("./gv-types");
 const gvPreview = require("./gv-preview");
 
 // Canonical native tag -> all recognised spellings (from src/parser.rs). Used to
@@ -3743,7 +3744,87 @@ async function resolveAtName(document, position) {
   return found ? [found] : undefined;
 }
 
+// ---------- Tipos (`type`, `nome: T`): hover, F12 e completar ----------
+
+/** Um módulo Luau pedido por um `.gv` (`from`) ou por outro módulo (`require`). */
+function moduloDe(document) {
+  return (href, deArquivo) => {
+    const pasta = path.dirname(deArquivo || document.uri.fsPath);
+    const nome = /\.luau?$/.test(href) ? href : `${href}.luau`;
+    const alvo =
+      [path.join(pasta, nome), path.join(pasta, "lib", nome), path.join(pasta, href, "init.luau")].find((p) =>
+        fs.existsSync(p)
+      ) || (deArquivo ? null : resolveAssetPath(document.uri, href));
+    const src = alvo && readFileCached(alvo);
+    return src ? { arquivo: alvo, src } : null;
+  };
+}
+
+function lugarDoTipo(document, r) {
+  if (!r) return undefined;
+  const arquivo = r.arquivo || (r.amb && r.amb.arquivo);
+  if (!arquivo) return new vscode.Location(document.uri, document.positionAt(r.off));
+  return new vscode.Location(vscode.Uri.file(arquivo), offsetToPosition(readFileCached(arquivo) || "", r.off));
+}
+
+/** O tipo sob o cursor, num `@a.b` ou no nome de um tipo: `{ titulo, forma, lugar }`. */
+function tipoEm(document, position) {
+  if (document.languageId !== "glacier-view") return undefined;
+  const src = document.getText();
+  if (!/^[ \t]*type\s|\b(?:props|state|viewmodel)\s*\{/m.test(src)) return undefined;
+  const lido = gvTypes.ler(src);
+  const modulo = moduloDe(document);
+  const caminho = document.getWordRangeAtPosition(position, /@[A-Za-z_]\w*(\.\w+)*/);
+  if (caminho) {
+    // Só até o segmento sob o cursor: em `@s.dono.nome`, `dono` é o `@s.dono`.
+    const texto = document.getText(caminho);
+    const em = position.character - caminho.start.character;
+    const fim = texto.indexOf(".", Math.max(em, 1));
+    const nome = texto.slice(1, fim < 0 ? undefined : fim);
+    const r = gvTypes.resolve(lido, nome, document.offsetAt(caminho.start), modulo);
+    if (!r) return undefined;
+    // Quem declarou o campo é `arquivo`; `amb` é onde o tipo dele se resolve.
+    const lugar = r.arquivo || !/\./.test(nome) ? lugarDoTipo(document, { off: r.off, arquivo: r.arquivo }) : lugarDoTipo(document, r);
+    if (!r.tipo) return { lugar };
+    const aberto = r.tipo.k === "nome" && gvTypes.abreTipo(r.tipo, r.amb, modulo);
+    return { titulo: `@${nome}: ${gvTypes.mostra(r.tipo)}`, forma: aberto && gvTypes.mostra(aberto.tipo), lugar };
+  }
+  const palavra = document.getWordRangeAtPosition(position, /[A-Za-z_]\w*/);
+  const nome = palavra && document.getText(palavra);
+  if (!nome || !lido.tipos.has(nome)) return undefined;
+  const linha = document.lineAt(position.line).text;
+  // O nome de um tipo só é um tipo depois de `type` ou de um `:` de anotação.
+  if (!/^\s*type\s/.test(linha) && !/^\s*[A-Za-z_]\w*\s*:/.test(linha)) return undefined;
+  const d = gvTypes.declaracao(nome, { tipos: lido.tipos, src }, modulo);
+  if (!d) return undefined;
+  return { titulo: `type ${nome}`, forma: d.tipo && gvTypes.mostra(d.tipo), lugar: lugarDoTipo(document, d) };
+}
+
+const completaTipos = {
+  provideCompletionItems(document, position) {
+    const antes = document.lineAt(position.line).text.slice(0, position.character);
+    const m = /@([A-Za-z_][\w.]*)?$/.exec(antes);
+    if (!m) return undefined;
+    const src = document.getText();
+    const off = document.offsetAt(position);
+    const lido = gvTypes.ler(src);
+    const escrito = m[1] || "";
+    const ponto = escrito.lastIndexOf(".");
+    const achados =
+      ponto >= 0
+        ? gvTypes.campos(lido, escrito.slice(0, ponto), off, moduloDe(document))
+        : gvTypes.nomesEm(lido, off);
+    return achados.map((c) => {
+      const item = new vscode.CompletionItem(c.nome, vscode.CompletionItemKind[ponto >= 0 ? "Field" : "Variable"]);
+      if (c.tipo) item.detail = gvTypes.mostra(c.tipo);
+      return item;
+    });
+  },
+};
+
 async function resolveEverything(document, position) {
+  const tipado = tipoEm(document, position);
+  if (tipado && tipado.lugar) return [tipado.lugar];
   const found = await resolveDefinition(adaptDocument(document), position);
   return found && found.length ? found : resolveAtName(document, position);
 }
@@ -3756,6 +3837,10 @@ async function provideHover(document, position) {
     locs = undefined;
   }
   const md = new vscode.MarkdownString();
+  const tipado = tipoEm(document, position);
+  if (tipado && tipado.titulo) {
+    md.appendCodeblock(tipado.titulo + (tipado.forma ? `\n-- ${tipado.forma}` : ""), "lua");
+  }
   const propsMd = await propsMarkdown(document, position).catch(() => "");
   if (propsMd) md.appendMarkdown(propsMd + "\n\n---\n\n");
   const loc = locs && locs[0];
@@ -3768,7 +3853,7 @@ async function provideHover(document, position) {
     }
   }
   if (!md.value.trim()) return undefined;
-  if (propsMd && !md.value.includes("```")) md.value = md.value.replace(/\n\n---\n\n$/, "");
+  if (propsMd && !tipado && !md.value.includes("```")) md.value = md.value.replace(/\n\n---\n\n$/, "");
   return new vscode.Hover(md);
 }
 
@@ -3903,6 +3988,7 @@ function activate(context) {
     vscode.languages.registerDocumentLinkProvider(selector, {
       provideDocumentLinks: (document) => provideDocumentLinks(adaptDocument(document)),
     }),
+    vscode.languages.registerCompletionItemProvider(selector, completaTipos, "@", "."),
     props,
     vscode.workspace.onDidOpenTextDocument(revalida),
     vscode.workspace.onDidChangeTextDocument((e) => revalida(e.document)),

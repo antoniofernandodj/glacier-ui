@@ -6,9 +6,9 @@ O crate está em **0.x**: pela convenção do Cargo, um bump de *minor* (`0.40` 
 `0.41`) **pode quebrar API**, e é o que este projeto usa para mudanças
 incompatíveis. Toda quebra vem listada em **Quebras** com o que fazer para migrar.
 
-## glacier-ui 0.195.0, glacier-cli 0.44.0 — não publicado
+## glacier-ui 0.195.0, glacier-cli 0.44.0, extensão glacier-view 0.44.0 — não publicado
 
-A F1 e a F2 do `docs/PLANO_TELA_TIPADA_E_AOT.md`.
+A F1, a F2 e a F3 do `docs/PLANO_TELA_TIPADA_E_AOT.md`.
 
 ### Quebras
 - **`glacier check --strict` reprova controle sem nome para o leitor de tela**: botão só com ícone
@@ -18,6 +18,17 @@ A F1 e a F2 do `docs/PLANO_TELA_TIPADA_E_AOT.md`.
   completa com `..Default::default()`.
 
 ### Adicionado
+- **A tela tipada**: `type Servico = { … }`, `type Servico from "models/servicos.luau"`, e `nome: T`
+  em `props` e `state`. O `glacier check` acusa campo que não existe (com o nome mais próximo),
+  `each` sobre o que não é lista, prop de outro tipo, comparação que nunca dá verdadeiro, `match`
+  que esquece um caso, argumento de ação errado e nome repetido entre `props` e `state`. O que não
+  tem tipo não é conferido, e `prop(name = …)` continua valendo. Ver "Tipos na tela" em
+  `docs/LINGUAGEM.md` e o exemplo `tela_tipada`.
+- **`T? = null`** no `state`: um campo que existe e não tem valor. No Luau é `nil`.
+- `glacier check --tipos` leva os tipos da tela para o `ctx.d.luau`, e lê a anotação do `state` de
+  um ViewModel (`json.array({}) :: { Servico }`).
+- Extensão glacier-view: cor para os tipos, hover, F12 até a declaração do campo e completar depois
+  de `@s.`.
 - **`glacier check --json`**: os achados num array JSON, sozinho no `stdout`, com um `codigo`
   estável por regra, a `gravidade` e, quando a troca é mecânica, a `correcao` em bytes.
 - `glacier check` sugere `virtualize` numa coluna de `scrollable` cheia por um `each`. É uma
@@ -31,6 +42,8 @@ A F1 e a F2 do `docs/PLANO_TELA_TIPADA_E_AOT.md`.
   `tela:find({ role = "button", name = "Salvar" })`.
 
 ### Corrigido
+- O `glacier check` lia o Luau de um `viewmodel { … }` como se fosse expressão do `.gv`, e acusava
+  nome solto dentro dele.
 - O leitor de tela recebia também os nós com `hidden` ou `display: none`.
 - O `placeholder` de uma `textarea` não chegava ao leitor de tela como nome dela, e o nível de um
   título também não chegava fora do `prose`.

@@ -21,9 +21,12 @@
 use crate::error::{Diagnostic, GlacierError, Result};
 use crate::eval;
 use crate::parser::UiNode;
+use crate::tipos::{Escrita, Leitor, Tabela, Tipo};
 use std::sync::Arc;
 
 pub(crate) mod conferencia;
+#[cfg(not(target_arch = "wasm32"))]
+pub(crate) mod tipagem;
 
 /// A extensão do markup de blocos.
 pub const EXTENSAO: &str = "gv";
@@ -406,6 +409,35 @@ pub(crate) fn leituras_sem_dono_em(
     Ok(out)
 }
 
+/// (nome, é estado, tipo raso).
+type AnotadoRaso = (String, bool, Option<crate::parser::TipoProp>);
+
+/// Os `nome: T` de `props` e `state` de um `.gv`. Vazio se não parseia.
+pub(crate) fn anotados_rasos(src: &str) -> Vec<AnotadoRaso> {
+    let mut p = Parser::new(src).com_leitura(Arc::new(crate::viewmodel::SoTexto));
+    let Ok(nodes) = p.file() else {
+        return Vec::new();
+    };
+    let mut out = Vec::new();
+    fn anda(nodes: &[Node], anotados: &[Anotado], out: &mut Vec<AnotadoRaso>) {
+        for n in nodes {
+            if n.tag == "prop"
+                && let Some(nome) = attr_de(n, "name")
+                && anotados.iter().any(|a| a.linha == n.line && a.nome == nome)
+            {
+                out.push((
+                    nome.to_string(),
+                    attr_de(n, "estado").is_some(),
+                    attr_de(n, "type").and_then(crate::parser::TipoProp::parse),
+                ));
+            }
+            anda(&n.children, anotados, out);
+        }
+    }
+    anda(&nodes, &p.anotados, &mut out);
+    out
+}
+
 /// Os trechos `{…}` de um valor já interpolado, respeitando aspas.
 fn trechos_de_expressao(valor: &str) -> Vec<String> {
     let cs: Vec<char> = valor.chars().collect();
@@ -653,6 +685,46 @@ struct Parser {
     /// `(linha, atributo)` das ações escritas na forma de chamada — o aviso de
     /// ação nua olha o valor interno, que num embutido perde os parênteses.
     chamadas: Vec<(u32, String)>,
+    /// Os `type X = …` do arquivo.
+    tipos: Vec<TipoDoArquivo>,
+    /// Os `nome: T` de `props` e `state`. A árvore só leva o tipo raso deles.
+    anotados: Vec<Anotado>,
+    /// Os `match`, que na árvore já são uma cadeia de `if`.
+    casos: Vec<Casos>,
+}
+
+/// Um `type X = …` (ou `type X from "…"`) de um `.gv`.
+#[derive(Debug, Clone)]
+pub(crate) struct TipoDoArquivo {
+    pub nome: String,
+    pub linha: u32,
+    pub origem: OrigemDoTipo,
+}
+
+#[derive(Debug, Clone)]
+pub(crate) enum OrigemDoTipo {
+    Aqui(Tipo),
+    /// O caminho do módulo Luau, como escrito.
+    Modulo(String),
+}
+
+/// Um `nome: T` de `props` ou `state`.
+#[derive(Debug, Clone)]
+pub(crate) struct Anotado {
+    pub nome: String,
+    pub linha: u32,
+    pub tipo: Tipo,
+}
+
+/// Um `match`: o que o `glacier check` precisa para dizer que falta um caso.
+#[derive(Debug, Clone)]
+pub(crate) struct Casos {
+    pub linha: u32,
+    /// O primeiro ramo na árvore: a linha e a condição dele.
+    primeiro: (u32, String),
+    sujeito: String,
+    literais: Vec<crate::expr::Valor>,
+    senao: bool,
 }
 
 /// O que pode vir dentro de um bloco: um filho — ou uma cadeia
@@ -671,6 +743,9 @@ impl Parser {
             literal: false,
             avisos: Vec::new(),
             chamadas: Vec::new(),
+            tipos: Vec::new(),
+            anotados: Vec::new(),
+            casos: Vec::new(),
             for_each_gerado: Vec::new(),
             uma_via: Vec::new(),
             leitura: Arc::new(crate::viewmodel::SemLeitura),
@@ -801,6 +876,7 @@ impl Parser {
             self.skip_ws()?;
             match self.peek() {
                 None => {
+                    self.anota_raso(&mut out);
                     // O ViewModel antes de tudo que lê o contrato: é ele que põe os
                     // nomes de `state` no `props`, e `fundir_estado`/`vincular_estado`
                     // passam a tratá-los como qualquer estado do arquivo.
@@ -817,6 +893,10 @@ impl Parser {
                 }
                 Some('}') => return self.err("`}` sem um `{` que o abra"),
                 _ => {}
+            }
+            if self.type_a_vista()? {
+                self.tipo_do_arquivo()?;
+                continue;
             }
             out.extend(self.item()?.0);
         }
@@ -1339,6 +1419,27 @@ impl Parser {
             self.skip_ws()?;
             if matches!(self.peek(), Some('{') | Some('(')) {
                 return self.state_block(line).map(|n| Item(vec![n]));
+            }
+            self.reset(m);
+        }
+
+        if name == "props" {
+            let m = self.mark();
+            self.skip_ws()?;
+            if self.peek() == Some('{') {
+                return self.props_escrito(line).map(|n| Item(vec![n]));
+            }
+            self.reset(m);
+        }
+
+        if name == "type" {
+            let m = self.mark();
+            self.skip_ws()?;
+            if self.peek().is_some_and(|c| c.is_alphabetic() || c == '_') {
+                return self.err_hint(
+                    "`type` só vale no nível do arquivo",
+                    "ponha o `type Nome = { … }` antes do `component`, fora de qualquer bloco",
+                );
             }
             self.reset(m);
         }
@@ -2081,6 +2182,8 @@ impl Parser {
                     self.skip_ws()?;
                     let valor = self.value()?;
                     decls.push(estado_decl(&nome, &valor, l));
+                } else if self.peek() == Some(':') {
+                    decls.push(self.anotada(nome, l, true)?);
                 } else {
                     return self.err_hint(
                         format!("`{nome}` dentro de `state` precisa de um valor inicial"),
@@ -2102,6 +2205,247 @@ impl Parser {
             line,
             end_line: fim,
         })
+    }
+
+    /// O próximo item é um `type Nome …`?
+    fn type_a_vista(&mut self) -> Res<bool> {
+        let m = self.mark();
+        let sim = self.ident() == "type" && {
+            self.skip_ws()?;
+            self.peek().is_some_and(|c| c.is_alphabetic() || c == '_')
+        };
+        self.reset(m);
+        Ok(sim)
+    }
+
+    /// `type Nome = T` ou `type Nome from "modulo.luau"`. Não vira nó: o avaliador não
+    /// conhece tipo nomeado.
+    fn tipo_do_arquivo(&mut self) -> Res<()> {
+        const FORMA: &str = "type Servico = { id: number, nome: string }  ·  type Servico from \"models/servicos.luau\"";
+        let linha = self.line;
+        self.ident(); // `type`
+        self.skip_ws()?;
+        let nome = self.ident();
+        if !nome.starts_with(char::is_uppercase) || nome.contains('-') {
+            return self.err_hint(
+                format!("`{nome}`: o nome de um tipo começa por maiúscula e não leva hífen"),
+                FORMA,
+            );
+        }
+        if self.tipos.iter().any(|t| t.nome == nome) {
+            return self.err(format!("o tipo `{nome}` foi declarado duas vezes"));
+        }
+        self.skip_ws()?;
+        let origem = if self.word_is("from") {
+            self.ident();
+            self.skip_ws()?;
+            if self.peek() != Some('"') {
+                return self.err_hint("esperava o caminho do módulo depois do `from`", FORMA);
+            }
+            OrigemDoTipo::Modulo(self.string(true)?.0)
+        } else if self.peek() == Some('=') {
+            self.bump();
+            OrigemDoTipo::Aqui(self.tipo_escrito()?)
+        } else {
+            return self.err_hint(
+                format!("esperava `=` ou `from` depois de `type {nome}`"),
+                FORMA,
+            );
+        };
+        if let OrigemDoTipo::Aqui(t) = &origem
+            && leva_acao(t)
+        {
+            return self.err("`action` e `component` são tipos de prop, não de dado");
+        }
+        self.tipos.push(TipoDoArquivo {
+            nome,
+            linha,
+            origem,
+        });
+        Ok(())
+    }
+
+    /// Um tipo a partir do cursor.
+    fn tipo_escrito(&mut self) -> Res<Tipo> {
+        let mut l = Leitor::new(&self.chars, self.pos, Escrita::Gv);
+        let lido = l.tipo();
+        let ate = match &lido {
+            Ok(_) => l.pos,
+            Err(e) => e.pos,
+        };
+        while self.pos < ate {
+            self.bump();
+        }
+        lido.or_else(|e| self.err(e.msg))
+    }
+
+    /// `props { nome: T = padrão … }`. As linhas `prop(…)` continuam valendo no meio.
+    fn props_escrito(&mut self, line: u32) -> Res<Node> {
+        let (l0, c0) = (self.line, (self.pos - self.line_start + 1) as u32);
+        self.bump(); // `{`
+        let mut decls = Vec::new();
+        loop {
+            self.skip_ws()?;
+            match self.peek() {
+                None => {
+                    return Err(Error {
+                        line: l0,
+                        col: c0,
+                        msg: "este `{` nunca é fechado".into(),
+                        hint: None,
+                    });
+                }
+                Some('}') => break,
+                Some(',') if !decls.is_empty() => {
+                    self.bump();
+                    continue;
+                }
+                _ => {}
+            }
+            let (m, l) = (self.mark(), self.line);
+            let nome = self.ident();
+            self.skip_ws()?;
+            if !nome.is_empty() && self.peek() == Some(':') {
+                decls.push(self.anotada(nome, l, false)?);
+            } else {
+                self.reset(m);
+                decls.extend(self.item()?.0);
+            }
+        }
+        let end_line = self.line;
+        self.bump();
+        Ok(Node {
+            end_line,
+            ..props_block(decls, line)
+        })
+    }
+
+    /// `nome: T` ou `nome: T = valor`, com o `:` sob o cursor. Vira o `prop` de sempre;
+    /// o tipo raso entra no fim do arquivo ([`Parser::anota_raso`]), quando todos os
+    /// `type` já foram lidos.
+    fn anotada(&mut self, nome: String, linha: u32, estado: bool) -> Res<Node> {
+        self.bump(); // `:`
+        let tipo = self.tipo_escrito()?;
+        let (acao, opcional) = match &tipo {
+            Tipo::Opcional(t) => (matches!(**t, Tipo::Acao | Tipo::Componente), true),
+            t => (matches!(t, Tipo::Acao | Tipo::Componente), false),
+        };
+        if (estado && acao) || (!acao && leva_acao(&tipo)) {
+            return self.err(format!(
+                "`{nome}`: `action` e `component` são tipos de prop, não de dado"
+            ));
+        }
+        let m = self.mark();
+        self.skip_ws()?;
+        let padrao = if self.peek() == Some('=') {
+            self.bump();
+            self.skip_ws()?;
+            if self.word_is("null") {
+                if !opcional && !matches!(tipo, Tipo::Qualquer | Tipo::Nome(_)) {
+                    return self.err_hint(
+                        format!("`{nome}: {tipo}` não aceita `null`"),
+                        "um campo que pode faltar leva `?`: `selecionado: Servico? = null`",
+                    );
+                }
+                self.ident();
+                Some(NULO.to_string())
+            } else if self.peek() == Some('[') {
+                Some(self.lista_literal()?)
+            } else {
+                Some(self.value()?)
+            }
+        } else {
+            self.reset(m);
+            if estado {
+                return self.err_hint(
+                    format!("`{nome}` dentro de `state` precisa de um valor inicial"),
+                    "state { filtro: string = \"\" }  ·  state { selecionado: Servico? = null }",
+                );
+            }
+            opcional.then(|| NULO.to_string())
+        };
+        let attr = |name: &str, value: String| Attr {
+            name: name.into(),
+            value,
+            line: linha,
+        };
+        let mut attrs = vec![attr("name", nome.clone())];
+        attrs.extend(padrao.map(|v| attr("default", v)));
+        if estado {
+            attrs.push(attr("estado", String::new()));
+        }
+        self.anotados.push(Anotado { nome, linha, tipo });
+        Ok(Node {
+            tag: "prop".into(),
+            attrs,
+            text: None,
+            children: Vec::new(),
+            line: linha,
+            end_line: linha,
+        })
+    }
+
+    /// `["a", "b"]` como valor inicial, com o `[` sob o cursor.
+    fn lista_literal(&mut self) -> Res<String> {
+        let ini = self.mark();
+        self.bump();
+        let corpo = self.expression_source(&[']'])?;
+        self.bump();
+        let texto = format!("[{}]", corpo.trim());
+        let lista = serde_json::from_str::<serde_json::Value>(&texto);
+        if corpo.contains('{') || lista.is_err() {
+            self.reset(ini);
+            return self.err_hint(
+                "o valor inicial de uma lista é `[]` ou uma lista de textos e números",
+                "comece com `[]` e preencha no `init`",
+            );
+        }
+        Ok(texto)
+    }
+
+    /// Põe no `prop` de cada `nome: T` o tipo raso, o que o motor confere em execução.
+    /// De um tipo que vem de outro arquivo só se sabe o que o valor inicial diz.
+    fn anota_raso(&self, nodes: &mut [Node]) {
+        if self.anotados.is_empty() {
+            return;
+        }
+        let tabela = Tabela(
+            self.tipos
+                .iter()
+                .filter_map(|t| match &t.origem {
+                    OrigemDoTipo::Aqui(tipo) => Some((t.nome.clone(), tipo.clone())),
+                    OrigemDoTipo::Modulo(_) => None,
+                })
+                .collect(),
+        );
+        self.anota_raso_em(nodes, &tabela);
+    }
+
+    fn anota_raso_em(&self, nodes: &mut [Node], tabela: &Tabela) {
+        for n in nodes {
+            if n.tag == "prop"
+                && let Some(nome) = attr_de(n, "name")
+                && let Some(a) = self
+                    .anotados
+                    .iter()
+                    .find(|a| a.linha == n.line && a.nome == nome)
+            {
+                let raso = a.tipo.raso(tabela).map(|t| t.nome()).or_else(|| {
+                    let de_fora = tabela.resolve(&a.tipo).is_none();
+                    attr_de(n, "default")
+                        .filter(|d| de_fora && *d != NULO)
+                        .map(tipo_do_valor)
+                });
+                if let Some(raso) = raso {
+                    n.attrs.push(Attr {
+                        name: "type".into(),
+                        value: raso.into(),
+                        line: n.line,
+                    });
+                }
+            }
+            self.anota_raso_em(&mut n.children, tabela);
+        }
     }
 
     /// `computed { nome = expr … }`: o estado derivado de um bloco. Cada entrada é
@@ -2264,6 +2608,13 @@ impl Parser {
         if ramos.is_empty() {
             return self.err_hint(format!("`match` da linha {line} sem nenhum ramo"), FORMA);
         }
+        self.casos.push(Casos {
+            linha: line,
+            primeiro: (ramos[0].line, ramos[0].attrs[0].value.clone()),
+            sujeito,
+            literais: vistos,
+            senao: ramos.last().is_some_and(|r| attr_de(r, "else").is_some()),
+        });
         Ok(ramos)
     }
 
@@ -2521,6 +2872,20 @@ impl Parser {
             return Ok((raw, self.line));
         }
         Ok((self.interpola(&raw), self.line))
+    }
+}
+
+/// O padrão de um `T?` sem valor: a expressão `null`. Guardado, é o texto vazio com a
+/// tag de JSON, e o avaliador o lê de volta como ausente (`??` cede, `is empty` vale).
+pub(crate) const NULO: &str = "{(null)}";
+
+/// `action` ou `component` em qualquer lugar do tipo.
+fn leva_acao(t: &Tipo) -> bool {
+    match t {
+        Tipo::Acao | Tipo::Componente => true,
+        Tipo::Lista(t) | Tipo::Mapa(t) | Tipo::Opcional(t) => leva_acao(t),
+        Tipo::Objeto(campos) => campos.iter().any(|(_, t)| leva_acao(t)),
+        _ => false,
     }
 }
 
@@ -3918,6 +4283,77 @@ fn escape(s: &str, attr: bool) -> String {
 #[cfg(test)]
 mod tests {
     use super::*;
+
+    #[test]
+    fn props_e_state_anotados_viram_o_prop_de_sempre() {
+        let src = "type Servico = {\n  id: number\n}\ntype Cor = \"a\" | \"b\"\ncomponent {\n  props {\n    servicos: {Servico}\n    cor: Cor = a\n    um: Servico?\n    livre: any = \"\"\n    on_abrir: action\n    prop(name = velha, type = bool, default = false)\n  }\n  state {\n    filtro: string = \"\", n: number = 3\n    sel: Servico? = null\n    tags: {string} = [\"x\", \"y\"]\n    velho = true\n  }\n  text(@filtro)\n}\n";
+        let x = desugar(src).expect("parseia");
+        for linha in [
+            r#"<prop name="servicos" type="list"/>"#,
+            r#"<prop name="cor" default="a" type="string"/>"#,
+            r#"<prop name="um" default="{(null)}" type="object"/>"#,
+            r#"<prop name="livre" default=""/>"#,
+            r#"<prop name="on_abrir" type="action"/>"#,
+            r#"<prop name="velha" type="bool" default="false"/>"#,
+            r#"<prop name="filtro" default="" estado="" type="string"/>"#,
+            r#"<prop name="n" default="3" estado="" type="number"/>"#,
+            r#"<prop name="sel" default="{(null)}" estado="" type="object"/>"#,
+            r#"name="tags" default="[&quot;x&quot;, &quot;y&quot;]""#,
+        ] {
+            assert!(x.contains(linha), "falta {linha}\n{x}");
+        }
+        assert!(!x.contains("Servico"), "{x}");
+        // Cada linha do `.gv` continua na mesma linha do XML.
+        let de = |s: &str, t: &str| s.lines().position(|l| l.contains(t));
+        assert_eq!(de(&x, "name=\"cor\""), de(src, "cor: Cor"));
+        assert_eq!(de(&x, "<text"), de(src, "text(@filtro)"));
+    }
+
+    #[test]
+    fn anotacao_errada_e_erro_de_parse() {
+        for (src, linha, trecho) in [
+            ("type servico = { a: number }\n", 1, "maiúscula"),
+            ("type A = string\ntype A = number\n", 2, "duas vezes"),
+            ("type A = { x: lista<string> }\n", 1, "parâmetro"),
+            ("type A = { f: action }\n", 1, "tipos de prop"),
+            (
+                "component {\n  type A = string\n  text(\"a\")\n}\n",
+                2,
+                "nível do arquivo",
+            ),
+            (
+                "component {\n  state {\n    a: string\n  }\n}\n",
+                3,
+                "valor inicial",
+            ),
+            (
+                "component {\n  state {\n    a: string = null\n  }\n}\n",
+                3,
+                "não aceita `null`",
+            ),
+            (
+                "component {\n  state {\n    a: action = \"\"\n  }\n}\n",
+                3,
+                "tipos de prop",
+            ),
+            (
+                "component {\n  state {\n    a: {any} = [{}]\n  }\n}\n",
+                3,
+                "valor inicial de uma lista",
+            ),
+            (
+                "component {\n  props {\n    a: string | number\n  }\n}\n",
+                3,
+                "só de textos",
+            ),
+            // Fora de `props`, `state` e `type`, o `:` continua sendo o erro de sempre.
+            ("column {\n  nome: string\n}\n", 2, "fora dos parênteses"),
+        ] {
+            let e = desugar(src).expect_err(src);
+            assert_eq!(e.line, linha, "{src}: {}", e.message);
+            assert!(e.message.contains(trecho), "{src}: {}", e.message);
+        }
+    }
 
     #[test]
     fn style_em_bloco_leva_o_css_cru() {

@@ -169,6 +169,28 @@ screen(title = Contador, size = [320, 240]) {
     em `CamelCase` (`CartaoServico(nome = api)`), atributos em `snake_case`,
     estilo no `.gss`.
 
+### Tipos
+
+```gv
+type Servico from "models/servicos.luau"  // um `export type` do módulo
+type Aba = "geral" | "logs"
+
+component {
+  props {
+    servicos: {Servico}
+    aba: Aba = geral
+    ao_abrir: action
+  }
+  state { escolhido: Servico? = null }
+}
+```
+
+`string`, `number`, `bool`, `{T}` (lista), `{ campo: T }`, `{ [string]: T }`, `T?`, `"a" | "b"`,
+`any`, e em `props` também `action` e `component`. `type` só no nível do arquivo, com maiúscula. Os
+tipos não mudam a execução: o `glacier check` acusa campo que não existe (`@s.nmoe`), `each` sobre o
+que não é lista, prop de outro tipo, comparação impossível, `match` sem um dos casos e argumento de
+ação errado. `T? = null` é "sem valor ainda": falso no `if`, `nil` no Luau.
+
 ### Armadilhas do `.gv`
 
 - **`//` dentro de um valor sem aspas vira comentário**: `href = https://x` perde

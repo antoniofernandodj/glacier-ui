@@ -1904,6 +1904,8 @@ fn valor_do_tipo(texto: String, tag: Option<Tag>) -> crate::expr::Valor {
         Some(Tag::Number) => {
             crate::ctx_types::texto_para_numero(&texto).map_or(Valor::Texto(texto), Valor::Num)
         }
+        // O nulo guardado: ver `gv::NULO`.
+        Some(Tag::Json) if texto.is_empty() => Valor::Nulo,
         Some(Tag::Json) => match serde_json::from_str::<serde_json::Value>(texto.trim()) {
             Ok(v) => crate::expr::de_json(v),
             Err(_) => Valor::Texto(texto),
@@ -1994,9 +1996,10 @@ fn resolve_tipado(template: &str, context: &EvalCtx) -> (String, Option<Tag>) {
             Valor::Bool(_) => Some(Tag::Bool),
             Valor::Num(_) => Some(Tag::Number),
             Valor::Lista(_) | Valor::Objeto(_) => Some(Tag::Json),
+            Valor::Nulo if texto.is_empty() => Some(Tag::Json),
             Valor::Texto(_) | Valor::Nulo => None,
         })
-        .filter(|tag| texto_serve(*tag, &texto));
+        .filter(|tag| texto.is_empty() || texto_serve(*tag, &texto));
     (texto, tag)
 }
 
@@ -2016,6 +2019,9 @@ fn pelo_contrato(
     (texto, tag): (String, Option<Tag>),
 ) -> (String, Option<Tag>) {
     use crate::parser::TipoProp as T;
+    if texto.is_empty() && tag == Some(Tag::Json) {
+        return (texto, tag); // o nulo não tem tipo a conferir
+    }
     match tipo {
         None => (texto, tag),
         Some(T::Bool) => match texto.trim() {

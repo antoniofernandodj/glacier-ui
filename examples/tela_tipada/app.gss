@@ -1,0 +1,17 @@
+:root {
+  --fraco: #8B949E;
+  --ok: #3FB950;
+  --erro: #F85149;
+}
+
+.tela { padding: 16; spacing: 10; width: fill; height: fill; }
+.titulo { size: 20; bold: true; }
+.barra { spacing: 8; }
+.cartao { spacing: 10; width: fill; }
+.cartao__nome { width: fill; }
+.selo { size: 12; color: var(--fraco); }
+.selo--ok { size: 12; color: var(--ok); }
+.selo--erro { size: 12; color: var(--erro); }
+.detalhe { spacing: 6; width: fill; }
+.detalhe__nome { size: 16; bold: true; }
+.nota { size: 12; color: var(--fraco); }

@@ -554,7 +554,7 @@ pub(crate) fn literal_verdadeiro(texto: &str) -> bool {
 /// `"false"`, `"[]"`…): é o caso em que o cache de avaliação precisa distinguir os
 /// dois, porque o texto é o mesmo e a verdade não.
 pub(crate) fn texto_ambiguo(texto: &str) -> bool {
-    matches!(texto, "false" | "null" | "[]" | "{}")
+    matches!(texto, "" | "false" | "null" | "[]" | "{}")
         || (texto.starts_with(['0', '-']) && texto.parse::<f64>() == Ok(0.0))
 }
 

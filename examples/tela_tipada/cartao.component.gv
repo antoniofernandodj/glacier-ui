@@ -1,0 +1,19 @@
+type Servico from "models/servicos.luau"
+
+component {
+  props {
+    servico: Servico
+    ao_escolher: action
+  }
+
+  row(class = cartao, align_y = center) {
+    text(@servico.nome, class = cartao__nome)
+    // Sem `else`: se `Situacao` ganhar um caso, o `check` cobra este `match`.
+    match @servico.situacao {
+      "live" { text("no ar", class = selo--ok) }
+      "failed" { text("falhou", class = selo--erro) }
+      "stopped" { text("parado", class = selo) }
+    }
+    button("Detalhes", on_click = @ao_escolher)
+  }
+}

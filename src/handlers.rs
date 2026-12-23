@@ -85,6 +85,8 @@ pub struct Funcao {
     pub nome: String,
     /// (nome do parâmetro, tipo anotado) na ordem. `None` = sem anotação.
     pub params: Vec<(String, Option<Tipo>)>,
+    /// A anotação de cada parâmetro como está no script; vazia = sem anotação.
+    pub anotacoes: Vec<String>,
     /// `function f(a, ...)` — aceita quantos argumentos vierem.
     pub variadica: bool,
     /// quantos dos parâmetros anotados são opcionais (`a: string?`).
@@ -219,7 +221,9 @@ pub fn assinaturas(src: &str) -> Vec<Funcao> {
             continue;
         };
         let params = &corpo[abre + 1..fechar];
-        let (params, variadica, opcionais) = params_da_lista(&params.iter().collect::<String>());
+        let texto_dos_params: String = params.iter().collect();
+        let (params, variadica, opcionais) = params_da_lista(&texto_dos_params);
+        let anotacoes = anotacoes_da_lista(&texto_dos_params);
         let pos = f + ini + abre;
         let eh_atribuicao = ultimo.is_some_and(|c| *c == '=');
         // `local function f(…)` não é alcançável pelo despacho (que lê globais):
@@ -257,6 +261,7 @@ pub fn assinaturas(src: &str) -> Vec<Funcao> {
             out.push(Funcao {
                 nome: n,
                 params: params.clone(),
+                anotacoes: anotacoes.clone(),
                 variadica,
                 opcionais,
                 linha: linha_de(&cs, pos),
@@ -367,6 +372,16 @@ fn params_da_lista(s: &str) -> (Vec<(String, Option<Tipo>)>, bool, usize) {
         }
     }
     (out, variadica, opcionais)
+}
+
+/// A anotação de cada parâmetro, na ordem de [`params_da_lista`].
+pub(crate) fn anotacoes_da_lista(s: &str) -> Vec<String> {
+    split_top(s, ',')
+        .iter()
+        .map(|p| p.trim())
+        .filter(|p| !p.is_empty() && !p.starts_with("..."))
+        .map(|p| p.split_once(':').map_or("", |(_, t)| t.trim()).to_string())
+        .collect()
 }
 
 /// Divide por `sep` fora de `<…>`, `(…)` e `{…}`.
@@ -600,6 +615,8 @@ pub(crate) fn sem_comentario(linha: &str) -> String {
 #[derive(Debug, Default)]
 pub struct Chaves {
     pub tipos: HashMap<String, Tipo>,
+    /// O tipo inteiro, em Luau, das chaves anotadas com `nome: T`.
+    pub(crate) inteiros: HashMap<String, String>,
     /// De onde a chave veio: `"ctx"` (escrita por um script), `"prop"` ou
     /// `"estado"` (declarada pelo componente). É o comentário do `ctx.d.luau`.
     pub origem: HashMap<String, &'static str>,
@@ -702,6 +719,20 @@ impl Chaves {
             self.tipos.entry(n.clone()).or_insert(t);
             self.origem.entry(n).or_insert("prop");
         }
+        // `nome: T`, em `props` e em `state`.
+        for (n, estado, raso) in crate::gv::anotados_rasos(src) {
+            use crate::parser::TipoProp as P;
+            let t = match raso {
+                Some(P::Texto) => Tipo::Str,
+                Some(P::Numero) => Tipo::Num,
+                Some(P::Bool) => Tipo::Bool,
+                Some(P::Lista | P::Objeto) => Tipo::Tabela,
+                _ => continue,
+            };
+            self.tipos.entry(n.clone()).or_insert(t);
+            let origem = if estado { "estado" } else { "prop" };
+            self.origem.entry(n).or_insert(origem);
+        }
         // `state { aberto = false }`: o tipo é o do literal inicial.
         // Um campo por linha ou vários numa linha só (`state { a = 1, b = 2 }`).
         let re = regex::Regex::new(r"(?:^|[,\n{])\s*([\w.\-]+)\s*=\s*([^,\n}]+)").unwrap();
@@ -729,6 +760,12 @@ impl Chaves {
         re.captures_iter(src)
             .filter(|c| tipo.is_match(&c[1]))
             .filter_map(|c| nome.captures(&c[1]).map(|n| n[1].to_string()))
+            .chain(
+                crate::gv::anotados_rasos(src)
+                    .into_iter()
+                    .filter(|(_, _, t)| *t == Some(crate::parser::TipoProp::Acao))
+                    .map(|(n, _, _)| n),
+            )
             .filter(|n| !n.starts_with("on_"))
             .collect()
     }
@@ -874,7 +911,7 @@ pub fn sugerir(nome: &str, funcoes: &[Funcao]) -> Option<String> {
 }
 
 /// Levenshtein, para a sugestão de nome.
-fn distancia(a: &str, b: &str) -> usize {
+pub(crate) fn distancia(a: &str, b: &str) -> usize {
     let ta: Vec<char> = a.chars().collect();
     let tb: Vec<char> = b.chars().collect();
     let mut linhas: Vec<usize> = (0..=tb.len()).collect();

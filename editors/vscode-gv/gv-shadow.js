@@ -13,6 +13,8 @@
 // pode apagar os links do resto da tela. O que não se entende é pulado até a
 // próxima linha. Quem manda no que é erro é o motor (`src/gv.rs`).
 
+const { lerTipo } = require("./gv-types");
+
 const IDENT = /[\p{L}\p{N}_-]/u;
 const isIdent = (c) => c !== undefined && IDENT.test(c);
 const isWs = (c) => c === " " || c === "\t" || c === "\n" || c === "\r";
@@ -390,6 +392,8 @@ class Parser {
   item(parent) {
     if (!isIdent(this.peek())) throw new Error("item");
     const w = this.ident();
+    if (w.text === "type" && parent === this.root && this.tipo()) return;
+    if ((parent.tag === "props" || parent.tag === "state") && this.anotada(parent, w)) return;
     if (this.peek() === ":") throw new Error("atributo fora dos parênteses");
     if (w.text === "if") return this.ifChain(parent, w.off);
     if (w.text === "each") return this.each(parent, w.off);
@@ -402,6 +406,59 @@ class Parser {
       this.i = save;
     }
     this.element(parent, w);
+  }
+
+  /** `type X = T` e `type X from "…"`: o motor apaga, e aqui também. */
+  tipo() {
+    const m = /^[ \t]+[A-Za-z_]\w*[ \t]*(=|from\b[^\n]*)/.exec(this.s.slice(this.i, this.i + 400));
+    if (!m) return false;
+    this.i += m[0].length;
+    if (m[1] === "=") {
+      const r = lerTipo(this.s, this.i);
+      if (r) this.i = r.fim;
+      else while (this.i < this.s.length && this.s[this.i] !== "\n") this.i++;
+    }
+    return true;
+  }
+
+  /** `nome: T = padrão` em `props` e `state`: o `prop` que o motor gera. */
+  anotada(parent, w) {
+    const m = /^\s*:(?!:)/.exec(this.s.slice(this.i, this.i + 40));
+    const r = m && lerTipo(this.s, this.i + m[0].length);
+    if (!r) return false;
+    this.i = r.fim;
+    const lit = (name, text, off, map) => ({ name, nameOff: w.off, v: { kind: "lit", text, off, map } });
+    const node = {
+      tag: "prop",
+      tagOff: w.off,
+      attrs: [lit("name", w.text, w.off, true)],
+      text: null,
+      children: [],
+      closeOff: this.i,
+    };
+    if (r.tipo.k === "nome" && /^(?:action|component)$/.test(r.tipo.nome)) {
+      node.attrs.push(lit(r.tipo.nome === "component" ? "component" : "type", r.tipo.nome, w.off));
+    }
+    const save = this.i;
+    this.skipWs();
+    if (this.peek() === "=") {
+      this.i++;
+      this.skipWs();
+      const off = this.i;
+      const end = this.exprEnd((d, depth) => depth === 0 && (d === "," || d === "}"));
+      const raw = this.s.slice(off, end).trimEnd();
+      const aspas = /^"([^"]*)"$/.exec(raw);
+      const v = { kind: "src", raw: aspas ? aspas[1] : raw, off: aspas ? off + 1 : off, triple: true };
+      node.attrs.push({ name: "default", nameOff: w.off, v });
+    } else {
+      this.i = save;
+      if (r.tipo.opcional) node.attrs.push(lit("default", "null", w.off));
+    }
+    node.closeOff = this.i;
+    parent.children.push(node);
+    this.skipInline();
+    if (this.peek() === ",") this.i++;
+    return true;
   }
 
   // `match @x { "a" { … } else { … } }`: a mesma cadeia de `template` do `if` —

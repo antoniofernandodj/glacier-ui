@@ -1203,6 +1203,7 @@ impl LuauComponent {
                     Some(n) => Value::Number(n),
                     None => Value::String(self.luau.create_string(texto)?),
                 },
+                Some(Tag::Json) if texto.is_empty() => Value::Nil,
                 Some(Tag::Json) => match json_to_table(&self.luau, texto) {
                     Some(tab) => Value::Table(tab),
                     None => Value::String(self.luau.create_string(texto)?),
@@ -1444,6 +1445,9 @@ impl LuauComponent {
             if let Some(v) = ctx.data.get(&d.nome).cloned() {
                 let tag = ctx.tag_of(&d.nome);
                 ctx.set_tagged(&chave(&d.nome), v, tag);
+            } else if d.default.is_empty() && d.tag == Some(Tag::Json) {
+                // `ctx.selecionado = nil` num campo que pode faltar.
+                ctx.set_tagged(&chave(&d.nome), String::new(), Some(Tag::Json));
             }
             match antes {
                 Some((v, tag)) => ctx.set_tagged(&d.nome, v, tag),
@@ -3031,7 +3035,9 @@ fn instalar_ctx_preguicoso(
             let Some(entrada) = st.chaves.get_mut(k.to_str()?.as_ref()) else {
                 return Ok(Value::Nil);
             };
-            if !entrada.pendente {
+            // O nulo (`T? = null`) é `nil` para o script, e continua pendente: a chave
+            // existe, só não tem valor.
+            if !entrada.pendente || entrada.texto.is_empty() {
                 return Ok(Value::Nil);
             }
             entrada.pendente = false;
@@ -3130,6 +3136,11 @@ fn json_to_table(lua: &Lua, texto: &str) -> Option<Table> {
 /// carregados por `require` — o equivalente ao `package.loaded` do Luau padrão,
 /// mas privado ao motor.
 const LOADED_KEY: &str = "glacier.loaded";
+
+/// O arquivo que `require(modname)` carregaria a partir de `base`, no disco.
+pub(crate) fn arquivo_do_require(base: &Path, modname: &str) -> Option<PathBuf> {
+    resolve_module(modname, &module_roots(base), &DiskAssets)
+}
 
 /// Diretórios onde `require` procura módulos, em ordem de prioridade, a partir
 /// de `base_file` — o **script externo** (`script(src)`) quando há um, senão o

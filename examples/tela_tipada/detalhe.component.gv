@@ -1,0 +1,22 @@
+// Pede só o que usa. Um `Servico` serve aqui: a comparação é pela forma, não pelo nome.
+type Resumo = {
+  nome: string
+  porta: number?
+}
+
+component {
+  props {
+    servico: Resumo?
+    ao_fechar: action
+  }
+
+  column(class = detalhe) {
+    if @servico == null {
+      text("Nenhum serviço escolhido", class = nota)
+    } else {
+      text(@servico.nome, class = detalhe__nome)
+      text("Porta: {@servico.porta ?? \"sem porta\"}", class = nota)
+      button("Fechar", on_click = @ao_fechar)
+    }
+  }
+}

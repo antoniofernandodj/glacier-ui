@@ -127,15 +127,86 @@ composto, `"{t('k')}"`.
 
 ```gv
 props {
-  prop(name = rotulo, type = string)
-  prop(name = ativo, type = bool, default = false)
-  prop(name = itens, type = list, default = [])
+  rotulo: string
+  ativo: bool = false
+  itens: {Item} = []
 }
 ```
 
-Tipos: `string`, `number`, `bool`, `list`, `object`, `action`, `component`. Literal do
+A forma por extenso, `prop(name = ativo, type = bool, default = false)`, continua valendo, e as
+duas podem conviver no mesmo bloco. Os tipos com nome e com campos estão em "Tipos na tela".
+
+Tipos de `prop(type = …)`: `string`, `number`, `bool`, `list`, `object`, `action`, `component`. Literal do
 tipo errado no uso é erro; valor do contexto do tipo errado avisa uma vez. Prop sem
 `default` é obrigatória; prop não declarada é erro.
+
+### Tipos na tela (0.195)
+
+```gv
+type Servico = {
+  id: number
+  nome: string
+  situacao: "live" | "stopped" | "failed"
+}
+type Usuario from "models/usuarios.luau"
+
+component {
+  props {
+    servicos: {Servico}
+    compacto: bool = false
+    ao_abrir: action
+  }
+  state {
+    filtro: string = ""
+    escolhido: Servico? = null
+  }
+  column {
+    each @servicos as s (key = id) { text(@s.nome) }
+  }
+}
+```
+
+| Tipo | Significa |
+|---|---|
+| `string`, `number`, `bool` | os escalares (`boolean` também é lido) |
+| `{T}` | lista de `T` |
+| `{ campo: T }` | objeto com esses campos |
+| `{ [string]: T }` | mapa |
+| `T?` | pode faltar |
+| `"a" \| "b"` | um destes textos |
+| `action`, `component` | só em `props` |
+| `any` | não conferir |
+
+- `type` fica no nível do arquivo, começa com maiúscula e vale naquele arquivo. O `:` é anotação
+  só dentro de `type`, `props` e `state`.
+- `type X from "arquivo.luau"` usa um `export type` do módulo. É o caminho quando o script também
+  usa o tipo: uma cópia do tipo nos dois lados é acusada, e também o mesmo nome num módulo que a
+  tela usa. O leitor entende a tabela acima; o
+  que está fora dela (função, genérico) vira `any`, e o `--strict` diz o quê.
+- Uma prop sem padrão e sem `?` é obrigatória. No `state`, o valor inicial é obrigatório.
+- **`T? = null`** é "existe e não tem valor": o `if` não entra, `is empty` vale, `??` cede, o texto
+  sai vazio. No Luau é `nil`, e `ctx.escolhido = nil` volta a deixá-lo sem valor.
+- Num ViewModel, um campo do `state` tem o tipo do valor inicial. Uma lista vazia não diz o que
+  guarda: anote (`servicos = json.array({}) :: { Servico }`).
+- Os tipos não mudam a execução; quem os usa é o `glacier check` e o editor.
+
+O que o `check` acusa, com o `codigo` do `--json`:
+
+| `codigo` | Quando |
+|---|---|
+| `campo-inexistente` | `@s.nmoe`, ou `key` que não é campo do item; sugere o nome mais próximo |
+| `each-sem-lista` | `each` sobre o que não é lista |
+| `tipo-incompativel` | prop, ou valor inicial, de outro tipo; objetos são comparados **pela forma** |
+| `comparacao-impossivel` | `@s.situacao == "liv"` |
+| `match-incompleto` | `match` sobre uma união que esquece um caso e não tem `else` |
+| `argumento-incompativel` | o argumento de uma ação contra a anotação do handler |
+| `nome-repetido` | o mesmo nome em `props` e em `state` (é erro) |
+| `tipo-desconhecido`, `tipo-importado`, `tipo-repetido` | tipo que não existe, que o módulo não exporta, ou declarado nos dois lados |
+| `tipo-fora-do-subconjunto` | só no `--strict`: o que virou `any`, e por quê |
+
+O que não tem tipo não é conferido, então dá para adotar um componente por vez. Um caminho através
+de `T?` não é acusado. `glacier check --tipos` leva estes tipos para o `ctx.d.luau`. Exemplo:
+[`examples/tela_tipada`](../examples/tela_tipada).
 
 ### Botão ocupado
 
@@ -657,8 +728,8 @@ O `check` também pede um nome para o leitor de tela (ver `docs/ACESSIBILIDADE.m
 
 `glacier check --tipos` escreve `views/scripts/ctx.d.luau`: o `ctx` declarado com o
 tipo de cada chave que a árvore conhece — `boolean` do que um `.luau` gravou como
-bool, `string` de um `prop(type = string)`, `table` de uma lista, `any` do que só o
-markup lê. É o que faz o editor saber o que o motor injeta; a reserva
+bool, `string` de um `prop(type = string)`, `table` de uma lista, o tipo inteiro do que
+foi anotado com `nome: T`, `any` do que só o markup lê. É o que faz o editor saber o que o motor injeta; a reserva
 `[string]: any` no fim pode ser tirada para fechar o contrato.
 
 `glacier test --layout [LxA]` mede o layout sem janela, a cada render, e avisa o

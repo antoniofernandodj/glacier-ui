@@ -1,0 +1,48 @@
+// O tipo vem do módulo Luau: é o mesmo que o script usa, declarado uma vez só.
+type Servico from "models/servicos.luau"
+
+component {
+  resources {
+    link(rel = import, href = "cartao.component.gv", as = Cartao)
+    link(rel = import, href = "detalhe.component.gv", as = Detalhe)
+  }
+
+  state {
+    servicos: {Servico} = []
+    escolhido: Servico? = null
+  }
+
+  column(class = tela) {
+    text("Serviços", class = titulo)
+    each @servicos as s (key = id) {
+      Cartao(servico = @s, ao_escolher = escolher(@s))
+    }
+    Detalhe(servico = @escolhido, ao_fechar = fechar())
+    row(class = barra) {
+      button("Carregar", on_click = carregar())
+      button("Parar todos", on_click = parar(), :disabled = @servicos is empty)
+    }
+  }
+
+  script """
+    --!strict
+    local Servicos = require("models/servicos")
+
+    function carregar()
+      ctx.servicos = json.array(Servicos.iniciais())
+    end
+
+    function escolher(servico: Servicos.Servico)
+      ctx.escolhido = servico
+    end
+
+    function fechar()
+      ctx.escolhido = nil
+    end
+
+    function parar()
+      ctx.servicos = json.array(Servicos.parados(ctx.servicos))
+      ctx.escolhido = nil
+    end
+  """
+}

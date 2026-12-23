@@ -146,7 +146,11 @@ A gramática inteira está em **`docs/LINGUAGEM.md`**; o porquê, em
 - **Ação com argumentos**: `on_click = salvar(@item.id, true)`. O `handler:arg` está
   depreciado (fica para os embutidos: `window:drag`, `field:x`).
 - **i18n curto**: `text(t("tela.chave"))`.
-- **Props com tipo**: `prop(name = ativo, type = bool, default = false)`.
+- **Tipos na tela** (0.195): `props { servicos: {Servico}, ativo: bool = false }`,
+  `state { escolhido: Servico? = null }`, com `type Servico = { … }` no arquivo ou
+  `type Servico from "models/x.luau"` quando o script também o usa. O `check` confere campo, `each`,
+  prop, comparação, `match` e argumento de ação. `prop(name = ativo, type = bool, default = false)`
+  continua valendo.
 - **`.gss`**: aninhamento com `&` (`&:hover`, `&--primario`), `:not()`, `:is()`,
   `font_weight`, `line_height`, `box_shadow`, `@theme` (a paleta num lugar só),
   `display: none` (não `hidden`). Propriedade em `snake_case`; variável e `@media` com

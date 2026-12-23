@@ -1,6 +1,6 @@
 # Plano — tela tipada, ferramentas para agentes e compilação no release
 
-**Estado:** em andamento. F1 e F2 implementadas (glacier-ui 0.195.0, glacier-cli 0.44.0). Escrito em
+**Estado:** em andamento. F1, F2 e F3 implementadas (glacier-ui 0.195.0, glacier-cli 0.44.0). Escrito em
 2026-12-23, sobre a glacier-ui 0.194.0 e a glacier-cli 0.43.1.
 **Origem:** o arquivo `next` da raiz (a mesma pergunta feita a várias IAs: como seria o
 framework de GUI ideal?) e a discussão que o seguiu. Aqui fica só o que cabe no projeto.
@@ -209,25 +209,25 @@ component {
 
 ### De onde vem o tipo
 
-- [ ] Declarado no `.gv`: vale no arquivo. `glacier check --tipos` o exporta para o `ctx.d.luau`.
-- [ ] Declarado no Luau: `type Servico from "../models/servicos.luau"` lê o `export type` (o
+- [x] Declarado no `.gv`: vale no arquivo. `glacier check --tipos` o exporta para o `ctx.d.luau`.
+- [x] Declarado no Luau: `type Servico from "../models/servicos.luau"` lê o `export type` (o
       exemplo `derivados` já tem um). O leitor aceita só o subconjunto da tabela acima; fora
       dele o tipo vira `any`, e o `--strict` diz qual e por quê.
-- [ ] Tela com ViewModel: os campos do `state` dele entram com o tipo do valor inicial.
+- [x] Tela com ViewModel: os campos do `state` dele entram com o tipo do valor inicial.
       `json.array({})` não diz o tipo do item, então vale a anotação do Luau
       (`json.array({}) :: { Servico }`).
-- [ ] O mesmo nome declarado nos dois lados é erro.
-- [ ] Telas com lógica só em Rust usam o `type` do `.gv`. Gerar o `struct` fica para depois.
+- [x] O mesmo nome declarado nos dois lados é erro.
+- [x] Telas com lógica só em Rust usam o `type` do `.gv`. Gerar o `struct` fica para depois.
 
 ### O que o `check` passa a acusar
 
-- [ ] campo inexistente num caminho, com o nome mais próximo (`@s.nmoe`, "você quis dizer `nome`?");
-- [ ] `each` sobre o que não é lista, e `key` que não é campo do item;
-- [ ] prop de tipo incompatível no uso do componente, comparada pela **forma**;
-- [ ] comparação que nunca dá verdadeiro (`@s.situacao == "liv"`);
-- [ ] `match` sobre união que esquece um caso e não tem `else`;
-- [ ] argumento de ação contra a anotação do handler, agora com tipo nomeado;
-- [ ] nome repetido entre `props` e `state`.
+- [x] campo inexistente num caminho, com o nome mais próximo (`@s.nmoe`, "você quis dizer `nome`?");
+- [x] `each` sobre o que não é lista, e `key` que não é campo do item;
+- [x] prop de tipo incompatível no uso do componente, comparada pela **forma**;
+- [x] comparação que nunca dá verdadeiro (`@s.situacao == "liv"`);
+- [x] `match` sobre união que esquece um caso e não tem `else`;
+- [x] argumento de ação contra a anotação do handler, agora com tipo nomeado;
+- [x] nome repetido entre `props` e `state`.
 
 Um caminho através de `T?` **não** é erro nesta versão: exigiria estreitar o tipo dentro do `if`,
 e um falso positivo aqui faria todo mundo desligar a conferência. Sem tipo declarado, nada é
@@ -235,12 +235,17 @@ conferido: a adoção é por componente.
 
 ### Cuidados
 
-- [ ] `state` com `null`: hoje chave ausente e `null` são a mesma coisa na expressão. Decidir, com
+- [x] `state` com `null`: hoje chave ausente e `null` são a mesma coisa na expressão. Decidir, com
       teste, como distinguir "declarado e sem valor" de "não existe" antes de aceitar `T? = null`.
-- [ ] `.luaurc`: um nome listado em `globals` é tratado como `any` pelo luau-lsp, e o `declare` do
+- [x] `.luaurc`: um nome listado em `globals` é tratado como `any` pelo luau-lsp, e o `declare` do
       `glacier.d.luau` não vale. Conferir os tipos exportados com um `analyze` de verdade.
-- [ ] As duas extensões de VS Code: realce de `type`, hover com o tipo, F12 até a declaração e
+- [x] As duas extensões de VS Code: realce de `type`, hover com o tipo, F12 até a declaração e
       completar campos depois de `@s.`.
+
+**Como ficou:** `src/tipos.rs` (os tipos e os leitores), `src/gv.rs` (a escrita) e
+`src/gv/tipagem.rs` (a conferência). `T? = null` é um valor próprio no avaliador (falso, vazio,
+cede no `??`), e `nil` no Luau. O valor inicial do ViewModel só dá tipo quando é seguro: `""`, `{}`
+e lista vazia ficam sem tipo até serem anotados. O `fmt --migrate` ainda não converte `prop(…)`.
 
 **Aceite:** cada item da lista acima tem um `.gv` errado que é acusado na linha certa e um certo
 que não é; `check --strict` sem falso positivo nos exemplos e presets; `ctx.d.luau` exportado

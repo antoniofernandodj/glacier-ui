@@ -91,6 +91,9 @@ auto-closing are gone with the XML spelling they served.
   target's first lines in place: the `function` body, the `ctx.x = …` line, the `.gss` rule, the
   reference section.
 
+- **Types** — with `type`, `props { x: T }` and `state { x: T = v }`: hover on `@s.nome` shows its
+  type, F12 goes to where the field was declared (also inside the `.luau` of a
+  `type T from "…"`), and typing `@s.` completes the fields. `glacier check` reports the mistakes.
 - **Preview** — the *Abrir prévia* button in the editor title of a `.gv` (also in the explorer's
   context menu) draws the screen or component beside the editor and redraws it when a file of the
   project is saved. It runs `glacier preview`, so it needs the CLI (`cargo install glacier-cli`,

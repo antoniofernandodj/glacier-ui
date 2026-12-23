@@ -145,6 +145,7 @@ pub mod stylesheet;
 mod surface;
 pub mod textarea;
 mod timer;
+mod tipos;
 pub mod toasts;
 mod transition;
 pub mod tray;
@@ -8232,10 +8233,17 @@ fn estado_do_template(ast: &UiNode) -> Vec<luau::EstadoDecl> {
     fn anda(n: &UiNode, out: &mut Vec<luau::EstadoDecl>) {
         if let NodeType::Props(decls) = &n.kind {
             for d in decls.iter().filter(|d| d.estado) {
+                // `selecionado: Servico? = null`: declarado e sem valor.
+                let nulo = d.default.as_deref() == Some(gv::NULO);
                 out.push(luau::EstadoDecl {
                     nome: d.name.clone(),
-                    default: d.default.clone().unwrap_or_default().trim().to_string(),
+                    default: if nulo {
+                        String::new()
+                    } else {
+                        d.default.clone().unwrap_or_default().trim().to_string()
+                    },
                     tag: match d.tipo {
+                        _ if nulo => Some(Tag::Json),
                         Some(parser::TipoProp::Bool) => Some(Tag::Bool),
                         Some(parser::TipoProp::Numero) => Some(Tag::Number),
                         Some(parser::TipoProp::Lista) | Some(parser::TipoProp::Objeto) => {
@@ -8592,6 +8600,50 @@ mod testes_estado_instancia {
         // Inverte a lista: o B continua aberto, agora em cima.
         g.define_data("itens", r#"[{"id":"b","nome":"B"},{"id":"a","nome":"A"}]"#);
         assert_eq!(ver(&mut g).0, vec!["B:true", "A:false"]);
+    }
+
+    /// `T? = null`: existe e não tem valor. O `??` cede, o script vê `nil`, e um `nil`
+    /// escrito pelo script volta a ser nulo.
+    #[test]
+    fn estado_declarado_sem_valor() {
+        static NULO: &[(&str, &[u8])] = &[
+            (
+                "v/Ficha.gv",
+                b"type Pessoa = {\n  nome: string\n}\ncomponent {\n  props {\n    outra: Pessoa?\n    apelido: string?\n  }\n  state {\n    sel: Pessoa? = null\n    visto: string = \"\"\n  }\n  column {\n    text(@sel.nome ?? \"ninguem\")\n    text(@sel ? \"tem\" : \"falta\")\n    text(@sel is empty ? \"vazio\" : \"cheio\")\n    text(\"[@sel]\")\n    text(@outra ?? \"sem outra\")\n    text(@apelido ?? \"sem apelido\")\n    text(@visto)\n    button(\"a\", on_click = escolher())\n    button(\"b\", on_click = limpar())\n  }\n  script \"\"\"\n    function escolher()\n      ctx.visto = tostring(ctx.sel)\n      ctx.sel = { nome = \"Ana\" }\n    end\n    function limpar()\n      ctx.visto = ctx.sel.nome\n      ctx.sel = nil\n    end\n  \"\"\"\n}",
+            ),
+            (
+                "v/tela.gv",
+                b"screen(title = \"t\") {\n  resources {\n    link(rel = import, href = \"Ficha.gv\", as = Ficha)\n  }\n  Ficha\n}",
+            ),
+        ];
+        let mut g =
+            GlacierUI::new().with_asset_source(Arc::new(asset_source::EmbeddedAssets::new(NULO)));
+        g.register_component("tela", "v/tela.gv").unwrap();
+        g.set_initial_screen("tela");
+        let sem = [
+            "ninguem",
+            "falta",
+            "vazio",
+            "[]",
+            "sem outra",
+            "sem apelido",
+        ];
+        let (t, acoes, _) = estado(&mut g);
+        assert_eq!(t[..6], sem, "{t:?}");
+
+        let _ = g.dispatch(&EngineMessage::UiClick(acoes[0].clone()));
+        let (t, _, _) = estado(&mut g);
+        assert_eq!(t[..3], ["Ana", "tem", "cheio"], "{t:?}");
+        assert_eq!(t[6], "nil", "o script vê nil: {t:?}");
+
+        let _ = g.dispatch(&EngineMessage::UiClick(acoes[1].clone()));
+        let (t, _, _) = estado(&mut g);
+        assert_eq!(t[..6], sem, "{t:?}");
+        assert_eq!(t[6], "Ana");
+        // Um turno que não toca nele não o ressuscita nem o apaga.
+        let _ = g.dispatch(&EngineMessage::UiClick(acoes[0].clone()));
+        let (t, _, _) = estado(&mut g);
+        assert_eq!(t[6], "nil", "{t:?}");
     }
 
     #[test]
