@@ -592,6 +592,39 @@ Fora de comparação, a leitura do tamanho não tem limiar a vigiar, então
 redimensionar reavalia a cada pixel. É correto e caro — `text("{@media.width} px")`
 num rodapé é o caso bom; num app inteiro, não.
 
+### O espaço do componente: `@container`
+
+O `@media` só enxerga a janela. Um cartão numa coluna de 300 px de uma janela de 1600
+responde ao espaço dele com `@container`:
+
+```gss
+.painel { container: true; width: fill; }
+
+@container (max-width: 480) {
+  .cartao { direction: column; }
+}
+```
+
+`container: true` marca o nó que é medido, e a regra vale para o que está **dentro** dele. O
+container que decide é o mais próximo acima do nó, e o próprio container responde ao de fora,
+nunca a si mesmo. Fora de qualquer container, `@container` responde à janela. As features são as
+do `@media`, também com hífen, menos `platform`. Um não vai dentro do outro.
+
+Quando a **estrutura** muda, a mesma medida entra nas expressões do `.gv`:
+`@container.width`, `@container.height`, `@container.portrait`, `@container.between(a, b)` e
+`@container.is("mobile")`. O nome não é reservado: uma variável ou chave do app chamada
+`container` vence.
+
+**O container precisa de um tamanho que não venha do conteúdo**: `width: fill` ou um número. Se o
+conteúdo define a largura, trocar o conteúdo troca a largura, e a tela ficaria alternando entre as
+duas. O `glacier check` acusa, e o motor para na segunda volta, com um aviso no terminal. Quem
+consulta a altura precisa do mesmo na altura, e isso o `check` não confere.
+
+O motor só reavalia quando a medida cruza um limiar, e só o que depende daquele container. A
+medida é a da caixa inteira, com o `padding`. O primeiro quadro é avaliado com o tamanho da
+janela e corrigido antes de ser desenhado. O `glacier test --layout`, o `preview` e o `tree` já
+mostram o resultado corrigido. Exemplo: [`examples/container`](../examples/container).
+
 ### Breakpoints com nome
 
 ```gss
@@ -718,7 +751,7 @@ Texto: `color size font font_family bold font_weight font_style line_height text
 Outros: `cursor transition display` (e `hidden`, depreciado).
 
 - Nomes em `snake_case` (os mesmos dos atributos do `.gv`); variáveis `--com-hifen` e
-  features de `@media` com hífen (sintaxe do CSS).
+  features de `@media` e `@container` com hífen (sintaxe do CSS).
 - `font: mono` é a mono do app (`app(mono_font = "…")`) ou, sem ela, a do sistema.
 - `bold`/`font_weight` mudam só o peso da família da regra.
 - `line_height: 1.4` (fator) ou `20px`. `box_shadow: x y desfoque cor`.

@@ -547,7 +547,7 @@ pub fn check(raiz: &Path, estrito: bool) -> std::io::Result<Vec<Achado>> {
     achados.extend(verificar_conflitos(&pan));
     achados.extend(verificar_cor(&gvs, &gsss));
     achados.extend(verificar_media(&gvs, &gsss, &lus, breakpoints));
-    achados.extend(verificar_arvore(&gvs));
+    achados.extend(verificar_arvore(&gvs, &gsss));
     let de_tipo = verificar_tipos(raiz, &gvs, &lus, estrito, &achados);
     achados.extend(de_tipo);
     corrigir(&mut achados, &pan);
@@ -571,14 +571,31 @@ pub fn check(raiz: &Path, estrito: bool) -> std::io::Result<Vec<Achado>> {
     Ok(achados)
 }
 
+fn textos(arquivos: &[PathBuf]) -> impl Iterator<Item = String> {
+    arquivos
+        .iter()
+        .filter_map(|p| std::fs::read_to_string(p).ok())
+}
+
 /// Nomes para o leitor de tela e listas sem `virtualize` ([`crate::gv::conferencia`]).
 /// Um `.gv` que não parseia já tem o achado dele.
-fn verificar_arvore(gvs: &[PathBuf]) -> Vec<Achado> {
+fn verificar_arvore(gvs: &[PathBuf], gsss: &[PathBuf]) -> Vec<Achado> {
     let mut out = Vec::new();
+    // Uma folha quebrada já tem o achado dela.
+    let mut folhas: Vec<_> = textos(gsss)
+        .filter_map(|src| crate::stylesheet::parse_gss(&src).ok())
+        .collect();
+    for src in textos(gvs) {
+        folhas.extend(
+            blocos_style(&src)
+                .iter()
+                .filter_map(|b| crate::stylesheet::parse_gss(&src[b.corpo.clone()]).ok()),
+        );
+    }
     for p in gvs {
         let problemas = std::fs::read_to_string(p)
             .ok()
-            .and_then(|src| crate::gv::conferencia::conferir(&src, p).ok());
+            .and_then(|src| crate::gv::conferencia::conferir(&src, p, &folhas).ok());
         for (linha, problema) in problemas.into_iter().flatten() {
             out.push(Achado {
                 arquivo: p.display().to_string(),
@@ -713,6 +730,9 @@ const CAMPOS_DE_TEXTO: &str = "textinput|input|textarea|texteditor|editor|masked
 /// cai no contexto como a chave literal `media.<nome>` e lê vazio.
 const CAMPOS_DO_MEDIA: &[&str] = &["width", "height", "portrait", "platform", "is", "between"];
 
+/// Os de `@container.`.
+const CAMPOS_DO_CONTAINER: &[&str] = &["width", "height", "portrait", "is", "between"];
+
 /// O texto com `//` e `/* … */` trocados por espaços, um caractere por caractere,
 /// com as quebras preservadas — para as varreduras de `@media` não acusarem o que
 /// está escrito em comentário.
@@ -825,7 +845,9 @@ fn verificar_media(
         // Comentário de CSS não é consulta de verdade: `/* @media (breakpoint:
         // velho) */` não casa nada e não deve ser achado.
         let src = sem_comentarios(&src);
-        for c in re!(r"@media\s*\([^)]*\bbreakpoint\s*:\s*([^)\s]+)\s*\)").captures_iter(&src) {
+        for c in re!(r"@(?:media|container)\s*\([^)]*\bbreakpoint\s*:\s*([^)\s]+)\s*\)")
+            .captures_iter(&src)
+        {
             let nome_bp = c[1].trim().trim_matches(['"', '\'']);
             if !bps.contains(nome_bp) {
                 out.push(Achado {
@@ -839,6 +861,12 @@ fn verificar_media(
         }
     }
 
+    // `container` não é reservado: se o app tem um nome desses, `@container.x` é dele.
+    let nome_do_app = re!(
+        r#"\bas\s+container\b|\bctx\.container\b|\bname\s*=\s*"?container\b|\bcontainer\s*(?:=[^=]|:)"#
+    );
+    let container_no_luau = textos(lus).any(|src| nome_do_app.is_match(&src));
+
     for p in gvs {
         let nome = p.display().to_string();
         let Ok(src) = std::fs::read_to_string(p) else {
@@ -849,7 +877,11 @@ fn verificar_media(
         // comentário. Toda a varredura abaixo anda no texto limpo, inclusive o
         // `linha_de` — ver [`sem_comentarios`] sobre os offsets.
         let src = sem_comentarios(&src);
-        for c in re!(r#"@media\.is\s*\(\s*["']([^"']+)["']"#).captures_iter(&src) {
+        let estilos = blocos_style(&src);
+        let em_css = |off: usize| estilos.iter().any(|b| b.corpo.contains(&off));
+        let container_do_app =
+            container_no_luau || nome_do_app.find_iter(&src).any(|m| !em_css(m.start()));
+        for c in re!(r#"@(?:media|container)\.is\s*\(\s*["']([^"']+)["']"#).captures_iter(&src) {
             let nome_bp = c[1].trim();
             if !bps.contains(nome_bp) {
                 out.push(Achado {
@@ -861,9 +893,10 @@ fn verificar_media(
                 });
             }
         }
-        for c in re!(r"@media\.between\s*\(\s*([^,\s)]+)\s*,\s*([^)\s]+)\s*\)").captures_iter(&src)
+        for c in re!(r"@(media|container)\.between\s*\(\s*([^,\s)]+)\s*,\s*([^)\s]+)\s*\)")
+            .captures_iter(&src)
         {
-            if let (Ok(a), Ok(b)) = (c[1].parse::<f32>(), c[2].parse::<f32>())
+            if let (Ok(a), Ok(b)) = (c[2].parse::<f32>(), c[3].parse::<f32>())
                 && a >= b
             {
                 out.push(Achado {
@@ -871,14 +904,21 @@ fn verificar_media(
                     correcao: None,
                     arquivo: nome.clone(),
                     linha: linha_de(&src, c.get(0).unwrap().start()),
-                    msg: format!("`@media.between({a}, {b})` é vazia: a faixa é `[min, max)`"),
+                    msg: format!(
+                        "`@{}.between({a}, {b})` é vazia: a faixa é `[min, max)`",
+                        &c[1]
+                    ),
                 });
             }
         }
         // Uma comparação simples tem limiar extraível. O resto (texto, soma,
         // igualdade) reavalia a cada resize; ainda funciona, mas o check avisa.
-        for c in re!(r"@media\.(?:width|height)").find_iter(&src) {
-            let ini = c.start();
+        for c in re!(r"@(media|container)\.(?:width|height)").captures_iter(&src) {
+            let ini = c.get(0).unwrap().start();
+            let prefixo = &c[1];
+            if prefixo == "container" && container_do_app {
+                continue;
+            }
             let fim = (ini + 160).min(src.len());
             let janela = &src[ini..fim];
             let tem_limiar = janela.contains(['<', '>']);
@@ -888,7 +928,7 @@ fn verificar_media(
                     correcao: None,
                     arquivo: nome.clone(),
                     linha: linha_de(&src, ini),
-                    msg: "`@media.width`/`height` fora de `<`/`>` reavalia a cada resize; use `@media.between` ou uma comparação simples".into(),
+                    msg: format!("`@{prefixo}.width`/`height` fora de `<`/`>` reavalia a cada resize; use `@{prefixo}.between` ou uma comparação simples"),
                 });
             }
         }
@@ -899,8 +939,6 @@ fn verificar_media(
         //
         // Os blocos `style { … }` do `.gv` ficam de fora: ali dentro o texto é CSS,
         // e `@media (max-width: 600)` é a at-rule, não o prefixo do template.
-        let estilos = blocos_style(&src);
-        let em_css = |off: usize| estilos.iter().any(|b| b.corpo.contains(&off));
         // O crate `regex` não tem lookahead: casa o `@media` com o byte seguinte e
         // decide em código. Letra/dígito/_ é outro nome (não é a chave `media`);
         // `.` é o prefixo do viewport (o campo desconhecido tem aviso próprio);
@@ -943,6 +981,22 @@ fn verificar_media(
                         .into(),
             });
         }
+        for c in re!(r"@container\.([a-zA-Z_][\w]*)").captures_iter(&src) {
+            let campo = &c[1];
+            if container_do_app || CAMPOS_DO_CONTAINER.contains(&campo) {
+                continue;
+            }
+            out.push(Achado {
+                codigo: "media",
+                correcao: None,
+                arquivo: nome.clone(),
+                linha: linha_de(&src, c.get(1).unwrap().start()),
+                msg: format!(
+                    "`@container.{campo}` não existe — os campos são `{}`",
+                    CAMPOS_DO_CONTAINER.join("`, `")
+                ),
+            });
+        }
         for c in re!(r"@media\.([a-zA-Z_][\w]*)").captures_iter(&src) {
             let campo = c.get(1).unwrap().as_str();
             if em_css(c.get(0).unwrap().start()) {
@@ -972,7 +1026,7 @@ fn verificar_media(
                 continue;
             }
             let dentro = ramos.iter().any(|(i, f)| off >= *i && off < *f);
-            let curto = re!(r"(?i)(?:^|[,(\s])(?:if|else_if)\s*=\s*[^)]*@media").is_match(attrs);
+            let curto = re!(r"(?i)(?:^|[,(\s])(?:if|else_if)\s*=\s*[^)]*@(?:media|container\.(?:width|height|portrait|is|between))").is_match(attrs);
             if dentro || curto {
                 out.push(Achado {
                     codigo: "media",
@@ -980,7 +1034,7 @@ fn verificar_media(
                     arquivo: nome.clone(),
                     linha: linha_de(&src, off),
                     msg: format!(
-                        "`{tag}` sem vínculo dentro de um ramo de `@media`: trocar de ramo destrói o que foi digitado — ligue a chave (`::value = @nome`)"
+                        "`{tag}` sem vínculo dentro de um ramo de `@media` ou `@container`: trocar de ramo destrói o que foi digitado — ligue a chave (`::value = @nome`)"
                     ),
                 });
             }
@@ -1092,7 +1146,7 @@ fn fecha_parentes(src: &str, abre: usize) -> Option<usize> {
 /// Devolve offsets `[início_do_corpo, fim)` no texto.
 fn ramos_media_em(src: &str) -> Vec<(usize, usize)> {
     let mut out = Vec::new();
-    for c in re!(r"(?m)(?:^|[\s{}])(?:else\s+)?if\s+[^{;]*@media[^{]*\{").find_iter(src) {
+    for c in re!(r"(?m)(?:^|[\s{}])(?:else\s+)?if\s+[^{;]*@(?:media|container\.(?:width|height|portrait|is|between))[^{]*\{").find_iter(src) {
         let abre = c.end() - 1;
         let Some(fim) = fecha_chave_gv(src, abre) else {
             continue;
@@ -5570,6 +5624,43 @@ mod tests {
                 .any(|a| a.msg.contains("reavalia a cada resize")),
             "{achados:?}"
         );
+        std::fs::remove_dir_all(&d).ok();
+    }
+
+    #[test]
+    fn container_tem_as_regras_do_media_sem_reservar_o_nome() {
+        let d = std::env::temp_dir().join(format!("glacier_cont_check_{}", std::process::id()));
+        std::fs::create_dir_all(&d).unwrap();
+        let (gv, gss, lu) = (d.join("tela.gv"), d.join("app.gss"), d.join("a.luau"));
+        std::fs::write(&gss, "@container (breakpoint: celular) { .a { size: 1; } }").unwrap();
+        let acha = |src: &str, luau: &str| -> Vec<(usize, String)> {
+            std::fs::write(&gv, src).unwrap();
+            std::fs::write(&lu, luau).unwrap();
+            let lus = std::slice::from_ref(&lu);
+            verificar_media(std::slice::from_ref(&gv), &[], lus, vec![])
+                .into_iter()
+                .map(|a| (a.linha as usize, a.msg))
+                .collect()
+        };
+        let errada = "style { .p { container: true; } }\n\
+                      text(\"a\", if = @container.largura < 3)\n\
+                      text(\"b\", if = @container.platform == \"web\")\n\
+                      text(\"c\", if = @container.between(3, 3))\n\
+                      text(\"d\", if = @container.is(\"celular\"))\n\
+                      if @container.width < 300 {\n textinput(placeholder = \"x\")\n}\n\
+                      text(\"{@container.width}\")\n";
+        let mut linhas: Vec<_> = acha(errada, "").into_iter().map(|a| a.0).collect();
+        linhas.sort();
+        assert_eq!(linhas, [2, 3, 4, 5, 7, 9]);
+        let certa = "text(\"a\", if = @container.width < 300)\n// @container.largura\n";
+        assert_eq!(acha(certa, ""), []);
+        // O nome é do app: item de `each`, prop, ou chave gravada pelo script.
+        let item =
+            "each @docker as container {\n text(@container.nome)\n text(@container.width)\n}";
+        assert_eq!(acha(item, ""), []);
+        assert_eq!(acha("text(@container.nome)", "ctx.container = x"), []);
+        let folha = verificar_media(&[], std::slice::from_ref(&gss), &[], vec![]);
+        assert!(folha[0].msg.contains("breakpoint 'celular'"), "{folha:?}");
         std::fs::remove_dir_all(&d).ok();
     }
 

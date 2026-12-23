@@ -19,7 +19,8 @@ format used by `glacier-ui`.
   - `:root { --token: value; }` design tokens and `var(--token, fallback)`
     references, and the `@theme { background: …; primary: …; }` palette.
   - Nesting with `&` (glacier-ui 0.169): `.btn { &:hover { … } &--primary { … } .icon { … } }`.
-  - `@media (min-width: 600) and (max-width: 900) { … }` responsive blocks.
+  - `@media (min-width: 600) and (max-width: 900) { … }` responsive blocks, and
+    `@container (max-width: 480) { … }` for the space of the component.
   - Known properties are highlighted as such (including `box_shadow`,
     `font_weight`, `font_style`, `line_height` and `display`); typos (unknown
     properties) are marked so they stand out. The engine skips them with a
@@ -49,6 +50,6 @@ Development Host.
 ## Grammar reference
 
 The highlighting mirrors `src/stylesheet.rs`. Property names are `snake_case`
-only (the same names as the `.gv` attributes); custom properties and `@media`
+only (the same names as the `.gv` attributes); custom properties, `@container` and `@media`
 features keep the CSS hyphen (`--accent`, `max-width`). The full grammar is in
 `docs/LINGUAGEM.md` of glacier-ui.

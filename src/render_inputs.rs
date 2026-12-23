@@ -32,7 +32,10 @@
 //! depender de eu lembrar, e passa a depender do compilador.
 
 use std::collections::HashMap;
+use std::sync::Arc;
 
+use crate::container::Regras;
+use crate::eval::MediaTemplate;
 use crate::parser::UiNode;
 use crate::stylesheet::{Breakpoint, MediaCondition, StyleSheet, breakpoints_ativas};
 
@@ -50,9 +53,11 @@ pub struct RenderInputs {
     /// `@media` sintéticas dos templates (limiares de `@media.between`,
     /// breakpoints de `is(...)`, comparações com width/height e portrait).
     /// Por template: registrar um não pode apagar as condições dos outros.
-    template_media: HashMap<String, Vec<MediaCondition>>,
-    /// Os templates que leem o tamanho cru; com algum, reavalia a cada resize.
-    template_media_crua: std::collections::HashSet<String>,
+    template_media: HashMap<String, MediaTemplate>,
+    /// As condições de `@container` em uso, montadas das folhas e
+    /// dos templates quando algum muda.
+    regras_de_container: std::cell::RefCell<Arc<Regras>>,
+    regras_em_dia: std::cell::Cell<bool>,
     /// Viewport atual, em px lógicos (avalia as `@media`).
     viewport: (f32, f32),
     /// Contador de mudanças. Qualquer mutação daqui o incrementa; o cache de
@@ -68,7 +73,8 @@ impl Default for RenderInputs {
             component_stylesheets: HashMap::default(),
             templates: HashMap::default(),
             template_media: HashMap::default(),
-            template_media_crua: Default::default(),
+            regras_de_container: Default::default(),
+            regras_em_dia: Default::default(),
             viewport: (1280.0, 800.0),
             epoch: 0,
         }
@@ -91,6 +97,7 @@ impl RenderInputs {
     /// call-site de fora consegue esquecer.
     fn touch(&mut self) {
         self.epoch += 1;
+        self.regras_em_dia.set(false);
     }
 
     // ── Leitura ─────────────────────────────────────────────────────────────
@@ -192,19 +199,48 @@ impl RenderInputs {
             .chain(self.component_stylesheets.values().flatten())
             .collect();
         let breakpoints = breakpoints_ativas(&sheets);
-        let mudou_folha = sheets.iter().flat_map(|s| &s.media).any(|mq| {
-            mq.condition
-                .matches_com_breakpoints(old.0, old.1, &breakpoints)
-                != mq
-                    .condition
-                    .matches_com_breakpoints(new.0, new.1, &breakpoints)
-        });
+        let cruzou = |c: &MediaCondition| {
+            c.matches_com_breakpoints(old.0, old.1, &breakpoints)
+                != c.matches_com_breakpoints(new.0, new.1, &breakpoints)
+        };
+        let mudou_folha = sheets
+            .iter()
+            .flat_map(|s| &s.media)
+            .any(|mq| cruzou(&mq.condition));
         mudou_folha
-            || self.template_media.values().flatten().any(|c| {
-                c.matches_com_breakpoints(old.0, old.1, &breakpoints)
-                    != c.matches_com_breakpoints(new.0, new.1, &breakpoints)
-            })
-            || !self.template_media_crua.is_empty()
+            // Fora de um container, o `@container` de um template olha a janela.
+            || self
+                .template_media
+                .values()
+                .flat_map(|t| [&t.media, &t.container])
+                .any(|l| l.crua || l.condicoes.iter().any(&cruzou))
+    }
+
+    /// As condições de `@container` de todas as folhas e templates. Refeitas só quando
+    /// algum deles muda; a fila por onde os sensores falam é sempre a mesma.
+    pub fn regras_de_container(&self) -> Arc<Regras> {
+        if !self.regras_em_dia.replace(true) {
+            let mut condicoes: Vec<MediaCondition> = Vec::new();
+            let folhas = self
+                .stylesheets
+                .iter()
+                .chain(self.component_stylesheets.values().flatten())
+                .flat_map(|s| &s.media)
+                .filter(|m| m.container)
+                .map(|m| &m.condition);
+            let telas = self.template_media.values().map(|t| &t.container);
+            for c in folhas.chain(telas.clone().flat_map(|l| &l.condicoes)) {
+                if !condicoes.contains(c) {
+                    condicoes.push(c.clone());
+                }
+            }
+            // As telas saem de um mapa: sem ordem fixa, regras iguais pareceriam diferentes.
+            condicoes.sort_by_cached_key(|c| format!("{c:?}"));
+            let crua = telas.clone().any(|l| l.crua);
+            let mut guardadas = self.regras_de_container.borrow_mut();
+            *guardadas = Arc::new(guardadas.com(condicoes, self.breakpoints(), crua));
+        }
+        Arc::clone(&self.regras_de_container.borrow())
     }
 
     // ── Mutação (cada uma avança a época) ───────────────────────────────────
@@ -251,15 +287,10 @@ impl RenderInputs {
 
     pub fn insert_template(&mut self, name: String, ast: UiNode) {
         let media = crate::eval::media_do_template(&ast);
-        if media.condicoes.is_empty() {
+        if media == MediaTemplate::default() {
             self.template_media.remove(&name);
         } else {
-            self.template_media.insert(name.clone(), media.condicoes);
-        }
-        if media.crua {
-            self.template_media_crua.insert(name.clone());
-        } else {
-            self.template_media_crua.remove(&name);
+            self.template_media.insert(name.clone(), media);
         }
         self.templates.insert(name, ast);
         self.touch();
@@ -269,7 +300,6 @@ impl RenderInputs {
     pub fn remove_template(&mut self, name: &str) {
         self.templates.remove(name);
         self.template_media.remove(name);
-        self.template_media_crua.remove(name);
         self.component_stylesheets.remove(name);
         self.touch();
     }

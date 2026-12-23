@@ -3,8 +3,8 @@ use crate::ctx_types::Tag;
 use crate::error::Result;
 use crate::parser::{BoolAttr, NodeType, NumAttr, UiNode};
 use crate::stylesheet::{
-    Element, Lineage, StateStyles, StyleRule, StyleSheet, resolve_classes, resolve_classes_in,
-    resolve_state_classes, resolve_state_classes_in,
+    Element, Lineage, Medidas, StateStyles, StyleRule, StyleSheet, resolve_classes,
+    resolve_classes_in, resolve_state_classes, resolve_state_classes_in,
 };
 use std::cell::OnceCell;
 use std::collections::HashMap;
@@ -823,6 +823,38 @@ impl<'a> EvalCtx<'a> {
         }
     }
 
+    /// `container.width` (e `height`, `portrait`): o tamanho do container mais próximo.
+    ///
+    /// Ao contrário de `media`, `container` é um nome comum (a tela de um painel de Docker
+    /// itera `@containers as container`), então uma chave ou variável do app com esse nome
+    /// vence. `__container.` é a forma interna, que nada sombreia.
+    fn campo_do_container<'k>(&self, key: &'k str) -> Option<&'k str> {
+        let campo = match key.strip_prefix("__container.") {
+            Some(c) => return Some(c),
+            None => key.strip_prefix("container.")?,
+        };
+        (matches!(campo, "width" | "height" | "portrait")
+            && matches!(self.fonte("container").0, Fonte::Ausente)
+            && self.exata(key).is_none())
+        .then_some(campo)
+    }
+
+    /// O tamanho do container mais próximo acima do nó em avaliação: o medido ou, antes do
+    /// primeiro layout e fora de qualquer container, o da janela.
+    ///
+    /// A leitura fica registrada pela chave do container, que é a que o motor regrava.
+    pub(crate) fn tamanho_do_container(&self) -> Option<(f32, f32)> {
+        let medido = container_atual().and_then(|id| {
+            let chave = format!("{}{id:x}", crate::container::PREFIXO);
+            let texto = self.base.get(&chave).map(String::as_str);
+            if let Some(r) = self.reads {
+                r.record(&chave, texto, 0);
+            }
+            crate::container::le_tamanho(texto?)
+        });
+        medido.or_else(janela_atual)
+    }
+
     /// Resolve `key` sem registrar a leitura: o valor e a profundidade da camada
     /// que o deu (0 = base).
     ///
@@ -842,6 +874,14 @@ impl<'a> EvalCtx<'a> {
             if let Some(v) = valor {
                 return (Some(std::borrow::Cow::Owned(v)), 0);
             }
+        }
+        if let Some(campo) = self.campo_do_container(key) {
+            let valor = self.tamanho_do_container().map(|(l, a)| match campo {
+                "width" => l.to_string(),
+                "height" => a.to_string(),
+                _ => (a > l).to_string(),
+            });
+            return (valor.map(std::borrow::Cow::Owned), 0);
         }
         if let Some((v, d)) = self.exata(key) {
             return (Some(std::borrow::Cow::Borrowed(v)), d);
@@ -885,6 +925,10 @@ impl<'a> EvalCtx<'a> {
     /// Registra a leitura de `key` — e a da chave global que um `@app.x` abriu.
     fn leu(&self, key: &str, value: Option<&str>, src: u32) {
         let Some(reads) = self.reads else { return };
+        // Já registrada por `tamanho_do_container`, com a chave do container.
+        if self.campo_do_container(key).is_some() {
+            return;
+        }
         // Uma lista ou um objeto inteiro entra pela versão, e não pelo texto.
         if value.is_some_and(crate::ctx_types::parece_container)
             && let (Fonte::Chave(ctx, chave), d) = self.fonte(key)
@@ -986,7 +1030,10 @@ impl<'a> EvalCtx<'a> {
     /// a mesma ordem de busca dele.
     fn tipado(&self, key: &str, texto: String) -> crate::expr::Valor {
         use crate::expr::Valor;
-        if let Some(campo) = key.strip_prefix("media.") {
+        if let Some(campo) = key
+            .strip_prefix("media.")
+            .or_else(|| self.campo_do_container(key))
+        {
             return match campo {
                 "width" | "height" => Valor::Num(texto.parse::<f64>().unwrap_or_default()),
                 "portrait" => Valor::Bool(texto == "true"),
@@ -2295,6 +2342,20 @@ pub fn set_media_atual(width: f32, height: f32, breakpoints: Vec<crate::styleshe
     });
 }
 
+thread_local! {
+    /// A instância do container mais próximo acima do nó em avaliação. `None` fora de um.
+    static CONTAINER: std::cell::Cell<Option<u64>> = const { std::cell::Cell::new(None) };
+}
+
+/// O tamanho da janela da avaliação em curso.
+fn janela_atual() -> Option<(f32, f32)> {
+    MEDIA.with(|m| m.borrow().as_ref().map(|m| (m.width, m.height)))
+}
+
+fn container_atual() -> Option<u64> {
+    CONTAINER.with(|c| c.get())
+}
+
 pub fn media_atual() -> Option<MediaAtual> {
     MEDIA.with(|m| m.borrow().clone())
 }
@@ -2304,15 +2365,30 @@ pub(crate) fn media_width() -> Option<f32> {
 }
 
 pub(crate) fn media_is(nome: &str) -> bool {
-    match media_atual() {
-        Some(m) => crate::stylesheet::breakpoint_casa(&m.breakpoints, nome, m.width),
-        None => false,
-    }
+    janela_atual().is_some_and(|(l, _)| faixa_casa(nome, l))
 }
 
-/// Resultado da coleta estática de `@media` de um template.
+/// `largura` está na faixa `nome` do `@breakpoints` em vigor?
+pub(crate) fn faixa_casa(nome: &str, largura: f32) -> bool {
+    MEDIA.with(|m| {
+        m.borrow()
+            .as_ref()
+            .is_some_and(|m| crate::stylesheet::breakpoint_casa(&m.breakpoints, nome, largura))
+    })
+}
+
+/// Resultado da coleta estática de `@media` e de `@container` de um template.
 #[derive(Debug, Default, PartialEq)]
 pub struct MediaTemplate {
+    /// O que ele pergunta da janela.
+    pub media: Limiares,
+    /// O que ele pergunta do container.
+    pub container: Limiares,
+}
+
+/// O que um template pergunta de um tamanho.
+#[derive(Debug, Default, Clone, PartialEq)]
+pub struct Limiares {
     /// Limiares que viram media queries sintéticas (invalidação barata).
     pub condicoes: Vec<crate::stylesheet::MediaCondition>,
     /// Leitura de tamanho que não tem limiar extraível: reavalia a cada resize.
@@ -2324,125 +2400,92 @@ pub struct MediaTemplate {
 /// é só de texto, mas o AST é a fonte, e cada template só é lido na carga.
 pub fn media_do_template(node: &UiNode) -> MediaTemplate {
     let fonte = format!("{node:?}");
-    let mut out = MediaTemplate::default();
-    // Quase todo template (e todo componente embutido) sai aqui.
-    if !fonte.contains("@media") {
-        return out;
+    MediaTemplate {
+        media: limiares(&fonte, "@media."),
+        container: limiares(&fonte, "@container."),
     }
-    let cs: Vec<char> = fonte.chars().collect();
-    let mut i = 0usize;
+}
 
-    while i < cs.len() {
-        if cs[i] != '@' {
-            i += 1;
-            continue;
-        }
-        let rest: String = cs[i..].iter().take(24).collect();
-        if rest.starts_with("@media.between") {
-            if let Some(close) = cs[i..].iter().position(|c| *c == ')') {
-                let args: String = cs[i + "@media.between(".len()..i + close].iter().collect();
-                let mut nums = args.split(',');
-                if let (Some(a), Some(b)) = (nums.next(), nums.next())
-                    && let (Ok(a), Ok(b)) = (a.trim().parse::<f64>(), b.trim().parse::<f64>())
-                {
-                    out.condicoes.push(crate::stylesheet::MediaCondition {
-                        min_width: Some(a as f32),
-                        max_width: Some(b as f32),
-                        max_exclusive: true,
-                        ..Default::default()
-                    });
-                }
-                i += close + 1;
-                continue;
+/// Os limiares das leituras `<prefixo>width < 600`, `<prefixo>between(a, b)`… de `fonte`.
+fn limiares(fonte: &str, prefixo: &str) -> Limiares {
+    use crate::stylesheet::MediaCondition;
+    let mut out = Limiares::default();
+    // Quase todo template (e todo componente embutido) não tem nenhuma.
+    for (i, _) in fonte.match_indices(prefixo) {
+        let resto = &fonte[i + prefixo.len()..];
+        let argumentos = |nome: &str| {
+            let dentro = resto.strip_prefix(nome)?.strip_prefix('(')?;
+            Some(&dentro[..dentro.find(')')?])
+        };
+        if let Some(args) = argumentos("between") {
+            if let Some((a, b)) = args.split_once(',')
+                && let (Ok(a), Ok(b)) = (a.trim().parse::<f32>(), b.trim().parse::<f32>())
+            {
+                out.condicoes.push(MediaCondition {
+                    min_width: Some(a),
+                    max_width: Some(b),
+                    max_exclusive: true,
+                    ..Default::default()
+                });
             }
-        } else if rest.starts_with("@media.is") {
-            if let Some(close) = cs[i..].iter().position(|c| *c == ')') {
-                let args: String = cs[i + "@media.is(".len()..i + close].iter().collect();
-                let nome = args
-                    .trim()
-                    .trim_matches(['"', '\''])
-                    .trim()
-                    .trim_start_matches('@')
-                    .to_string();
-                if !nome.is_empty() {
-                    out.condicoes.push(crate::stylesheet::MediaCondition {
-                        breakpoint: Some(nome),
-                        ..Default::default()
-                    });
-                }
-                i += close + 1;
-                continue;
+        } else if let Some(args) = argumentos("is") {
+            // No Debug, as aspas do nome saem escapadas.
+            let nome = args.trim().trim_matches(['"', '\'', '\\']);
+            if !nome.is_empty() {
+                out.condicoes.push(MediaCondition {
+                    breakpoint: Some(nome.to_string()),
+                    ..Default::default()
+                });
             }
-        } else if rest.starts_with("@media.portrait") {
-            out.condicoes.push(crate::stylesheet::MediaCondition {
+        } else if resto.starts_with("portrait") {
+            out.condicoes.push(MediaCondition {
                 portrait: true,
                 ..Default::default()
             });
-            i += "@media.portrait".len();
-            continue;
-        } else if rest.starts_with("@media.width") || rest.starts_with("@media.height") {
-            let width = rest.starts_with("@media.width");
-            let (cond, usou) = limiar_lado(&cs, i, width);
-            if let Some(c) = cond {
-                out.condicoes.push(c);
-            }
-            out.crua |= usou == 0;
-            i += "@media.".len() + if width { 5 } else { 6 };
-            continue;
-        } else if rest.starts_with("@media.platform") {
-            i += "@media.platform".len();
-            continue;
+        } else if let Some(depois) = resto.strip_prefix("width") {
+            limiar_lado(depois, true, &mut out);
+        } else if let Some(depois) = resto.strip_prefix("height") {
+            limiar_lado(depois, false, &mut out);
         }
-        i += 1;
     }
     out
 }
 
-/// Tenta extrair `@media.width (<|<=|>|>=) n`. Sem operador, a leitura é crua.
-fn limiar_lado(
-    cs: &[char],
-    ini: usize,
-    width: bool,
-) -> (Option<crate::stylesheet::MediaCondition>, usize) {
-    let fim = cs
-        .iter()
-        .skip(ini)
-        .take(120)
-        .position(|c| matches!(c, '}' | ')' | ',' | '"' | '\''))
-        .map(|n| ini + n)
-        .unwrap_or(cs.len().min(ini + 120));
-    let texto: String = cs[ini..fim].iter().collect();
-    let depois = texto
-        .trim_start_matches("@media.width")
-        .trim_start_matches("@media.height");
-    let operador = ["<=", ">=", "<", ">"]
-        .iter()
-        .find(|op| depois.starts_with(*op));
-    let Some(op) = operador else { return (None, 0) };
-    let num: String = depois[op.len()..]
-        .trim()
-        .chars()
-        .take_while(|c| c.is_ascii_digit() || *c == '.')
-        .collect();
-    let Ok(n) = num.parse::<f32>() else {
-        return (None, 0);
+/// O limiar de `@media.width (<|<=|>|>=) n`. Sem operador, a leitura é crua.
+fn limiar_lado(depois: &str, width: bool, out: &mut Limiares) {
+    use crate::stylesheet::MediaCondition;
+    let depois = depois.trim_start();
+    let limiar = ["<=", ">=", "<", ">"].iter().find_map(|op| {
+        let resto = depois.strip_prefix(op)?.trim_start();
+        let fim = resto
+            .find(|c: char| !c.is_ascii_digit() && c != '.')
+            .unwrap_or(resto.len());
+        Some((*op, resto[..fim].parse::<f32>().ok()?))
+    });
+    let Some((op, n)) = limiar else {
+        out.crua = true;
+        return;
     };
-    let cond = if op.starts_with('<') {
-        crate::stylesheet::MediaCondition {
-            max_width: width.then_some(n),
-            max_height: (!width).then_some(n),
-            ..Default::default()
-        }
-    } else {
-        crate::stylesheet::MediaCondition {
-            min_width: width.then_some(n),
-            min_height: (!width).then_some(n),
-            ..Default::default()
-        }
+    // Só importa **quando** a resposta muda: `< 600` muda onde `>= 600` muda, e `> 600`,
+    // onde `<= 600`.
+    let (minimo, maximo) = match op {
+        "<" | ">=" => (Some(n), None),
+        _ => (None, Some(n)),
     };
-    let usado = "@media.".len() + if width { 5 } else { 6 } + op.len() + num.chars().count();
-    (Some(cond), usado)
+    out.condicoes.push(match width {
+        true => MediaCondition {
+            min_width: minimo,
+            max_width: maximo,
+            ..Default::default()
+        },
+        false => MediaCondition {
+            min_height: minimo,
+            max_height: maximo,
+            ..Default::default()
+        },
+    });
 }
+
 /// The stylesheets in effect during evaluation, split by scope.
 ///
 /// `global` sheets apply everywhere: loaded via `GlacierUI::load_stylesheet`,
@@ -2491,6 +2534,8 @@ pub struct StyleContext<'a> {
     /// Dentro de um item de lista reordenável, cujo corpo leva a ordem da lista escrita nos
     /// próprios nós ([`hydrate_drag_item`]): nada ali é estático.
     pub arrasto: std::cell::Cell<bool>,
+    /// As condições de `@container` em uso. Ver [`crate::container`].
+    pub container: std::sync::Arc<crate::container::Regras>,
 }
 
 /// A cadeia de ancestrais do nó em avaliação, com o hash dela acumulado a cada nível:
@@ -2510,6 +2555,14 @@ impl Ancestrais {
     fn pop(&mut self) {
         self.hashes.pop();
         self.elementos.pop();
+    }
+
+    /// Tira e devolve os elementos a partir do nível `n`.
+    fn corta(&mut self, n: usize) -> Self {
+        Self {
+            elementos: self.elementos.split_off(n),
+            hashes: self.hashes.split_off(n),
+        }
     }
 
     /// Zero na raiz.
@@ -2623,6 +2676,8 @@ struct PedidoDeEstilo<'p> {
 /// Uma entrada do cache de estilo. Os textos são conferidos por igualdade, e não só pelo
 /// hash; a cadeia de ancestrais vale pelo hash, como em [`StyleContext::salt`].
 struct EstiloGuardado {
+    /// O tamanho de container com que foi resolvido. `None` se não depende dele.
+    container: Option<(f32, f32)>,
     escopo: Option<String>,
     tag: Option<String>,
     classes: String,
@@ -2643,10 +2698,16 @@ const MAX_ESTATICAS: usize = 8192;
 /// O estilo de folha de `p`, do cache quando um nó igual já o pediu nesta época.
 fn estilo_de(
     p: PedidoDeEstilo,
+    context: &EvalCtx,
     styles: &StyleContext,
     cache: &mut EvalCache,
 ) -> std::sync::Arc<EstiloResolvido> {
     use std::hash::{Hash, Hasher};
+    // Só um nó que casa alguma regra de `@container` lê o tamanho dele: os outros não
+    // reavaliam quando ele muda.
+    let container = (!styles.container.vazias() && depende(p, styles))
+        .then(|| context.tamanho_do_container())
+        .flatten();
     let linhagem = match p.sujeito {
         Some(el) => mix(
             hash_do_elemento(styles.ancestors.borrow().assinatura(), el),
@@ -2656,6 +2717,9 @@ fn estilo_de(
     };
     let mut h = FxHasher::default();
     (p.escopo, p.tag, p.classes, p.id, linhagem, p.cor_css).hash(&mut h);
+    container
+        .map(|(l, a)| (l.to_bits(), a.to_bits()))
+        .hash(&mut h);
     let chave = h.finish();
     if let Some(g) = cache.estilos.get(&chave)
         && g.classes == p.classes
@@ -2664,16 +2728,18 @@ fn estilo_de(
         && g.id.as_deref() == p.id
         && g.linhagem == linhagem
         && g.cor_css == p.cor_css
+        && g.container == container
     {
         return std::sync::Arc::clone(&g.estilo);
     }
-    let estilo = std::sync::Arc::new(resolve_estilo(p, styles));
+    let estilo = std::sync::Arc::new(resolve_estilo(p, styles, container));
     if cache.estilos.len() >= MAX_ESTILOS {
         cache.estilos.clear();
     }
     cache.estilos.insert(
         chave,
         EstiloGuardado {
+            container,
             escopo: p.escopo.map(str::to_string),
             tag: p.tag.map(str::to_string),
             classes: p.classes.to_string(),
@@ -2687,7 +2753,15 @@ fn estilo_de(
 }
 
 /// O estilo de `p` direto das folhas, sem cache.
-fn resolve_estilo(p: PedidoDeEstilo, styles: &StyleContext) -> EstiloResolvido {
+fn resolve_estilo(
+    p: PedidoDeEstilo,
+    styles: &StyleContext,
+    container: Option<(f32, f32)>,
+) -> EstiloResolvido {
+    let medidas = Medidas {
+        janela: styles.viewport,
+        container,
+    };
     let folhas = styles.active(p.escopo);
     let ancestrais = styles.ancestors.borrow();
     let linhagem = p.sujeito.map(|subject| Lineage {
@@ -2695,13 +2769,29 @@ fn resolve_estilo(p: PedidoDeEstilo, styles: &StyleContext) -> EstiloResolvido {
         ancestors: &ancestrais.elementos,
     });
     let mut e = EstiloResolvido::novo(
-        resolve_classes_in(p.tag, p.classes, p.id, linhagem, &folhas, styles.viewport),
-        resolve_state_classes_in(p.tag, p.classes, p.id, linhagem, &folhas, styles.viewport),
+        resolve_classes_in(p.tag, p.classes, p.id, linhagem, &folhas, medidas),
+        resolve_state_classes_in(p.tag, p.classes, p.id, linhagem, &folhas, medidas),
     );
     if p.cor_css {
         e.para_cor_css();
     }
     e
+}
+
+/// O estilo de `p` depende do tamanho do container?
+fn depende(p: PedidoDeEstilo, styles: &StyleContext) -> bool {
+    let ancestrais = styles.ancestors.borrow();
+    let linhagem = p.sujeito.map(|subject| Lineage {
+        subject,
+        ancestors: &ancestrais.elementos,
+    });
+    crate::stylesheet::depende_do_container(
+        p.tag,
+        p.classes,
+        p.id,
+        linhagem,
+        &styles.active(p.escopo),
+    )
 }
 
 impl<'a> StyleContext<'a> {
@@ -2718,10 +2808,26 @@ impl<'a> StyleContext<'a> {
     }
 
     fn lineage_sig(&self) -> u64 {
-        if !self.has_complex_rules {
-            return 0;
+        let ancestrais = match self.has_complex_rules {
+            true => self.ancestors.borrow().assinatura(),
+            false => 0,
+        };
+        // O conteúdo de um `slot` pode ser avaliado sob dois containers (ver
+        // [`Uso::refaz`]), e cada um tem a sua árvore.
+        match container_atual() {
+            Some(id) if !self.container.vazias() => mix(ancestrais, id),
+            _ => ancestrais,
         }
-        self.ancestors.borrow().assinatura()
+    }
+
+    /// As medidas que as regras condicionais de um nó consultam agora.
+    fn medidas(&self, context: &EvalCtx) -> Medidas {
+        Medidas {
+            janela: self.viewport,
+            container: (!self.container.vazias())
+                .then(|| context.tamanho_do_container())
+                .flatten(),
+        }
     }
 
     /// The ordered sheets that apply for the given component scope: global
@@ -3323,6 +3429,7 @@ pub fn evaluate_node(
     } else {
         MEDIA.with(|m| *m.borrow_mut() = None);
     }
+    CONTAINER.with(|c| c.set(None));
     let ctx = EvalCtx::new(context);
     let mut cache = EvalCache::default();
     eval_owned(
@@ -3363,6 +3470,7 @@ pub fn evaluate_template(
     }
     let reads = Reads::default();
     reads.push(0);
+    CONTAINER.with(|c| c.set(None));
     let ctx = EvalCtx::tracked(context, &reads);
     let tree = eval_owned(
         node, &ctx, templates, styles, scope, None, None, None, None, cache,
@@ -3579,16 +3687,72 @@ const PROFUNDIDADE_MAXIMA: u32 = 16;
 /// ainda existe); cada balde é expandido no contexto e com o dono de quem
 /// escreveu, exatamente como antes.
 #[derive(Default)]
-pub(crate) struct SlotContent {
+pub(crate) struct SlotContent<'a> {
     /// O que não foi etiquetado — o que um `slot` sem `name` recebe.
     anonimo: Vec<UiNode>,
     /// `nome -> conteúdo`. Vec de pares, não mapa: são dois ou três slots por
     /// widget, e a busca linear numa lista desse tamanho é mais barata que o
     /// hash (além de preservar a ordem em que o uso escreveu).
     nomeados: Vec<(String, Vec<UiNode>)>,
+    /// Como avaliar o conteúdo de novo. Só quando alguém usa `@container`.
+    uso: Option<Uso<'a>>,
 }
 
-impl SlotContent {
+/// O lugar em que o conteúdo de um `slot` foi escrito.
+///
+/// Ele é avaliado antes do template, e por isso com o container de quem usou o componente.
+/// Quando o template o põe dentro de um container dele (um `Painel` cuja raiz tem
+/// `container: true`), é esse que vale, e o `slot` o avalia de novo.
+struct Uso<'a> {
+    baldes: Vec<(Option<String>, Vec<UiNode>)>,
+    context: &'a EvalCtx<'a>,
+    scope: Option<&'a str>,
+    owner: Option<&'a str>,
+    slot: Option<&'a SlotContent<'a>>,
+    container: Option<u64>,
+    /// O uso como elemento, e quantos ancestrais havia acima dele.
+    elemento: Option<Element>,
+    nivel: usize,
+}
+
+impl Uso<'_> {
+    /// O conteúdo do destino `nome` avaliado sob o container de agora.
+    fn refaz(
+        &self,
+        nome: Option<&str>,
+        templates: &HashMap<String, UiNode>,
+        styles: &StyleContext,
+        cache: &mut EvalCache,
+    ) -> Result<Vec<UiNode>> {
+        let mut saida = Vec::new();
+        let Some((_, crus)) = self.baldes.iter().find(|(d, _)| d.as_deref() == nome) else {
+            return Ok(saida);
+        };
+        // Os ancestrais do conteúdo são os de onde foi escrito, como na primeira vez.
+        let do_template = styles.ancestors.borrow_mut().corta(self.nivel);
+        if let Some(el) = &self.elemento {
+            styles.ancestors.borrow_mut().push(el.clone());
+        }
+        let feito = expand_children(
+            crus,
+            self.context,
+            templates,
+            styles,
+            self.scope,
+            self.owner,
+            &mut saida,
+            self.slot,
+            cache,
+        );
+        let mut ancestrais = styles.ancestors.borrow_mut();
+        ancestrais.corta(self.nivel);
+        ancestrais.elementos.extend(do_template.elementos);
+        ancestrais.hashes.extend(do_template.hashes);
+        feito.map(|()| saida)
+    }
+}
+
+impl SlotContent<'_> {
     /// O conteúdo de um slot, ou `None` se o uso não preencheu esse destino —
     /// caso em que o `slot` cai no conteúdo de reserva dele.
     fn get(&self, name: Option<&str>) -> Option<&[UiNode]> {
@@ -3838,7 +4002,12 @@ fn eval_no(
             outro => outro.clone(),
         };
         let conteudo: Vec<UiNode> = match slot.and_then(|s| s.get(name.as_deref())) {
-            Some(nodes) => nodes.to_vec(),
+            Some(nodes) => match slot.and_then(|s| s.uso.as_ref()) {
+                Some(uso) if uso.container != container_atual() => {
+                    uso.refaz(name.as_deref(), templates, styles, cache)?
+                }
+                _ => nodes.to_vec(),
+            },
             // Reserva: os filhos do `slot` são do componente, então avaliam
             // no contexto dele — inclusive enxergando as props da instância.
             _ => {
@@ -3987,6 +4156,7 @@ fn eval_no(
         });
 
         let mut slot_conteudo = SlotContent::default();
+        let mut refazer = Vec::new();
         if !node.children.is_empty() {
             let mut baldes: Vec<(Option<String>, Vec<&UiNode>)> = Vec::new();
             for filho in &node.children {
@@ -4056,11 +4226,26 @@ fn eval_no(
                     styles.ancestors.borrow_mut().pop();
                 }
                 r?;
+                if !styles.container.vazias() {
+                    refazer.push((destino.clone(), crus));
+                }
                 match destino {
                     None => slot_conteudo.anonimo = saida,
                     Some(nome) => slot_conteudo.nomeados.push((nome, saida)),
                 }
             }
+        }
+        if !refazer.is_empty() {
+            slot_conteudo.uso = Some(Uso {
+                baldes: refazer,
+                context,
+                scope,
+                owner,
+                slot,
+                container: container_atual(),
+                nivel: styles.ancestors.borrow().elementos.len(),
+                elemento: uso_el.clone(),
+            });
         }
 
         // Contrato do componente, quando ele declara um (`props` no cabeçalho).
@@ -4463,6 +4648,7 @@ fn eval_no(
                     sujeito: None,
                     cor_css: false,
                 },
+                context,
                 styles,
                 cache,
             )
@@ -4490,6 +4676,7 @@ fn eval_no(
                     sujeito: None,
                     cor_css: false,
                 },
+                context,
                 styles,
                 cache,
             )
@@ -4627,6 +4814,7 @@ fn eval_no(
                     sujeito: subject.as_ref(),
                     cor_css: css_proprio && puro,
                 },
+                context,
                 styles,
                 cache,
             )
@@ -5468,19 +5656,13 @@ fn eval_no(
             let look =
                 (!header_class.trim().is_empty() || !row_class.trim().is_empty()).then(|| {
                     let active = styles.active(scope);
-                    let resolve =
-                        |c: &str| resolve_classes(None, c, None, &active, styles.viewport);
+                    let medidas = styles.medidas(context);
+                    let resolve = |c: &str| resolve_classes(None, c, None, &active, medidas);
                     Box::new(crate::parser::TableLook {
                         header: resolve(&header_class),
                         row: resolve(&row_class),
-                        row_hover: resolve_state_classes(
-                            None,
-                            &row_class,
-                            None,
-                            &active,
-                            styles.viewport,
-                        )
-                        .hover,
+                        row_hover: resolve_state_classes(None, &row_class, None, &active, medidas)
+                            .hover,
                     })
                 });
             NodeType::TableView {
@@ -5931,6 +6113,14 @@ fn eval_no(
     if let Some(el) = subject {
         styles.ancestors.borrow_mut().push(el);
     }
+    // Daqui para dentro, o `@container` é este nó. Ele mesmo responde ao de fora: um
+    // container que muda com o próprio tamanho não teria onde parar.
+    let instancia = (style.container == Some(true) && !styles.container.vazias())
+        .then(|| mix(context.ident, node.node_id));
+    let de_fora = container_atual();
+    if instancia.is_some() {
+        CONTAINER.with(|c| c.set(instancia));
+    }
     let filhos = if matches!(kind_eval, NodeType::TableView { .. })
         && node
             .children
@@ -5964,6 +6154,7 @@ fn eval_no(
             cache,
         )
     };
+    CONTAINER.with(|c| c.set(de_fora));
     if styles.has_complex_rules {
         styles.ancestors.borrow_mut().pop();
     }
@@ -6152,6 +6343,10 @@ fn eval_no(
             item_key: node.item_key().map(str::to_string),
             hover_key: hover_key.clone(),
             active_key: active_key.clone(),
+            container: instancia.map(|id| crate::container::Marca {
+                id: format!("{id:x}").into(),
+                regras: std::sync::Arc::clone(&styles.container),
+            }),
         }),
         form: crate::parser::caixa(crate::parser::FormBits {
             form_control: node.form_control().map(|s| process_tpl(s, context)),
@@ -6522,6 +6717,7 @@ mod tests {
             ancestors: Default::default(),
             pending_root: Default::default(),
             arrasto: Default::default(),
+            container: Default::default(),
         };
         evaluate_node(
             &parse(xml),
@@ -6552,6 +6748,7 @@ mod tests {
             ancestors: Default::default(),
             pending_root: Default::default(),
             arrasto: Default::default(),
+            container: Default::default(),
         };
         assert_eq!(styles().hover_ancestral.len(), 1);
         let xml = parse(r#"<column class="cartao"><text class="titulo" content="t"/></column>"#);
@@ -6601,6 +6798,7 @@ mod tests {
             ancestors: Default::default(),
             pending_root: Default::default(),
             arrasto: Default::default(),
+            container: Default::default(),
         };
         let xml = parse(r#"<column class="cartao"><text class="titulo" content="t"/></column>"#);
         let templates = HashMap::default();
@@ -6646,6 +6844,7 @@ mod tests {
             ancestors: Default::default(),
             pending_root: Default::default(),
             arrasto: Default::default(),
+            container: Default::default(),
         };
         evaluate_node(node, ctx, &HashMap::default(), &styles, None).unwrap()
     }
@@ -6832,6 +7031,7 @@ mod tests {
             ancestors: Default::default(),
             pending_root: Default::default(),
             arrasto: Default::default(),
+            container: Default::default(),
         };
         let mut ctx: ContextMap = crate::ContextMap::default();
         ctx.insert("itens".to_string(), r#"["a","b"]"#.to_string());

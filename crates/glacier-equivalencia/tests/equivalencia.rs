@@ -172,7 +172,11 @@ fn sorteia(m: &GlacierUI, r: &mut gerador::Acaso) -> Option<Passo> {
 /// A árvore inteira, campo a campo, e as dependências. Um erro também é um resultado.
 fn retrato(m: &mut GlacierUI) -> String {
     let nome = m.current_screen().unwrap_or_default().to_string();
-    if let Err(e) = m.reevaluate_all() {
+    // Com `@container`, a árvore é a de depois do layout.
+    let assentada = m
+        .reevaluate_all()
+        .and_then(|()| m.settle_containers(&nome, glacier_ui::Size::new(1000.0, 800.0)));
+    if let Err(e) = assentada {
         return format!("erro: {e}");
     }
     let arvore = match m.evaluated(&nome) {

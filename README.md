@@ -2204,6 +2204,7 @@ Usar a errada é o que faz um app responsivo ter três cópias do mesmo conteúd
 | caso | ferramenta | onde |
 |---|---|---|
 | **mesma árvore, rearranjada** — cartões lado a lado viram pilha, a barra lateral desce, uma grade 3→2→1 | `flow`, `direction`, `columns`, `display: none` | `.gss` |
+| **o espaço do componente**, e não o da janela — um cartão numa coluna estreita de uma janela larga | `container: true` e `@container (max-width: 480)` | `.gss` |
 | **estrutura diferente de verdade** — barra lateral × gaveta com hambúrguer, mestre-detalhe × pilha | `if @media.is("mobile")` | `.gv` |
 
 A ordem de uso é essa: **`flow` primeiro, o `.gss` depois, o `if` por último.** O
@@ -2283,6 +2284,18 @@ Duas coisas que a troca de ramo leva embora:
   (`::value = @x`, `state { … }`).
 - **Identidade de instância.** Um componente que aparece nos dois ramos com o mesmo
   nome **não** é a mesma instância — o `state` é por caminho do nó. Dê `key`.
+
+### O espaço do componente: `@container`
+
+```gss
+.painel { container: true; width: fill; }
+@container (max-width: 480) { .cartao { direction: column; } }
+```
+
+O mesmo cartão empilha no painel estreito e se deita no largo, na mesma janela. No `.gv`, para
+quando a estrutura muda, `@container.width` e `@container.between(a, b)`. O container precisa de
+`width: fill` ou de um número. Ver [`docs/LINGUAGEM.md`](docs/LINGUAGEM.md) e
+[`examples/container`](examples/container).
 
 ### Plataforma e área segura
 
@@ -2746,6 +2759,7 @@ Todos em [`examples/`](examples), rodáveis com `cargo run --example nome`.
 | `derivados` | `each … (key = id)` com `state` por item, `match` e `computed`. |
 | `linguagem_frentes` | a linguagem da 0.170: `:`/`::` (uma via e vínculo), ação sempre chamada, `state` por instância num componente importado, slot com reserva, botão ocupado com `submit` e `busy_release = toast`, contexto tipado. |
 | `linguagem_gss` | GSS da 0.169: aninhamento com `&`, `:not()`/`:is()`, `font_weight`, `line_height`, `box_shadow`, `@theme` e `gss_strict`. |
+| `container` | `@container`: o mesmo cartão em dois painéis da mesma janela, cada um com o arranjo do espaço que tem. |
 | `responsivo` | a 0.187 inteira: shell que empilha pelo `direction` do `.gss`, grade 3→2→1 por `@breakpoints`, `if @media.is(…)` com estrutura diferente por faixa, `safearea`, e um campo ligado que sobrevive à troca de ramo. |
 | `gpui_kit_luau` | a fase gpui-kit em Luau: `command` (paleta com Ctrl+K, filtro por palavras, `on_select`), `alert` dirigido pelo script com "×", `descriptionlist` da ficha do serviço e `kbd` nos atalhos. |
 

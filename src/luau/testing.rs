@@ -629,8 +629,12 @@ impl TestComponent {
         self.montar_viewmodels()?;
         self.com_tela(|c| {
             verificar_layout(c, &self.path, self.viewport.get())?;
-            crate::eval::manter_identidade(|| c.ui.evaluate_into_cache(&c.name))
-                .map_err(|e| mlua::Error::runtime(e.to_string()))?;
+            let (l, a) = c.ui.inputs.viewport();
+            crate::eval::manter_identidade(|| {
+                c.ui.settle_containers(&c.name, iced::Size::new(l, a))?;
+                c.ui.evaluate_into_cache(&c.name)
+            })
+            .map_err(|e| mlua::Error::runtime(e.to_string()))?;
             let raiz =
                 c.ui.evaluated_templates
                     .get(&c.name)
@@ -2275,6 +2279,42 @@ mod tests {
         .unwrap();
         let s = run_file(&file, None, Options::default());
         assert_eq!((s.passed, s.failed, s.broken_files), (3, 0, 0), "{s:?}");
+        let _ = std::fs::remove_dir_all(&dir);
+    }
+
+    /// `@container` num teste Luau: a árvore já vem assentada pelo layout, sem `--layout`.
+    #[test]
+    fn a_arvore_do_teste_responde_ao_container() {
+        let dir = std::env::temp_dir().join(format!("glacier_tc_{}", std::process::id()));
+        std::fs::create_dir_all(&dir).unwrap();
+        let tela = dir.join("tela.gv");
+        std::fs::write(
+            &tela,
+            "screen {\n resources { style { .p { container: true; width: fill; max_width: 600; }\n\
+             .b { width: 240; } @container (max-width: 500) { .b { width: 100; } } } }\n\
+             column(class = p) { button(\"Salvar\", class = b, on_click = salvar()) } }\n",
+        )
+        .unwrap();
+        let file = dir.join("t.test.luau");
+        std::fs::write(
+            &file,
+            format!(
+                "function test_container()\n\
+                   local t = component({tela:?})\n\
+                   assert_eq(t:style(t:find({{ class = 'b' }})).width, '240')\n\
+                   for _ = 1, 3 do\n\
+                     t:set_viewport(400, 800)\n\
+                     assert_eq(t:style(t:find({{ class = 'b' }})).width, '100')\n\
+                     t:set_viewport(900, 800)\n\
+                     assert_eq(t:style(t:find({{ class = 'b' }})).width, '240')\n\
+                   end\n\
+                 end",
+                tela = tela.to_str().unwrap()
+            ),
+        )
+        .unwrap();
+        let s = run_file(&file, None, Options::default());
+        assert_eq!((s.passed, s.failed, s.broken_files), (1, 0, 0), "{s:?}");
         let _ = std::fs::remove_dir_all(&dir);
     }
 

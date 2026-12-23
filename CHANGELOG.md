@@ -8,7 +8,7 @@ incompatíveis. Toda quebra vem listada em **Quebras** com o que fazer para migr
 
 ## glacier-ui 0.195.0, glacier-cli 0.44.0, glacier-build 0.2.0, glacier-markup 0.1.0, extensão glacier-view 0.44.0 — não publicado
 
-Da F1 à F6 do `docs/PLANO_TELA_TIPADA_E_AOT.md`.
+Da F1 à F7 do `docs/PLANO_TELA_TIPADA_E_AOT.md`.
 
 ### Quebras
 - **`glacier check --strict` reprova controle sem nome para o leitor de tela**: botão só com ícone
@@ -16,10 +16,18 @@ Da F1 à F6 do `docs/PLANO_TELA_TIPADA_E_AOT.md`.
   Acrescente `aria_label = "…"`, ou `aria_hidden = true` no que é decorativo.
 - Em Rust, `ferramentas::Achado` e `previa::Pedido` ganharam campos. Quem os constrói à mão
   completa com `..Default::default()`.
+- Em Rust, `eval::StyleContext` e `stylesheet::StyleRule` ganharam o campo `container`.
 - Em Rust, `UiNode::pseudo` é `Option<Arc<Pseudo>>`, e não mais `Option<Box<Pseudo>>`: nós de mesmo
   estilo dividem os estados. Quem altera usa `Arc::make_mut`.
 
 ### Adicionado
+- **`@container`: o componente responde ao espaço que tem, e não à janela.** Marque o pai com
+  `container: true` no `.gss` e escreva `@container (max-width: 480) { … }`. No `.gv`, para quando a
+  estrutura muda, `@container.width`, `.height`, `.portrait`, `.between(a, b)` e `.is("…")`. O motor só
+  reavalia quando a medida cruza um limiar. O container precisa de `width: fill` ou de um número: o
+  `glacier check` acusa o resto. Ver `docs/LINGUAGEM.md` e o exemplo `container`.
+- Em Rust, `GlacierUI::settle_containers` repete avaliação e layout até a tela assentar, para testes
+  sem janela.
 - **As telas são compiladas no release.** `glacier_build::compile_views(&["views"])` no `build.rs`
   traduz os textos, as expressões e as condições dos `.gv` em Rust, e o `main` os entrega com
   `.compiled_views(glacier_ui::compiled_views!())`. No debug a tela segue interpretada, com
@@ -63,6 +71,7 @@ Da F1 à F6 do `docs/PLANO_TELA_TIPADA_E_AOT.md`.
 ### Corrigido
 - **O motor voltou a compilar para o navegador** (`wasm32`). Uma tela com `viewmodel` ali falha no
   registro, com o motivo, como já falhava uma com `script`. A CI passa a compilar o alvo.
+- Um texto com `size` zero, vindo de um dado, derrubava o app.
 - No navegador, um toast ou um botão com `transition` derrubava o app, por usar o relógio do sistema.
 - `on_click = foo.bar()` em que `foo` não é ação do motor passava calado pelo `glacier check`, e o
   botão não fazia nada.

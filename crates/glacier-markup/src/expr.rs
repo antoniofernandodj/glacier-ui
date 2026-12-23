@@ -314,6 +314,8 @@ pub const FUNCOES: &[&str] = &[
     "json",
     "media.between",
     "media.is",
+    "container.between",
+    "container.is",
 ];
 
 // ───────────────────────────── parse ─────────────────────────────
@@ -679,9 +681,9 @@ impl<'s> Leitor<'s> {
                 if nome.is_empty() {
                     return Err(self.erro("esperava o nome de uma chave depois do `@`"));
                 }
-                // `@media.between(...)` e `@media.is(...)` são chamadas do
-                // namespace de media, não chaves com o nome literal completo.
-                if nome.starts_with("media.")
+                // `@media.between(...)`, `@container.is(...)` e as irmãs são chamadas do
+                // namespace, não chaves com o nome literal completo.
+                if (nome.starts_with("media.") || nome.starts_with("container."))
                     && FUNCOES.contains(&nome.as_str())
                     && self.peek() == Some('(')
                 {

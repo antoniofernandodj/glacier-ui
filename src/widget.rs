@@ -961,6 +961,9 @@ pub enum EngineMessage {
         width: f32,
         height: f32,
     },
+    /// Um ou mais containers (`container: true` no `.gss`) mudaram de tamanho a ponto de
+    /// trocar um `@container`. As medidas estão na fila do motor. Ver [`crate::container`].
+    Containers,
     /// A `fetch` requested by a component's Lua (`crate::lua`) finished: resume
     /// the suspended coroutine `id` on component `owner` with the HTTP result.
     LuauResume {
@@ -1126,6 +1129,7 @@ impl EngineMessage {
             Self::FocusNext { .. } => "FocusNext",
             Self::FocusPrev { .. } => "FocusPrev",
             Self::Viewport { .. } => "Viewport",
+            Self::Containers => "Containers",
             Self::LuauResume { .. } => "LuauResume",
             Self::LuauStream { .. } => "LuauStream",
             Self::FetchProgress { .. } => "FetchProgress",
@@ -4858,7 +4862,8 @@ pub fn render_node<'a>(
         } => {
             let mut t = text(content.as_str());
             if let Some(s) = size {
-                t = t.size(*s);
+                // Tamanho zero (de um dado, ou de uma animação) derruba o `cosmic-text`.
+                t = t.size(s.max(0.1));
             }
             // `bold` muda o peso da família do `font` (ou da padrão do app).
             if let Some(f) = fonte_de(node, *bold) {
@@ -7942,6 +7947,11 @@ pub fn render_node<'a>(
             balao = balao.delay(atraso);
         }
         element = balao.into();
+    }
+
+    // Um `container: true` diz ao motor quando o tamanho dele muda um `@container`.
+    if let Some(marca) = node.container() {
+        element = crate::container::Sensor::new(element, marca, context).into();
     }
 
     // `glacier test --layout`: embrulha cada nó num medidor que anota o tamanho

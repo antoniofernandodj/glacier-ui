@@ -83,6 +83,7 @@ pub mod captura;
 pub mod charts;
 pub mod color_picker;
 pub mod component;
+pub mod container;
 mod ctx_path;
 mod ctx_types;
 pub mod daemon;
@@ -296,6 +297,8 @@ pub struct GlacierUI {
     /// que dependem mudou (ver [`eval::EvalCache`]). É o que faz uma linha de log
     /// nova não reconstruir a sidebar nem as 45 linhas da tabela ao lado.
     eval_cache: eval::EvalCache,
+    /// Os containers medidos (`container: true` no `.gss`). Ver [`container`].
+    containers: container::Containers,
     /// In-memory context data for state binding
     context_data: ContextMap,
     /// O tipo do valor do widget cuja mensagem está sendo roteada agora (ver
@@ -838,6 +841,7 @@ impl GlacierUI {
             pinned: std::collections::HashSet::new(),
             eval_deps: HashMap::default(),
             eval_cache: eval::EvalCache::default(),
+            containers: Default::default(),
             context_data: ContextMap::default(),
             input_hint: None,
             file_mod_times: HashMap::default(),
@@ -1070,6 +1074,62 @@ impl GlacierUI {
             .ok_or_else(|| GlacierError::UnknownComponent(name.to_string()))
     }
 
+    /// Grava no contexto o que os sensores mediram. `true` se algum tamanho novo vale.
+    fn recolhe_containers(&mut self) -> bool {
+        let agora = iced::time::Instant::now();
+        let mut mudou = false;
+        for (id, tamanho) in self.inputs.regras_de_container().recolhe() {
+            mudou |= self
+                .containers
+                .medido(&mut self.context_data, &id, tamanho, agora);
+        }
+        let arvores = &self.evaluated_templates;
+        self.containers.varre(&mut self.context_data, || {
+            fn anda(no: &UiNode, out: &mut std::collections::HashSet<std::sync::Arc<str>>) {
+                out.extend(no.container().map(|m| std::sync::Arc::clone(&m.id)));
+                no.children.iter().for_each(|c| anda(c, out));
+            }
+            let mut vivos = Default::default();
+            arvores.values().for_each(|a| anda(a, &mut vivos));
+            vivos
+        });
+        mudou
+    }
+
+    /// Avalia `name` e, se alguém usa `@container`, repete layout e avaliação até os
+    /// containers assentarem numa janela de `tamanho`, **sem abrir janela**. É o que o app
+    /// faz ao longo dos primeiros quadros.
+    #[cfg(not(target_arch = "wasm32"))]
+    pub fn settle_containers(&mut self, name: &str, tamanho: iced::Size) -> Result<()> {
+        // Cada volta assenta um nível de container dentro de container. Quem oscila é
+        // parado antes disto por [`container::Containers`].
+        const MAX_VOLTAS: usize = 16;
+        self.evaluated(name)?;
+        if self.inputs.regras_de_container().vazias() {
+            return Ok(());
+        }
+        // Sem janela o tempo não passa: duas chamadas seguidas em tamanhos diferentes não
+        // são uma oscilação.
+        self.containers = Default::default();
+        for _ in 0..MAX_VOLTAS {
+            let mut erro = None;
+            medida::faz_layout(tamanho, || {
+                self.render(name).unwrap_or_else(|e| {
+                    erro = Some(e);
+                    iced::widget::Space::new().into()
+                })
+            });
+            if let Some(e) = erro {
+                return Err(e);
+            }
+            if !self.recolhe_containers() {
+                break;
+            }
+            self.evaluate_into_cache(name)?;
+        }
+        Ok(())
+    }
+
     /// Faz o layout de `name` numa janela de `tamanho`, **sem abrir janela**, e
     /// devolve os nós que ficaram com largura ou altura zero tendo conteúdo — o
     /// defeito que avaliar a árvore não mostra (um `column` que some da tela).
@@ -1080,6 +1140,7 @@ impl GlacierUI {
         name: &str,
         tamanho: iced::Size,
     ) -> Result<Vec<crate::medida::Colapso>> {
+        self.settle_containers(name, tamanho)?;
         // Reavalia com a identidade (classe e id) no nó avaliado, para o
         // relatório dizer `column.form` e não só `column`. O cache guarda nós já
         // avaliados sem ela.
@@ -1117,6 +1178,7 @@ impl GlacierUI {
     ) -> Result<crate::captura::Captura> {
         self.set_viewport(tamanho.width, tamanho.height);
         self.evaluate_into_cache(name)?;
+        self.settle_containers(name, tamanho)?;
         let elemento = self.render(name)?;
         Ok(crate::captura::desenhar(
             elemento,
@@ -2586,6 +2648,12 @@ impl GlacierUI {
                 // breakpoint nenhum não pode custar um cache inteiro. Apps sem
                 // `@media` nunca reavaliam aqui.
                 if self.inputs.set_viewport(new) {
+                    let _ = self.reevaluate_all();
+                }
+                return iced::Task::none();
+            }
+            EngineMessage::Containers => {
+                if self.recolhe_containers() {
                     let _ = self.reevaluate_all();
                 }
                 return iced::Task::none();
@@ -6128,6 +6196,7 @@ impl GlacierUI {
                 ancestors: Default::default(),
                 pending_root: Default::default(),
                 arrasto: Default::default(),
+                container: self.inputs.regras_de_container(),
             };
             // The template's own name is the style scope, so its `link`ed
             // sheets apply to its subtree.

@@ -369,10 +369,7 @@ mod testes_compilado {
             let t = super::template(nome).unwrap_or_else(|| panic!("{nome} sem template"));
             assert!(b.children().is_empty(), "{nome} tem `children`");
             let media = crate::eval::media_do_template(t);
-            assert!(
-                media.condicoes.is_empty() && !media.crua,
-                "{nome} lê a media"
-            );
+            assert!(media == Default::default(), "{nome} lê a media");
             let crate::Template::Inline(gv) = b.template() else {
                 unreachable!()
             };

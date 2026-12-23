@@ -67,10 +67,11 @@ fn expr(r: &mut Acaso, prof: usize) -> String {
         9 => format!("{} ?? {}", e(r), e(r)),
         10 => format!("{}({})", r.um(&["len", "lower", "upper", "trim"]), e(r)),
         11 => format!("json({}, {})", e(r), e(r)),
-        _ => match r.ate(4) {
+        _ => match r.ate(5) {
             0 => format!("num({}, 2)", e(r)),
             1 => format!("t('chave', n = {})", e(r)),
             2 => "media.between(400, 900)".to_string(),
+            3 => "container.between(400, 900)".to_string(),
             _ => format!("[{}, {}]", e(r), e(r)),
         },
     }

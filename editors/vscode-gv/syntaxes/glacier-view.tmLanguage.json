@@ -699,6 +699,20 @@
           }
         },
         {
+          "match": "(@)(container)\\.(width|height|portrait|is|between)\\b",
+          "captures": {
+            "1": {
+              "name": "punctuation.section.interpolation.begin.glacier-view"
+            },
+            "2": {
+              "name": "support.variable.media.glacier-view"
+            },
+            "3": {
+              "name": "support.variable.media.field.glacier-view"
+            }
+          }
+        },
+        {
           "match": "(@)([A-Za-z_][\\w]*(?:\\.[A-Za-z_][\\w]*)*)",
           "captures": {
             "1": {

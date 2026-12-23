@@ -1,6 +1,6 @@
 # Plano — tela tipada, ferramentas para agentes e compilação no release
 
-**Estado:** em andamento. F1 a F6 implementadas (glacier-ui 0.195.0, glacier-cli 0.44.0). Escrito em
+**Estado:** F1 a F7 implementadas, por publicar (glacier-ui 0.195.0, glacier-cli 0.44.0). Escrito em
 2026-12-23, sobre a glacier-ui 0.194.0 e a glacier-cli 0.43.1.
 **Origem:** o arquivo `next` da raiz (a mesma pergunta feita a várias IAs: como seria o
 framework de GUI ideal?) e a discussão que o seguiu. Aqui fica só o que cabe no projeto.
@@ -423,20 +423,37 @@ Um cartão pode estar numa coluna de 300 px numa janela de 1600; o `@media` só 
 
 A dificuldade é a ordem: a árvore é avaliada **antes** do layout, e a largura só existe depois.
 
-- [ ] Um widget sensor mede o container no layout e só avisa o motor quando um **limiar** é
+- [x] Um widget sensor mede o container no layout e só avisa o motor quando um **limiar** é
       cruzado, como o `@media` faz com a janela. Nada por pixel.
-- [ ] **Oscilação:** se o conteúdo define a largura do container, trocar o conteúdo troca a
+- [x] **Oscilação:** se o conteúdo define a largura do container, trocar o conteúdo troca a
       largura, e a tela pisca para sempre. O container precisa ter largura fixa ou `fill`; o
       `check` acusa o resto, e o motor para depois de duas voltas, com aviso.
-- [ ] O primeiro quadro usa a largura da janela. Medir se a correção no segundo é visível.
-- [ ] `glacier test --layout`, `preview` e `tree` repetem avaliação e layout até estabilizar.
-- [ ] Só depois do `.gss`: `@container.between(…)` no `.gv`, para quando a estrutura muda.
-- [ ] A F6 já existe quando esta chega: a equivalência cobre o `@container` desde o início.
+- [x] O primeiro quadro usa a largura da janela. Medir se a correção no segundo é visível.
+- [x] `glacier test --layout`, `preview` e `tree` repetem avaliação e layout até estabilizar.
+- [x] Só depois do `.gss`: `@container.between(…)` no `.gv`, para quando a estrutura muda.
+- [x] A F6 já existe quando esta chega: a equivalência cobre o `@container` desde o início.
 
 **Aceite:** o mesmo componente em duas larguras na mesma janela aparece de dois jeitos, em teste
 de árvore e na captura do dono. **É a fase de maior risco**; se o sensor não couber bem no
 `iced`, ela vira um plano próprio e não segura as outras.
 
+**Como ficou:**
+
+- **O sensor coube no `iced`.** É um widget transparente em volta do nó `container: true`. Ele mede
+  no layout e, se um limiar foi cruzado, deixa a medida numa fila que o motor recolhe. Só reavalia o
+  que leu aquele container.
+- **Sem container, vale a janela.** O `@container` fora de um `container: true` responde ao tamanho da
+  janela, então não é erro.
+- **O primeiro quadro não chega à tela.** Numa janela de verdade (Xvfb, desenho por software), com um
+  registro em cada desenho, o arranjo provisório não foi pintado nenhuma vez: o `iced` processa a
+  mensagem antes de desenhar.
+- **Oscilação:** o motor compara as medidas. Os mesmos dois tamanhos alternados em menos de um segundo
+  param na segunda volta, com um aviso só no terminal. Um painel que abre e fecha devagar não conta.
+- **O `check`** acusa `column`, `row`, `container` e `stack` com `container: true` sem largura, ou com
+  `shrink`. A altura e a largura herdada de um pai que encolhe ficam de fora.
+- **Conteúdo de `slot`** responde ao container do componente que o recebe.
+- **Defeito achado pela equivalência**, que passou a fazer layout: `size = 0` num texto derrubava o app.
+- **Falta, e é do dono:** olhar o `examples/container` na máquina dele.
 ---
 
 ## 4. Ordem e dependências

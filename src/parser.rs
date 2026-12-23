@@ -4025,6 +4025,9 @@ pub struct Drag {
     /// (um `:active` em ancestral). O desenho grava `true` no `on_press` e `false`
     /// ao soltar ou sair.
     pub active_key: Option<String>,
+    /// O nó é um container (`container: true` no `.gss`) e alguém usa `@container`: o
+    /// desenho o mede. Só da avaliação. Ver [`crate::container`].
+    pub container: Option<crate::container::Marca>,
 }
 
 /// Ligação a um [`crate::forms::Form`] — só nos nós de entrada dentro de um
@@ -4507,6 +4510,10 @@ impl UiNode {
     /// Ver [`Drag::active_key`].
     pub fn active_key(&self) -> Option<&str> {
         self.drag.as_ref()?.active_key.as_deref()
+    }
+    /// Ver [`Drag::container`].
+    pub fn container(&self) -> Option<&crate::container::Marca> {
+        self.drag.as_ref()?.container.as_ref()
     }
     pub fn item_key(&self) -> Option<&str> {
         self.drag.as_ref()?.item_key.as_deref()

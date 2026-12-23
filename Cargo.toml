@@ -64,6 +64,10 @@ name = "tela_tipada"
 path = "examples/tela_tipada/main.rs"
 
 [[example]]
+name = "container"
+path = "examples/container/main.rs"
+
+[[example]]
 name = "consulta"
 path = "examples/consulta/main.rs"
 

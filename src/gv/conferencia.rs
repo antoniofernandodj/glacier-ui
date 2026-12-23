@@ -1,7 +1,8 @@
 //! O que o `glacier check` confere olhando a árvore do `.gv`: nomes para o leitor de
-//! tela e listas longas sem `virtualize`.
+//! tela, listas longas sem `virtualize` e containers cujo tamanho depende do conteúdo.
 
 use super::{Diagnostic, Node, Parser, attr_de, leitura_de_arquivo};
+use crate::stylesheet::{StyleSheet, resolve_classes};
 
 /// O que cada regra acusa. O texto é [`Problema::msg`].
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]
@@ -10,6 +11,7 @@ pub(crate) enum Problema {
     ImagemSemNome,
     CampoSemNome,
     ListaSemVirtualize,
+    ContainerSemLargura,
 }
 
 impl Problema {
@@ -19,6 +21,7 @@ impl Problema {
             Self::ImagemSemNome => "imagem-sem-nome",
             Self::CampoSemNome => "campo-sem-nome",
             Self::ListaSemVirtualize => "lista-sem-virtualize",
+            Self::ContainerSemLargura => "container-sem-largura",
         }
     }
 
@@ -36,6 +39,9 @@ impl Problema {
             Self::ListaSemVirtualize => {
                 "`each` numa coluna de `scrollable` sem `virtualize`: todos os itens são desenhados, inclusive os de fora da tela. Se a lista pode crescer, declare a altura do item (`virtualize = 40`)"
             }
+            Self::ContainerSemLargura => {
+                "`container: true` sem largura própria: quem a define é o conteúdo, que muda com o `@container` — a tela pode piscar entre dois tamanhos. Declare `width: fill` ou um número"
+            }
         }
     }
 }
@@ -45,6 +51,7 @@ impl Problema {
 pub(crate) fn conferir(
     src: &str,
     caminho: &std::path::Path,
+    folhas: &[StyleSheet],
 ) -> std::result::Result<Vec<(u32, Problema)>, Diagnostic> {
     let nodes = Parser::new(src)
         .com_leitura(leitura_de_arquivo(caminho))
@@ -52,7 +59,36 @@ pub(crate) fn conferir(
         .map_err(|e| e.into_diagnostic())?;
     let mut out = Vec::new();
     anda(&nodes, None, false, &mut out);
+    let folhas: Vec<&StyleSheet> = folhas.iter().collect();
+    if folhas
+        .iter()
+        .any(|f| f.rules.values().any(|r| r.container == Some(true)))
+    {
+        containers(&nodes, &folhas, &mut out);
+        out.sort_by_key(|(l, _)| *l);
+    }
     Ok(out)
+}
+
+/// Os contêineres que encolhem até o conteúdo e são `container: true` por uma classe.
+fn containers(nodes: &[Node], folhas: &[&StyleSheet], out: &mut Vec<(u32, Problema)>) {
+    for n in nodes {
+        if matches!(n.tag.as_str(), "column" | "row" | "container" | "stack")
+            && let Some(classe) = attr_de(n, "class")
+            && container_sem_largura(n, classe, folhas)
+        {
+            out.push((n.line, Problema::ContainerSemLargura));
+        }
+        containers(&n.children, folhas, out);
+    }
+}
+
+fn container_sem_largura(n: &Node, classe: &str, folhas: &[&StyleSheet]) -> bool {
+    let estilo = resolve_classes(Some(&n.tag), classe, attr_de(n, "id"), folhas, None);
+    let largura = attr_de(n, "width").or(estilo.width.as_deref());
+    // Uma classe que só existe em execução pode trazer a largura.
+    let sabe = largura.is_some() || !classe.contains('{');
+    estilo.container == Some(true) && sabe && largura.is_none_or(|l| l.trim() == "shrink")
 }
 
 fn anda(nodes: &[Node], pai: Option<&Node>, em_field: bool, out: &mut Vec<(u32, Problema)>) {
@@ -139,7 +175,12 @@ mod testes {
 
     fn acha(corpo: &str) -> Vec<(u32, &'static str)> {
         let src = format!("component {{\n{corpo}\n}}");
-        conferir(&src, std::path::Path::new("x.gv"))
+        acha_com(&src, "")
+    }
+
+    fn acha_com(src: &str, gss: &str) -> Vec<(u32, &'static str)> {
+        let folha = StyleSheet::parse(gss).unwrap();
+        conferir(src, std::path::Path::new("x.gv"), &[folha])
             .unwrap_or_else(|e| panic!("{}: {src}", e.message))
             .into_iter()
             .map(|(l, p)| (l, p.codigo()))
@@ -166,6 +207,24 @@ mod testes {
             "button(\"✕\", aria_hidden = true, on_click = a())",
             "button(on_click = a()) { row { svg(src = \"x.svg\") text(\"Abrir\") } }",
             "button(on_click = a()) { MeuRotulo }",
+        ] {
+            assert_eq!(acha(certo), [], "{certo}");
+        }
+    }
+
+    #[test]
+    fn container_precisa_de_uma_largura_que_nao_venha_do_conteudo() {
+        let gss = ".p { container: true; } .larga { width: fill; } .solta { width: shrink; }";
+        let acha = |no: &str| acha_com(&format!("component {{\n{no} {{ text(\"x\") }}\n}}"), gss);
+        for errado in ["column(class = p)", "row(class = [p, solta])"] {
+            assert_eq!(acha(errado), [(2, "container-sem-largura")], "{errado}");
+        }
+        for certo in [
+            "column(class = [p, larga])",
+            "column(class = p, width = 300)",
+            "column(class = p, width = @l)",
+            "column(class = \"p {@tamanho}\")",
+            "column(class = larga)",
         ] {
             assert_eq!(acha(certo), [], "{certo}");
         }

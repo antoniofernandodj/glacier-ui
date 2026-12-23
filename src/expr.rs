@@ -169,6 +169,22 @@ pub(crate) fn chama(
             };
             Valor::Bool(crate::eval::media_is(nome))
         }
+        // A largura do container é uma leitura do contexto, e passa por `ler` para a
+        // avaliação saber que depende dela.
+        "container.between" | "container.is" => {
+            let largura = ler("__container.width").and_then(|l| l.parse::<f32>().ok());
+            let (Some(l), Some(a)) = (largura, pos.first()) else {
+                return Valor::Nulo;
+            };
+            if nome == "container.is" {
+                return Valor::Bool(crate::eval::faixa_casa(a, l));
+            }
+            let limite = |t: &str| t.trim().parse::<f32>().ok();
+            match (limite(a), pos.get(1).and_then(|b| limite(b))) {
+                (Some(a), Some(b)) => Valor::Bool((a..b).contains(&l)),
+                _ => Valor::Nulo,
+            }
+        }
         "t" | "num" | "date" => {
             Valor::Texto(crate::i18n::chama(nome, pos, nomeados, ler).unwrap_or_default())
         }

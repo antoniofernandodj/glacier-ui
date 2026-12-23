@@ -552,8 +552,8 @@ const RESPONSIVO_HEADING = /^###\s*Responsivo: o tamanho da janela/m;
 // rótulo) seria sequestrada. E exclui `@media (` — no `style { … }` embutido de um
 // `.gv` isso é a at-rule do CSS, e o `embeddedRanges` só cobre a forma `<style>`.
 // O `(?![\w-]*\/)` deixa de fora uma biblioteca chamada `@media-kit/…`.
-const MEDIA_USE_RE = /@media(?!\s*\()(?![\w-]*\/)(?:\.\w+)?|\bmedia\.\w+/g;
-const RESERVED_MEDIA = /^media(?:\.|$)/;
+const MEDIA_USE_RE = /@media(?!\s*\()(?![\w-]*\/)(?:\.\w+)?|\bmedia\.\w+|@container\.(?:width|height|portrait|is|between)\b/g;
+const RESERVED_MEDIA = /^(?:media(?:\.|$)|container\.(?:width|height|portrait|is|between)$)/;
 
 // `on*`/`ao*` attributes that name something other than a handler.
 const NOT_ACTION_ATTRS = new Set(["oneof", "one_of"]);
@@ -1627,7 +1627,7 @@ function collectSelectorsIn(selText, baseOffset, out) {
  *
  * Walks brace depth like `src/stylesheet.rs::parse_gss_in` does: the text
  * before a `{` at depth 0 is a selector list, same one level deeper when the
- * enclosing block is `@media (…) { … }` (real selectors live inside one), and
+ * enclosing block is `@media (…) { … }` or `@container` (real selectors live inside one), and
  * a plain declaration body otherwise — never scanned for selectors, so a
  * property named e.g. `content: ".card"` can't be mistaken for one.
  */
@@ -1642,7 +1642,7 @@ function gssSelectors(gssText) {
       const parentAllows = stack.length === 0 || stack[stack.length - 1].isMedia;
       const selText = masked.slice(selStart, i);
       if (parentAllows) collectSelectorsIn(selText, selStart, out);
-      stack.push({ isMedia: parentAllows && /^\s*@media\b/.test(selText) });
+      stack.push({ isMedia: parentAllows && /^\s*@(?:media|container)\b/.test(selText) });
       selStart = i + 1;
     } else if (c === "}") {
       stack.pop();

@@ -90,7 +90,7 @@ Propriedades em `snake_case`: `border_radius`, `border_width`, `border_color`,
 `align_x`, `align_y`, `text_align`, `text_color`, `max_width`, `max_height`,
 `font_family`. O motor só aceita a forma com sublinhado, a mesma dos atributos do `.gv`.
 
-Uma exceção, e ela é obrigatória: dentro de `@media` o nome é uma **feature do
+Uma exceção, e ela é obrigatória: dentro de `@media` e `@container` o nome é uma **feature do
 CSS**, não uma propriedade do motor, e só a forma com hífen é aceita.
 
 ```gss
@@ -166,6 +166,9 @@ A gramática inteira está em **`docs/LINGUAGEM.md`**; o porquê, em
   inclusive no `button` — é o padrão. `app(gss_color = legacy)` (depreciado) volta ao
   sentido antigo (o `color` de um `button` é o fundo); `glacier fmt --migrate-color`
   converte.
+- **Espaço do componente** (0.195): `container: true` no `.gss` e `@container (max-width: 480) { … }`
+  respondem à largura do painel, não à da janela; no `.gv`, `@container.width` e
+  `@container.between(a, b)`. O container precisa de `width: fill` ou de um número (o `check` acusa).
 - **Nome para o leitor de tela** (0.195): botão só com ícone ou símbolo leva `aria_label`; campo de
   texto, `aria_label`, `placeholder` ou um `field(label = …)`. O `check --strict` reprova sem.
 
