@@ -784,6 +784,10 @@ glacier test --layout 400x800,768x900,1280x820
 O viewport de cada medida entra no `.gv` também: um `if @media.between(…)` é
 avaliado em cada uma das larguras pedidas.
 
+No release, os textos, as expressões e as condições dos `.gv` são compilados
+(`glacier_build::compile_views`); no debug, interpretados. O resultado é o mesmo, e
+`glacier test --aot` roda os testes sobre o compilado. Ver `glacier docs rust`.
+
 `glacier preview arquivo.gv` desenha uma tela ou um componente num PNG, com o estilo do app e
 sem rodar os scripts dele. Com listas (`--size 360x640,1280x820 --locale pt-BR,en`), uma imagem
 por combinação. As props e o contexto de exemplo vêm da linha de comando ou de um

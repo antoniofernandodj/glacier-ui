@@ -172,9 +172,10 @@ struct Entrada {
     versao: u64,
 }
 
+pub(crate) static PROXIMA_VERSAO: AtomicU64 = AtomicU64::new(1);
+
 fn nova_versao() -> u64 {
-    static PROXIMA: AtomicU64 = AtomicU64::new(1);
-    PROXIMA.fetch_add(1, Ordering::Relaxed)
+    PROXIMA_VERSAO.fetch_add(1, Ordering::Relaxed)
 }
 
 /// `true` se o texto pode ser o JSON de uma lista ou de um objeto.

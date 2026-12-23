@@ -169,6 +169,11 @@ A gramática inteira está em **`docs/LINGUAGEM.md`**; o porquê, em
 - **Nome para o leitor de tela** (0.195): botão só com ícone ou símbolo leva `aria_label`; campo de
   texto, `aria_label`, `placeholder` ou um `field(label = …)`. O `check --strict` reprova sem.
 
+- **Compilado no release** (0.195): `glacier_build::compile_views` traduz os textos e as expressões dos
+  `.gv`; no debug a tela é interpretada. Mudou `expr`, `eval` ou o `glacier-markup`? Rode
+  `cargo test -p glacier-equivalencia`: os dois modos têm de dar a mesma árvore. Mudou o template de um
+  embutido? Regere `src/builtins/compilado.rs` (ver `docs/BUILTINS.md`).
+
 Antes de dizer que um `.gv`/`.gss` está certo: `glacier check --strict`; antes de dizer
 que uma tela desenha: `glacier test --layout`.
 

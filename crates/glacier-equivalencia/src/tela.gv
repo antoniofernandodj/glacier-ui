@@ -1,0 +1,44 @@
+component {
+  resources {
+    style {
+      .linha { spacing: 8; }
+      .linha:nth-child(2n) { spacing: 4; }
+      .linha.pago { spacing: 2; }
+      @media (max-width: 720) { .linha { spacing: 1; } }
+    }
+  }
+  computed {
+    total = len(@itens)
+  }
+  column {
+    text("{@total} itens de {@dono ?? 'ninguém'}")
+    text("estreita", if = @media.width < 720)
+    text("larga", else)
+    if @itens is empty {
+      text("vazio")
+    } else if @total > 3 {
+      text("muitos")
+    } else {
+      text("poucos")
+    }
+    each @itens as i (key = id) {
+      row(class = [linha, @i.status], :class.primeiro = @i.id == 1, :disabled = @i.travado || !@ligado) {
+        text(@i.nome)
+        text("{@i.preco > 10 ? 'caro' : 'barato'} {num(@i.preco, 2)}")
+        if @i.status in ["pago", "novo"] {
+          text("ok {@i.status}")
+        }
+        match @i.status {
+          "pago" { text("quitado") }
+          else { text("aberto: @i.status") }
+        }
+        each @i.tags as t {
+          badge(text = @t, :variant = @t == "x" ? "danger" : "info")
+        }
+        textinput(::value = @i.nome, aria_label = "nome de {@i.nome}")
+        button("abrir", on_click = abrir(@i.id, @i.nome, true))
+      }
+    }
+    toggle(label = "ligado", ::checked = @ligado)
+  }
+}

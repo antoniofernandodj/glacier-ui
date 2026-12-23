@@ -68,12 +68,13 @@ macro_rules! android_main {
 pub mod a11y;
 pub mod anchored;
 pub mod animated_toggler;
+#[doc(hidden)]
+pub mod aot;
 pub mod app;
 mod arrasto;
 pub mod asset_source;
 pub mod audio;
 pub mod bibliotecas;
-pub mod bindings;
 pub mod builtins;
 mod camada;
 pub mod canvas;
@@ -88,7 +89,6 @@ pub mod daemon;
 #[cfg(not(target_arch = "wasm32"))]
 pub mod desktop_entry;
 pub mod dialogs;
-pub mod error;
 pub mod eval;
 pub mod expr;
 pub mod external;
@@ -145,7 +145,6 @@ pub mod stylesheet;
 mod surface;
 pub mod textarea;
 mod timer;
-mod tipos;
 pub mod toasts;
 mod transition;
 pub mod tray;
@@ -159,6 +158,9 @@ pub mod wizard;
 /// (`Task`, `Element`, `Theme`, `Font`, ...) and `iced::application` itself
 /// are reachable as `glacier_ui::iced::*` without adding `iced` as a
 /// separate dependency.
+#[cfg(not(target_arch = "wasm32"))]
+pub(crate) use glacier_markup::tipos;
+pub use glacier_markup::{bindings, error};
 pub use iced;
 
 /// Re-export of the [`mlua`] crate the engine runs `script` blocks on, so a
@@ -944,19 +946,19 @@ impl GlacierUI {
     /// como uma primitiva.
     ///
     /// Roda dentro de [`GlacierUI::new`], antes de `self` retornar. Usa
-    /// [`GlacierUI::register_one`] (sem reavaliar a cada um; a reavaliação
-    /// acontece quando o app registra suas telas). Como todo builtin usa
-    /// [`Template::Inline`] — `.gv` compilado na crate — uma falha de parse é bug
-    /// da própria lib, então `expect` mantém `new` infalível.
+    /// [`GlacierUI::install_component`]. O template só é parseado quando alguém o usa, e
+    /// uma vez por processo ([`builtins::template`]).
     fn register_builtins(&mut self) {
         // Cada builtin responde só pelo nome em minúsculas (`groupbox`), como
         // toda primitiva — ver `builtins::builtin_aliases`.
+        for (chave, folha) in builtins::folhas() {
+            self.inputs.install_stylesheet(chave.clone(), folha.clone());
+        }
         let todos = builtins::builtin_aliases();
         for comp in todos {
             let name = comp.name().to_string();
-            self.register_one(comp).unwrap_or_else(|e| {
-                panic!("built-in component '{}' failed to register: {}", name, e)
-            });
+            // O template não passa pelo registro: é parseado quando alguém o usa.
+            self.install_component(&name, comp);
             self.builtin_component_names.insert(name);
         }
     }
@@ -1037,6 +1039,12 @@ impl GlacierUI {
     /// Os `.gss` globais carregados, em ordem de prioridade crescente.
     pub fn stylesheets(&self) -> &[stylesheet::StyleSheet] {
         self.inputs.stylesheets()
+    }
+
+    /// As chaves que a última avaliação de `name` leu (para o teste de [`aot`]).
+    #[doc(hidden)]
+    pub fn dependencias(&self, name: &str) -> Option<&eval::Deps> {
+        self.eval_deps.get(name)
     }
 
     /// `true` se `name` está registrado (tem template parseado).
@@ -6119,6 +6127,7 @@ impl GlacierUI {
                 posicao_fixa: Default::default(),
                 ancestors: Default::default(),
                 pending_root: Default::default(),
+                arrasto: Default::default(),
             };
             // The template's own name is the style scope, so its `link`ed
             // sheets apply to its subtree.
@@ -6513,7 +6522,7 @@ impl GlacierUI {
             if pode_instalar_script && luau::has_script(&content) {
                 match luau::LuauComponent::from_file_with(&path, &name, self.assets.clone()) {
                     Ok(comp) => {
-                        if let Some(t) = self.inputs.templates().get(&name) {
+                        if let Some(t) = self.inputs.template(&name) {
                             comp.set_estado(estado_do_template(t));
                         }
                         self.active_streams.retain(|(owner, _), _| owner != &name);
@@ -7004,6 +7013,20 @@ fn collect_styles(
     for child in &node.children {
         collect_styles(child, locais, global_out);
     }
+}
+
+/// As folhas globais do template de um embutido, com a chave de cada uma. Entra em pânico
+/// se ele tiver uma local, que o registro dos embutidos não instala.
+#[cfg(test)]
+pub(crate) fn folhas_globais_de(nome: &str, ast: &UiNode) -> Vec<(String, String)> {
+    let (mut locais, mut globais) = (Vec::new(), Vec::new());
+    collect_styles(ast, &mut locais, &mut globais);
+    assert!(locais.is_empty(), "{nome} tem folha local");
+    globais
+        .into_iter()
+        .enumerate()
+        .map(|(i, (css, _))| (inline_style_key(nome, i), css))
+        .collect()
 }
 
 /// Um `link` lido da árvore, como o [`GlacierUI::process_links`] o consome.

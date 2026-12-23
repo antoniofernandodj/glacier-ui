@@ -1,0 +1,16 @@
+[package]
+name = "glacier-equivalencia"
+version = "0.0.0"
+edition = "2024"
+description = "Prova que as telas compiladas do release dão a mesma árvore que o interpretador."
+publish = false
+
+[dependencies]
+glacier-ui = { path = "../.." }
+serde_json = "1"
+
+[build-dependencies]
+glacier-markup = { path = "../glacier-markup" }
+
+[dev-dependencies]
+glacier-markup = { path = "../glacier-markup" }

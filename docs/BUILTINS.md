@@ -820,6 +820,10 @@ Veja `tests/engine_tests.rs`:
 - [ ] Props prefixadas (`widget_*`) com default inline `{prop|default}`.
 - [ ] Sem `init()` semeando contexto global; sem estado se for usável N vezes.
 - [ ] Adicionado a `builtin_components()`.
+- [ ] `src/builtins/compilado.rs` regerado, a cada mudança num template:
+      `GLACIER_REGERA=1 cargo test --lib embutidos_compilados_em_dia` (sem a variável, o
+      teste reprova o arquivo velho). O template só é parseado no primeiro uso, e por isso
+      não tem import, `script` nem `style` local; `style(global = true)` pode.
 - [ ] Docstring no `struct` listando as props e seus defaults.
 - [ ] Teste de disponibilidade-sem-registro em `tests/engine_tests.rs`.
 - [ ] Se embrulha conteúdo: `slot` no template, e um teste de que a ação de

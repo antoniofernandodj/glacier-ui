@@ -5,6 +5,7 @@ use glacier_ui::GlacierDaemon;
 // `main.rs` só diz qual manifesto abre.
 fn main() -> glacier_ui::iced::Result {
     GlacierDaemon::new()
+        .compiled_views(glacier_ui::compiled_views!())
         .main_template("views/painel.gv")
         .run()
 }

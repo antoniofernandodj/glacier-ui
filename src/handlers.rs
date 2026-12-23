@@ -105,69 +105,7 @@ fn eh_ident(c: char) -> bool {
     c.is_alphanumeric() || c == '_'
 }
 
-/// Tira comentários e strings de um `.luau`, **mantendo as quebras de linha**: é
-/// assim que a linha de uma função bate com a linha do arquivo.
-pub(crate) fn limpo(src: &str) -> String {
-    let cs: Vec<char> = src.chars().collect();
-    let mut out = String::with_capacity(src.len());
-    let mut i = 0;
-    while i < cs.len() {
-        if cs[i] == '-'
-            && cs.get(i + 1) == Some(&'-')
-            && cs.get(i + 2) == Some(&'[')
-            && cs.get(i + 3) == Some(&'[')
-        {
-            let mut j = i + 4;
-            while j + 1 < cs.len() && !(cs[j] == ']' && cs[j + 1] == ']') {
-                if cs[j] == '\n' {
-                    out.push('\n');
-                }
-                j += 1;
-            }
-            i = (j + 2).min(cs.len());
-            continue;
-        }
-        if cs[i] == '-' && cs.get(i + 1) == Some(&'-') {
-            while i < cs.len() && cs[i] != '\n' {
-                i += 1;
-            }
-            continue;
-        }
-        if cs[i] == '[' && cs.get(i + 1) == Some(&'[') {
-            let mut j = i + 2;
-            while j + 1 < cs.len() && !(cs[j] == ']' && cs[j + 1] == ']') {
-                if cs[j] == '\n' {
-                    out.push('\n');
-                }
-                j += 1;
-            }
-            i = (j + 2).min(cs.len());
-            out.push_str("\"\"");
-            continue;
-        }
-        if cs[i] == '"' || cs[i] == '\'' {
-            let q = cs[i];
-            // A string vira uma vazia, não um espaço: `local p = "x"` seguido de
-            // `function f()` não pode ser lido como `p = function`.
-            out.push_str("\"\"");
-            let mut j = i + 1;
-            while j < cs.len() && cs[j] != q {
-                if cs[j] == '\\' {
-                    j += 1;
-                }
-                if cs[j] == '\n' {
-                    out.push('\n');
-                }
-                j += 1;
-            }
-            i = (j + 1).min(cs.len());
-            continue;
-        }
-        out.push(cs[i]);
-        i += 1;
-    }
-    out
-}
+pub(crate) use glacier_markup::tipos::limpo;
 
 /// O índice, em `cs`, de cada palavra-chave `kw` que é uma palavra só.
 fn palavras(cs: &[char], kw: &str) -> Vec<usize> {

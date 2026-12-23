@@ -5,7 +5,7 @@ use glacier_ui::GlacierDaemon;
 use crate::contador::Contador;
 
 fn main() -> glacier_ui::iced::Result {
-    let daemon = GlacierDaemon::new();
+    let daemon = GlacierDaemon::new().compiled_views(glacier_ui::compiled_views!());
 
     // No navegador não há disco: os arquivos de `views/` entram no binário.
     // No desktop eles continuam no disco, que é o que dá o hot-reload.

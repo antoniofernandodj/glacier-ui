@@ -13,14 +13,13 @@
 //! # Como um builtin é registrado
 //!
 //! `GlacierUI::new()` chama `register_builtins()`, que percorre
-//! [`builtin_components`] e registra cada um via `register_one` (o caminho
-//! interno, sem reavaliar a cada um — a reavaliação acontece quando o app
-//! registra as telas). O nome de cada builtin também entra num conjunto
-//! (`builtin_component_names`) usado para a regra de override abaixo.
+//! [`builtin_components`], instala cada um e as folhas globais deles ([`folhas`]).
+//! O template só é parseado no primeiro uso, uma vez por processo ([`template`]).
+//! O nome de cada builtin também entra num conjunto (`builtin_component_names`) usado para a regra de override abaixo.
 //!
 //! Todo builtin usa [`Template::Inline`] — `.gv` **compilado no binário**, nunca
 //! lido de disco. Isso torna o parse determinístico: se ele falhar é bug *da
-//! lib* (não do app), então `register_builtins` usa `expect`/`panic`, o que
+//! lib* (não do app), então [`template`] entra em pânico, o que
 //! mantém `new()` infalível (devolve `Self`, não `Result`). Um builtin que
 //! precisasse de I/O ou hot-reload (`Template::File`) violaria essa garantia e
 //! exigiria repensar a assinatura de `new()`.
@@ -80,6 +79,10 @@
 //! Escreva o `impl Component` neste arquivo e inclua-o em [`builtin_components`]
 //! — é o **único** ponto que o motor lê; nada mais precisa mudar. Guia completo,
 //! com checklist e armadilhas, em `BUILTINS.md`.
+/// Gerado do `.gv` de cada embutido. Mudou um? `GLACIER_REGERA=1 cargo test --lib
+/// embutidos_compilados_em_dia` reescreve.
+#[rustfmt::skip]
+pub(crate) mod compilado;
 mod accordion;
 mod alert;
 mod avatar;
@@ -117,6 +120,11 @@ mod tabs;
 mod tool_bar;
 mod tool_button;
 mod wizard;
+
+use crate::parser::UiNode;
+use crate::stylesheet::StyleSheet;
+use std::collections::HashMap;
+use std::sync::{LazyLock, OnceLock};
 
 use crate::builtins::accordion::{Accordion, AccordionItem, ToolBox, ToolBoxItem};
 use crate::builtins::alert::Alert;
@@ -303,4 +311,110 @@ pub fn builtin_aliases() -> Vec<Box<dyn Component>> {
             }
         })
         .collect()
+}
+
+/// O template de um embutido, parseado na primeira vez que alguém o usa e guardado para o
+/// processo todo. Parsear os quarenta ao criar o motor custava mais do que o `.gv` do app
+/// inteiro, em cada janela, e uma tela usa meia dúzia.
+///
+/// Um registro do app com o mesmo nome está em `RenderInputs`, que se consulta antes.
+pub(crate) fn template(nome: &str) -> Option<&'static UiNode> {
+    type Guardado = (String, OnceLock<UiNode>);
+    static TODOS: LazyLock<HashMap<String, Guardado>> = LazyLock::new(|| {
+        builtin_aliases()
+            .iter()
+            .filter_map(|c| match c.template() {
+                Template::Inline(gv) => Some((c.name().to_string(), (gv, OnceLock::new()))),
+                Template::File(_) => None,
+            })
+            .collect()
+    });
+    let (gv, pronto) = TODOS.get(nome)?;
+    Some(pronto.get_or_init(|| {
+        crate::perf::fase(crate::perf::Fase::Embutidos, || {
+            let xml = crate::gv::desugar_inline(gv);
+            xml.and_then(|xml| crate::parse_markup(None, &xml))
+                .unwrap_or_else(|e| panic!("o componente embutido '{nome}' não parseia: {e}"))
+                .0
+        })
+    }))
+}
+
+/// As folhas `style(global = true)` dos embutidos, com a chave de cada uma, para instalar
+/// num motor novo. O texto delas é gerado junto com [`compilado`], para não parsear o `.gv`
+/// de todos só para achá-las.
+pub(crate) fn folhas() -> &'static [(String, StyleSheet)] {
+    static PRONTAS: LazyLock<Vec<(String, StyleSheet)>> = LazyLock::new(|| {
+        compilado::FOLHAS
+            .iter()
+            .map(|(chave, css)| {
+                let folha = StyleSheet::parse_in(css, None, 1)
+                    .unwrap_or_else(|e| panic!("a folha embutida {chave}: {e}"));
+                (chave.to_string(), folha)
+            })
+            .collect()
+    });
+    &PRONTAS
+}
+
+#[cfg(test)]
+mod testes_compilado {
+    /// O registro de um embutido pula o que só o registro de um componente do app faz:
+    /// declarações, imports, folhas locais, `@media` do template e filhos. As folhas globais
+    /// chegam por [`super::folhas`].
+    #[test]
+    fn embutido_so_tem_markup() {
+        for b in super::builtin_aliases() {
+            let nome = b.name();
+            let t = super::template(nome).unwrap_or_else(|| panic!("{nome} sem template"));
+            assert!(b.children().is_empty(), "{nome} tem `children`");
+            let media = crate::eval::media_do_template(t);
+            assert!(
+                media.condicoes.is_empty() && !media.crua,
+                "{nome} lê a media"
+            );
+            let crate::Template::Inline(gv) = b.template() else {
+                unreachable!()
+            };
+            for tag in ["resources", "dialog", "script", "viewmodel", "screen"] {
+                assert!(
+                    !gv.lines().any(|l| l.trim_start().starts_with(tag)),
+                    "{nome} declara `{tag}`"
+                );
+            }
+        }
+    }
+
+    #[test]
+    fn embutidos_compilados_em_dia() {
+        let mut c = glacier_markup::aot::Coleta::default();
+        for b in super::builtin_components() {
+            if let crate::Template::Inline(gv) = b.template() {
+                c.gv(&gv).unwrap_or_else(|e| panic!("{}: {e}", b.name()));
+            }
+        }
+        assert!(c.recusados.is_empty(), "{:?}", c.recusados);
+        let mut folhas = String::new();
+        for b in super::builtin_aliases() {
+            let nome = b.name();
+            for (chave, css) in crate::folhas_globais_de(nome, super::template(nome).unwrap()) {
+                folhas.push_str(&format!("    ({chave:?}, {css:?}),\n"));
+            }
+        }
+        let novo = format!(
+            "//! Gerado de `src/builtins`; não edite. Ver `mod.rs`.\n\n\
+             pub(crate) static TEXTOS: &[crate::aot::Texto] = {};\n\n\
+             pub(crate) static FOLHAS: &[(&str, &str)] = &[\n{folhas}];\n",
+            c.gera("crate").trim_end()
+        );
+        let arquivo = concat!(env!("CARGO_MANIFEST_DIR"), "/src/builtins/compilado.rs");
+        if std::env::var_os("GLACIER_REGERA").is_some() {
+            std::fs::write(arquivo, &novo).unwrap();
+        }
+        let atual = std::fs::read_to_string(arquivo).unwrap();
+        assert!(
+            atual == novo,
+            "os embutidos mudaram: GLACIER_REGERA=1 cargo test --lib embutidos_compilados_em_dia"
+        );
+    }
 }

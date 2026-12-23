@@ -75,6 +75,11 @@ impl Default for RenderInputs {
     }
 }
 
+/// O template de um componente: o do app ou, sem um, o embutido de mesmo nome.
+pub(crate) fn modelo<'a>(do_app: &'a HashMap<String, UiNode>, nome: &str) -> Option<&'a UiNode> {
+    do_app.get(nome).or_else(|| crate::builtins::template(nome))
+}
+
 impl RenderInputs {
     /// A época atual. O cache guarda a sua e se descarta quando esta avança.
     pub fn epoch(&self) -> u64 {
@@ -107,11 +112,11 @@ impl RenderInputs {
     }
 
     pub fn template(&self, name: &str) -> Option<&UiNode> {
-        self.templates.get(name)
+        modelo(&self.templates, name)
     }
 
     pub fn has_template(&self, name: &str) -> bool {
-        self.templates.contains_key(name)
+        self.template(name).is_some()
     }
 
     pub fn viewport(&self) -> (f32, f32) {

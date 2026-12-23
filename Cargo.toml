@@ -260,6 +260,8 @@ roxmltree = "0.21"
 include_dir = "0.7"
 image = "0.25"
 serde = "1.0"
+# A linguagem `.gv` (parser e expressões), que o `build.rs` de um app também usa.
+glacier-markup = { version = "0.1.0", path = "crates/glacier-markup" }
 serde_json = "1.0"
 regex = "1"
 futures = "0.3"
@@ -488,7 +490,7 @@ web-gpu = ["iced/wgpu", "iced/webgl"]
 # ela não depende de `iced`/`mlua`, então `cargo install glacier-cli` compila em
 # segundos em vez dos minutos que o motor leva.
 [workspace]
-members = ["crates/glacier-cli", "crates/glacier-build", "crates/glacier-deps"]
+members = ["crates/glacier-cli", "crates/glacier-markup", "crates/glacier-equivalencia", "crates/glacier-build", "crates/glacier-deps"]
 
 # [[example]]
 # name = "gv_check"

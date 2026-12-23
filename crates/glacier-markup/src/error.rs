@@ -101,7 +101,7 @@ impl Diagnostic {
     /// mãos. É o caso de um `.gss` inline: o corpo do `style` começa na linha
     /// 200 do XML, então a linha 3 *dele* é a linha 202 *do arquivo* — quem
     /// recorta o trecho é o chamador, que conhece os dois sistemas de
-    /// coordenadas. Ver [`crate::stylesheet::parse_gss_in`].
+    /// coordenadas. Ver `crate::stylesheet::parse_gss_in`.
     pub fn with_snippet(mut self, text: impl Into<String>) -> Self {
         self.snippet = Some(text.into());
         self
@@ -187,8 +187,8 @@ pub enum GlacierError {
     Luau { component: String, message: String },
     /// Um `link(rel = "...")` é desconhecido ou está incompleto.
     Link { component: String, message: String },
-    /// [`crate::GlacierUI::render_current`] sem tela ativa — falta chamar
-    /// [`crate::GlacierUI::set_initial_screen`].
+    /// `crate::GlacierUI::render_current` sem tela ativa — falta chamar
+    /// `crate::GlacierUI::set_initial_screen`.
     NoActiveScreen,
     /// Pediram para renderizar/navegar para um componente que não foi
     /// registrado (ou cujo nome está escrito diferente).
@@ -373,7 +373,7 @@ impl std::error::Error for GlacierError {
 impl GlacierError {
     /// Atalho para [`GlacierError::Io`], usado por todo call-site de
     /// `fs::read_to_string` no motor.
-    pub(crate) fn io(what: &'static str, path: impl Into<String>, source: std::io::Error) -> Self {
+    pub fn io(what: &'static str, path: impl Into<String>, source: std::io::Error) -> Self {
         Self::Io {
             what,
             path: path.into(),
@@ -394,7 +394,7 @@ impl GlacierError {
     /// Anota o componente dono do trecho, quando o erro é posicional. Chamado
     /// pelas camadas de cima (`register_component`), que sabem o nome que o
     /// parser — que só vê texto — não sabe.
-    pub(crate) fn in_component(mut self, name: &str) -> Self {
+    pub fn in_component(mut self, name: &str) -> Self {
         if let Self::Xml(d) | Self::Gss(d) = &mut self
             && d.component.is_none()
         {

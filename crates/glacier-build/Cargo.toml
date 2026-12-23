@@ -1,18 +1,26 @@
 [package]
 name = "glacier-build"
-version = "0.1.1"
+version = "0.2.0"
 edition = "2024"
-description = "Helpers de build.rs para apps glacier-ui: recursos do .exe no Windows, logos reduzidos e .desktop no cargo install."
+description = "Helpers de build.rs para apps glacier-ui: telas compiladas no release, recursos do .exe no Windows, logos reduzidos e .desktop no cargo install."
 license = "MIT OR Apache-2.0"
 repository = "https://github.com/antoniofernandodj/glacier-ui"
 readme = "README.md"
 keywords = ["glacier", "build-script", "gui"]
 categories = ["development-tools::build-utils", "gui"]
 
+[features]
+default = ["recursos"]
+# `windows_resource` e `stage_images`. Quem só usa `compile_views` e `sync_deps` desliga
+# (`default-features = false`) e não compila a biblioteca de imagens.
+recursos = ["dep:embed-resource", "dep:image"]
+
 [dependencies]
+# `compile_views`: o parser do `.gv` e o compilador das telas.
+glacier-markup = { version = "0.1.0", path = "../glacier-markup" }
 # `sync_deps`: as bibliotecas de UI do `glacier.jsonc`.
 glacier-deps = { version = "0.1.0", path = "../glacier-deps" }
 # Ícone/versão do .exe (via RC; llvm-rc em cross build).
-embed-resource = "2.4"
+embed-resource = { version = "2.4", optional = true }
 # Só o que os logos de um app costumam usar.
-image = { version = "0.25", default-features = false, features = ["png", "jpeg", "webp", "gif", "bmp"] }
+image = { version = "0.25", optional = true, default-features = false, features = ["png", "jpeg", "webp", "gif", "bmp"] }

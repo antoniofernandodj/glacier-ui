@@ -55,6 +55,11 @@ jobs:
       - name: Testes
         run: cargo test --all-features --no-fail-fast
 
+      # Toda tela do repositório, compilada (release) e interpretada (debug): a árvore e as
+      # dependências têm de ser as mesmas. É a condição para publicar.
+      - name: Telas compiladas × interpretadas
+        run: cargo test -p glacier-equivalencia -p glacier-markup -p glacier-build --no-fail-fast
+
       # `cargo doc` pega link quebrado em doc-comment, que é metade da
       # documentação desta crate.
       - name: Doc

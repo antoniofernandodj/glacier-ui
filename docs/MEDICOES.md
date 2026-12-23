@@ -221,6 +221,41 @@ aberturas, desenhando por software (sem GPU, o que infla a última linha):
 - **Compilar os scripts não pesa**, então o bytecode do Luau embutido (hipótese da F6) não se paga
   neste painel.
 
+## Compilar as telas no release (F6 do mesmo plano, 2026-12-23)
+
+Contra a F5, na mesma máquina. "Interpretado" é a F6 com `GLACIER_AOT=0`: mostra o que veio das
+melhorias do motor, que valem nos dois modos. Instruções, até 500 linhas:
+
+| | F5 | interpretado | compilado | compilado × F5 |
+|---|---|---|---|---|
+| Reavaliação completa, sem `.gss` | 1.010 M | 944 M | 918 M | **−9%** |
+| Reavaliação completa, com `.gss` | 1.045 M | 964 M | 946 M | **−10%** |
+| Com cache, sem `.gss` | 110 M | 110 M | 110 M | 0 |
+| Com cache, com `.gss` | 151 M | 150 M | 150 M | 0 |
+
+**Compilar, sozinho, tira de 2% a 3%.** O perfil da F5 já dizia que seria pouco: o custo é alocar e
+copiar a árvore, e não interpretar.
+
+O que mudou mais, nos dois modos:
+
+- **Nó que não lê nada é guardado.** Uma tela de 40 linhas fixas com um contador no topo é
+  reavaliada em ~15 µs, contra ~170 µs sem a guarda. Numa lista em que toda linha lê dados, não ajuda.
+- **Embutido só é parseado no primeiro uso.** Registrá-los caiu de 11,8 ms para 0,8 ms por processo.
+
+O app do `glacier new --preset dashboard` (4 textos compilados), mediana de 6 aberturas, sem GPU:
+
+| | F5 | interpretado | compilado |
+|---|---|---|---|
+| Registrar os embutidos | 11,8 ms | 0,9 ms | 0,8 ms |
+| Primeira tela | 140 ms | 130 ms | 110 ms |
+| Memória (PSS) | 170,6 MB | 170,1 MB | 169,8 MB |
+| Binário | 53,94 MB | — | 54,21 MB (+0,5%) |
+| `cargo build --release`, motor e app | 96 s | — | 98 s |
+| `cargo build --release`, só o app | 1,3 s | — | 1,6 s |
+
+Do total da primeira tela, só os 11 ms do registro são ganho certo. O resto da diferença está em "janela,
+`wgpu` e o resto", que o motor não controla e varia dessa ordem entre rodadas.
+
 ## O que estas medições NÃO dizem
 
 - **Não é um benchmark de aplicação real.** É um painel pequeno. Uma página com

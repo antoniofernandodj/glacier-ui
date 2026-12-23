@@ -237,6 +237,8 @@ pub fn testar(e: &Estilo, argv: Vec<String>) -> io::Result<()> {
     // `luau/testing.rs::verificar_layout`); `--strict` faz o colapso reprovar.
     let mut layout: Option<String> = None;
     let mut estrito = false;
+    // `--aot`: com as telas compiladas, como no release, num build de debug.
+    let mut compilado = false;
 
     let mut args = argv.into_iter();
     while let Some(arg) = args.next() {
@@ -262,6 +264,7 @@ pub fn testar(e: &Estilo, argv: Vec<String>) -> io::Result<()> {
                 });
             }
             "--strict" => estrito = true,
+            "--aot" => compilado = true,
             "--verbose" => verbosidade = verbosidade.saturating_add(1).min(3),
             "--silent" => silencioso = true,
             "-F" | "--features" => {
@@ -332,6 +335,9 @@ pub fn testar(e: &Estilo, argv: Vec<String>) -> io::Result<()> {
     }
     if estrito {
         cmd.env("GLACIER_TEST_LAYOUT_STRICT", "1");
+    }
+    if compilado {
+        cmd.env("GLACIER_AOT", "1");
     }
 
     passo(e, "cargo run (modo de teste)");

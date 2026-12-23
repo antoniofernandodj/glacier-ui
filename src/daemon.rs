@@ -296,6 +296,18 @@ impl GlacierDaemon {
         self
     }
 
+    /// As telas compiladas pelo `build.rs` (`glacier_build::compile_views`), que o release
+    /// usa no lugar do interpretador. Num build de desenvolvimento a lista vem vazia, e as
+    /// telas seguem interpretadas, com hot-reload.
+    ///
+    /// ```ignore
+    /// GlacierDaemon::new().compiled_views(glacier_ui::compiled_views!()).run()
+    /// ```
+    pub fn compiled_views(self, telas: &'static [crate::aot::Texto]) -> Self {
+        crate::aot::instala(telas);
+        self
+    }
+
     /// Troca a pasta das bibliotecas de UI (o `@nome/…` de um `href` ou `require`).
     /// O padrão é `.glacier/libs`, onde o `glacier add` as põe; só é preciso num app
     /// que não roda da raiz do próprio crate (um workspace, por exemplo).

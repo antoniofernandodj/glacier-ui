@@ -6,9 +6,9 @@ O crate está em **0.x**: pela convenção do Cargo, um bump de *minor* (`0.40` 
 `0.41`) **pode quebrar API**, e é o que este projeto usa para mudanças
 incompatíveis. Toda quebra vem listada em **Quebras** com o que fazer para migrar.
 
-## glacier-ui 0.195.0, glacier-cli 0.44.0, extensão glacier-view 0.44.0 — não publicado
+## glacier-ui 0.195.0, glacier-cli 0.44.0, glacier-build 0.2.0, glacier-markup 0.1.0, extensão glacier-view 0.44.0 — não publicado
 
-Da F1 à F5 do `docs/PLANO_TELA_TIPADA_E_AOT.md`.
+Da F1 à F6 do `docs/PLANO_TELA_TIPADA_E_AOT.md`.
 
 ### Quebras
 - **`glacier check --strict` reprova controle sem nome para o leitor de tela**: botão só com ícone
@@ -20,6 +20,17 @@ Da F1 à F5 do `docs/PLANO_TELA_TIPADA_E_AOT.md`.
   estilo dividem os estados. Quem altera usa `Arc::make_mut`.
 
 ### Adicionado
+- **As telas são compiladas no release.** `glacier_build::compile_views(&["views"])` no `build.rs`
+  traduz os textos, as expressões e as condições dos `.gv` em Rust, e o `main` os entrega com
+  `.compiled_views(glacier_ui::compiled_views!())`. No debug a tela segue interpretada, com
+  hot-reload. `GLACIER_AOT=1` liga o compilado no debug (também ao compilar), e `GLACIER_AOT=0` volta ao
+  interpretador. `cargo build --release -vv` lista o que foi compilado por arquivo, e o que não foi vira
+  aviso do Cargo. Os presets já vêm assim. Num app existente, ver `glacier docs rust`.
+- **`glacier test --aot`** roda os testes Luau sobre as telas compiladas.
+- Crate `glacier-markup`: a linguagem `.gv` sem `iced` nem Luau, para o `build.rs` não compilar o
+  motor. É interno; os caminhos de `glacier_ui` são os mesmos.
+- `glacier-build`: a feature `recursos` (padrão) cobre logos e o recurso do Windows. Sem ela o
+  `build.rs` não compila a biblioteca de imagens.
 - **A tela tipada**: `type Servico = { … }`, `type Servico from "models/servicos.luau"`, e `nome: T`
   em `props` e `state`. O `glacier check` acusa campo que não existe (com o nome mais próximo),
   `each` sobre o que não é lista, prop de outro tipo, comparação que nunca dá verdadeiro, `match`
@@ -66,7 +77,10 @@ Da F1 à F5 do `docs/PLANO_TELA_TIPADA_E_AOT.md`.
   menos numa com. Mudar um item só, por um `::value` ou pelo script, também ficou mais barato. O
   estilo de um nó é guardado entre avaliações, e uma lista ou um objeto no `ctx` deixou de ir e
   voltar por JSON em texto. Nada muda na escrita. Ver `docs/MEDICOES.md`.
-- Abrir uma janela registra os componentes embutidos na metade do tempo.
+- Abrir o app gasta menos com os componentes embutidos (de 12 ms
+  para menos de 1 ms no preset `dashboard`): cada um só é lido no primeiro uso.
+- **Um trecho da tela que não lê nada é guardado**, e não montado de novo. Uma tela quase toda fixa
+  com um contador reavalia cerca de dez vezes mais rápido.
 - `GLACIER_PRIMEIRA_TELA=1` reparte o tempo até a primeira tela por fase.
 - O leitor de tela lê o `tooltip` de uma imagem, e de um botão só com ícone ou símbolo, quando não
   há `aria_label`.

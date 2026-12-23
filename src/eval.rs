@@ -9,251 +9,11 @@ use crate::stylesheet::{
 use std::cell::OnceCell;
 use std::collections::HashMap;
 
-/// Splits a `script...` block out of an XML document, returning the
-/// markup with the block removed and the script body (if any).
-///
-/// The script is stripped *before* XML parsing, so it may sit as a sibling of
-/// the root element (it would otherwise make the document multi-rooted). The
-/// markup parser ignores the script; its Lua body is interpreted at runtime by
-/// [`crate::luau::LuauComponent`].
-///
-/// O bloco é substituído por **tantas quebras de linha quantas ele ocupava**, em
-/// vez de simplesmente sumir. Sem isso, todo o markup abaixo de um `script`
-/// inline de 30 linhas subiria 30 linhas aos olhos do parser de XML — e um erro
-/// na linha 80 sairia reportado como linha 50, que é pior do que não ter linha
-/// nenhuma: manda o autor olhar para um trecho inocente.
-pub fn strip_script(xml: &str) -> (String, Option<String>) {
-    let Some(open_start) = find_script_open(xml) else {
-        return (xml.to_string(), None);
-    };
-    // Find the end of the opening tag (supports `script` and `script(...)`).
-    let Some(gt_rel) = xml[open_start..].find('>') else {
-        return (xml.to_string(), None);
-    };
-    let body_start = open_start + gt_rel + 1;
-    let lower_tail = xml[body_start..].to_ascii_lowercase();
-    let Some(close_rel) = lower_tail.find("</script>") else {
-        return (xml.to_string(), None);
-    };
-
-    let body_end = body_start + close_rel;
-    let close_end = body_end + "</script>".len();
-    let script = xml[body_start..body_end].to_string();
-
-    let mut markup = String::with_capacity(xml.len());
-    markup.push_str(&xml[..open_start]);
-    for _ in 0..xml[open_start..close_end].matches('\n').count() {
-        markup.push('\n');
-    }
-    markup.push_str(&xml[close_end..]);
-    (markup, Some(script))
-}
-
-/// Índice do `<script` que abre o bloco de script — ignorando um citado dentro
-/// de um comentário XML (`<!-- script -->`), que não é um bloco de verdade.
-///
-/// É a **única** definição de onde o bloco começa, e por isso é `pub(crate)`:
-/// além do [`strip_script`] aqui, a camada Luau precisa exatamente da mesma
-/// resposta (`crate::luau::extract_script`/`extract_script_src`). Enquanto ela
-/// tinha uma varredura própria — um `find("<script")` cru, sem pular
-/// comentários —, as duas discordavam: o parser de markup via o bloco certo e o
-/// Luau via o do comentário, extraindo como código o texto entre a tag citada e
-/// o `` de verdade. O sintoma era um erro de sintaxe Luau na linha 1,
-/// sem relação visível com o comentário que o causou.
-///
-/// O índice vale tanto no texto original quanto no minúsculo: `to_ascii_lowercase`
-/// só troca bytes ASCII, então nenhum deslocamento muda.
-pub(crate) fn find_script_open(xml: &str) -> Option<usize> {
-    let lower = xml.to_ascii_lowercase();
-    let mut from = 0;
-    while let Some(i) = lower[from..].find("<script").map(|i| from + i) {
-        // Dentro de um comentário? Basta olhar para trás: se o `<!--` mais
-        // recente ainda não foi fechado por um `-->`, estamos comentados.
-        let before = &lower[..i];
-        let open = before.rfind("<!--");
-        let closed = open.is_none_or(|o| before[o..].contains("-->"));
-        if closed {
-            return Some(i);
-        }
-        from = i + 7;
-    }
-    None
-}
-
-/// Lê o atributo `lang="..."` da tag de abertura `script(...)`, se houver, em
-/// minúsculas: `None` é Luau (o padrão, sem atributo). Só Luau existe — `"lua"` e
-/// `"luau"` são aceitos; qualquer outro valor é recusado com erro claro por
-/// [`script_lang_suportada`]. Usa
-/// [`find_script_open`] — nunca um `find("<script")` cru —, então um
-/// `lang="..."` citado dentro de um comentário XML não conta (mesma razão de
-/// [`find_script_open`] existir: ver o doc dela).
-pub(crate) fn script_lang(markup: &str) -> Option<String> {
-    let open = find_script_open(markup)?;
-    let lower = markup.to_ascii_lowercase();
-    let gt = lower[open..].find('>')? + open;
-    let tag = &markup[open..gt];
-    let re = regex::Regex::new(r#"(?i)\blang\s*=\s*["']([^"']+)["']"#).ok()?;
-    let raw = re
-        .captures(tag)
-        .and_then(|c| c.get(1))
-        .map(|m| m.as_str().to_ascii_lowercase())?;
-    Some(raw)
-}
-
-/// `Ok` se o `script` de `markup` é Luau (sem `lang`, `"lua"` ou `"luau"`); senão
-/// o `lang` recusado. Um `lang="python"` não pode cair em Luau em silêncio: o
-/// código rodaria como Luau e falharia de forma obscura.
-pub(crate) fn script_lang_suportada(markup: &str) -> std::result::Result<(), String> {
-    match script_lang(markup).as_deref() {
-        None | Some("lua") | Some("luau") => Ok(()),
-        Some(outro) => Err(format!(
-            "script(lang = \"{outro}\") não é suportado: só Luau (sem `lang`, `lua` ou `luau`)"
-        )),
-    }
-}
-
-/// Normalizes bare directives like `else` (without value) inside XML tags
-/// by rewriting them to `else=""` before XML parsing.
-pub fn normalize_bare_directives(xml: &str) -> String {
-    let mut result = String::with_capacity(xml.len());
-    let mut in_tag = false;
-    let mut in_comment = false;
-    let mut quote_char = None;
-    let chars: Vec<char> = xml.chars().collect();
-    let mut i = 0;
-    while i < chars.len() {
-        if in_comment {
-            // Check for end of comment "-->"
-            if i + 2 < chars.len() && chars[i] == '-' && chars[i + 1] == '-' && chars[i + 2] == '>'
-            {
-                result.push('-');
-                result.push('-');
-                result.push('>');
-                in_comment = false;
-                i += 3;
-            } else {
-                result.push(chars[i]);
-                i += 1;
-            }
-            continue;
-        }
-
-        // Check for start of comment "<!--"
-        if i + 3 < chars.len()
-            && chars[i] == '<'
-            && chars[i + 1] == '!'
-            && chars[i + 2] == '-'
-            && chars[i + 3] == '-'
-        {
-            result.push_str("<!--");
-            in_comment = true;
-            i += 4;
-            continue;
-        }
-
-        let c = chars[i];
-        if !in_tag {
-            if c == '<' {
-                in_tag = true;
-                quote_char = None;
-            }
-            result.push(c);
-            i += 1;
-        } else {
-            // We are inside a tag
-            if c == '>' {
-                in_tag = false;
-                result.push(c);
-                i += 1;
-            } else if let Some(q) = quote_char {
-                if c == q {
-                    quote_char = None;
-                }
-                result.push(c);
-                i += 1;
-            } else {
-                // Not in quotes
-                if c == '"' || c == '\'' {
-                    quote_char = Some(c);
-                    result.push(c);
-                    i += 1;
-                } else {
-                    // Bare directives: an attribute name with no `="…"`
-                    // value, rewritten to `name=""` so the XML parser
-                    // accepts it. Longest word first so a shorter word that
-                    // happens to be a PREFIX of a longer one (there isn't
-                    // one today, but keep the invariant) never shadows it.
-                    //
-                    // `component` é o marcador de
-                    // `prop(component, name = vazio)` (ver `PropDecl`).
-                    const BARE_WORDS: &[&str] = &["not_empty", "component", "empty", "else"];
-
-                    let mut matched_len = None;
-                    let mut replaced_with = None;
-                    let remaining_len = chars.len() - i;
-                    for word in BARE_WORDS {
-                        let len = word.len();
-                        if remaining_len >= len {
-                            let candidate: String = chars[i..i + len].iter().collect();
-                            if candidate.eq_ignore_ascii_case(word) {
-                                matched_len = Some(len);
-                                replaced_with = Some(*word);
-                                break;
-                            }
-                        }
-                    }
-
-                    // A longer attribute name that merely STARTS with one of
-                    // `BARE_WORDS` (`else-if`, `not_empty_something`) must be
-                    // left alone — only the bare word followed by a
-                    // name-boundary char (whitespace, `=`, `>`, `/`) counts.
-                    // Without this check, `else-if="…"` got rewritten into
-                    // the invalid `else=""-if="…"` (the bug this comment
-                    // fixes, found while adding `else-if` — ver
-                    // `docs/plano-convergencia-templates-gui-webui.md` Fase 1
-                    // item 2 no rustploy).
-                    if let (Some(len), Some(_)) = (matched_len, replaced_with)
-                        && i + len < chars.len()
-                    {
-                        let next_char = chars[i + len];
-                        if next_char.is_ascii_alphanumeric() || next_char == '-' || next_char == '_'
-                        {
-                            matched_len = None;
-                            replaced_with = None;
-                        }
-                    }
-
-                    if let (Some(len), Some(word)) = (matched_len, replaced_with) {
-                        // Check preceding character (must be whitespace for an attribute)
-                        let preceded_ok = i > 0 && chars[i - 1].is_ascii_whitespace();
-
-                        if preceded_ok {
-                            // Check succeeding characters to see if it's followed by '='
-                            let mut next_idx = i + len;
-                            while next_idx < chars.len() && chars[next_idx].is_ascii_whitespace() {
-                                next_idx += 1;
-                            }
-                            let is_followed_by_equals =
-                                next_idx < chars.len() && chars[next_idx] == '=';
-
-                            if !is_followed_by_equals {
-                                // It is a bare attribute! Replace it.
-                                result.push_str(word);
-                                result.push_str("=\"\"");
-                                i += len;
-                                continue;
-                            }
-                        }
-                    }
-
-                    result.push(c);
-                    i += 1;
-                }
-            }
-        }
-    }
-    result
-}
+use glacier_markup::expr::{Pedaco, buraco_unico, pedacos};
+pub(crate) use glacier_markup::texto::find_script_open;
+#[cfg(not(target_arch = "wasm32"))]
+pub(crate) use glacier_markup::texto::script_lang_suportada;
+pub use glacier_markup::texto::{normalize_bare_directives, strip_script};
 
 /// O contexto **durante a avaliação**: a base (o contexto do motor) mais uma
 /// cadeia de camadas com as variáveis locais — as vars de um item de `for-each`
@@ -314,6 +74,11 @@ pub type Deps = Vec<(String, Option<String>)>;
 #[derive(Default)]
 pub struct Reads {
     frames: std::cell::RefCell<Vec<Frame>>,
+    /// Quantas vezes a avaliação dependeu de **onde** a subárvore está, e não de um valor:
+    /// expandiu um componente ou um `slot` (o dono das ações e o conteúdo vêm do uso) ou
+    /// traduziu a chave de um vínculo (o índice do item). Nada disso é leitura, e uma
+    /// subárvore que o faça não é estática. Ver [`eval_filho`].
+    do_lugar: std::cell::Cell<u64>,
 }
 
 /// Um quadro de leituras: as chaves lidas por uma subárvore, cada uma com o
@@ -463,6 +228,12 @@ pub struct EvalCache {
     /// Os insets da área segura com que [`Self::estilos`] foi resolvido (`var(--safe-top)`),
     /// que mudam sem avançar a época.
     insets: Option<crate::safearea::Insets>,
+    /// As subárvores que não leem nada do contexto, já avaliadas. Uma só para todas as
+    /// linhas de uma lista: sem leitura, o resultado não depende de quem é o item.
+    /// Ver [`eval_filho`].
+    estaticas: FxMap<u64, UiNode>,
+    /// Os nós (`node_id`) que já se viu lerem alguma coisa: não vale tentar de novo.
+    dinamicos: std::collections::HashSet<u64, Fx>,
 }
 
 struct CacheEntry {
@@ -500,6 +271,8 @@ impl EvalCache {
         self.live.clear();
         self.json.clear();
         self.estilos.clear();
+        self.estaticas.clear();
+        self.dinamicos.clear();
         true
     }
 
@@ -1365,6 +1138,9 @@ impl EvalCtx<'_> {
     /// (`linhas` → `__estado.<inst>.linhas`); o nome como veio se não for estado.
     fn chave_do_estado<'s>(&'s self, nome: &'s str) -> &'s str {
         let mut camada = self.layer();
+        if camada.is_some() {
+            self.marca_do_lugar();
+        }
         while let Some(l) = camada {
             if let Some((_, chave)) = l.estado.iter().find(|(n, _)| n == nome) {
                 return chave;
@@ -1376,6 +1152,9 @@ impl EvalCtx<'_> {
 
     pub(crate) fn chave_de_vinculo(&self, nome: String) -> String {
         let mut camada = self.layer();
+        if camada.is_some() {
+            self.marca_do_lugar();
+        }
         while let Some(l) = camada {
             if let Some(item) = &l.item
                 && let Some((lista, i)) = &item.origem
@@ -1395,6 +1174,13 @@ impl EvalCtx<'_> {
             camada = l.outer;
         }
         nome
+    }
+
+    /// Ver [`Reads::do_lugar`].
+    fn marca_do_lugar(&self) {
+        if let Some(r) = self.reads {
+            r.do_lugar.set(r.do_lugar.get() + 1);
+        }
     }
 
     /// Abre um quadro de leituras para a subárvore que vem a seguir (no-op se
@@ -1899,35 +1685,14 @@ fn process_tpl(template: &str, context: &EvalCtx) -> String {
         return template.to_string();
     }
     let mut result = String::new();
-    let mut chars = template.chars().peekable();
-    while let Some(c) = chars.next() {
-        if c == '{' {
-            let mut key = String::new();
-            let mut closed = false;
-            // A chave fecha no primeiro `}` FORA de aspas: uma expressão pode
-            // conter `'}'` num texto (`{@a ? '}' : ''}`).
-            let mut aspas: Option<char> = None;
-            while let Some(&nc) = chars.peek() {
-                if aspas.is_none() && nc == '}' {
-                    chars.next(); // Consume '}'
-                    closed = true;
-                    break;
-                }
-                match (aspas, nc) {
-                    (None, '"' | '\'') => aspas = Some(nc),
-                    (Some(q), _) if q == nc => aspas = None,
-                    _ => {}
-                }
-                key.push(chars.next().unwrap());
-            }
-            if closed {
-                interpola_chave(&key, context, &mut result);
-            } else {
-                result.push('{');
-                result.push_str(&key);
-            }
-        } else {
-            result.push(c);
+    if let Some(t) = crate::aot::acha(template) {
+        (t.texto)(context, &mut result);
+        return result;
+    }
+    for p in pedacos(template) {
+        match p {
+            Pedaco::Texto(t) => result.push_str(t),
+            Pedaco::Buraco(k) => interpola_chave(k, context, &mut result),
         }
     }
     result
@@ -1948,23 +1713,13 @@ fn process_tpl(template: &str, context: &EvalCtx) -> String {
 fn interpola_chave(key: &str, context: &EvalCtx, result: &mut String) {
     let k = key.trim();
     if crate::expr::eh_caminho(k) {
-        let lookup = k.strip_prefix('@').unwrap_or(k);
-        match context.get(lookup) {
-            Some(val) => result.push_str(&val),
-            None => anotar_ausente(lookup, false),
-        }
+        poe_chave(k.strip_prefix('@').unwrap_or(k), context, result);
         return;
     }
     match crate::expr::parse_cached(k) {
         Ok(expr) => {
             if let crate::expr::Expr::Padrao(chave, padrao) = &*expr {
-                match context.get(chave) {
-                    Some(val) => result.push_str(&val),
-                    None => {
-                        anotar_ausente(chave, true);
-                        result.push_str(padrao);
-                    }
-                }
+                poe_chave_ou(chave, padrao, context, result);
                 return;
             }
             let mut ler = |k: &str| context.valor(k);
@@ -1981,6 +1736,56 @@ fn interpola_chave(key: &str, context: &EvalCtx, result: &mut String) {
             }
         }
     }
+}
+
+/// `{chave}`: o valor, ou nada. Com [`poe_chave_ou`], [`chave_lida`] e [`chave_lida_ou`], é o
+/// que o código compilado ([`crate::aot`]) também chama.
+pub(crate) fn poe_chave(chave: &str, context: &EvalCtx, result: &mut String) {
+    match context.get(chave) {
+        Some(val) => result.push_str(&val),
+        None => anotar_ausente(chave, false),
+    }
+}
+
+/// `{chave|padrão}`.
+pub(crate) fn poe_chave_ou(chave: &str, padrao: &str, context: &EvalCtx, result: &mut String) {
+    match context.get(chave) {
+        Some(val) => result.push_str(&val),
+        None => {
+            anotar_ausente(chave, true);
+            result.push_str(padrao);
+        }
+    }
+}
+
+/// O valor com tipo de `{chave}`.
+pub(crate) fn chave_lida(chave: &str, context: &EvalCtx) -> Option<crate::expr::Valor> {
+    let v = context.valor(chave);
+    if v.is_none() {
+        anotar_ausente(chave, false);
+    }
+    v
+}
+
+/// O valor com tipo de `{chave|padrão}`.
+pub(crate) fn chave_lida_ou(chave: &str, padrao: &str, context: &EvalCtx) -> crate::expr::Valor {
+    context.valor(chave).unwrap_or_else(|| {
+        anotar_ausente(chave, true);
+        valor_do_tipo(padrao.to_string(), crate::ctx_types::tag_do_literal(padrao))
+    })
+}
+
+/// Ver [`crate::aot::prova`].
+pub(crate) fn prova(texto: &str, base: &ContextMap) -> (String, bool, String, Deps) {
+    let reads = Reads::default();
+    reads.push(0);
+    let ctx = EvalCtx::tracked(base, &reads);
+    let r = (
+        process_tpl(texto, &ctx),
+        verdade_tpl(texto, &ctx),
+        format!("{:?}", resolve_tipado(texto, &ctx)),
+    );
+    (r.0, r.1, r.2, reads.pop())
 }
 
 fn avisar_expressao_invalida(texto: &str, erro: &crate::expr::ErroExpr) {
@@ -2224,6 +2029,9 @@ fn verdade_tpl(template: &str, context: &EvalCtx) -> bool {
     if !t.contains('{') {
         return crate::ctx_types::literal_verdadeiro(t);
     }
+    if let Some(verdade) = crate::aot::acha(t).and_then(|t| t.verdade) {
+        return verdade(context);
+    }
     match buraco_unico(t) {
         Some(k) => valor_do_buraco(k, context).is_some_and(|v| v.verdadeiro()),
         None => !process_tpl(template, context).is_empty(),
@@ -2236,38 +2044,15 @@ pub(crate) fn verdade_do_template(template: &str, context: &ContextMap) -> bool 
     verdade_tpl(template, &EvalCtx::new(context))
 }
 
-/// O conteúdo de `{…}` quando o template inteiro é um buraco só.
-fn buraco_unico(t: &str) -> Option<&str> {
-    let dentro = t.strip_prefix('{')?.strip_suffix('}')?;
-    let mut aspas: Option<char> = None;
-    for c in dentro.chars() {
-        match (aspas, c) {
-            (None, '}') => return None,
-            (None, '"' | '\'') => aspas = Some(c),
-            (Some(q), _) if q == c => aspas = None,
-            _ => {}
-        }
-    }
-    Some(dentro.trim())
-}
-
 /// O valor com tipo do conteúdo de um buraco; `None` quando é uma chave ausente.
 fn valor_do_buraco(k: &str, context: &EvalCtx) -> Option<crate::expr::Valor> {
     if crate::expr::eh_caminho(k) {
-        let chave = k.strip_prefix('@').unwrap_or(k);
-        let v = context.valor(chave);
-        if v.is_none() {
-            anotar_ausente(chave, false);
-        }
-        return v;
+        return chave_lida(k.strip_prefix('@').unwrap_or(k), context);
     }
     match crate::expr::parse_cached(k) {
         Ok(expr) => {
             if let crate::expr::Expr::Padrao(chave, padrao) = &*expr {
-                return Some(context.valor(chave).unwrap_or_else(|| {
-                    anotar_ausente(chave, true);
-                    valor_do_tipo(padrao.clone(), crate::ctx_types::tag_do_literal(padrao))
-                }));
+                return Some(chave_lida_ou(chave, padrao, context));
             }
             let mut ler = |k: &str| context.valor(k);
             Some(crate::expr::avalia_tipado(&expr, &mut ler))
@@ -2289,8 +2074,12 @@ fn resolve_tipado(template: &str, context: &EvalCtx) -> (String, Option<Tag>) {
         return (texto, tag);
     }
     use crate::expr::Valor;
-    let tag = buraco_unico(template.trim())
-        .and_then(|k| valor_do_buraco(k, context))
+    let t = template.trim();
+    let valor = match crate::aot::acha(t) {
+        Some(c) => c.valor.and_then(|valor| valor(context)),
+        None => buraco_unico(t).and_then(|k| valor_do_buraco(k, context)),
+    };
+    let tag = valor
         .and_then(|v| match v {
             Valor::Bool(_) => Some(Tag::Bool),
             Valor::Num(_) => Some(Tag::Number),
@@ -2699,6 +2488,9 @@ pub struct StyleContext<'a> {
     /// na tela. Posto logo antes de avaliar o template e consumido pelo
     /// primeiro `eval_owned` que vier (ver o topo dele).
     pub pending_root: std::cell::RefCell<Option<Element>>,
+    /// Dentro de um item de lista reordenável, cujo corpo leva a ordem da lista escrita nos
+    /// próprios nós ([`hydrate_drag_item`]): nada ali é estático.
+    pub arrasto: std::cell::Cell<bool>,
 }
 
 /// A cadeia de ancestrais do nó em avaliação, com o hash dela acumulado a cada nível:
@@ -2843,6 +2635,10 @@ struct EstiloGuardado {
 /// Quantos estilos distintos o cache guarda antes de recomeçar. Uma classe interpolada com
 /// um valor sempre novo (`class = "c-{@id}"`) o encheria sem fim.
 const MAX_ESTILOS: usize = 4096;
+
+/// Quantas subárvores estáticas o cache guarda antes de recomeçar (o dono das ações, que
+/// entra na chave, traz o id de instância de um componente).
+const MAX_ESTATICAS: usize = 8192;
 
 /// O estilo de folha de `p`, do cache quando um nó igual já o pediu nesta época.
 fn estilo_de(
@@ -3096,7 +2892,9 @@ fn expand_children(
                         styles.posicao.set(Some((index + 1, arr.len())));
                         styles.posicao_fixa.set(true);
                     }
-                    expand_children(
+                    let arrasto = styles.arrasto.get();
+                    styles.arrasto.set(arrasto || do_item.is_some());
+                    let feito = expand_children(
                         std::slice::from_ref(do_item.as_ref().unwrap_or(&corpo)),
                         &item_ctx,
                         templates,
@@ -3106,7 +2904,9 @@ fn expand_children(
                         &mut item_out,
                         slot,
                         cache,
-                    )?;
+                    );
+                    styles.arrasto.set(arrasto);
+                    feito?;
                     marca_chave_de_item(&mut item_out, chave_unica.as_deref());
                     if cacheable {
                         store(&item_ctx, cache, &item_out);
@@ -3121,11 +2921,8 @@ fn expand_children(
         // 2. Process else attribute directive
         if child.is_else {
             if last_if == Some(false) {
-                // Clone child and clear else directive
-                let mut clone = child.clone();
-                clone.is_else = false;
-                out.push(eval_owned(
-                    &clone, context, templates, styles, scope, owner, None, None, slot, cache,
+                out.push(eval_filho(
+                    child, context, templates, styles, scope, owner, slot, cache,
                 )?);
             }
             last_if = None;
@@ -3155,17 +2952,8 @@ fn expand_children(
                     context,
                 );
                 if truthy {
-                    let mut clone = child.clone();
-                    clone.set_else_if_cond(None);
-                    clone.set_if_equals(None);
-                    clone.set_if_not_equals(None);
-                    clone.set_if_one_of(None);
-                    clone.set_if_contains(None);
-                    clone.set_if_matches(None);
-                    clone.if_empty = false;
-                    clone.if_not_empty = false;
-                    out.push(eval_owned(
-                        &clone, context, templates, styles, scope, owner, None, None, slot, cache,
+                    out.push(eval_filho(
+                        child, context, templates, styles, scope, owner, slot, cache,
                     )?);
                 }
                 last_if = Some(truthy);
@@ -3187,18 +2975,8 @@ fn expand_children(
                 context,
             );
             if truthy {
-                // Clone child and clear if directives
-                let mut clone = child.clone();
-                clone.set_if_cond(None);
-                clone.set_if_equals(None);
-                clone.set_if_not_equals(None);
-                clone.set_if_one_of(None);
-                clone.set_if_contains(None);
-                clone.set_if_matches(None);
-                clone.if_empty = false;
-                clone.if_not_empty = false;
-                out.push(eval_owned(
-                    &clone, context, templates, styles, scope, owner, None, None, slot, cache,
+                out.push(eval_filho(
+                    child, context, templates, styles, scope, owner, slot, cache,
                 )?);
             }
             last_if = Some(truthy);
@@ -3303,7 +3081,9 @@ fn expand_children(
                             styles.posicao.set(Some((index + 1, arr.len())));
                             styles.posicao_fixa.set(true);
                         }
-                        expand_children(
+                        let arrasto = styles.arrasto.get();
+                        styles.arrasto.set(arrasto || do_item.is_some());
+                        let feito = expand_children(
                             body,
                             &item_ctx,
                             templates,
@@ -3313,7 +3093,9 @@ fn expand_children(
                             &mut item_out,
                             slot,
                             cache,
-                        )?;
+                        );
+                        styles.arrasto.set(arrasto);
+                        feito?;
                         marca_chave_de_item(&mut item_out, chave_unica.as_deref());
                         if cacheable {
                             store(&item_ctx, cache, &item_out);
@@ -3422,9 +3204,7 @@ fn expand_children(
                 last_if = None;
             }
             _ => {
-                let n = eval_owned(
-                    child, context, templates, styles, scope, owner, None, None, slot, cache,
-                )?;
+                let n = eval_filho(child, context, templates, styles, scope, owner, slot, cache)?;
                 // A `Fragment` (a multi-root component template, or an explicit
                 // `Fragment { … }`) is transparent: splice its already-evaluated
                 // children into this list instead of pushing a wrapper node, so
@@ -3472,7 +3252,7 @@ fn resolve_fallback(
     if nome.is_empty() {
         return Ok(None);
     }
-    if !templates.contains_key(nome) {
+    if crate::render_inputs::modelo(templates, nome).is_none() {
         return Err(crate::error::GlacierError::UnknownComponent(
             nome.to_string(),
         ));
@@ -3579,6 +3359,7 @@ pub fn evaluate_template(
     if cache.insets != Some(insets) {
         cache.insets = Some(insets);
         cache.estilos.clear();
+        cache.estaticas.clear();
     }
     let reads = Reads::default();
     reads.push(0);
@@ -3922,6 +3703,65 @@ fn eval_owned(
     )
 }
 
+/// Um filho comum de uma lista de irmãos. As diretivas dele (`if =`, `else`) já foram
+/// resolvidas por [`expand_children`], e o [`eval_no`] não as olha.
+///
+/// Uma subárvore que terminou sem ler nada do contexto é guardada e devolvida nas próximas
+/// avaliações. Quem diz se ela é estática é a própria leitura, como no resto do cache, e não
+/// uma análise do markup. Além do contexto, um nó só depende do que está na chave: o escopo
+/// das folhas, o dono das ações, os ancestrais e a posição entre os irmãos.
+#[allow(clippy::too_many_arguments)]
+fn eval_filho(
+    node: &UiNode,
+    context: &EvalCtx,
+    templates: &HashMap<String, UiNode>,
+    styles: &StyleContext,
+    scope: Option<&str>,
+    owner: Option<&str>,
+    slot: Option<&SlotContent>,
+    cache: &mut EvalCache,
+) -> Result<UiNode> {
+    let tenta = !styles.arrasto.get()
+        && !cache.dinamicos.contains(&node.node_id)
+        && crate::aot::guarda_estaticas();
+    let Some(reads) = context.reads.filter(|_| tenta) else {
+        return eval_owned(
+            node, context, templates, styles, scope, owner, None, None, slot, cache,
+        );
+    };
+    let chave = {
+        use std::hash::{Hash, Hasher};
+        let mut h = FxHasher::default();
+        let posicao = styles
+            .has_structural
+            .then(|| styles.posicao.get())
+            .flatten();
+        (node.node_id, scope, owner, styles.lineage_sig(), posicao).hash(&mut h);
+        h.finish()
+    };
+    if let Some(pronta) = cache.estaticas.get(&chave) {
+        styles.posicao.take();
+        return Ok(pronta.clone());
+    }
+    let do_lugar = reads.do_lugar.get();
+    // Um quadro da mesma camada: tudo o que ele lê é leitura de quem está em volta.
+    reads.push(u32::MAX);
+    let n = eval_owned(
+        node, context, templates, styles, scope, owner, None, None, slot, cache,
+    );
+    let deps = reads.pop();
+    let n = n?;
+    if deps.is_empty() && reads.do_lugar.get() == do_lugar {
+        if cache.estaticas.len() >= MAX_ESTATICAS {
+            cache.estaticas.clear();
+        }
+        cache.estaticas.insert(chave, n.clone());
+    } else {
+        cache.dinamicos.insert(node.node_id);
+    }
+    Ok(n)
+}
+
 /// Core of [`evaluate_node`]. `owner` is the name of the nearest enclosing
 /// `Component`/`Include` reference, used to namespace its actions. `scope`
 /// is the component whose `link`-scoped stylesheets are currently in effect
@@ -3967,6 +3807,15 @@ fn eval_no(
     } else {
         None
     };
+    if matches!(
+        node.kind,
+        NodeType::Slot { .. }
+            | NodeType::Render { .. }
+            | NodeType::Include { .. }
+            | NodeType::Component { .. }
+    ) {
+        context.marca_do_lugar();
+    }
     if let NodeType::Slot { name } = &node.kind {
         // **Nome dinâmico** (habilitador A da Onda 5): o nome interpola antes da
         // busca, no contexto do componente — que é onde as props dele vivem.
@@ -4062,7 +3911,7 @@ fn eval_no(
                 limite: PROFUNDIDADE_MAXIMA,
             });
         }
-        let template_ast = match templates.get(name) {
+        let template_ast = match crate::render_inputs::modelo(templates, name) {
             Some(t) => t,
             None => {
                 // `app(imports = local)`: o nome existe, importado por OUTRO
@@ -4490,7 +4339,7 @@ fn eval_no(
                     },
                 };
                 let valor = valor.trim();
-                if !valor.is_empty() && !templates.contains_key(valor) {
+                if !valor.is_empty() && crate::render_inputs::modelo(templates, valor).is_none() {
                     return Err(crate::error::GlacierError::NotAComponent {
                         component: name.clone(),
                         prop: decl.name.clone(),
@@ -6672,6 +6521,7 @@ mod tests {
             posicao_fixa: Default::default(),
             ancestors: Default::default(),
             pending_root: Default::default(),
+            arrasto: Default::default(),
         };
         evaluate_node(
             &parse(xml),
@@ -6701,6 +6551,7 @@ mod tests {
             posicao_fixa: Default::default(),
             ancestors: Default::default(),
             pending_root: Default::default(),
+            arrasto: Default::default(),
         };
         assert_eq!(styles().hover_ancestral.len(), 1);
         let xml = parse(r#"<column class="cartao"><text class="titulo" content="t"/></column>"#);
@@ -6749,6 +6600,7 @@ mod tests {
             posicao_fixa: Default::default(),
             ancestors: Default::default(),
             pending_root: Default::default(),
+            arrasto: Default::default(),
         };
         let xml = parse(r#"<column class="cartao"><text class="titulo" content="t"/></column>"#);
         let templates = HashMap::default();
@@ -6793,6 +6645,7 @@ mod tests {
             posicao_fixa: Default::default(),
             ancestors: Default::default(),
             pending_root: Default::default(),
+            arrasto: Default::default(),
         };
         evaluate_node(node, ctx, &HashMap::default(), &styles, None).unwrap()
     }
@@ -6978,6 +6831,7 @@ mod tests {
             posicao_fixa: Default::default(),
             ancestors: Default::default(),
             pending_root: Default::default(),
+            arrasto: Default::default(),
         };
         let mut ctx: ContextMap = crate::ContextMap::default();
         ctx.insert("itens".to_string(), r#"["a","b"]"#.to_string());

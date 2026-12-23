@@ -331,68 +331,7 @@ pub struct PropDecl {
     pub estado: bool,
 }
 
-/// O tipo de uma prop (`type =` no `prop`). Um valor **literal** do tipo errado no
-/// uso do componente é erro; um que vem do contexto avisa uma vez (é dado de
-/// tempo de execução, e derrubar a tela por ele seria pior).
-#[derive(Debug, Clone, Copy, PartialEq, Eq)]
-pub enum TipoProp {
-    Texto,
-    Numero,
-    Bool,
-    Lista,
-    Objeto,
-    Acao,
-    Componente,
-}
-
-impl TipoProp {
-    pub fn parse(s: &str) -> Option<Self> {
-        Some(match s.trim() {
-            "string" | "text" | "texto" => Self::Texto,
-            "number" | "numero" | "número" => Self::Numero,
-            "bool" | "boolean" => Self::Bool,
-            "list" | "lista" | "array" => Self::Lista,
-            "object" | "objeto" => Self::Objeto,
-            "action" | "acao" | "ação" => Self::Acao,
-            "component" | "componente" => Self::Componente,
-            _ => return None,
-        })
-    }
-
-    pub fn nome(self) -> &'static str {
-        match self {
-            Self::Texto => "string",
-            Self::Numero => "number",
-            Self::Bool => "bool",
-            Self::Lista => "list",
-            Self::Objeto => "object",
-            Self::Acao => "action",
-            Self::Componente => "component",
-        }
-    }
-
-    /// O valor (já interpolado) é deste tipo? Vazio vale para todos — é o "não
-    /// passou nada" de uma prop opcional.
-    pub fn aceita(self, v: &str) -> bool {
-        let t = v.trim();
-        if t.is_empty() {
-            return true;
-        }
-        match self {
-            Self::Texto | Self::Acao | Self::Componente => true,
-            Self::Numero => t.parse::<f64>().is_ok_and(f64::is_finite),
-            Self::Bool => matches!(t, "true" | "false" | "1" | "0"),
-            Self::Lista => matches!(
-                serde_json::from_str::<serde_json::Value>(t),
-                Ok(serde_json::Value::Array(_))
-            ),
-            Self::Objeto => matches!(
-                serde_json::from_str::<serde_json::Value>(t),
-                Ok(serde_json::Value::Object(_))
-            ),
-        }
-    }
-}
+pub use glacier_markup::tipos::TipoProp;
 
 /// Os atributos que o `screen` aceita, um grupo por campo do [`ScreenMeta`].
 /// A leitura (`from_node`) e a validação (`validate_header`) usam estas mesmas
@@ -3913,7 +3852,7 @@ pub enum BoolAttr {
 
 /// Contador global que dá a cada nó parseado uma identidade única no processo.
 /// Ver [`UiNode::node_id`].
-static NEXT_NODE_ID: std::sync::atomic::AtomicU64 = std::sync::atomic::AtomicU64::new(1);
+pub(crate) static NEXT_NODE_ID: std::sync::atomic::AtomicU64 = std::sync::atomic::AtomicU64::new(1);
 
 /// Os filhos de um [`UiNode`], **compartilhados** por contagem de referência.
 ///

@@ -83,6 +83,7 @@ glacier test tests/itens.test.luau um arquivo
 glacier test -t filtrar            só os testes cujo nome contém "filtrar"
 glacier test -vv                   nomes + documentação de cada teste
 glacier test -svvv                 sem logs; com tempo e stacktrace das falhas
+glacier test --aot                 sobre as telas compiladas, como no release
 ```
 
 Um teste é uma função `test_*`; o comentário `---` acima dela é a documentação:

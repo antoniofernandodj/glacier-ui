@@ -1,6 +1,6 @@
 # Plano — tela tipada, ferramentas para agentes e compilação no release
 
-**Estado:** em andamento. F1 a F5 implementadas (glacier-ui 0.195.0, glacier-cli 0.44.0). Escrito em
+**Estado:** em andamento. F1 a F6 implementadas (glacier-ui 0.195.0, glacier-cli 0.44.0). Escrito em
 2026-12-23, sobre a glacier-ui 0.194.0 e a glacier-cli 0.43.1.
 **Origem:** o arquivo `next` da raiz (a mesma pergunta feita a várias IAs: como seria o
 framework de GUI ideal?) e a discussão que o seguiu. Aqui fica só o que cabe no projeto.
@@ -344,45 +344,67 @@ para publicar.
 
 ### F6.1 — O compilador
 
-- [ ] **Separar o front-end num crate** (`glacier-markup`): `gv`, `expr`, `parser` e
+- [x] **Separar o front-end num crate** (`glacier-markup`): `gv`, `expr`, `parser` e
       `stylesheet`. Nenhum deles usa o `iced`, mas há laços a desfazer: `gv` ↔ `eval`, `parser` →
       `prose`/`anchored`, e `ContextMap`. O `glacier-build` passa a depender dele, e não do motor.
-- [ ] **Ligação no app:** o `glacier-build` escreve um módulo no `OUT_DIR`, e uma macro o entrega
+- [x] **Ligação no app:** o `glacier-build` escreve um módulo no `OUT_DIR`, e uma macro o entrega
       ao daemon. Cada componente vira uma função que devolve a `UiNode` avaliada.
-- [ ] **Traduzir em ordem:** subárvore estática → expressões (`Expr`) → `if`/`match` → `each` →
+- [x] **Traduzir em ordem:** subárvore estática → expressões (`Expr`) → `if`/`match` → `each` →
       componentes, slots e props. A cada etapa, o que não é traduzido usa o interpretador.
-- [ ] **O tipo da F3 entra aqui:** caminho tipado vira acesso direto ao campo. Sem tipo, o código
+- [ ] **O tipo da F3 entra aqui** (não feito, ver "Como ficou"): caminho tipado vira acesso direto ao campo. Sem tipo, o código
       gerado lê como o interpretador lê.
-- [ ] **O cache continua valendo.** A função gerada informa as chaves que leu
+- [x] **O cache continua valendo.** A função gerada informa as chaves que leu
       (`expr::chaves_lidas` dá as estáticas). Dependência esquecida é tela que para de atualizar.
-- [ ] **ViewModel:** conhecer `state` e `computed` exige executar o módulo Luau
+- [x] **ViewModel:** conhecer `state` e `computed` exige executar o módulo Luau
       (`viewmodel::declaracoes`). Decidir entre levar o Luau ao `build.rs` ou deixar esses
       componentes no interpretador na primeira versão. **Recomendado: a segunda.**
-- [ ] **Hash do fonte:** cada função leva o hash do `.gv` que a gerou. Se o asset carregado for
+- [x] **Hash do fonte:** cada função leva o hash do `.gv` que a gerou. Se o asset carregado for
       outro, vale o interpretador, com aviso.
-- [ ] `cargo build --release -vv` lista o que foi compilado e o que ficou interpretado, com o
+- [x] `cargo build --release -vv` lista o que foi compilado e o que ficou interpretado, com o
       motivo. Cobertura baixa não pode ser silenciosa.
 
 ### F6.2 — A defesa contra os dois executores divergirem
 
 O risco é o pior do projeto: funciona em debug, aparece vazio no release, sem erro.
 
-- [ ] **Teste de equivalência na CI**, desde a primeira subárvore traduzida: todo `.gv` de
+- [x] **Teste de equivalência na CI**, desde a primeira subárvore traduzida: todo `.gv` de
       exemplos, presets e builtins, avaliado dos dois jeitos com o mesmo contexto. Comparar a
       `UiNode` (fora o `node_id`) **e** as dependências.
-- [ ] Em **sequência**, e não só na primeira avaliação: mudar chave, inserir, remover e reordenar
+- [x] Em **sequência**, e não só na primeira avaliação: mudar chave, inserir, remover e reordenar
       item, cruzar um `@media`. O cache só erra na segunda passada.
-- [ ] Expressões geradas ao acaso, comparando os dois resultados: coerção, `??`, vazio, tipos
+- [x] Expressões geradas ao acaso, comparando os dois resultados: coerção, `??`, vazio, tipos
       misturados.
-- [ ] `glacier test --aot`: a suíte Luau do app rodando sobre o código compilado.
+- [x] `glacier test --aot`: a suíte Luau do app rodando sobre o código compilado.
 - [ ] Rustploy-gui com `GLACIER_AOT=1` numa cópia de trabalho, e as telas conferidas pelo dono,
       antes de publicar.
 
 ### F6.3 — Medir e contar
 
-- [ ] Reavaliação, primeira tela, PSS, tamanho do binário e **tempo do build de release**, antes e
+- [x] Reavaliação, primeira tela, PSS, tamanho do binário e **tempo do build de release**, antes e
       depois. Código gerado engorda o binário e o build; se o custo for alto, reduzir o que se
       gera por nó.
+
+**Como ficou:** o compilado cobre textos, expressões e condições, e **não** a montagem do nó. É um
+desvio do primeiro desenho ("cada componente vira uma função"), pedido pelo perfil da F5: perto de 40%
+da reavaliação é alocar e copiar, o que uma função gerada também faria, e interpretar textos e
+condições é menos de 10%. Gerar a montagem duplicaria o `eval` para ganhar quase nada, e é nele que
+os dois modos poderiam divergir. Com um `eval` só, a divergência possível fica no que foi traduzido.
+
+- **A chave é o próprio texto.** `"Olá, {usuario}"` é achado na tabela pelo texto, em qualquer
+  arquivo. Isso dispensa o hash do fonte: um `.gv` mudado depois do build não está na tabela, e o
+  interpretador o avalia (sem aviso, porque o resultado é o mesmo). Também dispensa tratar o ViewModel
+  à parte: o `build.rs` não o executa, e os textos do componente são compilados assim mesmo.
+- **O tipo da F3 não gera acesso direto.** O `ctx` é dinâmico (o Luau grava nele), e a leitura não
+  aparece no perfil a ponto de pagar um segundo caminho.
+- **A subárvore estática** virou melhoria do motor, nos dois modos: um nó que não leu nada é guardado
+  por inteiro. Os embutidos passaram a ser parseados só no primeiro uso.
+- **Equivalência:** `crates/glacier-equivalencia`, na CI. Três erros plantados no lado compilado
+  (padrão do `??` perdido, comparação invertida, guarda estática sem a posição) são reprovados. Ela
+  achou um defeito de verdade antes disso: a subárvore guardada ignorava a posição do item num
+  `::value` dentro de um `each`.
+- **Números** em `docs/MEDICOES.md`: o compilado em si tira de 2% a 3% das instruções da
+  reavaliação. O que mais se sente vem das melhorias dos dois modos.
+- **Falta, e é do dono:** o rustploy-gui com `GLACIER_AOT=1`, antes de publicar.
 
 **Fora desta fase:** compilar Luau para nativo, gerar widgets `iced` direto, IR pública. O
 bytecode do Luau embutido no release pode valer a pena se a F5 mostrar que compilar os scripts

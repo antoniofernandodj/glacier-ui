@@ -256,6 +256,7 @@ fn ajuda(e: &Estilo) {
         --layout [LxA]            mede o layout sem janela a cada render e avisa
                                   de nó com largura/altura zero (padrão 1280x820)
         --strict                  com --layout, o nó colapsado reprova o teste
+        --aot                     com as telas compiladas, como no release
         --release                 build otimizado
     -F, --features <l>            features do projeto
     -c, --configuration <n>       configuração nomeada do glacier.jsonc

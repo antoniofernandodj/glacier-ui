@@ -22,11 +22,11 @@
 
 /// `(tags, atributos)`: em cada uma das `tags` (e seus apelidos), os `atributos`
 /// são o nome de uma chave. Os nomes são comparados sem caixa e sem `-`/`_`.
-type Linha = (&'static [&'static str], &'static [&'static str]);
+pub type Linha = (&'static [&'static str], &'static [&'static str]);
 
 /// Os primitivos (todo campo `*_var` do `parser.rs`) e os builtins cujas props são
 /// repassadas como nome de chave.
-const TABELA: &[Linha] = &[
+pub const TABELA: &[Linha] = &[
     // — primitivos —
     (&["textinput", "input"], &["value"]),
     (&["textarea", "texteditor"], &["value"]),
@@ -110,7 +110,7 @@ const TABELA: &[Linha] = &[
     (&["dropdownbutton"], &["items"]),
 ];
 
-fn norm(s: &str) -> String {
+pub fn norm(s: &str) -> String {
     s.chars()
         .filter(|c| !matches!(c, '-' | '_'))
         .flat_map(char::to_lowercase)

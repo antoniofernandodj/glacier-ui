@@ -9,12 +9,11 @@
 //! Nada daqui chega ao avaliador: em execução uma prop continua com o tipo raso de
 //! [`TipoProp`]. Quem usa a forma inteira é o `glacier check`.
 
-use crate::parser::TipoProp;
 use std::collections::{HashMap, HashSet};
 
 /// Um tipo declarado.
 #[derive(Debug, Clone, PartialEq)]
-pub(crate) enum Tipo {
+pub enum Tipo {
     Texto,
     Numero,
     Bool,
@@ -115,13 +114,13 @@ impl std::fmt::Display for Tipo {
 }
 
 /// `models/x.luau#Servico` → `Servico`.
-pub(crate) fn curto(nome: &str) -> &str {
+pub fn curto(nome: &str) -> &str {
     nome.rsplit('#').next().unwrap_or(nome)
 }
 
 /// Os tipos nomeados, por nome qualificado.
 #[derive(Debug, Clone, Default)]
-pub(crate) struct Tabela(pub HashMap<String, Tipo>);
+pub struct Tabela(pub HashMap<String, Tipo>);
 
 impl Tabela {
     /// O tipo por trás dos nomes e do `?`. `None` para um nome que não existe ou que só
@@ -162,7 +161,7 @@ impl Tabela {
         self.cabe_em(dado, esperado, &mut HashSet::new())
     }
 
-    fn cabe_em(
+    pub fn cabe_em(
         &self,
         dado: &Tipo,
         esperado: &Tipo,
@@ -229,7 +228,7 @@ impl Tabela {
         self.luau_em(t, exportados, &mut Vec::new())
     }
 
-    fn luau_em(&self, t: &Tipo, exp: &HashSet<String>, pilha: &mut Vec<String>) -> String {
+    pub fn luau_em(&self, t: &Tipo, exp: &HashSet<String>, pilha: &mut Vec<String>) -> String {
         match t {
             Tipo::Texto | Tipo::Acao | Tipo::Componente => "string".into(),
             Tipo::Numero => "number".into(),
@@ -273,28 +272,28 @@ impl Tabela {
 
 /// Em que escrita o tipo está.
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]
-pub(crate) enum Escrita {
+pub enum Escrita {
     Gv,
     Luau,
 }
 
 /// Um erro de leitura: a posição (em caracteres) e a mensagem.
 #[derive(Debug, Clone, PartialEq)]
-pub(crate) struct Erro {
+pub struct Erro {
     pub pos: usize,
     pub msg: String,
 }
 
 /// O leitor de um tipo dentro de um texto maior.
-pub(crate) struct Leitor<'a> {
-    cs: &'a [char],
+pub struct Leitor<'a> {
+    pub cs: &'a [char],
     pub pos: usize,
-    escrita: Escrita,
+    pub escrita: Escrita,
     /// O que ficou de fora do subconjunto (só no Luau): cada um virou `any`.
     pub fora: Vec<String>,
 }
 
-type Lido<T> = Result<T, Erro>;
+pub type Lido<T> = Result<T, Erro>;
 
 impl<'a> Leitor<'a> {
     pub fn new(cs: &'a [char], pos: usize, escrita: Escrita) -> Self {
@@ -306,17 +305,17 @@ impl<'a> Leitor<'a> {
         }
     }
 
-    fn peek(&self) -> Option<char> {
+    pub fn peek(&self) -> Option<char> {
         self.cs.get(self.pos).copied()
     }
 
-    fn comeca(&self, s: &str) -> bool {
+    pub fn comeca(&self, s: &str) -> bool {
         s.chars()
             .enumerate()
             .all(|(i, c)| self.cs.get(self.pos + i) == Some(&c))
     }
 
-    fn ate(&mut self, fim: &str) {
+    pub fn ate(&mut self, fim: &str) {
         while self.pos < self.cs.len() && !self.comeca(fim) {
             self.pos += 1;
         }
@@ -341,7 +340,7 @@ impl<'a> Leitor<'a> {
         }
     }
 
-    fn erro<T>(&self, msg: impl Into<String>) -> Lido<T> {
+    pub fn erro<T>(&self, msg: impl Into<String>) -> Lido<T> {
         Err(Erro {
             pos: self.pos,
             msg: msg.into(),
@@ -356,7 +355,7 @@ impl<'a> Leitor<'a> {
         self.cs[ini..self.pos].iter().collect()
     }
 
-    fn texto(&mut self) -> Lido<String> {
+    pub fn texto(&mut self) -> Lido<String> {
         let Some(q @ ('"' | '\'')) = self.peek() else {
             return self.erro("esperava um texto entre aspas");
         };
@@ -447,7 +446,7 @@ impl<'a> Leitor<'a> {
     }
 
     /// Uma parte de união. `None` = `nil`.
-    fn parte(&mut self) -> Lido<Option<Tipo>> {
+    pub fn parte(&mut self) -> Lido<Option<Tipo>> {
         self.espaco();
         let ini = self.pos;
         let mut t = match self.peek() {
@@ -515,7 +514,7 @@ impl<'a> Leitor<'a> {
         Ok(t)
     }
 
-    fn seta(&mut self) -> bool {
+    pub fn seta(&mut self) -> bool {
         let m = self.pos;
         self.espaco();
         let sim = self.comeca("->");
@@ -524,7 +523,7 @@ impl<'a> Leitor<'a> {
     }
 
     /// `{T}`, `{ campo: T }` ou `{ [string]: T }`.
-    fn chaves(&mut self) -> Lido<Tipo> {
+    pub fn chaves(&mut self) -> Lido<Tipo> {
         let abre = self.pos;
         self.pos += 1;
         self.espaco();
@@ -604,14 +603,14 @@ impl<'a> Leitor<'a> {
         }
     }
 
-    fn separador(&mut self) {
+    pub fn separador(&mut self) {
         self.espaco();
         if matches!(self.peek(), Some(',' | ';')) {
             self.pos += 1;
         }
     }
 
-    fn fecha(&mut self, abre: usize, t: Tipo) -> Lido<Tipo> {
+    pub fn fecha(&mut self, abre: usize, t: Tipo) -> Lido<Tipo> {
         self.espaco();
         if self.peek() != Some('}') {
             if self.peek().is_none() {
@@ -625,7 +624,7 @@ impl<'a> Leitor<'a> {
     }
 
     /// O cursor está num `nome :`.
-    fn campo_a_vista(&mut self) -> bool {
+    pub fn campo_a_vista(&mut self) -> bool {
         let m = self.pos;
         let tem = !self.nome().is_empty() && {
             self.espaco();
@@ -636,7 +635,7 @@ impl<'a> Leitor<'a> {
     }
 
     /// Até a `,`, o `;` ou o `}` que termina o campo.
-    fn pula_campo(&mut self) {
+    pub fn pula_campo(&mut self) {
         let mut prof = 0i32;
         while let Some(c) = self.peek() {
             match c {
@@ -659,7 +658,7 @@ impl<'a> Leitor<'a> {
 }
 
 /// Um tipo escrito sozinho num texto (a anotação de um parâmetro, `:: { T }`).
-pub(crate) fn ler_solto(texto: &str) -> Option<Tipo> {
+pub fn ler_solto(texto: &str) -> Option<Tipo> {
     let cs: Vec<char> = texto.chars().collect();
     let mut l = Leitor::new(&cs, 0, Escrita::Luau);
     let t = l.tipo().ok()?;
@@ -669,7 +668,7 @@ pub(crate) fn ler_solto(texto: &str) -> Option<Tipo> {
 
 /// Um `type` de um módulo Luau.
 #[derive(Debug, Clone)]
-pub(crate) struct DoLuau {
+pub struct DoLuau {
     pub nome: String,
     pub exportado: bool,
     pub tipo: Tipo,
@@ -678,10 +677,10 @@ pub(crate) struct DoLuau {
 }
 
 /// Os `type X = …` e `export type X = …` de um módulo Luau.
-pub(crate) fn do_luau(fonte: &str) -> Vec<DoLuau> {
+pub fn do_luau(fonte: &str) -> Vec<DoLuau> {
     // `limpo` tira comentário e texto e mantém as linhas: um `type X =` dentro deles
     // não é declaração.
-    let limpo = crate::handlers::limpo(fonte);
+    let limpo = limpo(fonte);
     let mut limpas = limpo.split('\n');
     let cs: Vec<char> = fonte.chars().collect();
     let mut out: Vec<DoLuau> = Vec::new();
@@ -711,7 +710,7 @@ pub(crate) fn do_luau(fonte: &str) -> Vec<DoLuau> {
 }
 
 /// `[export] type Nome =` no começo de uma linha: se exporta, o nome e onde o tipo começa.
-fn cabeca_de_tipo(linha: &[char]) -> Option<(bool, String, usize)> {
+pub fn cabeca_de_tipo(linha: &[char]) -> Option<(bool, String, usize)> {
     let mut l = Leitor::new(linha, 0, Escrita::Luau);
     l.espaco();
     let mut palavra = l.nome();
@@ -731,6 +730,133 @@ fn cabeca_de_tipo(linha: &[char]) -> Option<(bool, String, usize)> {
         return None;
     }
     Some((exportado, nome, l.pos + 1))
+}
+
+/// O tipo de uma prop (`type =` no `prop`). Um valor **literal** do tipo errado no
+/// uso do componente é erro; um que vem do contexto avisa uma vez (é dado de
+/// tempo de execução, e derrubar a tela por ele seria pior).
+#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+pub enum TipoProp {
+    Texto,
+    Numero,
+    Bool,
+    Lista,
+    Objeto,
+    Acao,
+    Componente,
+}
+
+impl TipoProp {
+    pub fn parse(s: &str) -> Option<Self> {
+        Some(match s.trim() {
+            "string" | "text" | "texto" => Self::Texto,
+            "number" | "numero" | "número" => Self::Numero,
+            "bool" | "boolean" => Self::Bool,
+            "list" | "lista" | "array" => Self::Lista,
+            "object" | "objeto" => Self::Objeto,
+            "action" | "acao" | "ação" => Self::Acao,
+            "component" | "componente" => Self::Componente,
+            _ => return None,
+        })
+    }
+
+    pub fn nome(self) -> &'static str {
+        match self {
+            Self::Texto => "string",
+            Self::Numero => "number",
+            Self::Bool => "bool",
+            Self::Lista => "list",
+            Self::Objeto => "object",
+            Self::Acao => "action",
+            Self::Componente => "component",
+        }
+    }
+
+    /// O valor (já interpolado) é deste tipo? Vazio vale para todos — é o "não
+    /// passou nada" de uma prop opcional.
+    pub fn aceita(self, v: &str) -> bool {
+        let t = v.trim();
+        if t.is_empty() {
+            return true;
+        }
+        match self {
+            Self::Texto | Self::Acao | Self::Componente => true,
+            Self::Numero => t.parse::<f64>().is_ok_and(f64::is_finite),
+            Self::Bool => matches!(t, "true" | "false" | "1" | "0"),
+            Self::Lista => matches!(
+                serde_json::from_str::<serde_json::Value>(t),
+                Ok(serde_json::Value::Array(_))
+            ),
+            Self::Objeto => matches!(
+                serde_json::from_str::<serde_json::Value>(t),
+                Ok(serde_json::Value::Object(_))
+            ),
+        }
+    }
+}
+
+/// Tira comentários e strings de um `.luau`, **mantendo as quebras de linha**: é
+/// assim que a linha de uma função bate com a linha do arquivo.
+pub fn limpo(src: &str) -> String {
+    let cs: Vec<char> = src.chars().collect();
+    let mut out = String::with_capacity(src.len());
+    let mut i = 0;
+    while i < cs.len() {
+        if cs[i] == '-'
+            && cs.get(i + 1) == Some(&'-')
+            && cs.get(i + 2) == Some(&'[')
+            && cs.get(i + 3) == Some(&'[')
+        {
+            let mut j = i + 4;
+            while j + 1 < cs.len() && !(cs[j] == ']' && cs[j + 1] == ']') {
+                if cs[j] == '\n' {
+                    out.push('\n');
+                }
+                j += 1;
+            }
+            i = (j + 2).min(cs.len());
+            continue;
+        }
+        if cs[i] == '-' && cs.get(i + 1) == Some(&'-') {
+            while i < cs.len() && cs[i] != '\n' {
+                i += 1;
+            }
+            continue;
+        }
+        if cs[i] == '[' && cs.get(i + 1) == Some(&'[') {
+            let mut j = i + 2;
+            while j + 1 < cs.len() && !(cs[j] == ']' && cs[j + 1] == ']') {
+                if cs[j] == '\n' {
+                    out.push('\n');
+                }
+                j += 1;
+            }
+            i = (j + 2).min(cs.len());
+            out.push_str("\"\"");
+            continue;
+        }
+        if cs[i] == '"' || cs[i] == '\'' {
+            let q = cs[i];
+            // A string vira uma vazia, não um espaço: `local p = "x"` seguido de
+            // `function f()` não pode ser lido como `p = function`.
+            out.push_str("\"\"");
+            let mut j = i + 1;
+            while j < cs.len() && cs[j] != q {
+                if cs[j] == '\\' {
+                    j += 1;
+                }
+                if cs[j] == '\n' {
+                    out.push('\n');
+                }
+                j += 1;
+            }
+            i = (j + 1).min(cs.len());
+            continue;
+        }
+        out.push(cs[i]);
+        i += 1;
+    }
+    out
 }
 
 #[cfg(test)]

@@ -390,6 +390,10 @@ pub(crate) fn primeira_tela() {
             }
             None => eprintln!("[glacier] primeira tela montada (sem /proc: tempo indisponível)"),
         }
+        match crate::aot::em_uso() {
+            0 => eprintln!("[glacier]   telas do app interpretadas"),
+            n => eprintln!("[glacier]   telas do app compiladas ({n} textos)"),
+        }
         FASES.with(|f| {
             let f = f.borrow();
             for (fase, (tempo, vezes)) in Fase::TODAS.iter().zip(&f.gasto) {

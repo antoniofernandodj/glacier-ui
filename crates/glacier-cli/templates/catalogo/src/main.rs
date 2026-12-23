@@ -11,5 +11,6 @@ use glacier_ui::GlacierDaemon;
 
 fn main() -> glacier_ui::iced::Result {
     GlacierDaemon::new()
+        .compiled_views(glacier_ui::compiled_views!())
         .run()
 }
