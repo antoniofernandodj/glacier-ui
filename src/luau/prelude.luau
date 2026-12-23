@@ -1922,8 +1922,8 @@ end
 -- em execução) — as duas com este prelúdio, para o `require` do topo resolver
 -- igual nos dois lados.
 
-local __vm_campos = { state = true, reset_on = true, init = true, computed = true, validate = true, commands = true, store = true, __chaves = true, __padroes_store = true }
-local __vm_de_tabela = { state = true, reset_on = true, computed = true, validate = true, commands = true }
+local __vm_campos = { state = true, reset_on = true, init = true, computed = true, validate = true, commands = true, queries = true, store = true, __chaves = true, __padroes_store = true }
+local __vm_de_tabela = { state = true, reset_on = true, computed = true, validate = true, commands = true, queries = true }
 
 -- Os stores do app (ver `app_store`): o proxy → os padrões declarados.
 local __lojas = setmetatable({}, { __mode = "k" })
@@ -1971,6 +1971,42 @@ local function __vm_expande(decl)
     return decl
 end
 
+local __vm_de_consulta = { keys = true, debounce = true, run = true }
+
+-- O que há de errado na declaração de uma consulta, ou nil. `keys` só é conferida contra
+-- os nomes no `.gv` (`gv::materializar_viewmodel`): uma prop não está nesta tabela.
+function __vm_consulta_invalida(decl, nome, q): string?
+    if type(nome) ~= "string" or string.match(nome, "^[%a_][%w_]*$") == nil then
+        return "precisa de um nome de identificador"
+    end
+    if type(q) ~= "table" or type(q.run) ~= "function" then
+        return "tem de ser uma tabela { run = function(vm, signal) … end, keys?, debounce? }"
+    end
+    for campo in pairs(q) do
+        if __vm_de_consulta[campo] == nil then
+            return ("não tem o campo '%s' (só run, keys, debounce)"):format(tostring(campo))
+        end
+    end
+    if q.debounce ~= nil and (type(q.debounce) ~= "number" or q.debounce < 0) then
+        return "tem um 'debounce' que não é um número de milissegundos"
+    end
+    if q.keys ~= nil and type(q.keys) ~= "table" then
+        return "tem de declarar 'keys' como uma lista de nomes"
+    end
+    for _, chave in pairs(q.keys or {}) do
+        if type(chave) ~= "string" then
+            return "tem de declarar 'keys' como uma lista de nomes"
+        end
+    end
+    if decl.state ~= nil and decl.state[nome] ~= nil then
+        return "tem o nome de um campo do state"
+    end
+    if decl.computed ~= nil and decl.computed[nome] ~= nil then
+        return "tem o nome de um computed"
+    end
+    return nil
+end
+
 -- `return viewmodel { state = { … }, commands = { … } }`. Valida a forma e devolve
 -- a tabela como veio: quem monta o `vm` é o motor, porque o id da instância só
 -- existe em execução. Erro com `level = 2` → a posição reportada é a linha do
@@ -1981,11 +2017,11 @@ function viewmodel(decl)
     end
     for campo in pairs(decl) do
         if type(campo) ~= "string" or __vm_campos[campo] == nil then
-            error(("viewmodel: campo '%s' não existe (só state, reset_on, init, computed, validate, commands, store)"):format(tostring(campo)), 2)
+            error(("viewmodel: campo '%s' não existe (só state, reset_on, init, computed, validate, commands, queries, store)"):format(tostring(campo)), 2)
         end
     end
-    if decl.state == nil and decl.commands == nil and decl.store == nil then
-        error("viewmodel{} precisa de `state`, de `commands` ou de `store`", 2)
+    if decl.state == nil and decl.commands == nil and decl.queries == nil and decl.store == nil then
+        error("viewmodel{} precisa de `state`, de `commands`, de `queries` ou de `store`", 2)
     end
     for campo in pairs(__vm_de_tabela) do
         if decl[campo] ~= nil and type(decl[campo]) ~= "table" then
@@ -2001,6 +2037,12 @@ function viewmodel(decl)
             if type(comando) ~= "function" and type(comando) ~= "table" then
                 error(("viewmodel: o comando '%s' tem de ser função ou tabela { run, can, validate }"):format(tostring(nome)), 2)
             end
+        end
+    end
+    for nome, q in pairs(decl.queries or {}) do
+        local falta = __vm_consulta_invalida(decl, nome, q)
+        if falta ~= nil then
+            error(("viewmodel: a consulta '%s' %s"):format(tostring(nome), falta), 2)
         end
     end
     return decl
@@ -2067,6 +2109,7 @@ function __glacier_vm(decl, inst, props)
         derivados[nome] = true
     end
     local validadores = decl.validate
+    local consultas = decl.queries or {}
 
     -- `props` só leitura: escrever é erro, não uma cópia que ninguém lê de volta.
     if props then
@@ -2106,6 +2149,15 @@ function __glacier_vm(decl, inst, props)
         ctx[prefixo .. "__tentou"] = json.encode(tentados)
     end
 
+    -- Refaz a consulta com o dado atual ainda na tela: é o que um comando chama depois de
+    -- gravar no servidor. Só pede; quem dispara é a passada que vem depois do comando.
+    function metodos.reload(vm, nome)
+        if consultas[nome] == nil then
+            error(("vm:reload: '%s' não é uma consulta de `queries`"):format(tostring(nome)), 2)
+        end
+        __glacier_recarrega(inst, nome)
+    end
+
     -- Os validadores sem marcar tentativa: serve ao comando que quer decidir, e não
     -- ao erro que a view mostra (isso é `validate = true`, G3).
     function metodos.valid(vm, ...)
@@ -2140,6 +2192,9 @@ function __glacier_vm(decl, inst, props)
             if nome == "ctx" then
                 return ctx
             end
+            if consultas[nome] ~= nil then
+                return __vm_da_consulta(prefixo, nome)
+            end
             if padrao[nome] ~= nil or derivados[nome] then
                 local gravado = ctx[prefixo .. nome]
                 if gravado ~= nil then
@@ -2156,6 +2211,9 @@ function __glacier_vm(decl, inst, props)
             end
             if derivados[nome] then
                 error(("vm.%s é derivado: um computed não se escreve"):format(tostring(nome)), 2)
+            end
+            if consultas[nome] ~= nil then
+                error(("vm.%s é uma consulta: refaça com vm:reload(\"%s\")"):format(tostring(nome), tostring(nome)), 2)
             end
             nao_e_campo("é", nome)
         end,
@@ -2313,6 +2371,7 @@ function app_reset()
         ctx[chave] = nil
     end
     ctx.__glacier_app_reset = true
+    __glacier_consultas_cancela(nil)
 end
 
 -- O `vm` de uma passada de cálculo (derivado, status): lê o estado gravado — senão o
@@ -2323,11 +2382,16 @@ local function __vm_de_leitura(decl, inst, props, resolve)
     local prefixo = "__estado." .. tostring(inst) .. "."
     local padrao = decl.state or {}
     local computados = decl.computed or {}
+    local consultas = decl.queries or {}
     return setmetatable({}, {
         __index = function(_, nome)
             if nome == "props" then
                 __vm_lido("@props")
                 return props or {}
+            end
+            if consultas[nome] ~= nil then
+                __vm_lido(prefixo .. nome)
+                return __vm_da_consulta(prefixo, nome)
             end
             if computados[nome] ~= nil then
                 return resolve(nome)
@@ -2565,4 +2629,224 @@ function __glacier_tenta(decl, inst, props, nome)
     end
     ctx[prefixo .. "errors"] = json.encode(erros)
     return valido
+end
+
+-- ── Consultas (`queries`) ─────────────────────────────────────────────────
+-- Uma consulta é uma leitura assíncrona cujo resultado a view lê por `@nome`:
+--
+--   @nome.status       "loading" | "error" | "ready"
+--   @nome.data         o que o `run` devolveu
+--   @nome.error        a mensagem, ou ""
+--   @nome.refreshing   há um pedido em voo com o dado anterior ainda na tela
+--
+-- Ela mora na chave `__estado.<inst>.<nome>`, como o estado. Quem a dispara é a passada de
+-- montagem (`src/luau/mod.rs`), depois dos derivados: na montagem, quando o valor de uma das
+-- `keys` muda e quando alguém pediu `reload`.
+--
+-- Um pedido novo invalida o anterior de duas formas, e a segunda é a que garante: aborta o
+-- `signal` (o `run` pode nem usá-lo) e avança `seq`; quem termina com o `seq` velho não grava.
+
+-- inst → nome → { seq, assinatura, recarga, sinal, espera }. Fora do `ctx` porque não é dado:
+-- morre com a VM, e quem recomeça refaz o pedido.
+local __consultas: any = {}
+
+local function __consulta_carregando()
+    return { status = "loading", error = "", refreshing = false }
+end
+
+function __vm_da_consulta(prefixo, nome)
+    local atual = ctx[prefixo .. nome]
+    return if type(atual) == "table" then atual else __consulta_carregando()
+end
+
+local function __consulta_de(inst, nome)
+    local da_inst = __consultas[inst]
+    if da_inst == nil then
+        da_inst = {}
+        __consultas[inst] = da_inst
+    end
+    if da_inst[nome] == nil then
+        da_inst[nome] = { seq = 0 }
+    end
+    return da_inst[nome]
+end
+
+-- Não suspende: é chamada também de fora de uma corrotina. O temporizador do debounce, se
+-- houver um, dispara e vê o `seq` velho.
+local function __consulta_invalida(c)
+    c.seq += 1
+    if c.sinal ~= nil then
+        c.sinal:abort()
+        c.sinal = nil
+    end
+end
+
+-- Cancela o que a instância tem em voo e esquece as assinaturas (a próxima montagem refaz).
+-- `nil` = todas as instâncias desta VM.
+function __glacier_consultas_cancela(inst)
+    for qual, da_inst in pairs(__consultas) do
+        if inst == nil or qual == inst then
+            for _, c in pairs(da_inst) do
+                __consulta_invalida(c)
+            end
+            __consultas[qual] = nil
+        end
+    end
+end
+
+-- O pedido de recarga é uma chave do `ctx`, e não uma variável daqui, para a passada
+-- depender dela: sem isso o motor a pularia, porque nada que ela leu teria mudado.
+function __glacier_recarrega(inst, nome)
+    local chave = "__estado." .. tostring(inst) .. ".__recarga." .. nome
+    ctx[chave] = (tonumber(ctx[chave]) or 0) + 1
+end
+
+-- As consultas que precisam (re)começar nesta passada: `{ { nome, imediata } }`. Só o valor de
+-- uma chave que mudou espera o `debounce`; a montagem e o `reload` vão na hora.
+function __glacier_consultas(decl, inst, props)
+    local prefixo = "__estado." .. tostring(inst) .. "."
+    local padrao = decl.state or {}
+    local computados = decl.computed or {}
+    local vm = __vm_de_leitura(decl, inst, props, function(nome)
+        __vm_lido(prefixo .. nome)
+        return ctx[prefixo .. nome]
+    end)
+    local nomes = {}
+    for nome in pairs(decl.queries) do
+        table.insert(nomes, nome)
+    end
+    table.sort(nomes)
+    local comecar = {}
+    for _, nome in ipairs(nomes) do
+        local valores = {}
+        for _, chave in ipairs(decl.queries[nome].keys or {}) do
+            local valor
+            if padrao[chave] ~= nil or computados[chave] ~= nil then
+                valor = vm[chave]
+            else
+                valor = vm.props[chave]
+            end
+            local texto = if type(valor) == "table" then json.encode(valor) else tostring(valor)
+            table.insert(valores, type(valor) .. ":" .. texto)
+        end
+        local assinatura = json.encode(json.array(valores))
+        local pedido = prefixo .. "__recarga." .. nome
+        __vm_lido(pedido)
+        local recarga = tonumber(ctx[pedido]) or 0
+        local c = __consulta_de(inst, nome)
+        -- `decl` trocou: o hot reload releu o módulo, e o `run` pode ser outro.
+        local imediata = c.assinatura == nil or c.recarga ~= recarga or c.decl ~= decl
+        if imediata or c.assinatura ~= assinatura then
+            c.assinatura = assinatura
+            c.recarga = recarga
+            c.decl = decl
+            table.insert(comecar, { nome, imediata })
+        end
+    end
+    return comecar
+end
+
+-- O que o `run` devolveu vira `(dado, erro)`. Uma resposta de `fetch` ou do cliente `http`
+-- vale pelo corpo decodificado, e a que não tem `ok` é um erro; o resto é o próprio dado.
+local function __consulta_resultado(r, motivo): (any, string?)
+    if r == nil and motivo ~= nil then
+        return nil, tostring(motivo)
+    end
+    if type(r) == "table" and type(r.ok) == "boolean" and type(r.status) == "number" and type(r.body) == "string" then
+        if not r.ok then
+            return nil, if type(r.error) == "string" and r.error ~= "" then r.error else "HTTP " .. tostring(r.status)
+        end
+        if r.json ~= nil then
+            return r.json, nil
+        end
+        local ok, decodificado = pcall(json.decode, r.body)
+        if ok then
+            return decodificado, nil
+        end
+        return r.body, nil
+    end
+    return r, nil
+end
+
+local function __consulta_grava(chave, dado, erro: string?)
+    if erro ~= nil then
+        -- O dado anterior continua lá: uma recarga que falhou não precisa apagar a lista.
+        local atual = ctx[chave]
+        local anterior = if type(atual) == "table" then atual.data else nil
+        ctx[chave] = { status = "error", data = anterior, error = erro, refreshing = false }
+    else
+        ctx[chave] = { status = "ready", data = dado, error = "", refreshing = false }
+    end
+end
+
+-- Começa (ou recomeça) uma consulta. Roda como corrotina, uma por consulta.
+function __glacier_consulta(decl, inst, props, nome, imediata)
+    local q = decl.queries[nome]
+    local chave = "__estado." .. tostring(inst) .. "." .. nome
+    local c = __consulta_de(inst, nome)
+    __consulta_invalida(c)
+    local seq = c.seq
+    if c.espera ~= nil then
+        c.espera:cancel()
+        c.espera = nil
+    end
+
+    -- Já com o dado na tela, ele fica: trocar a lista por um "carregando" a cada tecla de uma
+    -- busca é o que o `refreshing` existe para evitar.
+    local atual = ctx[chave]
+    local pronto = type(atual) == "table" and atual.status == "ready"
+    ctx[chave] = {
+        status = if pronto then "ready" else "loading",
+        data = if type(atual) == "table" then atual.data else nil,
+        error = "",
+        refreshing = pronto,
+    }
+
+    local function rodar()
+        local sinal = abort_controller()
+        c.sinal = sinal
+        local real = __glacier_vm(decl, inst, props)
+        -- Só leitura: o que uma consulta produz é o que ela devolve. Um `run` descartado que
+        -- escrevesse no estado furaria o descarte.
+        local vm = setmetatable({}, {
+            __index = function(_, campo)
+                if campo == "reset" or campo == "reload" then
+                    error(("vm:%s não pode ser usado no `run` de uma consulta: devolva o dado"):format(campo), 2)
+                end
+                return real[campo]
+            end,
+            __newindex = function(_, campo)
+                error(("vm.%s: o `run` de uma consulta não escreve no estado: devolva o dado"):format(tostring(campo)), 2)
+            end,
+        })
+        local ok, r, motivo = pcall(q.run, vm, sinal)
+        if c.seq ~= seq then
+            return
+        end
+        c.sinal = nil
+        if ok then
+            __consulta_grava(chave, __consulta_resultado(r, motivo))
+        else
+            local mensagem = if type(r) == "table" and r.message ~= nil then r.message else r
+            __consulta_grava(chave, nil, tostring(mensagem))
+        end
+    end
+
+    if imediata or (q.debounce or 0) <= 0 then
+        rodar()
+        return
+    end
+    c.espera = after(q.debounce, function()
+        if c.seq == seq then
+            c.espera = nil
+            rodar()
+        end
+    end)
+end
+
+-- `vm:resolve(nome, dado)` e `vm:reject(nome, erro)` dos testes: o resultado sem rede. O
+-- pedido em voo, se há um, perde a vez.
+function __glacier_consulta_responde(inst, nome, dado, erro)
+    __consulta_invalida(__consulta_de(inst, nome))
+    __consulta_grava("__estado." .. tostring(inst) .. "." .. nome, dado, erro)
 end

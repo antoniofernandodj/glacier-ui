@@ -1109,6 +1109,49 @@ impl TestVm {
             .unwrap_or_default())
     }
 
+    fn consulta_existe(&self, nome: &str) -> mlua::Result<()> {
+        if self.chamada.borrow().declaracao.e_consulta(nome) {
+            Ok(())
+        } else {
+            Err(mlua::Error::runtime(format!(
+                "o ViewModel não tem a consulta '{nome}'"
+            )))
+        }
+    }
+
+    fn responde(
+        &self,
+        lua: &Lua,
+        nome: &str,
+        dado: Value,
+        erro: Option<String>,
+    ) -> mlua::Result<()> {
+        self.consulta_existe(nome)?;
+        {
+            let dono = self.dono.borrow::<TestComponent>()?;
+            let mut data = dono.data.borrow_mut();
+            let mut ctx = Context::new(&mut data);
+            dono.comp.sync_to_luau(&ctx)?;
+            // O teste e o componente são VMs diferentes: o dado passa como JSON.
+            let maquina = dono.comp.lua();
+            let dado = match dado {
+                Value::Nil => Value::Nil,
+                outro => {
+                    let texto = lua.globals().get::<mlua::Table>("json")?;
+                    let texto: String = texto.get::<mlua::Function>("encode")?.call(outro)?;
+                    let json = maquina.globals().get::<mlua::Table>("json")?;
+                    json.get::<mlua::Function>("decode")?.call(texto)?
+                }
+            };
+            maquina
+                .globals()
+                .get::<mlua::Function>("__glacier_consulta_responde")?
+                .call::<()>((self.chamada.borrow().instancia.as_str(), nome, dado, erro))?;
+            dono.comp.sync_from_luau(&mut ctx)?;
+        }
+        self.estabiliza()
+    }
+
     fn comando_existe(&self, nome: &str) -> mlua::Result<()> {
         if self.chamada.borrow().declaracao.e_comando(nome) {
             Ok(())
@@ -1132,7 +1175,7 @@ impl UserData for TestVm {
             let chamada = this.chamada.borrow();
             let Some(campo) = chamada.declaracao.estado.iter().find(|c| c.nome == nome) else {
                 return Err(mlua::Error::runtime(format!(
-                    "get: '{nome}' não é estado nem computed"
+                    "get: '{nome}' não é estado, computed nem consulta"
                 )));
             };
             let tag = match campo.tipo.as_str() {
@@ -1200,6 +1243,26 @@ impl UserData for TestVm {
                     .run_inner(&acao, None, &mut ctx)
                     .map_err(|e| mlua::Error::runtime(format!("{nome}: {e}")))?;
                 dono.colhe(&mut ctx);
+            }
+            this.estabiliza()
+        });
+        // `:resolve(consulta, dado)`, `:reject(consulta, erro)`: a resposta da consulta, sem
+        // rede. `:reload(consulta)` é o `consulta.reload()` da tela.
+        methods.add_method("resolve", |lua, this, (nome, dado): (String, Value)| {
+            this.responde(lua, &nome, dado, None)
+        });
+        methods.add_method("reject", |lua, this, (nome, erro): (String, String)| {
+            this.responde(lua, &nome, Value::Nil, Some(erro))
+        });
+        methods.add_method("reload", |_, this, nome: String| {
+            this.consulta_existe(&nome)?;
+            {
+                let dono = this.dono.borrow::<TestComponent>()?;
+                let mut data = dono.data.borrow_mut();
+                let mut ctx = Context::new(&mut data);
+                ctx.vm = Some(this.chamada.borrow().clone());
+                dono.comp
+                    .run_inner(&format!("{nome}:reload"), None, &mut ctx)?;
             }
             this.estabiliza()
         });
@@ -2207,6 +2270,55 @@ mod tests {
                  end",
                 tela = tela.to_str().unwrap(),
                 quebrada = quebrada.to_str().unwrap()
+            ),
+        )
+        .unwrap();
+        let s = run_file(&file, None, Options::default());
+        assert_eq!((s.passed, s.failed, s.broken_files), (3, 0, 0), "{s:?}");
+        let _ = std::fs::remove_dir_all(&dir);
+    }
+
+    #[test]
+    fn consulta_se_testa_sem_rede() {
+        let dir = std::env::temp_dir().join(format!("glacier_tq_{}", std::process::id()));
+        std::fs::create_dir_all(&dir).unwrap();
+        let vm = dir.join("a.vm.luau");
+        std::fs::write(
+            &vm,
+            "return { state = { termo = '' }, queries = { lista = { keys = { 'termo' },\n\
+             run = function(vm, signal) return fetch('http://x', { signal = signal }) end } } }",
+        )
+        .unwrap();
+        let file = dir.join("a.test.luau");
+        std::fs::write(
+            &file,
+            format!(
+                "local function novo() return viewmodel_test({vm:?}) end\n\
+                 function test_resolve()\n\
+                   local vm = novo()\n\
+                   assert_eq(vm:get('lista').status, 'loading')\n\
+                   vm:resolve('lista', {{ 'a', 'b' }})\n\
+                   assert_eq(vm:get('lista').status, 'ready')\n\
+                   assert_eq(vm:get('lista').data, {{ 'a', 'b' }})\n\
+                   vm:set('termo', 'x')\n\
+                   assert_true(vm:get('lista').refreshing)\n\
+                   vm:resolve('lista', {{}})\n\
+                   assert_eq(vm:get('lista').data, {{}})\n\
+                   vm:reload('lista')\n\
+                   assert_true(vm:get('lista').refreshing)\n\
+                 end\n\
+                 function test_reject()\n\
+                   local vm = novo()\n\
+                   vm:reject('lista', 'fora do ar')\n\
+                   assert_eq(vm:get('lista').status, 'error')\n\
+                   assert_eq(vm:get('lista').error, 'fora do ar')\n\
+                   vm:reload('lista')\n\
+                   assert_eq(vm:get('lista').status, 'loading')\n\
+                 end\n\
+                 function test_nome_errado()\n\
+                   assert_fails(function() novo():resolve('lsita', 1) end, \"consulta 'lsita'\")\n\
+                 end",
+                vm = vm.to_str().unwrap()
             ),
         )
         .unwrap();

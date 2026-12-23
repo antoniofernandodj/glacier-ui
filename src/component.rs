@@ -1421,6 +1421,11 @@ pub trait Component {
     /// [`crate::luau::LuauComponent`] tem o que fazer; os demais são no-op.
     fn esquece_viewmodel(&mut self, _arquivo: &str) {}
 
+    /// Cancela as consultas em voo de uma instância de ViewModel que saiu da tela. Uma
+    /// resposta que ainda chegue é descartada.
+    #[doc(hidden)]
+    fn cancela_consultas(&mut self, _instancia: &str) {}
+
     /// A passada de MONTAGEM dos ViewModels desta tela: para cada instância montada pela
     /// última avaliação, apaga o estado e roda o `init` se a instância é nova ou uma prop
     /// de `reset_on` mudou, e recalcula os derivados. Devolve o que o motor precisa saber

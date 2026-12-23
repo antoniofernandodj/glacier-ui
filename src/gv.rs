@@ -2942,7 +2942,7 @@ fn estado_decl(nome: &str, valor: &str, line: u32) -> Node {
 
 /// O resultado de materializar um ViewModel, para os passes seguintes do dessugar.
 pub(crate) struct VmDessugado {
-    /// Os nomes de `computed`: ler `@nome` vale, vincular um widget a ele (`::value
+    /// Os nomes de `computed` e de `queries`: ler `@nome` vale, vincular um widget a ele (`::value
     /// = @nome`) não — é o que [`conferir_vinculo_de_derivado`] barraria.
     pub derivados: Vec<String>,
     /// Os comandos que têm `can` — os que desabilitam o próprio botão (ver
@@ -3246,6 +3246,45 @@ fn materializar_viewmodel(
         .filter_map(|p| p.attrs.iter().find(|a| a.name == "name").map(|a| &a.value))
         .collect();
     let linha = *linha;
+    let erro = |msg: String, hint: &'static str| Error {
+        line: linha,
+        col: 1,
+        msg,
+        hint: Some(hint),
+    };
+    for c in &declaracao.consultas {
+        let nome = &c.nome;
+        if matches!(nome.as_str(), "props" | "errors" | "can" | "busy") {
+            return Err(erro(
+                format!("'{nome}' é nome reservado do estado do componente"),
+                "props, errors, can e busy são as pastas que o motor monta",
+            ));
+        }
+        // `window.reload()` iria para o motor, e não para a consulta.
+        if ACOES_DO_MOTOR.contains(&nome.as_str()) {
+            return Err(erro(
+                format!("a consulta '{nome}' tem o nome de uma ação do motor"),
+                "`nome.reload()` precisa de um nome que não seja window, dialog, audio…",
+            ));
+        }
+        if proprias.contains(&nome) {
+            return Err(erro(
+                format!("'{nome}' é prop e consulta do mesmo componente"),
+                "prop vem de quem usa; o dado da consulta é do componente",
+            ));
+        }
+        for chave in &c.chaves {
+            let existe = declaracao.estado.iter().any(|e| e.nome == *chave)
+                || declaracao.e_derivado(chave)
+                || proprias.contains(&chave);
+            if !existe {
+                return Err(erro(
+                    format!("a consulta '{nome}' depende de '{chave}', que não existe"),
+                    "`keys` leva nomes de campos do state, de computed ou de props declaradas",
+                ));
+            }
+        }
+    }
     for campo in &declaracao.estado {
         if campo.nome == "props"
             || campo.nome == "errors"
@@ -3310,6 +3349,13 @@ fn materializar_viewmodel(
                 .into_iter()
                 .map(|n| (n.to_string(), String::new(), "object".to_string())),
         )
+        .chain(declaracao.consultas.iter().map(|c| {
+            (
+                c.nome.clone(),
+                crate::viewmodel::CONSULTA_INICIAL.to_string(),
+                "object".to_string(),
+            )
+        }))
         .collect();
     let novos: Vec<Node> = nomes_materializados
         .iter()
@@ -3430,6 +3476,7 @@ fn materializar_viewmodel(
             .iter()
             .filter(|d| !declaracao.chaves.iter().any(|(n, _)| n == *d))
             .cloned()
+            .chain(declaracao.consultas.iter().map(|c| c.nome.clone()))
             .collect(),
         can: declaracao.can(),
     })
@@ -3470,8 +3517,10 @@ fn conferir_vinculo_de_derivado(nodes: &[Node], derivados: &[String]) -> Res<()>
                 return Err(Error {
                     line: a.line,
                     col: 1,
-                    msg: format!("`{}` é derivado do ViewModel", a.value),
-                    hint: Some("um computed é recalculado: vincule um campo de state, não ele"),
+                    msg: format!("`{}` é calculado pelo ViewModel", a.value),
+                    hint: Some(
+                        "um computed é recalculado, e uma consulta é refeita: vincule um campo de state",
+                    ),
                 });
             }
         }

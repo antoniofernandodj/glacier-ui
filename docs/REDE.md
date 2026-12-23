@@ -69,6 +69,9 @@ if res.error == "cancelado" then … end           -- ok = false, status = 0
 `ctl:abort()` interrompe o pedido onde ele estiver (conexão, envio ou leitura), e `ctl:aborted()`
 diz se já foi chamado. Um mesmo controle pode cancelar vários `fetch`.
 
+Num ViewModel, uma leitura em `queries` já recebe o `signal` e cancela o pedido velho: ver
+"Consultas" em [`LINGUAGEM.md`](LINGUAGEM.md).
+
 ## No cliente `http()`
 
 O cliente `http(base_url, opts)` repassa tudo ao `fetch`:

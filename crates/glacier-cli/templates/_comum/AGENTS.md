@@ -59,6 +59,8 @@ Só diga que uma tela está pronta depois dos três, e de abrir o app (`make run
 - Dê tipo às props e ao estado: `props { itens: {Item} }`, `state { sel: Item? = null }`, com
   `type Item from "models/itens.luau"` (o `export type` do módulo). O `check` passa a acusar
   `@item.nmoe`, prop de outro tipo e `match` que esquece um caso.
+- Leitura do servidor vai em `queries` do ViewModel (`glacier docs viewmodel`), com
+  `match @x.status` e `on_click = x.reload()`: a resposta velha já é descartada.
 - Condição é expressão: `if @n > 0 && !@ocupado`, `@lista is empty`.
 - Indentação de dois espaços.
 

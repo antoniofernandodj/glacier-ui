@@ -151,6 +151,9 @@ A gramática inteira está em **`docs/LINGUAGEM.md`**; o porquê, em
   `type Servico from "models/x.luau"` quando o script também o usa. O `check` confere campo, `each`,
   prop, comparação, `match` e argumento de ação. `prop(name = ativo, type = bool, default = false)`
   continua valendo.
+- **Consulta no ViewModel** (0.195): leitura do servidor em `queries = { x = { keys, debounce, run } }`,
+  com `match @x.status` (`"loading"`, `"error"`, `"ready"`), `@x.data`, `@x.refreshing` e
+  `on_click = x.reload()`. Não refaça à mão o carregando, o erro e o descarte da resposta velha.
 - **`.gss`**: aninhamento com `&` (`&:hover`, `&--primario`), `:not()`, `:is()`,
   `font_weight`, `line_height`, `box_shadow`, `@theme` (a paleta num lugar só),
   `display: none` (não `hidden`). Propriedade em `snake_case`; variável e `@media` com

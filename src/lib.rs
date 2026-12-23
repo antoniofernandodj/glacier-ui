@@ -507,6 +507,9 @@ pub struct GlacierUI {
     /// Desmontar não apaga daqui — o id de instância é um hash do nó, e a memória de mais
     /// de mil reordenações de lista é o preço de não ter de varrer a árvore para limpar.
     vm_montagem: HashMap<String, VmMontagem>,
+    /// As instâncias com `queries` que estão na tela, e o componente cuja VM as roda: é
+    /// quem tem de cancelar o pedido em voo quando a instância sai.
+    consultas_vivas: HashMap<String, String>,
     /// Ligado durante a passada: a própria passada reavalia (para os efeitos do `init`
     /// terem para onde ir), e sem isto a reavaliação recursaria na estabilização.
     vm_estabilizando: std::cell::Cell<bool>,
@@ -876,6 +879,7 @@ impl GlacierUI {
             instancias_por_template: HashMap::default(),
             vm_mod_times: HashMap::default(),
             vm_montagem: HashMap::default(),
+            consultas_vivas: HashMap::default(),
             vm_estabilizando: const { std::cell::Cell::new(false) },
             sem_codigo: false,
             defined_components: std::collections::HashSet::new(),
@@ -3583,7 +3587,8 @@ impl GlacierUI {
             let inst = instancia.as_deref()?;
             let declaracao = self.viewmodels.get(comp)?.clone();
             let nome = crate::eval::nome_do_handler(&bare_action);
-            if nome.is_empty() || !declaracao.e_comando(nome) {
+            let recarga = declaracao.recarga(&bare_action).is_some();
+            if nome.is_empty() || !(recarga || declaracao.e_comando(nome)) {
                 return None;
             }
             let props = self
@@ -5634,6 +5639,8 @@ impl GlacierUI {
         if self.context_data.remove(APP_RESET).is_some() {
             self.vm_montagem.clear();
         }
+        let na_tela = self.instancias_na_tela();
+        self.cancela_consultas_desmontadas(&na_tela);
         let mut por_dono: HashMap<String, Vec<component::VmChamada>> = HashMap::new();
         let mut recados: Vec<(String, component::PropsMontadas)> = Vec::new();
         for (dono, props) in &self.instancias_montadas {
@@ -5643,6 +5650,11 @@ impl GlacierUI {
             let Some(declaracao) = self.viewmodels.get(comp).cloned() else {
                 continue;
             };
+            // Uma tela que deixou de ser a ativa conserva as instâncias dela até ser
+            // avaliada de novo, e as consultas dessas instâncias não podem recomeçar.
+            if !declaracao.consultas.is_empty() && !na_tela.contains(dono) {
+                continue;
+            }
             let anterior = self.vm_montagem.get(dono);
             let nova = anterior.is_none();
             // `reset_on`: prop que mudou de valor. Comparado como texto com tipo, que é
@@ -5672,6 +5684,9 @@ impl GlacierUI {
                 Some(o) => o,
                 None => continue,
             };
+            if !declaracao.consultas.is_empty() {
+                self.consultas_vivas.insert(dono.clone(), owner.clone());
+            }
             por_dono
                 .entry(owner)
                 .or_default()
@@ -5721,6 +5736,44 @@ impl GlacierUI {
         Ok(mudou)
     }
 
+    /// As instâncias de ViewModel das árvores que estão em uso agora: a tela ativa e os
+    /// templates fixados.
+    fn instancias_na_tela(&self) -> std::collections::HashSet<String> {
+        self.current_screen
+            .iter()
+            .chain(self.pinned.iter())
+            .filter_map(|nome| self.instancias_por_template.get(nome))
+            .flatten()
+            .cloned()
+            .collect()
+    }
+
+    /// As consultas das instâncias que saíram da tela: cancela o que estiver em voo, na VM
+    /// que o pediu. O dado fica, e quem volta à tela o vê enquanto a consulta é refeita.
+    fn cancela_consultas_desmontadas(&mut self, na_tela: &std::collections::HashSet<String>) {
+        if self.consultas_vivas.is_empty() {
+            return;
+        }
+        let sairam: Vec<String> = self
+            .consultas_vivas
+            .keys()
+            .filter(|dono| !na_tela.contains(*dono))
+            .cloned()
+            .collect();
+        for dono in sairam {
+            let owner = self.consultas_vivas.remove(&dono);
+            if let Some(comp) = owner.and_then(|o| self.components.get_mut(&o))
+                && let Some((_, inst)) = dono.split_once("@@")
+            {
+                comp.cancela_consultas(inst);
+            }
+            // Sem dependências conhecidas, a passada roda quando ela voltar.
+            if let Some(m) = self.vm_montagem.get_mut(&dono) {
+                m.deps = None;
+            }
+        }
+    }
+
     /// Grava o valor padrão de cada campo do `state` ainda sem valor. O markup já lia o padrão
     /// (`@idade`), mas um widget ligado por nome (`::value`, `::items`, `columns`, gráficos) lê a
     /// CHAVE da instância — e abria vazio até um comando escrever nela. Roda a cada passada, então
@@ -5751,6 +5804,13 @@ impl GlacierUI {
                         &campo.default
                     };
                     faltam.push((chave, valor.to_string(), tag));
+                }
+            }
+            for c in &declaracao.consultas {
+                let chave = format!("{}{inst}.{}", gv::PREFIXO_ESTADO, c.nome);
+                if !self.context_data.contains_key(&chave) {
+                    let inicial = viewmodel::CONSULTA_INICIAL.to_string();
+                    faltam.push((chave, inicial, Some(ctx_types::Tag::Json)));
                 }
             }
         }
@@ -7463,6 +7523,9 @@ fn emit_via_notify_rust(spec: &component::NotificationSpec) {
 /// atacam exatamente isso: cada um muda alguma coisa e exige que a árvore reflita
 /// a mudança. Passar nos testes de funcionalidade não bastaria: uma árvore velha
 /// servida do cache é, por definição, uma árvore que já esteve certa.
+#[cfg(test)]
+mod consultas_tests;
+
 #[cfg(test)]
 mod caminho_tests {
     use super::*;

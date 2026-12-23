@@ -771,6 +771,14 @@ impl LuauComponent {
         // é dentro porque `route_to_owner` já aceita prefixo de componente sem script:
         // um nome que NÃO é comando tem de cair no handler da tela, como caía antes.
         if let Some(chamada) = ctx.vm.clone() {
+            // `produtos.reload()`: só deixa o pedido; a passada depois deste turno dispara.
+            if let Some(consulta) = chamada.declaracao.recarga(func) {
+                globals
+                    .get::<Function>("__glacier_recarrega")?
+                    .call::<()>((chamada.instancia.as_str(), consulta))?;
+                self.sync_from_luau(ctx)?;
+                return Ok(true);
+            }
             let nome = crate::eval::nome_do_handler(func);
             if chamada.declaracao.e_comando(nome) {
                 let mut itens: Vec<Value> = Vec::new();
@@ -1299,6 +1307,36 @@ impl LuauComponent {
         Ok(true)
     }
 
+    /// Cancela as consultas em voo de uma instância e faz a próxima montagem refazê-las.
+    fn cancela_consultas_de(&self, instancia: &str) -> mlua::Result<()> {
+        self.luau
+            .globals()
+            .get::<Function>("__glacier_consultas_cancela")?
+            .call(instancia)
+    }
+
+    /// As consultas da instância que precisam começar nesta passada: na montagem, quando
+    /// uma das `keys` mudou e depois de um `reload`. Ver "Consultas" no `prelude.luau`.
+    fn consultas_a_comecar(
+        &self,
+        modulo: &Table,
+        chamada: &crate::component::VmChamada,
+    ) -> mlua::Result<Vec<(String, bool)>> {
+        let quais: Table = self
+            .luau
+            .globals()
+            .get::<Function>("__glacier_consultas")?
+            .call((
+                modulo.clone(),
+                chamada.instancia.as_str(),
+                self.props_para_luau(&chamada.props)?,
+            ))?;
+        quais
+            .sequence_values::<Table>()
+            .map(|par| par.and_then(|p| Ok((p.get(1)?, p.get(2)?))))
+            .collect()
+    }
+
     /// Uma passada de montagem de UMA instância: apaga o estado e roda o `init` quando a
     /// passada mandou reiniciar, e recalcula os derivados sempre. `true` se algo mudou.
     ///
@@ -1344,6 +1382,13 @@ impl LuauComponent {
                     .map(|nome| format!("{prefixo}{nome}")),
             );
             chaves.push(format!("{prefixo}__tentou"));
+            if !chamada.declaracao.consultas.is_empty() {
+                self.cancela_consultas_de(&chamada.instancia)?;
+                for c in &chamada.declaracao.consultas {
+                    chaves.push(format!("{prefixo}{}", c.nome));
+                    chaves.push(format!("{prefixo}__recarga.{}", c.nome));
+                }
+            }
             // As pastas de status saem junto. São recalculadas na mesma passada, mas
             // limpar aqui é o que evita um botão aparecer habilitado pelo `can` do
             // formulário antigo durante o turno entre o reset e a passada.
@@ -1368,6 +1413,7 @@ impl LuauComponent {
         let inicio: Function = self.luau.globals().get("__vm_deps_inicio")?;
         let fim: Function = self.luau.globals().get("__vm_deps_fim")?;
         inicio.call::<()>(())?;
+        let mut comecar = Vec::new();
         let calculo = (|| -> mlua::Result<bool> {
             let mut mudou = false;
             if !chamada.declaracao.derivados.is_empty() {
@@ -1385,12 +1431,30 @@ impl LuauComponent {
                 let n: i64 = status.call((modulo.clone(), chamada.instancia.as_str(), props))?;
                 mudou |= n > 0;
             }
+            if !chamada.declaracao.consultas.is_empty() {
+                comecar = self.consultas_a_comecar(&modulo, chamada)?;
+            }
             Ok(mudou)
         })();
         // Desliga o rastreio em qualquer caso; num erro as dependências não valem nada
         // (a próxima passada tem de rodar de novo).
         let lidas: mlua::Result<Vec<String>> = fim.call(());
         let calculo = calculo?;
+        // Fora do rastreio: o que o `run` lê não é dependência de cálculo nenhum.
+        mudou |= !comecar.is_empty();
+        for (nome, imediata) in comecar {
+            let roda: Function = self.luau.globals().get("__glacier_consulta")?;
+            let args = (
+                modulo.clone(),
+                chamada.instancia.as_str(),
+                self.props_para_luau(&chamada.props)?,
+                nome,
+                imediata,
+            );
+            let args = mlua::IntoLuaMulti::into_lua_multi(args, &self.luau)?;
+            let thread = self.luau.create_thread(roda)?;
+            self.drive(thread, args, ctx)?;
+        }
         Ok((mudou | calculo, lidas.ok()))
     }
 
@@ -2292,6 +2356,12 @@ impl Component for LuauComponent {
         // Só a entrada deste arquivo: os ViewModels das outras componentes desta tela
         // não mudaram e reavaliá-los seria recarregar módulos à toa.
         self.vm_modulos.borrow_mut().remove(arquivo);
+    }
+
+    fn cancela_consultas(&mut self, instancia: &str) {
+        if let Err(e) = self.cancela_consultas_de(instancia) {
+            eprintln!("[glacier-ui] {}: {e}", self.name);
+        }
     }
 
     fn roda_viewmodels(

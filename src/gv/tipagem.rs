@@ -425,7 +425,35 @@ impl Conferente {
             };
             out.insert(c.nome.clone(), tipo);
         }
+        let mut dados = self.dados_das_consultas(t);
+        for q in &vm.consultas {
+            let status = ["loading", "error", "ready"].map(str::to_string).to_vec();
+            let campos = [
+                ("status", Tipo::Uniao(status)),
+                ("data", dados.remove(&q.nome).unwrap_or(Tipo::Qualquer)),
+                ("error", Tipo::Texto),
+                ("refreshing", Tipo::Bool),
+            ];
+            let campos = campos.map(|(nome, tipo)| (nome.to_string(), tipo));
+            out.insert(q.nome.clone(), Tipo::Objeto(campos.to_vec()));
+        }
         out
+    }
+
+    /// O tipo do `data` de cada consulta: o retorno anotado do `run`
+    /// (`run = function(vm, signal): { Produto }`).
+    fn dados_das_consultas(&mut self, t: &Tela) -> HashMap<String, Tipo> {
+        let Some(vm) = t.vm.as_ref().filter(|vm| !vm.consultas.is_empty()) else {
+            return HashMap::new();
+        };
+        let arquivo = arquivo_do_vm(vm, t);
+        retornos_das_consultas(&vm.fonte)
+            .into_iter()
+            .map(|(nome, tipo)| {
+                let tipo = self.qualifica(tipo, &vm.arquivo, &arquivo, &vm.fonte).0;
+                (nome, tipo)
+            })
+            .collect()
     }
 
     /// O contrato do componente que `tag` nomeia nesta tela.
@@ -1073,7 +1101,10 @@ pub(crate) fn exportar(raiz: &Path, gvs: &[PathBuf]) -> Exportados {
                 tipos
                     .iter()
                     .filter(|(n, _)| anotacoes.contains_key(*n))
-                    .map(|(n, tipo)| (n.clone(), c.tabela.luau(tipo, &exportados)))
+                    .map(|(n, tipo)| (n.clone(), tipo.clone()))
+                    // De uma consulta vai só o tipo do `data`.
+                    .chain(c.dados_das_consultas(t))
+                    .map(|(n, tipo)| (n, c.tabela.luau(&tipo, &exportados)))
                     .collect(),
             );
         }
@@ -1270,7 +1301,7 @@ fn requires(fonte: &str) -> HashMap<String, String> {
 /// `state = { itens = json.array({}) :: { Servico } }`: campo → a anotação.
 fn anotacoes_do_estado(fonte: &str) -> HashMap<String, String> {
     let cs: Vec<char> = fonte.chars().collect();
-    let Some(corpo) = tabela_state(&cs) else {
+    let Some(corpo) = tabela_do_modulo(&cs, "state") else {
         return HashMap::new();
     };
     split_top(&corpo, ',')
@@ -1286,8 +1317,39 @@ fn anotacoes_do_estado(fonte: &str) -> HashMap<String, String> {
         .collect()
 }
 
-/// O miolo de `state = { … }`, sem comentários.
-fn tabela_state(cs: &[char]) -> Option<String> {
+/// `queries = { produtos = { run = function(vm, signal): { Produto } … } }`: consulta → o
+/// retorno anotado do `run`.
+fn retornos_das_consultas(fonte: &str) -> HashMap<String, Tipo> {
+    let cs: Vec<char> = fonte.chars().collect();
+    let Some(corpo) = tabela_do_modulo(&cs, "queries") else {
+        return HashMap::new();
+    };
+    let run = regex::Regex::new(r"\brun\s*=\s*function\s*\([^)]*\)\s*:\s*").expect("regex fixa");
+    split_top(&corpo, ',')
+        .iter()
+        .filter_map(|c| {
+            let (nome, valor) = c.split_once('=')?;
+            let resto = &valor[run.find(valor)?.end()..];
+            // O tipo vai até o fim da linha, ou até a chave que ele abriu fechar.
+            let mut prof = 0i32;
+            let fim = resto
+                .char_indices()
+                .find(|(_, ch)| {
+                    match ch {
+                        '{' | '(' | '[' => prof += 1,
+                        '}' | ')' | ']' => prof -= 1,
+                        _ => {}
+                    }
+                    *ch == '\n' && prof <= 0
+                })
+                .map_or(resto.len(), |(i, _)| i);
+            Some((nome.trim().to_string(), ler_solto(resto[..fim].trim())?))
+        })
+        .collect()
+}
+
+/// O miolo de `<nome> = { … }` do módulo (`state`, `queries`), sem comentários.
+fn tabela_do_modulo(cs: &[char], nome: &str) -> Option<String> {
     let mut i = 0;
     let mut abre = None;
     let mut prof = 0i32;
@@ -1324,10 +1386,10 @@ fn tabela_state(cs: &[char]) -> Option<String> {
             continue;
         }
         if abre.is_none() {
-            let palavra = resto("state")
+            let palavra = resto(nome)
                 && (i == 0 || !(cs[i - 1].is_alphanumeric() || matches!(cs[i - 1], '_' | '.')));
             if palavra {
-                let mut j = i + 5;
+                let mut j = i + nome.chars().count();
                 let espaco = |mut j: usize| {
                     while cs.get(j).is_some_and(|c| c.is_whitespace()) {
                         j += 1;
@@ -1723,6 +1785,52 @@ mod testes {
         );
         assert_eq!(usa.len(), 1, "{usa:?}");
         assert_eq!((usa[0].1, usa[0].2), (1, "tipo-repetido"));
+    }
+
+    #[test]
+    fn consulta_tem_status_fechado_e_o_dado_do_run() {
+        let tela = |corpo: &str| {
+            format!(
+                "component {{\n  viewmodel {{\n    local S = require(\"models/s\")\n    return {{\n      queries = {{\n        lista = {{\n          debounce = 200,\n          run = function(vm, signal): {{ S.Servico }}\n            local a, b = 1, 2\n            return fetch(\"x\", {{ signal = signal }})\n          end,\n        }},\n        solta = {{ run = function(vm) end }},\n      }},\n    }}\n  }}\n  column {{\n{corpo}\n  }}\n}}\n"
+            )
+        };
+        let com = |nome: &str, corpo: &str| {
+            acha_em(
+                nome,
+                &[("t.component.gv", &tela(corpo)), ("models/s.luau", MODELO)],
+            )
+        };
+        let certo = "    match @lista.status {\n      \"loading\" { text(\"…\") }\n      \"error\" { text(@lista.error) }\n      \"ready\" { each @lista.data as s { text(@s.nome) } }\n    }\n    each @solta.data as x { text(@x.qualquer) }\n    text(\"…\", if = @solta.refreshing)";
+        let achados = com("consulta_certa", certo);
+        assert!(achados.is_empty(), "{achados:?}");
+        for (i, (corpo, codigo, trecho)) in [
+            (
+                "    match @lista.status {\n      \"loading\" { text(\"…\") }\n      \"ready\" { text(\"ok\") }\n    }",
+                "match-incompleto",
+                "\"error\"",
+            ),
+            (
+                "    each @lista.data as s { text(@s.nmoe) }",
+                "campo-inexistente",
+                "nome",
+            ),
+            (
+                "    text(\"x\", if = @lista.status == \"redy\")",
+                "comparacao-impossivel",
+                "ready",
+            ),
+        ]
+        .into_iter()
+        .enumerate()
+        {
+            let achados = com(&format!("consulta{i}"), corpo);
+            assert!(
+                achados
+                    .iter()
+                    .any(|(_, _, c, m)| *c == codigo && m.contains(trecho)),
+                "{corpo}: {achados:?}"
+            );
+        }
     }
 
     #[test]

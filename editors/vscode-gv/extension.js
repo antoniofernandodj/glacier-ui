@@ -1859,14 +1859,14 @@ function fechaChave(source, abre) {
 
 /**
  * Onde um módulo de ViewModel declara `raiz`, como o índice do nome, ou -1. A declaração é uma chave
- * das seções do `return { state, computed, validate, commands }` — e não um `message = …` de um
+ * das seções do `return { state, computed, queries, validate, commands }` — e não um `message = …` de um
  * `toast { … }` qualquer no corpo —, então procura por seção, na ordem em que o autor lê a tela.
  */
 function membroDoViewModel(source, raiz) {
   const chave = new RegExp(`(^[ \\t]*|[{,][ \\t]*)(${raiz})\\s*=(?!=)`, "m");
   const ret = /\breturn\s+(?:viewmodel\s*)?\{/.exec(source);
   const base = ret ? ret.index + ret[0].length - 1 : 0;
-  for (const secao of ["state", "computed", "validate", "commands"]) {
+  for (const secao of ["state", "computed", "queries", "validate", "commands"]) {
     const m = new RegExp(`(^|[{,\\s])${secao}\\s*=\\s*\\{`, "m").exec(source.slice(base));
     if (!m) continue;
     const abre = base + m.index + m[0].length - 1;

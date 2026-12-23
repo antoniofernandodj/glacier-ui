@@ -1,6 +1,6 @@
 # Plano — tela tipada, ferramentas para agentes e compilação no release
 
-**Estado:** em andamento. F1, F2 e F3 implementadas (glacier-ui 0.195.0, glacier-cli 0.44.0). Escrito em
+**Estado:** em andamento. F1, F2, F3 e F4 implementadas (glacier-ui 0.195.0, glacier-cli 0.44.0). Escrito em
 2026-12-23, sobre a glacier-ui 0.194.0 e a glacier-cli 0.43.1.
 **Origem:** o arquivo `next` da raiz (a mesma pergunta feita a várias IAs: como seria o
 framework de GUI ideal?) e a discussão que o seguiu. Aqui fica só o que cabe no projeto.
@@ -276,13 +276,20 @@ match @produtos.status {
 }
 ```
 
-- [ ] `status` é `"loading" | "error" | "ready"`; também `data`, `error` e `refreshing` (recarga com
+- [x] `status` é `"loading" | "error" | "ready"`; também `data`, `error` e `refreshing` (recarga com
       o dado anterior ainda na tela).
-- [ ] Mudou uma chave: cancela o pedido em voo. Uma resposta que ainda assim chegue tarde é
+- [x] Mudou uma chave: cancela o pedido em voo. Uma resposta que ainda assim chegue tarde é
       **descartada** por número de sequência, porque cancelar não garante nada sozinho.
-- [ ] Componente desmontado cancela e não grava.
-- [ ] Com a F3, esquecer o `"error"` no `match` é achado do `check`, sem regra especial.
-- [ ] Testável sem rede: `vm:resolve("produtos", dados)` e `vm:reject("produtos", erro)`.
+- [x] Componente desmontado cancela e não grava.
+- [x] Com a F3, esquecer o `"error"` no `match` é achado do `check`, sem regra especial.
+- [x] Testável sem rede: `vm:resolve("produtos", dados)` e `vm:reject("produtos", erro)`.
+
+**Como ficou:** a máquina é do prelúdio (`Consultas`, em `src/luau/prelude.luau`), disparada pela
+passada de montagem do ViewModel. O pedido novo aborta o `signal` e avança um número de sequência;
+quem termina com o número velho não grava. O dado anterior fica na tela também quando a chave muda, e
+não só no `reload()`. O `run` só lê o `vm`, porque um pedido descartado que escrevesse no estado
+furaria o descarte. Ao voltar à tela a consulta é refeita, ao contrário do `init`, que roda uma vez
+só. Além do pedido: `vm:reload("x")` nos comandos, e o tipo do `data` tirado do retorno do `run`.
 
 **Aceite:** duas buscas em que a primeira responde por último terminam com o dado da segunda, em
 teste; exemplo novo em `examples/` com servidor local.

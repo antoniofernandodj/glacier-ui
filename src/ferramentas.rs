@@ -1934,6 +1934,31 @@ fn verificar_handlers(gvs: &[PathBuf], pan: &Panorama, estrito: bool) -> Vec<Ach
                 continue;
             }
             let linha = a.linha;
+            if let Some((consulta, metodo)) = a.handler.split_once('.') {
+                let existe = vm.iter().chain(todos.iter().filter(|_| do_pai));
+                let existe = existe.into_iter().any(|vm| vm.e_consulta(consulta));
+                let msg = if !existe {
+                    format!(
+                        "`{}()`: `{consulta}` não é uma consulta de `queries` deste componente nem uma ação do motor",
+                        a.handler
+                    )
+                } else if metodo != "reload" || !a.args.is_empty() {
+                    format!(
+                        "`{}(…)`: de uma consulta só se chama `{consulta}.reload()`",
+                        a.handler
+                    )
+                } else {
+                    continue;
+                };
+                out.push(Achado {
+                    codigo: "handler",
+                    correcao: None,
+                    arquivo: nome.clone(),
+                    linha,
+                    msg,
+                });
+                continue;
+            }
             // Um comando do ViewModel deste arquivo é conferido contra o módulo dele.
             if a.dono.is_none()
                 && let Some(vm) = &vm
@@ -3260,6 +3285,18 @@ fn blocos_de_viewmodel(
         {
             t.push_str(&format!("    {d}: unknown,\n"));
         }
+        for q in &vm.consultas {
+            // O dado só existe depois da primeira resposta.
+            let dado = match anotados.and_then(|a| a.get(&q.nome)) {
+                Some(tipo) if tipo.ends_with('?') => tipo.clone(),
+                Some(tipo) => format!("({tipo})?"),
+                None => "any".to_string(),
+            };
+            t.push_str(&format!(
+                "    {}: {{ status: \"loading\" | \"error\" | \"ready\", data: {dado}, error: string, refreshing: boolean }},\n",
+                q.nome
+            ));
+        }
         let mut props: Vec<(String, String)> = props_do_gv(&src)
             .into_iter()
             .map(|(p, tipo)| (p, tipo_luau_de_prop(tipo.as_deref()).to_string()))
@@ -3280,8 +3317,12 @@ fn blocos_de_viewmodel(
             t.push_str("    },\n");
         }
         t.push_str(&format!(
-            "    reset: (self: {nome}, ...string) -> (),\n    valid: (self: {nome}, ...string) -> boolean,\n}}\n"
+            "    reset: (self: {nome}, ...string) -> (),\n    valid: (self: {nome}, ...string) -> boolean,\n"
         ));
+        if !vm.consultas.is_empty() {
+            t.push_str(&format!("    reload: (self: {nome}, string) -> (),\n"));
+        }
+        t.push_str("}\n");
         da_raiz.insert(nome, t);
     }
     for (nome, t) in da_raiz {

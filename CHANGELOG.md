@@ -8,7 +8,7 @@ incompatíveis. Toda quebra vem listada em **Quebras** com o que fazer para migr
 
 ## glacier-ui 0.195.0, glacier-cli 0.44.0, extensão glacier-view 0.44.0 — não publicado
 
-A F1, a F2 e a F3 do `docs/PLANO_TELA_TIPADA_E_AOT.md`.
+A F1, a F2, a F3 e a F4 do `docs/PLANO_TELA_TIPADA_E_AOT.md`.
 
 ### Quebras
 - **`glacier check --strict` reprova controle sem nome para o leitor de tela**: botão só com ícone
@@ -25,6 +25,12 @@ A F1, a F2 e a F3 do `docs/PLANO_TELA_TIPADA_E_AOT.md`.
   tem tipo não é conferido, e `prop(name = …)` continua valendo. Ver "Tipos na tela" em
   `docs/LINGUAGEM.md` e o exemplo `tela_tipada`.
 - **`T? = null`** no `state`: um campo que existe e não tem valor. No Luau é `nil`.
+- **`queries` no ViewModel**: a leitura assíncrona declarada, refeita quando uma das `keys` muda, com
+  `debounce`. A view lê `@x.status` (`"loading"`, `"error"`, `"ready"`), `@x.data`, `@x.error` e
+  `@x.refreshing`, e refaz com `on_click = x.reload()` (num comando, `vm:reload("x")`). Um pedido novo
+  cancela o anterior, e a resposta que chega tarde, ou depois de o componente sair da tela, é
+  descartada. Nos testes, `vm:resolve("x", dado)` e `vm:reject("x", erro)` dispensam a rede. Ver
+  "Consultas" em `docs/LINGUAGEM.md` e o exemplo `consulta`.
 - `glacier check --tipos` leva os tipos da tela para o `ctx.d.luau`, e lê a anotação do `state` de
   um ViewModel (`json.array({}) :: { Servico }`).
 - Extensão glacier-view: cor para os tipos, hover, F12 até a declaração do campo e completar depois
@@ -42,6 +48,8 @@ A F1, a F2 e a F3 do `docs/PLANO_TELA_TIPADA_E_AOT.md`.
   `tela:find({ role = "button", name = "Salvar" })`.
 
 ### Corrigido
+- `on_click = foo.bar()` em que `foo` não é ação do motor passava calado pelo `glacier check`, e o
+  botão não fazia nada.
 - O `glacier check` lia o Luau de um `viewmodel { … }` como se fosse expressão do `.gv`, e acusava
   nome solto dentro dele.
 - O leitor de tela recebia também os nós com `hidden` ou `display: none`.

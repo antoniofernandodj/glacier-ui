@@ -45,6 +45,17 @@ pub(crate) struct Comando {
     pub valida: Valida,
 }
 
+/// Uma consulta de `queries`. O `run` e o `debounce` só interessam à VM da tela.
+#[derive(Debug, Clone)]
+pub(crate) struct Consulta {
+    pub nome: String,
+    /// O que refaz a consulta quando muda: campo do `state`, `computed` ou prop.
+    pub chaves: Vec<String>,
+}
+
+/// O valor de uma consulta que ainda não começou — a mesma forma que o prelúdio grava.
+pub(crate) const CONSULTA_INICIAL: &str = r#"{"error":"","refreshing":false,"status":"loading"}"#;
+
 #[derive(Debug, Clone, PartialEq)]
 pub(crate) enum Valida {
     Nada,
@@ -78,6 +89,8 @@ pub(crate) struct Declaracao {
     pub campos_store: Vec<Campo>,
     pub validadores: Vec<String>,
     pub comandos: Vec<Comando>,
+    /// As consultas assíncronas (`queries`).
+    pub consultas: Vec<Consulta>,
     /// Nomes de prop que, mudando, devolvem o estado ao padrão.
     pub reset_on: Vec<String>,
     pub tem_init: bool,
@@ -117,9 +130,21 @@ impl Declaracao {
         self.derivados.iter().any(|d| d == nome)
     }
 
-    /// Há o que recalcular a cada passada: derivado, `can` ou validador.
+    pub fn e_consulta(&self, nome: &str) -> bool {
+        self.consultas.iter().any(|c| c.nome == nome)
+    }
+
+    /// A consulta que uma ação refaz: `produtos.reload()` chega ao despacho como
+    /// `produtos:reload`, a forma de toda ação com ponto.
+    pub fn recarga<'a>(&self, acao: &'a str) -> Option<&'a str> {
+        let (nome, metodo) = acao.split_once(':')?;
+        (metodo == "reload" && self.e_consulta(nome)).then_some(nome)
+    }
+
+    /// Há o que recalcular a cada passada: derivado, `can`, validador ou as chaves de uma
+    /// consulta.
     pub fn tem_calculo(&self) -> bool {
-        !self.derivados.is_empty() || self.tem_status()
+        !self.derivados.is_empty() || self.tem_status() || !self.consultas.is_empty()
     }
 
     /// Há `can` ou `errors` para a passada de status escrever.
@@ -360,6 +385,7 @@ fn declaracoes(
         campos_store: Vec::new(),
         validadores: Vec::new(),
         comandos: Vec::new(),
+        consultas: Vec::new(),
         reset_on: Vec::new(),
         tem_init: false,
         le_global: usa_ctx_global(fonte),
@@ -430,6 +456,18 @@ fn declaracoes(
             valida,
         });
     }
+    for par in pares(&modulo, "queries", arquivo)? {
+        let (nome, valor) = par?;
+        // A forma já foi conferida pelo prelúdio, na linha do autor.
+        let chaves = match &valor {
+            Value::Table(t) => t
+                .get::<Option<Vec<String>>>("keys")
+                .map_err(|e| format!("{arquivo}: queries.{nome}.keys: {e}"))?
+                .unwrap_or_default(),
+            _ => Vec::new(),
+        };
+        d.consultas.push(Consulta { nome, chaves });
+    }
     // `reset_on = { "id", "servico" }` é uma LISTA: o nome da prop está no valor, não
     // na chave. Ler como `pairs` daria os índices (`1`, `2`) como nomes, e a lista de
     // reset não casaria com prop nenhuma — em silêncio.
@@ -451,6 +489,7 @@ fn declaracoes(
     d.campos_store.sort_by(|a, b| a.nome.cmp(&b.nome));
     d.validadores.sort();
     d.comandos.sort_by(|a, b| a.nome.cmp(&b.nome));
+    d.consultas.sort_by(|a, b| a.nome.cmp(&b.nome));
     d.reset_on.sort();
     Ok(d)
 }

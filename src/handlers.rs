@@ -458,9 +458,11 @@ pub fn acoes_com(src: &str, extras: &std::collections::HashSet<String>) -> Vec<A
                 continue;
             }
             let (handler, args, nua) = desfazer_chamada(v);
-            // `window.minimize()`: o ponto só vale num embutido com método.
+            // `window.minimize()`, `produtos.reload()`: um embutido ou uma consulta.
             let valido = match handler.split_once('.') {
-                Some((p, m)) => EMBUTIDAS.contains(&p) && !m.is_empty() && m.chars().all(eh_ident),
+                Some((p, m)) => [p, m]
+                    .iter()
+                    .all(|x| !x.is_empty() && x.chars().all(eh_ident)),
                 None => !handler.is_empty() && handler.chars().all(eh_ident),
             };
             // Numa prop de ação, uma palavra solta pode ser um literal (o
