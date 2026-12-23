@@ -2,7 +2,7 @@
 
 **Estado:** F1 a F7 implementadas, por publicar (glacier-ui 0.196.0, glacier-cli 0.44.0). Escrito em
 2026-12-23, sobre a glacier-ui 0.194.0 e a glacier-cli 0.43.1.
-**Origem:** o arquivo `next` da raiz (a mesma pergunta feita a várias IAs: como seria o
+**Origem:** o antigo arquivo `next` da raiz, hoje só no histórico do git (a mesma pergunta feita a várias IAs: como seria o
 framework de GUI ideal?) e a discussão que o seguiu. Aqui fica só o que cabe no projeto.
 
 O que o plano entrega, em uma frase cada:
@@ -492,6 +492,3 @@ auditá-los, não os resolve.
 - `docs/LINGUAGEM.md`, `CLAUDE.md`, o `AGENTS.md` dos presets, as extensões e o CHANGELOG na mesma
   entrega.
 - Exemplo novo para sintaxe nova.
-
-**Higiene:** o `next` está na raiz e fora do `exclude` do `Cargo.toml`, então iria no pacote do
-próximo `cargo publish`. Movê-lo para `docs/arquivados/` ou excluí-lo.
