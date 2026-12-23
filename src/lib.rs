@@ -75,10 +75,10 @@ pub mod audio;
 pub mod bibliotecas;
 pub mod bindings;
 pub mod builtins;
-#[cfg(not(target_arch = "wasm32"))]
-pub mod captura;
 mod camada;
 pub mod canvas;
+#[cfg(not(target_arch = "wasm32"))]
+pub mod captura;
 pub mod charts;
 pub mod color_picker;
 pub mod component;
@@ -130,6 +130,8 @@ pub mod panes;
 pub mod parser;
 mod perf;
 pub mod pointer;
+#[cfg(not(target_arch = "wasm32"))]
+pub mod previa;
 pub mod prose;
 pub mod render_inputs;
 pub mod reveal;
@@ -507,6 +509,9 @@ pub struct GlacierUI {
     /// Ligado durante a passada: a própria passada reavalia (para os efeitos do `init`
     /// terem para onde ir), e sem isto a reavaliação recursaria na estabilização.
     vm_estabilizando: std::cell::Cell<bool>,
+    /// Nenhum código do app roda: nem `script`, nem `init`, nem comando de ViewModel. É
+    /// o modo da prévia (ver [`crate::previa`]).
+    sem_codigo: bool,
     /// Nomes registrados por uma **declaração local** — o
     /// `component(name = X)` de um `resources` (ver
     /// [`crate::parser::NodeType::Define`]).
@@ -871,6 +876,7 @@ impl GlacierUI {
             vm_mod_times: HashMap::default(),
             vm_montagem: HashMap::default(),
             vm_estabilizando: const { std::cell::Cell::new(false) },
+            sem_codigo: false,
             defined_components: std::collections::HashSet::new(),
             dialog_defs: HashMap::new(),
             engine_id: NEXT_ENGINE_ID.fetch_add(1, std::sync::atomic::Ordering::Relaxed),
@@ -1548,42 +1554,9 @@ impl GlacierUI {
     /// registro a uma tela (ver [`GlacierUI::register_app_screen`]); devolve se
     /// ela é uma tela sem corpo.
     fn load_app(&mut self, path: &str, primeira: bool, so: Option<&str>) -> Result<bool> {
-        let content = asset_source::read_markup(&self.assets, path)
-            .map_err(|e| GlacierError::io("template", path, e))?;
-        let manifest = parser::UiNode::parse_app_xml(&content, Some(path))?.ok_or_else(|| {
-            GlacierError::Link {
-                component: path.to_string(),
-                message: "o arquivo não tem raiz app(...): registre-o com register_component"
-                    .to_string(),
-            }
-        })?;
         let mod_time = self.assets.modified(path).unwrap_or_else(SystemTime::now);
 
-        self.app_window = Some(manifest.app.window.clone());
-        // Antes das declarações globais: os `.gss` delas já são lidos no modo
-        // pedido pelo `app`.
-        stylesheet::set_estrito(manifest.app.gss_strict);
-        eval::set_busy_buttons(manifest.app.busy_buttons);
-        eval::set_cor_css(manifest.app.gss_color_css);
-        if !manifest.app.gss_color_css && primeira {
-            eprintln!(
-                "glacier-ui: {path}: `app(gss_color = legacy)` está depreciado e sai numa versão \
-                 seguinte — `glacier fmt --migrate-color` passa o `.gss` para a semântica do CSS \
-                 (`background` é o fundo, `color` é o conteúdo)"
-            );
-        }
-        eval::set_busy_release_toast(manifest.app.busy_release_toast);
-        self.imports_locais = manifest.app.imports_local;
-
-        // As declarações globais (links, estilos, componentes, diálogos): o
-        // mesmo caminho de um template, com o arquivo do manifesto de âncora.
-        let globais = parser::empty_node(NodeType::Fragment, manifest.decls.clone());
-        self.aliases_do_app = self.aliases_locais(&globais, Some(path), true);
-        self.load_defines(&globais);
-        self.load_imports(&globais, Some(path))?;
-        self.process_links_from(APP_SCOPE, &globais, Some(path.to_string()))?;
-
-        self.install_app_script(manifest.script.as_deref(), path)?;
+        let manifest = self.carrega_globais(path, primeira)?;
 
         let mut telas = Vec::new();
         let mut so_sem_corpo = false;
@@ -1650,12 +1623,51 @@ impl GlacierUI {
         Ok(so_sem_corpo)
     }
 
+    /// Lê o manifesto e carrega o que ele declara para o app inteiro, sem tela nenhuma.
+    fn carrega_globais(&mut self, path: &str, primeira: bool) -> Result<parser::AppManifest> {
+        let content = asset_source::read_markup(&self.assets, path)
+            .map_err(|e| GlacierError::io("template", path, e))?;
+        let manifest = parser::UiNode::parse_app_xml(&content, Some(path))?.ok_or_else(|| {
+            GlacierError::Link {
+                component: path.to_string(),
+                message: "o arquivo não tem raiz app(...): registre-o com register_component"
+                    .to_string(),
+            }
+        })?;
+        self.app_window = Some(manifest.app.window.clone());
+        // Antes das declarações globais: os `.gss` delas já são lidos no modo
+        // pedido pelo `app`.
+        stylesheet::set_estrito(manifest.app.gss_strict);
+        eval::set_busy_buttons(manifest.app.busy_buttons);
+        eval::set_cor_css(manifest.app.gss_color_css);
+        if !manifest.app.gss_color_css && primeira {
+            eprintln!(
+                "glacier-ui: {path}: `app(gss_color = legacy)` está depreciado e sai numa versão \
+                 seguinte — `glacier fmt --migrate-color` passa o `.gss` para a semântica do CSS \
+                 (`background` é o fundo, `color` é o conteúdo)"
+            );
+        }
+        eval::set_busy_release_toast(manifest.app.busy_release_toast);
+        self.imports_locais = manifest.app.imports_local;
+
+        // As declarações globais (links, estilos, componentes, diálogos): o
+        // mesmo caminho de um template, com o arquivo do manifesto de âncora.
+        let globais = parser::empty_node(NodeType::Fragment, manifest.decls.clone());
+        self.aliases_do_app = self.aliases_locais(&globais, Some(path), true);
+        self.load_defines(&globais);
+        self.load_imports(&globais, Some(path))?;
+        self.process_links_from(APP_SCOPE, &globais, Some(path.to_string()))?;
+
+        self.install_app_script(manifest.script.as_deref(), path)?;
+        Ok(manifest)
+    }
+
     /// Instala (ou troca, ou tira) o componente do `script` do app. Roda **antes**
     /// das telas, então o `init` do app antecede o de qualquer uma. Num reload,
     /// só recria a VM — e roda o `init` de novo — quando o bloco mudou.
     fn install_app_script(&mut self, block: Option<&str>, path: &str) -> Result<()> {
         let anterior = self.app_source.as_ref().and_then(|a| a.script.as_deref());
-        match block {
+        match block.filter(|_| !self.sem_codigo) {
             Some(b) if anterior != Some(b) || !self.components.contains_key(APP_SCRIPT) => {
                 let comp = luau::LuauComponent::from_markup_with(
                     b,
@@ -1768,7 +1780,7 @@ impl GlacierUI {
         self.process_links_from(name, ast, Some(app_path.to_string()))?;
         self.record_screen_meta(name, ast);
 
-        match script {
+        match script.filter(|_| !self.sem_codigo) {
             Some(block) => {
                 let comp = luau::LuauComponent::from_markup_with(
                     block,
@@ -4282,7 +4294,7 @@ impl GlacierUI {
         // (ações caem pra tela dona, exatamente como antes). Isto é o que unifica
         // o registro por arquivo — não há `register_luau` separado, e
         // componentes importados também podem ser scriptados.
-        if luau::has_script(&content) {
+        if !self.sem_codigo && luau::has_script(&content) {
             let comp = luau::LuauComponent::from_file_with(path, name, self.assets.clone())?;
             comp.set_estado(estado_do_template(&ast));
             self.install_component(name, Box::new(comp));
@@ -5610,6 +5622,9 @@ impl GlacierUI {
     /// `init` pela fila de [`GlacierUI::take_init_tasks`], o caminho que uma `init` de
     /// template já tem para um `fetch` virar tarefa.
     fn passada_de_montagem(&mut self) -> Result<bool> {
+        if self.sem_codigo {
+            return Ok(self.semeia_padroes_dos_viewmodels());
+        }
         self.garante_vm_da_tela()?;
         // `app_reset()` (prelúdio): toda instância volta a ser nova — o `init` roda de
         // novo na montagem.

@@ -6,7 +6,17 @@ O crate está em **0.x**: pela convenção do Cargo, um bump de *minor* (`0.40` 
 `0.41`) **pode quebrar API**, e é o que este projeto usa para mudanças
 incompatíveis. Toda quebra vem listada em **Quebras** com o que fazer para migrar.
 
-## extensão glacier-view 0.42.2 — não publicada
+## glacier-ui 0.194.0, glacier-cli 0.43.0, extensão glacier-view 0.43.0 — 2026-12-23
+
+### Adicionado
+- **`glacier preview arquivo.gv`**: um PNG da tela ou do componente, com as folhas, o tema, as
+  fontes e as bibliotecas do app, sem abrir janela. Props, contexto, estado e tamanho de exemplo
+  vêm da linha de comando ou de um `arquivo.preview.json` ao lado. Os scripts do app não rodam, a
+  menos de `--run`. Ver `glacier docs previa`.
+- **Extensão do `.gv`: botão "Abrir prévia"**, que mostra a imagem ao lado do editor e a refaz ao
+  salvar. Só numa pasta confiável, porque compila e executa o projeto.
+- `GlacierUI::screenshot`: os pixels de uma tela desenhada sem janela (tamanho, escala e posição
+  do mouse), com `Captura::pixel` e `Captura::png`. Exemplo: `gv_png`.
 
 ### Corrigido
 - **Extensão do `.gv`: `"@ui-kit/stat_card.gv"` era lido como a chave `@ui`.** O caminho de uma

@@ -126,11 +126,11 @@ pub fn serve(e: &Estilo, argv: Vec<String>) -> io::Result<()> {
     let mut args = argv.into_iter();
     match args.next().as_deref() {
         Some("wasm") => {
-            let cfg = carregar_config(e, escolhida.as_deref())?;
+            let cfg = carregar_config(e, &raiz_do_projeto()?, escolhida.as_deref())?;
             wasm(e, opcoes(args, Alvo::Wasm, &cfg)?)
         }
         Some("desktop") => {
-            let cfg = carregar_config(e, escolhida.as_deref())?;
+            let cfg = carregar_config(e, &raiz_do_projeto()?, escolhida.as_deref())?;
             desktop(e, opcoes(args, Alvo::Desktop, &cfg)?)
         }
         Some(outro) => Err(invalido(format!(
@@ -150,8 +150,8 @@ enum Alvo {
 
 /// Lê o `glacier.jsonc` da raiz do projeto e avisa qual está valendo. Sem o
 /// arquivo é uma `Config` vazia, e a CLI se comporta como sempre.
-fn carregar_config(e: &Estilo, escolhida: Option<&str>) -> io::Result<Config> {
-    let cfg = Config::carregar(&raiz_do_projeto()?, escolhida)?;
+pub fn carregar_config(e: &Estilo, raiz: &Path, escolhida: Option<&str>) -> io::Result<Config> {
+    let cfg = Config::carregar(raiz, escolhida)?;
     if let Some(origem) = cfg.origem() {
         println!("  {}", e.fraco(&format!("configuração: {origem}")));
     }
@@ -226,7 +226,7 @@ fn opcoes(mut args: impl Iterator<Item = String>, alvo: Alvo, cfg: &Config) -> i
 pub fn testar(e: &Estilo, argv: Vec<String>) -> io::Result<()> {
     let raiz = raiz_do_projeto()?;
     let (escolhida, argv) = config::extrair_configuracao(argv)?;
-    let cfg = carregar_config(e, escolhida.as_deref())?;
+    let cfg = carregar_config(e, &raiz, escolhida.as_deref())?;
     let mut alvo = String::new();
     let mut filtro = String::new();
     let mut release = cfg.booleano(&["test", "release"]).unwrap_or(false);
@@ -353,7 +353,7 @@ pub enum Ferramenta {
 pub fn ferramenta(e: &Estilo, qual: Ferramenta, argv: Vec<String>) -> io::Result<()> {
     let raiz = raiz_do_projeto()?;
     let (escolhida, argv) = config::extrair_configuracao(argv)?;
-    let cfg = carregar_config(e, escolhida.as_deref())?;
+    let cfg = carregar_config(e, &raiz, escolhida.as_deref())?;
     let features = cfg.features(&["test"]);
     let mut dir = raiz.join("views");
     let mut envs: Vec<(&str, String)> = Vec::new();
@@ -1084,7 +1084,7 @@ pub fn raiz_do_projeto() -> io::Result<PathBuf> {
 
 /// O primeiro `nome` em `dir` ou num diretório acima dele (um `Cargo.lock` de
 /// workspace mora na raiz do workspace, não na do pacote).
-fn localizar_acima(dir: &Path, nome: &str) -> Option<PathBuf> {
+pub fn localizar_acima(dir: &Path, nome: &str) -> Option<PathBuf> {
     dir.ancestors()
         .map(|d| d.join(nome))
         .find(|caminho| caminho.is_file())
@@ -1104,11 +1104,11 @@ fn copiar_dir(origem: &Path, destino: &Path) -> io::Result<()> {
     Ok(())
 }
 
-fn passo(e: &Estilo, texto: &str) {
+pub fn passo(e: &Estilo, texto: &str) {
     println!("{} {}", e.verde("▸"), e.negrito(texto));
 }
 
-fn exigir_sucesso(status: io::Result<ExitStatus>, programa: &str) -> io::Result<()> {
+pub fn exigir_sucesso(status: io::Result<ExitStatus>, programa: &str) -> io::Result<()> {
     match status {
         Ok(s) if s.success() => Ok(()),
         Ok(_) => Err(io::Error::other(format!(
@@ -1121,7 +1121,7 @@ fn exigir_sucesso(status: io::Result<ExitStatus>, programa: &str) -> io::Result<
     }
 }
 
-fn invalido(mensagem: String) -> io::Error {
+pub fn invalido(mensagem: String) -> io::Error {
     io::Error::new(io::ErrorKind::InvalidInput, mensagem)
 }
 

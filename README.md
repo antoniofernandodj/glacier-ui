@@ -102,6 +102,7 @@ function decrementar() ctx.contador = ctx.contador - 1 end
   - [Drag-and-drop: listas reordenáveis](#drag-and-drop-listas-reordenáveis)
   - [Ações built-in](#ações-built-in)
   - [Hot-reload](#hot-reload)
+  - [Prévia (`glacier preview`)](#prévia-glacier-preview)
   - [Rede e async em Rust](#rede-e-async-em-rust)
   - [Referência da API](#referência-da-api)
     - [`GlacierUI`](#glacierui)
@@ -2257,6 +2258,9 @@ markup serve as três plataformas. No `.gss`, os mesmos valores saem de
 glacier test --layout 400x800,768x900,1280x820
 ```
 
+Para **ver** a tela numa largura, `glacier preview views/app.gv --size 400x800` grava um PNG
+(ver [Prévia](#prévia-glacier-preview)).
+
 Exemplo completo (shell que empilha, grade 3→2→1, `safearea`, um campo ligado que
 sobrevive à troca): [`examples/responsivo`](examples/responsivo). A referência da
 linguagem está em [`docs/LINGUAGEM.md`](docs/LINGUAGEM.md), seção *Responsivo*.
@@ -2451,6 +2455,31 @@ fn subscription(&self) -> iced::Subscription<EngineMessage> {
 
 Edite o `.gv`, o `.gss`, o JSON, o tema ou o `.luau` e veja a UI atualizar sem
 recompilar. Só a lógica em Rust exige um novo build.
+
+---
+
+## Prévia (`glacier preview`)
+
+Desenha uma tela ou um componente num PNG, sem abrir janela, com as folhas, o tema, as fontes
+e as bibliotecas do app:
+
+```bash
+glacier preview views/components/cartao.gv --prop titulo="Vendas" --size 360x240
+glacier preview views/app.gv --screen login --cursor 200,140   # com o mouse no botão
+```
+
+Os dados de exemplo podem ficar em `cartao.preview.json`, ao lado do `.gv`:
+
+```json
+{ "size": [360, 240], "props": { "titulo": "Vendas" }, "ctx": {}, "state": { "aberto": true } }
+```
+
+Os scripts do app **não rodam**, a menos de `--run`: uma prévia refeita a cada salvamento não
+pode conectar num servidor nem gravar arquivo. É um quadro só, do renderizador de software; não
+mostra animação, menus nem diálogos abertos. As opções estão em `glacier docs previa`.
+
+No VS Code, o botão **Abrir prévia** na barra de um `.gv` mostra a imagem ao lado e a refaz ao
+salvar. Em Rust, `GlacierUI::screenshot` devolve os pixels de qualquer tela registrada.
 
 ---
 

@@ -20,6 +20,7 @@ glacier new [nome]            cria um projeto — pergunta o resto
 glacier serve wasm            compila para o navegador e serve em http://127.0.0.1:8080
 glacier serve desktop         roda o app no desktop (`cargo run` na raiz do projeto)
 glacier test [arquivo]        roda os testes Luau (`*.test.luau`); -v/-vv/-vvv detalham, -s esconde os logs
+glacier preview <arquivo.gv>  desenha uma tela ou um componente num PNG, sem abrir janela
 glacier add <dono/repo>       traz uma biblioteca de UI do GitHub para o projeto
 glacier deps [sync]           lista as bibliotecas; `sync` baixa as que faltam
 glacier install-extensions    só instala as extensões de VS Code
@@ -106,6 +107,20 @@ end
 
 As letras se combinam (`-svvv`). As asserções, `each`, `setup()` e `tela:missing()` estão
 em `glacier docs testes`.
+
+## `preview`: ver uma tela ou um componente
+
+```
+glacier preview views/components/cartao.gv --prop titulo=Vendas --size 360x240
+glacier preview views/app.gv --screen login
+```
+
+Grava um PNG em `target/glacier-preview/` (ou no `-o`) com o estilo do app. Como o `test`, é um
+`cargo run` do projeto com uma variável de ambiente: quem desenha é o motor da versão dele, e
+salvar um `.gv`, um `.gss` ou um `.luau` não recompila nada. Os scripts do app não rodam, a menos
+de `--run`. Os dados de exemplo podem morar em `cartao.preview.json`, ao lado do `.gv`.
+
+Precisa do glacier-ui 0.194 no projeto. As opções estão em `glacier docs previa`.
 
 ## `docs`: a referência da lib
 

@@ -96,6 +96,11 @@ pub fn default_font() -> Font {
         .unwrap_or(Font::DEFAULT)
 }
 
+/// A fonte padrão, só se o app definiu uma.
+pub(crate) fn definida() -> Option<Font> {
+    *PADRAO.read().unwrap_or_else(|e| e.into_inner())
+}
+
 /// Define a mono do app — o alvo de `font: mono` / `font = mono`.
 pub fn set_mono(font: Font) {
     *MONO.write().unwrap_or_else(|e| e.into_inner()) = Some(font);

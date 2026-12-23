@@ -30,6 +30,7 @@ glacier docs buscar padding   # onde um termo aparece
 glacier fmt                  # reindenta
 glacier check --strict       # .gv/.gss: classe órfã, ação sem handler, propriedade desconhecida
 glacier test --layout        # testes Luau e a geometria: acusa nó com área zero
+glacier preview views/x.gv   # um PNG da tela ou do componente (`glacier docs previa`)
 ```
 
 Só diga que uma tela está pronta depois dos três, e de abrir o app (`make run`).

@@ -656,6 +656,10 @@ glacier test --layout 400x800,768x900,1280x820
 O viewport de cada medida entra no `.gv` também: um `if @media.between(…)` é
 avaliado em cada uma das larguras pedidas.
 
+`glacier preview arquivo.gv` desenha uma tela ou um componente num PNG, com o estilo do app e
+sem rodar os scripts dele. As props e o contexto de exemplo vêm da linha de comando ou de um
+`arquivo.preview.json` ao lado. Ver `glacier docs previa`.
+
 ## Formas antigas: erro desde a 0.171
 
 Num arquivo `.gv`, as formas que a 0.170 só avisava são **erro de parse**, com a linha e

@@ -46,6 +46,7 @@ const fs = require("fs");
 const path = require("path");
 const gvShadow = require("./gv-shadow");
 const gvTyping = require("./gv-typing");
+const gvPreview = require("./gv-preview");
 
 // Canonical native tag -> all recognised spellings (from src/parser.rs). Used to
 // tell a native/builtin widget apart from an app component, and to anchor the
@@ -3894,6 +3895,7 @@ function activate(context) {
   }
 
   context.subscriptions.push(
+    ...gvPreview.register(),
     vscode.languages.registerDefinitionProvider(selector, definitionProvider),
     vscode.languages.registerHoverProvider(selector, { provideHover }),
     vscode.languages.registerDefinitionProvider(selector, i18nDefinition),

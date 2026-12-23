@@ -2,7 +2,7 @@
 //! pixels. Irmão do [`crate::medida`], que para no layout.
 //!
 //! As cores vêm do mesmo caminho do app (`.gss`, tema, `var(--x)`). As fontes são
-//! as que o sistema tiver.
+//! as do sistema e as que o daemon registrou.
 
 use iced::advanced::renderer::{self, Headless};
 use iced::advanced::{clipboard, mouse};
@@ -55,7 +55,7 @@ pub(crate) fn desenhar<M>(
 ) -> Captura {
     let cursor = cursor.map_or(mouse::Cursor::Unavailable, mouse::Cursor::Available);
     let mut desenhista = iced::Renderer::Secondary(iced_tiny_skia::Renderer::new(
-        iced::Font::DEFAULT,
+        crate::fonts::default_font(),
         iced::Pixels(16.0),
     ));
     let mut ui = iced_runtime::UserInterface::build(

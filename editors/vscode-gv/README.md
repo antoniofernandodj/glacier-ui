@@ -91,6 +91,15 @@ auto-closing are gone with the XML spelling they served.
   target's first lines in place: the `function` body, the `ctx.x = …` line, the `.gss` rule, the
   reference section.
 
+- **Preview** — the *Abrir prévia* button in the editor title of a `.gv` (also in the explorer's
+  context menu) draws the screen or component beside the editor and redraws it when a file of the
+  project is saved. It runs `glacier preview`, so it needs the CLI (`cargo install glacier-cli`,
+  0.43 or newer) and glacier-ui 0.194 in the project; the first run compiles the project. Sample
+  props, context and size go in `<file>.preview.json` next to the `.gv`. App scripts don't run
+  unless the *Rodar os scripts do app* box in the panel is ticked.
+  Since it builds and executes the project, it is disabled in restricted mode. `glacier.cliPath`
+  (user settings only) points at the CLI when it is not in the `PATH`.
+
 Starts simple, meant to grow (unknown-handler diagnostics, `.gv` completion).
 
 ## Install (local)

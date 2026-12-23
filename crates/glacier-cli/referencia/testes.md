@@ -189,7 +189,7 @@ avaliada (abaixo). O que nenhum teste alcançava era a **geometria real** (a
 largura que um `fill` dentro de um pai `shrink` acaba ocupando): desde 0.169,
 `glacier test --layout` mede o layout sem janela a cada `:render()` e acusa
 todo nó com área zero (`--strict` reprova); o desenho pixel a pixel continua
-sendo só com `make run`.
+sendo com `make run`, ou numa imagem com `glacier preview` (`glacier docs previa`).
 
 **A árvore avaliada.** `assert_renders("views/app.gv")` falha com a mensagem do
 parser (arquivo e linha) se **qualquer** view importada estiver quebrada, mesmo

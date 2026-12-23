@@ -52,6 +52,7 @@ const TOPICOS: &[Topico] = topicos![
     "rede" => "fetch, http, sse, websocket",
     "api-dialogos" => "confirm, prompt, seletores de arquivo, progresso",
     "testes" => "glacier test e a árvore avaliada",
+    "previa" => "glacier preview: ver uma tela ou um componente num PNG",
     "viewmodel" => "estado, derivados, validação e comandos por instância",
     "rust" => "o que o Rust dá; expor funções ao script",
     "receitas" => "soluções prontas",

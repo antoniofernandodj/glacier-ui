@@ -107,6 +107,47 @@ fn template_setup(path: String) -> impl Fn(&mut GlacierUI) + 'static {
     }
 }
 
+/// Junta às fontes do builder as do `app(...)` e registra os nomes de família e as
+/// padrões (`font`, `mono_font`). O builder vence. Devolve os bytes a carregar.
+fn registra_fontes(
+    app: Option<&crate::parser::AppMeta>,
+    assets: &dyn AssetSource,
+    mut fonts: Vec<&'static [u8]>,
+    mut default_font: Option<Font>,
+) -> Vec<&'static [u8]> {
+    if let Some(app) = app {
+        for f in &app.fonts {
+            match assets.read_bytes(&f.src) {
+                Ok(bytes) => {
+                    let bytes: &'static [u8] = Box::leak(bytes.into_owned().into_boxed_slice());
+                    fonts.push(bytes);
+                    if let Some(family) = &f.family {
+                        crate::fonts::register_family(family);
+                    }
+                }
+                Err(erro) => {
+                    eprintln!(
+                        "font(src = \"{}\"): não consegui ler a fonte: {erro}",
+                        f.src
+                    )
+                }
+            }
+        }
+        if default_font.is_none()
+            && let Some(family) = &app.font
+        {
+            default_font = Some(crate::fonts::register_family(family));
+        }
+        if let Some(family) = &app.mono_font {
+            crate::fonts::set_mono(crate::fonts::register_family(family));
+        }
+    }
+    if let Some(font) = default_font {
+        crate::fonts::set_default(font);
+    }
+    fonts
+}
+
 /// Gancho de clique num item do menu da bandeja: recebe o `id` do item e um
 /// [`TrayActions`] para pedir ações (abrir a principal, sair, mudar rótulo). Ver
 /// [`GlacierDaemon::on_tray`].
@@ -629,6 +670,28 @@ impl GlacierDaemon {
             .and_then(|(p, conteudo)| crate::app_manifest(p, &conteudo).ok())
             .unwrap_or_default();
 
+        // `glacier preview`: desenha um `.gv` num PNG com as folhas e as fontes do app.
+        // Antes da instância única: o app pode estar aberto enquanto se edita.
+        #[cfg(not(target_arch = "wasm32"))]
+        if let Some(code) = crate::previa::run_from_env(|| {
+            let fontes = registra_fontes(
+                app_meta.as_ref(),
+                self.assets.as_ref(),
+                self.fonts.clone(),
+                self.default_font,
+            );
+            crate::previa::carrega_fontes(&fontes);
+            crate::previa::App {
+                principal: manifest_path.clone(),
+                gancho: self.setup.clone(),
+                estilo: self.style,
+                // Do disco, sempre: o que se edita é o arquivo, não a cópia embutida.
+                assets: crate::asset_source::arc_disk(),
+            }
+        }) {
+            std::process::exit(code);
+        }
+
         // Checagem de instância única ANTES de qualquer coisa (winit, GPU,
         // motor) — uma segunda tentativa só precisa pingar a primeira e sair,
         // não vale gastar nada além disso. Ver [`GlacierDaemon::single_instance`].
@@ -694,38 +757,8 @@ impl GlacierDaemon {
         // viram `'static` com um `Box::leak`, uma vez, no boot — o iced as quer
         // assim) e registradas pelo nome de família, para `font = "…"` no markup e
         // `font_family` no `.gss` as acharem. `font = "…"` no `app` é a padrão.
-        let mut fonts = fonts;
-        let mut default_font = default_font;
-        if let Some(app) = &app_meta {
-            for f in &app.fonts {
-                match assets.read_bytes(&f.src) {
-                    Ok(bytes) => {
-                        let bytes: &'static [u8] = Box::leak(bytes.into_owned().into_boxed_slice());
-                        fonts.push(bytes);
-                        if let Some(family) = &f.family {
-                            crate::fonts::register_family(family);
-                        }
-                    }
-                    Err(erro) => {
-                        eprintln!(
-                            "font(src = \"{}\"): não consegui ler a fonte: {erro}",
-                            f.src
-                        )
-                    }
-                }
-            }
-            if default_font.is_none()
-                && let Some(family) = &app.font
-            {
-                default_font = Some(crate::fonts::register_family(family));
-            }
-            if let Some(family) = &app.mono_font {
-                crate::fonts::set_mono(crate::fonts::register_family(family));
-            }
-        }
-        if let Some(font) = default_font {
-            crate::fonts::set_default(font);
-        }
+        let fonts = registra_fontes(app_meta.as_ref(), assets.as_ref(), fonts, default_font);
+        let default_font = crate::fonts::definida();
         // `application_id` (Linux): as janelas se anunciam ao desktop com ele.
         let application_id = app_meta.as_ref().and_then(|a| a.application_id.clone());
 

@@ -1533,6 +1533,28 @@ pub(crate) fn coletando_instancias<R>(f: impl FnOnce() -> R) -> (R, Vec<Instanci
     (r, coletadas)
 }
 
+/// Uma instância com `state`: o id dela e os campos que declara.
+#[cfg_attr(target_arch = "wasm32", allow(dead_code))]
+type EstadoMontado = (String, Vec<String>);
+
+thread_local! {
+    /// As instâncias com `state` da avaliação em curso. `None` = ninguém coletando.
+    static ESTADOS: std::cell::RefCell<Option<Vec<EstadoMontado>>> =
+        const { std::cell::RefCell::new(None) };
+}
+
+/// Roda `f` coletando as instâncias com `state`, na ordem em que aparecem (a de fora
+/// antes das de dentro). É como a prévia acha a chave do estado de um componente.
+#[cfg(not(target_arch = "wasm32"))]
+pub(crate) fn coletando_estados<R>(f: impl FnOnce() -> R) -> (R, Vec<EstadoMontado>) {
+    ESTADOS.with(|e| *e.borrow_mut() = Some(Vec::new()));
+    let r = f();
+    (
+        r,
+        ESTADOS.with(|e| e.borrow_mut().take()).unwrap_or_default(),
+    )
+}
+
 fn registre_instancia(i: InstanciaMontada) {
     MONTADAS.with(|m| {
         if let Some(v) = &mut *m.borrow_mut() {
@@ -4048,6 +4070,12 @@ fn eval_no(
                 .filter(|d| d.estado)
                 .collect();
             let proprios: Vec<&str> = donas.iter().map(|d| d.name.as_str()).collect();
+            ESTADOS.with(|e| {
+                if let Some(v) = &mut *e.borrow_mut() {
+                    let campos = proprios.iter().map(|n| n.to_string()).collect();
+                    v.push((i.clone(), campos));
+                }
+            });
             if let Some(de_fora) = context.get("__bind_names") {
                 for nome in de_fora.split(',').filter(|n| !proprios.contains(n)) {
                     layer.set(format!("__bind_{nome}"), nome.to_string(), None);

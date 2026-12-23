@@ -12,6 +12,7 @@
 //!                             (`--watch` recompila e recarrega a cada mudança)
 //! glacier serve desktop       roda o app no desktop (`cargo run` na raiz)
 //! glacier test [arquivo]      roda os testes Luau (`*.test.luau`)
+//! glacier preview <a.gv>      desenha uma tela ou um componente num PNG
 //! glacier add <dono/repo>     traz uma biblioteca de UI do GitHub
 //! glacier deps [sync]         as bibliotecas do projeto; `sync` baixa as que faltam
 //!
@@ -27,6 +28,7 @@ mod deps;
 mod docs;
 mod embedded;
 mod extensions;
+mod preview;
 mod prompt;
 mod scaffold;
 mod serve;
@@ -67,6 +69,7 @@ fn main() -> ExitCode {
         Some("install-extensions") => instalar_extensoes(&e),
         Some("serve") => serve::serve(&e, args.collect()),
         Some("test") => serve::testar(&e, args.collect()),
+        Some("preview") => preview::preview(&e, args.collect()),
         Some("check") => serve::ferramenta(&e, serve::Ferramenta::Check, args.collect()),
         Some("fmt") => serve::ferramenta(&e, serve::Ferramenta::Fmt, args.collect()),
         Some(outro) => {
@@ -195,6 +198,8 @@ fn ajuda(e: &Estilo) {
     glacier serve wasm            compila para o navegador e serve em http://127.0.0.1:8080
     glacier serve desktop         roda o app no desktop (`cargo run` na raiz do projeto)
     glacier test [arquivo|pasta]  roda os testes Luau (*.test.luau em views/ e tests/)
+    glacier preview <arquivo.gv>  desenha a tela ou o componente num PNG, com o estilo
+                                  do app e sem abrir janela
     glacier check [pasta]         confere .gv/.gss: formas depreciadas, classes
                                   órfãs, fundo igual ao do tema (--strict reprova);
                                   --tipos escreve views/scripts/ctx.d.luau com o
@@ -249,6 +254,21 @@ fn ajuda(e: &Estilo) {
     -F, --features <l>            features do projeto
     -c, --configuration <n>       configuração nomeada do glacier.jsonc
 
+  {opcoes_preview}
+    -o, --output <png>            padrão: target/glacier-preview/<arquivo>.png
+        --size <LxA>              tamanho da janela (padrão: o da tela, ou 800x600)
+        --scale <n>               densidade: 2 dobra os pixels
+        --cursor <X,Y>            onde está o mouse, para ver um :hover
+        --screen <nome>           a tela, quando o arquivo é o app.gv
+        --prop <nome=valor>       uma prop do componente (repita para mais)
+        --ctx <chave=valor>       uma chave do contexto global
+        --state <campo=valor>     um campo do state ou do ViewModel
+        --theme <light|dark>      a aparência do sistema
+        --locale <l>              o idioma
+        --run                     roda os scripts do app (por padrão, não rodam)
+        --release, -F, -c         como em `test`
+    Os dados de exemplo podem ficar em <arquivo>.preview.json, ao lado do .gv.
+
   {arquivo}
     glacier.jsonc na raiz do projeto: os padrões de `serve` e `test` (porta,
     release, features, configurações nomeadas). Opcional; a flag sempre vence.
@@ -265,6 +285,7 @@ fn ajuda(e: &Estilo) {
     glacier test -svvv          sem logs, com tempo e stacktrace das falhas
     glacier test views/scripts/handlers/settings.test.luau -t zip
     glacier serve wasm -c dev
+    glacier preview views/components/cartao.gv --prop titulo=Vendas --size 360x240
 ",
         titulo = e.negrito("glacier — a CLI do glacier-ui"),
         sub = e.fraco("cria um projeto pronto (templates .gv/.gss + scripts Luau) e instala as extensões de VS Code"),
@@ -272,6 +293,7 @@ fn ajuda(e: &Estilo) {
         opcoes_new = e.negrito("OPÇÕES DE `new`"),
         opcoes_serve = e.negrito("OPÇÕES DE `serve`"),
         opcoes_test = e.negrito("OPÇÕES DE `test`"),
+        opcoes_preview = e.negrito("OPÇÕES DE `preview`"),
         arquivo = e.negrito("CONFIGURAÇÃO"),
         exemplos = e.negrito("EXEMPLOS"),
         presets = ids.join(" | "),
