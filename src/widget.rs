@@ -408,7 +408,7 @@ pub type ComboMap = HashMap<String, combo_box::State<SelectOption>>;
 use crate::parser::{NodeType, UiNode};
 use iced::Radians;
 use iced::gradient::Linear;
-use iced::{Alignment, Background, Border, Color, Element, Font, Gradient, Length, Padding, Size};
+use iced::{Alignment, Background, Border, Color, Element, Font, Gradient, Length, Padding};
 
 /// Selects an `iced::Font` from a `font="..."` hint. `mono`/`monospace`/`code`
 /// map to the monospaced font, `bold` to a bold weight; anything else is looked
@@ -1524,46 +1524,6 @@ pub(crate) fn cached_image_handle(
 
 pub(crate) fn image_size(source: &str) -> Option<(u32, u32)> {
     IMAGE_SIZES.with(|c| c.borrow().get(source).copied())
-}
-
-/// O tamanho da imagem na tela: o que cabe em `area`, vezes o zoom.
-fn zoomed_size(natural: (u32, u32), area: Size, fator: f32) -> Size {
-    let (w, h) = (natural.0.max(1) as f32, natural.1.max(1) as f32);
-    let cabe = (area.width / w).min(area.height / h);
-    let escala = cabe * fator.clamp(0.1, 20.0);
-    Size::new(w * escala, h * escala)
-}
-
-/// Imagem com zoom: centrada enquanto cabe, rolável quando passa do espaço.
-fn zoomable_image<'a>(
-    handle: image::Handle,
-    natural: (u32, u32),
-    fator: f32,
-    width: Option<Length>,
-    height: Option<Length>,
-) -> Element<'a, EngineMessage> {
-    let vista = iced::widget::responsive(move |area: Size| {
-        let alvo = zoomed_size(natural, area, fator);
-        let tela = container(
-            image(handle.clone())
-                .width(Length::Fixed(alvo.width))
-                .height(Length::Fixed(alvo.height)),
-        )
-        .center_x(Length::Fixed(alvo.width.max(area.width)))
-        .center_y(Length::Fixed(alvo.height.max(area.height)));
-        scrollable(tela)
-            .direction(scrollable::Direction::Both {
-                vertical: scrollable::Scrollbar::new(),
-                horizontal: scrollable::Scrollbar::new(),
-            })
-            .width(Length::Fill)
-            .height(Length::Fill)
-            .into()
-    });
-    container(vista)
-        .width(width.unwrap_or(Length::Fill))
-        .height(height.unwrap_or(Length::Fill))
-        .into()
 }
 
 thread_local! {
@@ -5438,6 +5398,7 @@ pub fn render_node<'a>(
             source,
             clip_circle,
             zoom,
+            on_zoom,
         } => {
             // Handle memoizado por caminho (ver `cached_image_handle`): o
             // `render_node` roda a cada redraw, então sem cache isto releria o
@@ -5447,13 +5408,21 @@ pub fn render_node<'a>(
             if let Ok(fator) = zoom.trim().parse::<f32>()
                 && let Some(natural) = image_size(source)
             {
-                return zoomable_image(
+                // Sem medida declarada, ocupa o que houver.
+                let medida = |m: &Option<String>| match m {
+                    Some(_) => parse_length(m),
+                    None => Length::Fill,
+                };
+                return crate::zoom::Zoomable {
+                    source: source.clone(),
                     handle,
                     natural,
                     fator,
-                    node.width.is_some().then(|| parse_length(&node.width)),
-                    node.height.is_some().then(|| parse_length(&node.height)),
-                );
+                    on_zoom: on_zoom.clone(),
+                    width: medida(&node.width),
+                    height: medida(&node.height),
+                }
+                .into();
             }
             let img = image(handle);
 
@@ -8955,18 +8924,5 @@ mod espacador_tests {
             comprimentos_do_espacador(&Some("fill".into()), &dez, false),
             (Length::Fill, Length::Fixed(10.0))
         );
-    }
-}
-
-#[cfg(test)]
-mod zoom_tests {
-    use super::*;
-
-    #[test]
-    fn zoom_um_cabe_no_espaco_e_os_outros_partem_dele() {
-        let area = Size::new(400.0, 600.0);
-        assert_eq!(zoomed_size((800, 400), area, 1.0), Size::new(400.0, 200.0));
-        assert_eq!(zoomed_size((800, 400), area, 2.0), Size::new(800.0, 400.0));
-        assert_eq!(zoomed_size((100, 300), area, 1.0), Size::new(200.0, 600.0));
     }
 }

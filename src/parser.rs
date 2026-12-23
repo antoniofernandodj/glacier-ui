@@ -1935,6 +1935,8 @@ pub enum NodeType {
         /// Fator de zoom sobre o tamanho que cabe no espaço (`1` = ajustado),
         /// com rolagem quando passa dele. Vazio = imagem comum.
         zoom: String,
+        /// Ação que recebe o fator pedido por clique ou `Ctrl` + rolagem.
+        on_zoom: String,
     },
     /// A vector (SVG) image, e.g. `Svg(source = "icons/rocket.svg")`. Rendered
     /// with `iced`'s svg widget; `color` (inline/class) tints it.
@@ -5575,6 +5577,7 @@ impl UiNode {
                     source,
                     clip_circle,
                     zoom: Self::get_attr(&node, &["zoom"]).unwrap_or_default(),
+                    on_zoom: Self::get_attr(&node, &["on_zoom"]).unwrap_or_default(),
                 }
             }
             "svg" | "icon" => {

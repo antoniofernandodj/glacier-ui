@@ -97,6 +97,21 @@ Da F1 à F7 do `docs/PLANO_TELA_TIPADA_E_AOT.md`.
 - O leitor de tela lê o `tooltip` de uma imagem, e de um botão só com ícone ou símbolo, quando não
   há `aria_label`.
 
+## glacier-ui 0.195.1
+
+### Adicionado
+- **`image(zoom = …, on_zoom = …)`**: clique amplia, clique secundário reduz, `Ctrl` + rolagem
+  faz os dois, ancorados no mouse, e `Espaço` + arrasto move a imagem.
+
+- Uma lupa desenhada pelo widget segue o mouse sobre a imagem.
+
+### Mudou
+- A imagem com `zoom` deixou de usar barras de rolagem arrastáveis: os indicadores só mostram a
+  posição.
+
+### Atenção
+- Em Rust, `NodeType::Image` ganhou `on_zoom`.
+
 ## glacier-ui 0.195.0
 
 ### Adicionado
