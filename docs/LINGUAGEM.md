@@ -140,7 +140,7 @@ Tipos de `prop(type = …)`: `string`, `number`, `bool`, `list`, `object`, `acti
 tipo errado no uso é erro; valor do contexto do tipo errado avisa uma vez. Prop sem
 `default` é obrigatória; prop não declarada é erro.
 
-### Tipos na tela (0.195)
+### Tipos na tela (0.196)
 
 ```gv
 type Servico = {

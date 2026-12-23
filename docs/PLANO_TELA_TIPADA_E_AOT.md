@@ -1,6 +1,6 @@
 # Plano — tela tipada, ferramentas para agentes e compilação no release
 
-**Estado:** F1 a F7 implementadas, por publicar (glacier-ui 0.195.0, glacier-cli 0.44.0). Escrito em
+**Estado:** F1 a F7 implementadas, por publicar (glacier-ui 0.196.0, glacier-cli 0.44.0). Escrito em
 2026-12-23, sobre a glacier-ui 0.194.0 e a glacier-cli 0.43.1.
 **Origem:** o arquivo `next` da raiz (a mesma pergunta feita a várias IAs: como seria o
 framework de GUI ideal?) e a discussão que o seguiu. Aqui fica só o que cabe no projeto.

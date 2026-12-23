@@ -1874,7 +1874,7 @@ dependencies = [
 
 [[package]]
 name = "glacier-ui"
-version = "0.195.0"
+version = "0.196.0"
 dependencies = [
  "accesskit",
  "accesskit_unix",

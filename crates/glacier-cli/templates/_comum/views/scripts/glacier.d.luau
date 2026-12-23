@@ -459,7 +459,7 @@ export type ViewModelDecl = {
     commands: { [string]: any }?,
     -- Leituras assíncronas: `@nome.status` ("loading" | "error" | "ready"), `@nome.data`,
     -- `@nome.error` e `@nome.refreshing`; `on_click = nome.reload()` refaz
-    -- (glacier-ui 0.195.0).
+    -- (glacier-ui 0.196.0).
     queries: { [string]: ViewModelQuery }?,
     -- Um `app_store` (ou uma lista): cada campo vira um computed de mesmo nome.
     store: any?,

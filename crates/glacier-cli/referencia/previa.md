@@ -56,7 +56,7 @@ sem área (tem conteúdo e não aparece):
 
 `--json` dá a mesma coisa num array, uma entrada por tamanho e idioma. É a árvore que o leitor de
 tela recebe: diz se o controle existe, se tem nome e se tem área, e não se está bonito. Precisa do
-glacier-ui 0.195.
+glacier-ui 0.196.
 
 ## O que vale para os dois
 
@@ -71,4 +71,4 @@ glacier-ui 0.195.
   ponha a folha comum no `resources` do `app.gv`.
 - No VS Code: o botão **Abrir prévia** na barra de um `.gv`, refeita ao salvar; a caixa
   *Rodar os scripts do app* equivale ao `--run`.
-- Precisa do glacier-ui 0.194 no projeto; vários tamanhos ou idiomas, do 0.195.
+- Precisa do glacier-ui 0.194 no projeto; vários tamanhos ou idiomas, do 0.196.

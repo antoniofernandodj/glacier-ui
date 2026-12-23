@@ -146,12 +146,12 @@ A gramática inteira está em **`docs/LINGUAGEM.md`**; o porquê, em
 - **Ação com argumentos**: `on_click = salvar(@item.id, true)`. O `handler:arg` está
   depreciado (fica para os embutidos: `window:drag`, `field:x`).
 - **i18n curto**: `text(t("tela.chave"))`.
-- **Tipos na tela** (0.195): `props { servicos: {Servico}, ativo: bool = false }`,
+- **Tipos na tela** (0.196): `props { servicos: {Servico}, ativo: bool = false }`,
   `state { escolhido: Servico? = null }`, com `type Servico = { … }` no arquivo ou
   `type Servico from "models/x.luau"` quando o script também o usa. O `check` confere campo, `each`,
   prop, comparação, `match` e argumento de ação. `prop(name = ativo, type = bool, default = false)`
   continua valendo.
-- **Consulta no ViewModel** (0.195): leitura do servidor em `queries = { x = { keys, debounce, run } }`,
+- **Consulta no ViewModel** (0.196): leitura do servidor em `queries = { x = { keys, debounce, run } }`,
   com `match @x.status` (`"loading"`, `"error"`, `"ready"`), `@x.data`, `@x.refreshing` e
   `on_click = x.reload()`. Não refaça à mão o carregando, o erro e o descarte da resposta velha.
 - **`.gss`**: aninhamento com `&` (`&:hover`, `&--primario`), `:not()`, `:is()`,
@@ -166,13 +166,13 @@ A gramática inteira está em **`docs/LINGUAGEM.md`**; o porquê, em
   inclusive no `button` — é o padrão. `app(gss_color = legacy)` (depreciado) volta ao
   sentido antigo (o `color` de um `button` é o fundo); `glacier fmt --migrate-color`
   converte.
-- **Espaço do componente** (0.195): `container: true` no `.gss` e `@container (max-width: 480) { … }`
+- **Espaço do componente** (0.196): `container: true` no `.gss` e `@container (max-width: 480) { … }`
   respondem à largura do painel, não à da janela; no `.gv`, `@container.width` e
   `@container.between(a, b)`. O container precisa de `width: fill` ou de um número (o `check` acusa).
-- **Nome para o leitor de tela** (0.195): botão só com ícone ou símbolo leva `aria_label`; campo de
+- **Nome para o leitor de tela** (0.196): botão só com ícone ou símbolo leva `aria_label`; campo de
   texto, `aria_label`, `placeholder` ou um `field(label = …)`. O `check --strict` reprova sem.
 
-- **Compilado no release** (0.195): `glacier_build::compile_views` traduz os textos e as expressões dos
+- **Compilado no release** (0.196): `glacier_build::compile_views` traduz os textos e as expressões dos
   `.gv`; no debug a tela é interpretada. Mudou `expr`, `eval` ou o `glacier-markup`? Rode
   `cargo test -p glacier-equivalencia`: os dois modos têm de dar a mesma árvore. Mudou o template de um
   embutido? Regere `src/builtins/compilado.rs` (ver `docs/BUILTINS.md`).
