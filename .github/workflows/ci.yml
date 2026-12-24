@@ -22,6 +22,7 @@ jobs:
         uses: dtolnay/rust-toolchain@stable
         with:
           components: clippy, rustfmt
+          targets: wasm32-unknown-unknown
 
       # O `iced` puxa ~600 crates; sem cache cada job é uma eternidade.
       - uses: Swatinem/rust-cache@v2
@@ -49,11 +50,21 @@ jobs:
       - name: Build
         run: cargo build --all-targets
 
+      # O navegador não tem Luau, disco nem processos: o que usa um deles precisa de `cfg`, e
+      # só compilar para o alvo acusa quem esqueceu.
+      - name: Alvo web (wasm32)
+        run: cargo clippy --lib --target wasm32-unknown-unknown -- -D warnings
+
       # Os testes cobrem o motor inteiro, inclusive o cache de avaliação — que é
       # a única parte capaz de produzir UI silenciosamente desatualizada, e por
       # isso a que mais precisa de um porteiro (ver `render_inputs`).
       - name: Testes
         run: cargo test --all-features --no-fail-fast
+
+      # Toda tela do repositório, compilada (release) e interpretada (debug): a árvore e as
+      # dependências têm de ser as mesmas. É a condição para publicar.
+      - name: Telas compiladas × interpretadas
+        run: cargo test -p glacier-equivalencia -p glacier-markup -p glacier-build --no-fail-fast
 
       # `cargo doc` pega link quebrado em doc-comment, que é metade da
       # documentação desta crate.

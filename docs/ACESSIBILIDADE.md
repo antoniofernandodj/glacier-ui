@@ -18,7 +18,15 @@ image(src = "enfeite.png", aria_hidden = true)
 |---|---|
 | `role` | o papel ARIA do nó (`button`, `link`, `checkbox`, `heading`, `list`, `dialog`, `alert`, `region`… — a lista está em `a11y::PAPEIS`). `role="none"` tira o nó da árvore. Valor desconhecido: ignorado, com aviso no stderr |
 | `aria_label` | o nome que o leitor de tela lê, no lugar do texto do nó. Indispensável num botão só com ícone |
+| `tooltip` | dá o nome de uma imagem, e de um botão que só tem ícone ou símbolo, quando não há `aria_label` |
 | `aria_hidden="true"` | decorativo: fora da árvore (e seus filhos junto) |
+
+O `glacier check` acusa o que ficaria sem nome: botão só com ícone ou símbolo, `image`/`svg` com
+ação, e campo de texto sem `aria_label`, sem `placeholder` e fora de um `field`. Valor que vem do
+estado (`text = @rotulo`) conta como nome, e `aria_hidden = true` tira o nó da conferência.
+
+`glacier tree arquivo.gv` escreve a árvore que o leitor de tela recebe, sem abrir janela e sem a
+feature `a11y`; é o mesmo percurso (`a11y::percorre`).
 
 No `.gv`: `button(text = "✕", on_click = fechar, aria_label = "Fechar janela")`.
 

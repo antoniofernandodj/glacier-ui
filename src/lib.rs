@@ -68,12 +68,13 @@ macro_rules! android_main {
 pub mod a11y;
 pub mod anchored;
 pub mod animated_toggler;
+#[doc(hidden)]
+pub mod aot;
 pub mod app;
 mod arrasto;
 pub mod asset_source;
 pub mod audio;
 pub mod bibliotecas;
-pub mod bindings;
 pub mod builtins;
 mod camada;
 pub mod canvas;
@@ -82,13 +83,13 @@ pub mod captura;
 pub mod charts;
 pub mod color_picker;
 pub mod component;
+pub mod container;
 mod ctx_path;
 mod ctx_types;
 pub mod daemon;
 #[cfg(not(target_arch = "wasm32"))]
 pub mod desktop_entry;
 pub mod dialogs;
-pub mod error;
 pub mod eval;
 pub mod expr;
 pub mod external;
@@ -153,11 +154,15 @@ mod viewmodel;
 mod wayland_activation;
 pub mod widget;
 pub mod wizard;
+mod zoom;
 
 /// Re-exported so a host app can depend on `glacier-ui` alone: `iced` types
 /// (`Task`, `Element`, `Theme`, `Font`, ...) and `iced::application` itself
 /// are reachable as `glacier_ui::iced::*` without adding `iced` as a
 /// separate dependency.
+#[cfg(not(target_arch = "wasm32"))]
+pub(crate) use glacier_markup::tipos;
+pub use glacier_markup::{bindings, error};
 pub use iced;
 
 /// Re-export of the [`mlua`] crate the engine runs `script` blocks on, so a
@@ -293,6 +298,8 @@ pub struct GlacierUI {
     /// que dependem mudou (ver [`eval::EvalCache`]). É o que faz uma linha de log
     /// nova não reconstruir a sidebar nem as 45 linhas da tabela ao lado.
     eval_cache: eval::EvalCache,
+    /// Os containers medidos (`container: true` no `.gss`). Ver [`container`].
+    containers: container::Containers,
     /// In-memory context data for state binding
     context_data: ContextMap,
     /// O tipo do valor do widget cuja mensagem está sendo roteada agora (ver
@@ -371,10 +378,10 @@ pub struct GlacierUI {
     /// combo's own edit (leave the in-progress `State` alone) — same idea as
     /// `editor_synced`.
     combo_synced: ContextMap,
-    /// Last raw `options` JSON synced into each combo's `State`, keyed by the
+    /// Version of the `options` list (`ContextMap::versao`) synced into each combo's `State`, keyed by the
     /// same `value` binding. A `ComboEdit`'s option list changing (e.g. a
     /// new saved server added) needs a rebuild even when `value` didn't.
-    combo_options_synced: ContextMap,
+    combo_options_synced: HashMap<String, Option<u64>>,
     /// The reorderable list drag in progress, if any — outside the Context
     /// (like `editors` above) because it's transient render/interaction state,
     /// not something a host app's `Component::update` should see or persist.
@@ -500,12 +507,15 @@ pub struct GlacierUI {
     /// O `mtime` visto por [`GlacierUI::check_reload`] em cada `.vm.luau` em uso. É o
     /// que faz editar o módulo de um ViewModel recarregar a componente dele — o
     /// arquivo `.gv` em si não mudou, e sem esta tabela nada perceberia.
-    vm_mod_times: HashMap<String, std::time::SystemTime>,
+    vm_mod_times: HashMap<String, SystemTime>,
     /// O estado da montagem de cada instância de ViewModel: as props da última passada (é
     /// o que `reset_on` compara) e se o `init` dela já rodou. Uma por dono (`Comp@@inst`).
     /// Desmontar não apaga daqui — o id de instância é um hash do nó, e a memória de mais
     /// de mil reordenações de lista é o preço de não ter de varrer a árvore para limpar.
     vm_montagem: HashMap<String, VmMontagem>,
+    /// As instâncias com `queries` que estão na tela, e o componente cuja VM as roda: é
+    /// quem tem de cancelar o pedido em voo quando a instância sai.
+    consultas_vivas: HashMap<String, String>,
     /// Ligado durante a passada: a própria passada reavalia (para os efeitos do `init`
     /// terem para onde ir), e sem isto a reavaliação recursaria na estabilização.
     vm_estabilizando: std::cell::Cell<bool>,
@@ -832,6 +842,7 @@ impl GlacierUI {
             pinned: std::collections::HashSet::new(),
             eval_deps: HashMap::default(),
             eval_cache: eval::EvalCache::default(),
+            containers: Default::default(),
             context_data: ContextMap::default(),
             input_hint: None,
             file_mod_times: HashMap::default(),
@@ -851,7 +862,7 @@ impl GlacierUI {
             edit_history: HashMap::default(),
             combos: HashMap::default(),
             combo_synced: ContextMap::default(),
-            combo_options_synced: ContextMap::default(),
+            combo_options_synced: HashMap::default(),
             drag: None,
             dialog: None,
             dialog_resume: None,
@@ -875,6 +886,7 @@ impl GlacierUI {
             instancias_por_template: HashMap::default(),
             vm_mod_times: HashMap::default(),
             vm_montagem: HashMap::default(),
+            consultas_vivas: HashMap::default(),
             vm_estabilizando: const { std::cell::Cell::new(false) },
             sem_codigo: false,
             defined_components: std::collections::HashSet::new(),
@@ -899,7 +911,7 @@ impl GlacierUI {
             ui.context_data
                 .insert("__data_dir".to_string(), dir.to_string_lossy().into_owned());
         }
-        ui.register_builtins();
+        perf::fase(perf::Fase::Embutidos, || ui.register_builtins());
         ui
     }
 
@@ -939,19 +951,19 @@ impl GlacierUI {
     /// como uma primitiva.
     ///
     /// Roda dentro de [`GlacierUI::new`], antes de `self` retornar. Usa
-    /// [`GlacierUI::register_one`] (sem reavaliar a cada um; a reavaliação
-    /// acontece quando o app registra suas telas). Como todo builtin usa
-    /// [`Template::Inline`] — `.gv` compilado na crate — uma falha de parse é bug
-    /// da própria lib, então `expect` mantém `new` infalível.
+    /// [`GlacierUI::install_component`]. O template só é parseado quando alguém o usa, e
+    /// uma vez por processo ([`builtins::template`]).
     fn register_builtins(&mut self) {
         // Cada builtin responde só pelo nome em minúsculas (`groupbox`), como
         // toda primitiva — ver `builtins::builtin_aliases`.
+        for (chave, folha) in builtins::folhas() {
+            self.inputs.install_stylesheet(chave.clone(), folha.clone());
+        }
         let todos = builtins::builtin_aliases();
         for comp in todos {
             let name = comp.name().to_string();
-            self.register_one(comp).unwrap_or_else(|e| {
-                panic!("built-in component '{}' failed to register: {}", name, e)
-            });
+            // O template não passa pelo registro: é parseado quando alguém o usa.
+            self.install_component(&name, comp);
             self.builtin_component_names.insert(name);
         }
     }
@@ -1034,6 +1046,12 @@ impl GlacierUI {
         self.inputs.stylesheets()
     }
 
+    /// As chaves que a última avaliação de `name` leu (para o teste de [`aot`]).
+    #[doc(hidden)]
+    pub fn dependencias(&self, name: &str) -> Option<&eval::Deps> {
+        self.eval_deps.get(name)
+    }
+
     /// `true` se `name` está registrado (tem template parseado).
     pub fn is_registered(&self, name: &str) -> bool {
         self.inputs.has_template(name)
@@ -1057,6 +1075,62 @@ impl GlacierUI {
             .ok_or_else(|| GlacierError::UnknownComponent(name.to_string()))
     }
 
+    /// Grava no contexto o que os sensores mediram. `true` se algum tamanho novo vale.
+    fn recolhe_containers(&mut self) -> bool {
+        let agora = iced::time::Instant::now();
+        let mut mudou = false;
+        for (id, tamanho) in self.inputs.regras_de_container().recolhe() {
+            mudou |= self
+                .containers
+                .medido(&mut self.context_data, &id, tamanho, agora);
+        }
+        let arvores = &self.evaluated_templates;
+        self.containers.varre(&mut self.context_data, || {
+            fn anda(no: &UiNode, out: &mut std::collections::HashSet<std::sync::Arc<str>>) {
+                out.extend(no.container().map(|m| std::sync::Arc::clone(&m.id)));
+                no.children.iter().for_each(|c| anda(c, out));
+            }
+            let mut vivos = Default::default();
+            arvores.values().for_each(|a| anda(a, &mut vivos));
+            vivos
+        });
+        mudou
+    }
+
+    /// Avalia `name` e, se alguém usa `@container`, repete layout e avaliação até os
+    /// containers assentarem numa janela de `tamanho`, **sem abrir janela**. É o que o app
+    /// faz ao longo dos primeiros quadros.
+    #[cfg(not(target_arch = "wasm32"))]
+    pub fn settle_containers(&mut self, name: &str, tamanho: iced::Size) -> Result<()> {
+        // Cada volta assenta um nível de container dentro de container. Quem oscila é
+        // parado antes disto por [`container::Containers`].
+        const MAX_VOLTAS: usize = 16;
+        self.evaluated(name)?;
+        if self.inputs.regras_de_container().vazias() {
+            return Ok(());
+        }
+        // Sem janela o tempo não passa: duas chamadas seguidas em tamanhos diferentes não
+        // são uma oscilação.
+        self.containers = Default::default();
+        for _ in 0..MAX_VOLTAS {
+            let mut erro = None;
+            medida::faz_layout(tamanho, || {
+                self.render(name).unwrap_or_else(|e| {
+                    erro = Some(e);
+                    iced::widget::Space::new().into()
+                })
+            });
+            if let Some(e) = erro {
+                return Err(e);
+            }
+            if !self.recolhe_containers() {
+                break;
+            }
+            self.evaluate_into_cache(name)?;
+        }
+        Ok(())
+    }
+
     /// Faz o layout de `name` numa janela de `tamanho`, **sem abrir janela**, e
     /// devolve os nós que ficaram com largura ou altura zero tendo conteúdo — o
     /// defeito que avaliar a árvore não mostra (um `column` que some da tela).
@@ -1067,8 +1141,11 @@ impl GlacierUI {
         name: &str,
         tamanho: iced::Size,
     ) -> Result<Vec<crate::medida::Colapso>> {
+        self.settle_containers(name, tamanho)?;
         // Reavalia com a identidade (classe e id) no nó avaliado, para o
-        // relatório dizer `column.form` e não só `column`.
+        // relatório dizer `column.form` e não só `column`. O cache guarda nós já
+        // avaliados sem ela.
+        self.eval_cache = eval::EvalCache::default();
         crate::eval::manter_identidade(|| self.evaluate_into_cache(name))?;
         let arvore = self
             .evaluated_templates
@@ -1102,6 +1179,7 @@ impl GlacierUI {
     ) -> Result<crate::captura::Captura> {
         self.set_viewport(tamanho.width, tamanho.height);
         self.evaluate_into_cache(name)?;
+        self.settle_containers(name, tamanho)?;
         let elemento = self.render(name)?;
         Ok(crate::captura::desenhar(
             elemento,
@@ -2575,6 +2653,12 @@ impl GlacierUI {
                 }
                 return iced::Task::none();
             }
+            EngineMessage::Containers => {
+                if self.recolhe_containers() {
+                    let _ = self.reevaluate_all();
+                }
+                return iced::Task::none();
+            }
             EngineMessage::UiInputTyped {
                 action,
                 value,
@@ -3580,7 +3664,8 @@ impl GlacierUI {
             let inst = instancia.as_deref()?;
             let declaracao = self.viewmodels.get(comp)?.clone();
             let nome = crate::eval::nome_do_handler(&bare_action);
-            if nome.is_empty() || !declaracao.e_comando(nome) {
+            let recarga = declaracao.recarga(&bare_action).is_some();
+            if nome.is_empty() || !(recarga || declaracao.e_comando(nome)) {
                 return None;
             }
             let props = self
@@ -4993,7 +5078,8 @@ impl GlacierUI {
 
     /// Defines or updates a value in the state context and re-evaluates all templates
     pub fn define_data(&mut self, key: &str, value: &str) {
-        self.context_data.insert(key.to_string(), value.to_string());
+        self.context_data
+            .insert_tagged(key.to_string(), value.to_string(), None);
         let _ = self.reevaluate_all();
     }
 
@@ -5631,6 +5717,8 @@ impl GlacierUI {
         if self.context_data.remove(APP_RESET).is_some() {
             self.vm_montagem.clear();
         }
+        let na_tela = self.instancias_na_tela();
+        self.cancela_consultas_desmontadas(&na_tela);
         let mut por_dono: HashMap<String, Vec<component::VmChamada>> = HashMap::new();
         let mut recados: Vec<(String, component::PropsMontadas)> = Vec::new();
         for (dono, props) in &self.instancias_montadas {
@@ -5640,6 +5728,11 @@ impl GlacierUI {
             let Some(declaracao) = self.viewmodels.get(comp).cloned() else {
                 continue;
             };
+            // Uma tela que deixou de ser a ativa conserva as instâncias dela até ser
+            // avaliada de novo, e as consultas dessas instâncias não podem recomeçar.
+            if !declaracao.consultas.is_empty() && !na_tela.contains(dono) {
+                continue;
+            }
             let anterior = self.vm_montagem.get(dono);
             let nova = anterior.is_none();
             // `reset_on`: prop que mudou de valor. Comparado como texto com tipo, que é
@@ -5669,6 +5762,9 @@ impl GlacierUI {
                 Some(o) => o,
                 None => continue,
             };
+            if !declaracao.consultas.is_empty() {
+                self.consultas_vivas.insert(dono.clone(), owner.clone());
+            }
             por_dono
                 .entry(owner)
                 .or_default()
@@ -5718,6 +5814,44 @@ impl GlacierUI {
         Ok(mudou)
     }
 
+    /// As instâncias de ViewModel das árvores que estão em uso agora: a tela ativa e os
+    /// templates fixados.
+    fn instancias_na_tela(&self) -> std::collections::HashSet<String> {
+        self.current_screen
+            .iter()
+            .chain(self.pinned.iter())
+            .filter_map(|nome| self.instancias_por_template.get(nome))
+            .flatten()
+            .cloned()
+            .collect()
+    }
+
+    /// As consultas das instâncias que saíram da tela: cancela o que estiver em voo, na VM
+    /// que o pediu. O dado fica, e quem volta à tela o vê enquanto a consulta é refeita.
+    fn cancela_consultas_desmontadas(&mut self, na_tela: &std::collections::HashSet<String>) {
+        if self.consultas_vivas.is_empty() {
+            return;
+        }
+        let sairam: Vec<String> = self
+            .consultas_vivas
+            .keys()
+            .filter(|dono| !na_tela.contains(*dono))
+            .cloned()
+            .collect();
+        for dono in sairam {
+            let owner = self.consultas_vivas.remove(&dono);
+            if let Some(comp) = owner.and_then(|o| self.components.get_mut(&o))
+                && let Some((_, inst)) = dono.split_once("@@")
+            {
+                comp.cancela_consultas(inst);
+            }
+            // Sem dependências conhecidas, a passada roda quando ela voltar.
+            if let Some(m) = self.vm_montagem.get_mut(&dono) {
+                m.deps = None;
+            }
+        }
+    }
+
     /// Grava o valor padrão de cada campo do `state` ainda sem valor. O markup já lia o padrão
     /// (`@idade`), mas um widget ligado por nome (`::value`, `::items`, `columns`, gráficos) lê a
     /// CHAVE da instância — e abria vazio até um comando escrever nela. Roda a cada passada, então
@@ -5748,6 +5882,13 @@ impl GlacierUI {
                         &campo.default
                     };
                     faltam.push((chave, valor.to_string(), tag));
+                }
+            }
+            for c in &declaracao.consultas {
+                let chave = format!("{}{inst}.{}", gv::PREFIXO_ESTADO, c.nome);
+                if !self.context_data.contains_key(&chave) {
+                    let inicial = viewmodel::CONSULTA_INICIAL.to_string();
+                    faltam.push((chave, inicial, Some(ctx_types::Tag::Json)));
                 }
             }
         }
@@ -5815,6 +5956,10 @@ impl GlacierUI {
     /// [`GlacierUI::reevaluate_all`]; chamar isto direto é o que evita o laço de
     /// estabilizar recursar a si mesmo.
     fn avalia_telas(&mut self) -> Result<()> {
+        perf::fase(perf::Fase::Avaliacao, || self.avalia_as_telas())
+    }
+
+    fn avalia_as_telas(&mut self) -> Result<()> {
         // Uma tela do app só é registrada quando vira a ativa.
         if let Some(atual) = self.current_screen.clone() {
             self.ensure_app_screen(&atual);
@@ -6051,6 +6196,8 @@ impl GlacierUI {
                 posicao_fixa: Default::default(),
                 ancestors: Default::default(),
                 pending_root: Default::default(),
+                arrasto: Default::default(),
+                container: self.inputs.regras_de_container(),
             };
             // The template's own name is the style scope, so its `link`ed
             // sheets apply to its subtree.
@@ -6176,19 +6323,12 @@ impl GlacierUI {
                 .get(&value_var)
                 .cloned()
                 .unwrap_or_default();
-            let opts_json = self
-                .context_data
-                .get(&options_key)
-                .cloned()
-                .unwrap_or_default();
+            let versao = self.context_data.versao(&options_key);
             let value_changed = self.combo_synced.get(&value_var) != Some(&ctx_val);
-            let options_changed = self.combo_options_synced.get(&value_var) != Some(&opts_json);
+            let options_changed = self.combo_options_synced.get(&value_var) != Some(&versao);
             if !self.combos.contains_key(&value_var) || value_changed || options_changed {
                 let opts: Vec<widget::SelectOption> =
-                    serde_json::from_str::<serde_json::Value>(&opts_json)
-                        .ok()
-                        .and_then(|v| v.as_array().cloned())
-                        .unwrap_or_default()
+                    ctx_path::lista(&self.context_data, &options_key)
                         .iter()
                         .map(|item| {
                             widget::SelectOption::from_json(item, &label_field, &value_field)
@@ -6221,7 +6361,7 @@ impl GlacierUI {
                     iced::widget::combo_box::State::with_selection(opts, selected.as_ref()),
                 );
                 self.combo_synced.insert(value_var.clone(), ctx_val);
-                self.combo_options_synced.insert(value_var, opts_json);
+                self.combo_options_synced.insert(value_var, versao);
             }
         }
     }
@@ -6452,7 +6592,7 @@ impl GlacierUI {
             if pode_instalar_script && luau::has_script(&content) {
                 match luau::LuauComponent::from_file_with(&path, &name, self.assets.clone()) {
                     Ok(comp) => {
-                        if let Some(t) = self.inputs.templates().get(&name) {
+                        if let Some(t) = self.inputs.template(&name) {
                             comp.set_estado(estado_do_template(t));
                         }
                         self.active_streams.retain(|(owner, _), _| owner != &name);
@@ -6945,6 +7085,20 @@ fn collect_styles(
     }
 }
 
+/// As folhas globais do template de um embutido, com a chave de cada uma. Entra em pânico
+/// se ele tiver uma local, que o registro dos embutidos não instala.
+#[cfg(test)]
+pub(crate) fn folhas_globais_de(nome: &str, ast: &UiNode) -> Vec<(String, String)> {
+    let (mut locais, mut globais) = (Vec::new(), Vec::new());
+    collect_styles(ast, &mut locais, &mut globais);
+    assert!(locais.is_empty(), "{nome} tem folha local");
+    globais
+        .into_iter()
+        .enumerate()
+        .map(|(i, (css, _))| (inline_style_key(nome, i), css))
+        .collect()
+}
+
 /// Um `link` lido da árvore, como o [`GlacierUI::process_links`] o consome.
 struct LinkLido {
     rel: String,
@@ -7258,11 +7412,7 @@ fn menu_escape_from_event(
 /// (shouldn't happen — `order` is a snapshot of the same array) are kept, in
 /// their original relative order, after the ones that are.
 fn reorder_context_json(context: &mut ContextMap, list: &str, reorder_key: &str, order: &[String]) {
-    let Some(json_str) = context.get(list) else {
-        return;
-    };
-    let Ok(serde_json::Value::Array(arr)) = serde_json::from_str::<serde_json::Value>(json_str)
-    else {
+    let Some(serde_json::Value::Array(arr)) = context.container(list).map(|v| (**v).clone()) else {
         return;
     };
 
@@ -7284,8 +7434,11 @@ fn reorder_context_json(context: &mut ContextMap, list: &str, reorder_key: &str,
     reordered.extend(by_key.into_values());
     reordered.extend(leftovers);
 
-    if let Ok(new_json) = serde_json::to_string(&serde_json::Value::Array(reordered)) {
-        context.insert(list.to_string(), new_json);
+    let reordered = serde_json::Value::Array(reordered);
+    if context.tag(list) == Some(ctx_types::Tag::Json) {
+        context.insert_json(list.to_string(), reordered);
+    } else {
+        context.insert(list.to_string(), reordered.to_string());
     }
 }
 
@@ -7460,6 +7613,9 @@ fn emit_via_notify_rust(spec: &component::NotificationSpec) {
 /// atacam exatamente isso: cada um muda alguma coisa e exige que a árvore reflita
 /// a mudança. Passar nos testes de funcionalidade não bastaria: uma árvore velha
 /// servida do cache é, por definição, uma árvore que já esteve certa.
+#[cfg(test)]
+mod consultas_tests;
+
 #[cfg(test)]
 mod caminho_tests {
     use super::*;
@@ -8230,10 +8386,17 @@ fn estado_do_template(ast: &UiNode) -> Vec<luau::EstadoDecl> {
     fn anda(n: &UiNode, out: &mut Vec<luau::EstadoDecl>) {
         if let NodeType::Props(decls) = &n.kind {
             for d in decls.iter().filter(|d| d.estado) {
+                // `selecionado: Servico? = null`: declarado e sem valor.
+                let nulo = d.default.as_deref() == Some(gv::NULO);
                 out.push(luau::EstadoDecl {
                     nome: d.name.clone(),
-                    default: d.default.clone().unwrap_or_default().trim().to_string(),
+                    default: if nulo {
+                        String::new()
+                    } else {
+                        d.default.clone().unwrap_or_default().trim().to_string()
+                    },
                     tag: match d.tipo {
+                        _ if nulo => Some(Tag::Json),
                         Some(parser::TipoProp::Bool) => Some(Tag::Bool),
                         Some(parser::TipoProp::Numero) => Some(Tag::Number),
                         Some(parser::TipoProp::Lista) | Some(parser::TipoProp::Objeto) => {
@@ -8590,6 +8753,50 @@ mod testes_estado_instancia {
         // Inverte a lista: o B continua aberto, agora em cima.
         g.define_data("itens", r#"[{"id":"b","nome":"B"},{"id":"a","nome":"A"}]"#);
         assert_eq!(ver(&mut g).0, vec!["B:true", "A:false"]);
+    }
+
+    /// `T? = null`: existe e não tem valor. O `??` cede, o script vê `nil`, e um `nil`
+    /// escrito pelo script volta a ser nulo.
+    #[test]
+    fn estado_declarado_sem_valor() {
+        static NULO: &[(&str, &[u8])] = &[
+            (
+                "v/Ficha.gv",
+                b"type Pessoa = {\n  nome: string\n}\ncomponent {\n  props {\n    outra: Pessoa?\n    apelido: string?\n  }\n  state {\n    sel: Pessoa? = null\n    visto: string = \"\"\n  }\n  column {\n    text(@sel.nome ?? \"ninguem\")\n    text(@sel ? \"tem\" : \"falta\")\n    text(@sel is empty ? \"vazio\" : \"cheio\")\n    text(\"[@sel]\")\n    text(@outra ?? \"sem outra\")\n    text(@apelido ?? \"sem apelido\")\n    text(@visto)\n    button(\"a\", on_click = escolher())\n    button(\"b\", on_click = limpar())\n  }\n  script \"\"\"\n    function escolher()\n      ctx.visto = tostring(ctx.sel)\n      ctx.sel = { nome = \"Ana\" }\n    end\n    function limpar()\n      ctx.visto = ctx.sel.nome\n      ctx.sel = nil\n    end\n  \"\"\"\n}",
+            ),
+            (
+                "v/tela.gv",
+                b"screen(title = \"t\") {\n  resources {\n    link(rel = import, href = \"Ficha.gv\", as = Ficha)\n  }\n  Ficha\n}",
+            ),
+        ];
+        let mut g =
+            GlacierUI::new().with_asset_source(Arc::new(asset_source::EmbeddedAssets::new(NULO)));
+        g.register_component("tela", "v/tela.gv").unwrap();
+        g.set_initial_screen("tela");
+        let sem = [
+            "ninguem",
+            "falta",
+            "vazio",
+            "[]",
+            "sem outra",
+            "sem apelido",
+        ];
+        let (t, acoes, _) = estado(&mut g);
+        assert_eq!(t[..6], sem, "{t:?}");
+
+        let _ = g.dispatch(&EngineMessage::UiClick(acoes[0].clone()));
+        let (t, _, _) = estado(&mut g);
+        assert_eq!(t[..3], ["Ana", "tem", "cheio"], "{t:?}");
+        assert_eq!(t[6], "nil", "o script vê nil: {t:?}");
+
+        let _ = g.dispatch(&EngineMessage::UiClick(acoes[1].clone()));
+        let (t, _, _) = estado(&mut g);
+        assert_eq!(t[..6], sem, "{t:?}");
+        assert_eq!(t[6], "Ana");
+        // Um turno que não toca nele não o ressuscita nem o apaga.
+        let _ = g.dispatch(&EngineMessage::UiClick(acoes[0].clone()));
+        let (t, _, _) = estado(&mut g);
+        assert_eq!(t[6], "nil", "{t:?}");
     }
 
     #[test]

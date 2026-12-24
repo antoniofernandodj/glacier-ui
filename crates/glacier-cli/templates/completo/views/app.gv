@@ -57,13 +57,13 @@ app(
               class = titlebar_drag, on_press = window.drag(),
               on_double_click = window.maximize(),
             ) {
-              text(class = titlebar_ponto, content = "*")
+              text("*", class = titlebar_ponto, aria_hidden = true)
               text(class = titlebar_nome, content = "{{titulo}}")
             }
 
-            button("—", class = win_btn, on_click = window.minimize())
-            button("▢", class = win_btn, on_click = window.maximize())
-            button("✕", class = win_fechar, on_click = window.close())
+            button("—", class = win_btn, aria_label = "Minimizar", on_click = window.minimize())
+            button("▢", class = win_btn, aria_label = "Maximizar ou restaurar", on_click = window.maximize())
+            button("✕", class = win_fechar, aria_label = "Fechar", on_click = window.close())
           }
 
           row(class = corpo) {

@@ -203,7 +203,8 @@ tela:texts()      -- { "Exportar serviço", "api" }  — só os visíveis, em or
 tela:buttons()    -- { "Cancelar", "Exportar" }
 local b = tela:find({ kind = "button", text = "Exportar" })   -- 1º que casa, ou nil
 b.attrs.on_click  -- "exportar"
-tela:find_all({ class = "card" })       -- todos; critérios: kind, text, class, id
+tela:find_all({ class = "card" })       -- todos; critérios: kind, text, class, id, role, name
+tela:find({ role = "button", name = "Salvar" })   -- pelo que o leitor de tela anuncia
 tela:render()     -- a árvore inteira, aninhada
 ```
 

@@ -1,0 +1,17 @@
+// Não sabe onde está: quem decide o arranjo é o `@container` do `app.gss`.
+component {
+  props {
+    nome: string
+    estado: string
+    descricao: string
+  }
+
+  row(class = cartao) {
+    column(class = cartao__texto) {
+      text(@nome, class = cartao__nome)
+      // A estrutura também muda: sem espaço, a descrição nem é montada.
+      text(@descricao, class = nota, if = @container.width >= 300)
+    }
+    text(@estado, class = selo)
+  }
+}

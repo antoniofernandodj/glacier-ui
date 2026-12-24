@@ -331,68 +331,7 @@ pub struct PropDecl {
     pub estado: bool,
 }
 
-/// O tipo de uma prop (`type =` no `prop`). Um valor **literal** do tipo errado no
-/// uso do componente é erro; um que vem do contexto avisa uma vez (é dado de
-/// tempo de execução, e derrubar a tela por ele seria pior).
-#[derive(Debug, Clone, Copy, PartialEq, Eq)]
-pub enum TipoProp {
-    Texto,
-    Numero,
-    Bool,
-    Lista,
-    Objeto,
-    Acao,
-    Componente,
-}
-
-impl TipoProp {
-    pub fn parse(s: &str) -> Option<Self> {
-        Some(match s.trim() {
-            "string" | "text" | "texto" => Self::Texto,
-            "number" | "numero" | "número" => Self::Numero,
-            "bool" | "boolean" => Self::Bool,
-            "list" | "lista" | "array" => Self::Lista,
-            "object" | "objeto" => Self::Objeto,
-            "action" | "acao" | "ação" => Self::Acao,
-            "component" | "componente" => Self::Componente,
-            _ => return None,
-        })
-    }
-
-    pub fn nome(self) -> &'static str {
-        match self {
-            Self::Texto => "string",
-            Self::Numero => "number",
-            Self::Bool => "bool",
-            Self::Lista => "list",
-            Self::Objeto => "object",
-            Self::Acao => "action",
-            Self::Componente => "component",
-        }
-    }
-
-    /// O valor (já interpolado) é deste tipo? Vazio vale para todos — é o "não
-    /// passou nada" de uma prop opcional.
-    pub fn aceita(self, v: &str) -> bool {
-        let t = v.trim();
-        if t.is_empty() {
-            return true;
-        }
-        match self {
-            Self::Texto | Self::Acao | Self::Componente => true,
-            Self::Numero => t.parse::<f64>().is_ok_and(f64::is_finite),
-            Self::Bool => matches!(t, "true" | "false" | "1" | "0"),
-            Self::Lista => matches!(
-                serde_json::from_str::<serde_json::Value>(t),
-                Ok(serde_json::Value::Array(_))
-            ),
-            Self::Objeto => matches!(
-                serde_json::from_str::<serde_json::Value>(t),
-                Ok(serde_json::Value::Object(_))
-            ),
-        }
-    }
-}
+pub use glacier_markup::tipos::TipoProp;
 
 /// Os atributos que o `screen` aceita, um grupo por campo do [`ScreenMeta`].
 /// A leitura (`from_node`) e a validação (`validate_header`) usam estas mesmas
@@ -1996,6 +1935,8 @@ pub enum NodeType {
         /// Fator de zoom sobre o tamanho que cabe no espaço (`1` = ajustado),
         /// com rolagem quando passa dele. Vazio = imagem comum.
         zoom: String,
+        /// Ação que recebe o fator pedido por clique ou `Ctrl` + rolagem.
+        on_zoom: String,
     },
     /// A vector (SVG) image, e.g. `Svg(source = "icons/rocket.svg")`. Rendered
     /// with `iced`'s svg widget; `color` (inline/class) tints it.
@@ -3919,7 +3860,7 @@ pub enum BoolAttr {
 
 /// Contador global que dá a cada nó parseado uma identidade única no processo.
 /// Ver [`UiNode::node_id`].
-static NEXT_NODE_ID: std::sync::atomic::AtomicU64 = std::sync::atomic::AtomicU64::new(1);
+pub(crate) static NEXT_NODE_ID: std::sync::atomic::AtomicU64 = std::sync::atomic::AtomicU64::new(1);
 
 /// Os filhos de um [`UiNode`], **compartilhados** por contagem de referência.
 ///
@@ -4092,6 +4033,9 @@ pub struct Drag {
     /// (um `:active` em ancestral). O desenho grava `true` no `on_press` e `false`
     /// ao soltar ou sair.
     pub active_key: Option<String>,
+    /// O nó é um container (`container: true` no `.gss`) e alguém usa `@container`: o
+    /// desenho o mede. Só da avaliação. Ver [`crate::container`].
+    pub container: Option<crate::container::Marca>,
 }
 
 /// Ligação a um [`crate::forms::Form`] — só nos nós de entrada dentro de um
@@ -4416,7 +4360,8 @@ pub struct UiNode {
     pub interact: Option<Box<Interact>>,
     /// Overlays de estilo por pseudo-estado, resolvidos em `eval.rs`.
     /// Alocado só quando algum dos campos de [`Pseudo`] é usado.
-    pub pseudo: Option<Box<Pseudo>>,
+    /// Dividido (`Arc`) entre os nós de mesmo estilo; os `set_*` copiam antes de escrever.
+    pub pseudo: Option<std::sync::Arc<Pseudo>>,
     /// Aparência de segunda ordem: alinhamento, fonte, gradiente e cores que
     /// Alocado só quando algum dos campos de [`Look`] é usado.
     pub look: Option<Box<Look>>,
@@ -4573,6 +4518,10 @@ impl UiNode {
     /// Ver [`Drag::active_key`].
     pub fn active_key(&self) -> Option<&str> {
         self.drag.as_ref()?.active_key.as_deref()
+    }
+    /// Ver [`Drag::container`].
+    pub fn container(&self) -> Option<&crate::container::Marca> {
+        self.drag.as_ref()?.container.as_ref()
     }
     pub fn item_key(&self) -> Option<&str> {
         self.drag.as_ref()?.item_key.as_deref()
@@ -4850,6 +4799,9 @@ impl UiNode {
             .get_or_insert_with(Default::default)
             .tooltip_position = v;
     }
+    fn pseudo_mut(&mut self) -> &mut Pseudo {
+        std::sync::Arc::make_mut(self.pseudo.get_or_insert_with(Default::default))
+    }
     /// Ver [`Pseudo::hover_style`].
     pub fn hover_style(&self) -> Option<&StyleRule> {
         self.pseudo.as_ref()?.hover_style.as_deref()
@@ -4859,7 +4811,7 @@ impl UiNode {
         if v.is_none() && self.pseudo.is_none() {
             return;
         }
-        self.pseudo.get_or_insert_with(Default::default).hover_style = v;
+        self.pseudo_mut().hover_style = v;
     }
     /// Ver [`Pseudo::focus_style`].
     pub fn focus_style(&self) -> Option<&StyleRule> {
@@ -4870,7 +4822,7 @@ impl UiNode {
         if v.is_none() && self.pseudo.is_none() {
             return;
         }
-        self.pseudo.get_or_insert_with(Default::default).focus_style = v;
+        self.pseudo_mut().focus_style = v;
     }
     /// Ver [`Pseudo::active_style`].
     pub fn active_style(&self) -> Option<&StyleRule> {
@@ -4881,9 +4833,7 @@ impl UiNode {
         if v.is_none() && self.pseudo.is_none() {
             return;
         }
-        self.pseudo
-            .get_or_insert_with(Default::default)
-            .active_style = v;
+        self.pseudo_mut().active_style = v;
     }
     /// Ver [`Pseudo::disabled_style`].
     pub fn disabled_style(&self) -> Option<&StyleRule> {
@@ -4894,9 +4844,7 @@ impl UiNode {
         if v.is_none() && self.pseudo.is_none() {
             return;
         }
-        self.pseudo
-            .get_or_insert_with(Default::default)
-            .disabled_style = v;
+        self.pseudo_mut().disabled_style = v;
     }
     /// Ver [`Pseudo::invalid_style`].
     pub fn invalid_style(&self) -> Option<&StyleRule> {
@@ -4907,9 +4855,7 @@ impl UiNode {
         if v.is_none() && self.pseudo.is_none() {
             return;
         }
-        self.pseudo
-            .get_or_insert_with(Default::default)
-            .invalid_style = v;
+        self.pseudo_mut().invalid_style = v;
     }
     /// Ver [`Look::align_x`].
     pub fn align_x(&self) -> Option<&str> {
@@ -5631,6 +5577,7 @@ impl UiNode {
                     source,
                     clip_circle,
                     zoom: Self::get_attr(&node, &["zoom"]).unwrap_or_default(),
+                    on_zoom: Self::get_attr(&node, &["on_zoom"]).unwrap_or_default(),
                 }
             }
             "svg" | "icon" => {
@@ -7074,6 +7021,12 @@ impl UiNode {
     /// escreveu, que é o que ele espera ver de volta na mensagem de erro. Como
     /// as passadas preservam a contagem de linhas, a linha serve para os dois.
     pub fn parse_xml_with_source(xml: &str, source: &str, file: Option<&str>) -> Result<Self> {
+        crate::perf::fase(crate::perf::Fase::Markup, || {
+            Self::monta_do_xml(xml, source, file)
+        })
+    }
+
+    fn monta_do_xml(xml: &str, source: &str, file: Option<&str>) -> Result<Self> {
         // `&nbsp;` isn't a predefined XML entity, so roxmltree would reject it.
         // Rewrite it to a literal non-breaking space (U+00A0) up front; the text
         // normalizer then preserves it as a hard space (see `normalize_text`).

@@ -3,8 +3,10 @@
 //! Tudo aqui lê o ambiente do cargo (`CARGO_MANIFEST_DIR`, `OUT_DIR`,
 //! `CARGO_CFG_TARGET_OS`…) e fala com o cargo por `cargo:` na saída padrão.
 
+use glacier_markup::aot::Coleta;
 use std::path::{Path, PathBuf};
 
+#[cfg(feature = "recursos")]
 /// Extensões de imagem que [`stage_images`] leva para o staging.
 const IMAGE_EXTS: &[&str] = &[
     "png", "svg", "webp", "jpg", "jpeg", "gif", "ico", "avif", "bmp",
@@ -15,6 +17,7 @@ fn env(name: &str) -> String {
         .unwrap_or_else(|_| panic!("{name} não definido (rode dentro de um build.rs)"))
 }
 
+#[cfg(feature = "recursos")]
 fn ext_lower(path: &Path) -> Option<String> {
     path.extension()
         .and_then(|e| e.to_str())
@@ -63,6 +66,96 @@ pub fn sync_deps() {
     }
 }
 
+// ── Telas compiladas ─────────────────────────────────────────────────────────
+
+/// Compila os textos, as expressões e as condições dos `.gv` de `pastas` (relativas a
+/// `CARGO_MANIFEST_DIR`) para código Rust. As bibliotecas de UI (`.glacier/libs`) entram
+/// sozinhas (com [`sync_deps`], chame-o antes). O app entrega o resultado ao runner:
+///
+/// ```ignore
+/// GlacierDaemon::new().compiled_views(glacier_ui::compiled_views!()).run()
+/// ```
+///
+/// Só o build de **release** compila; o de desenvolvimento segue interpretado, que é o que
+/// dá o hot-reload. `GLACIER_AOT=1` compila também nele, e `GLACIER_AOT=0` não compila em
+/// nenhum.
+///
+/// `cargo build --release -vv` lista cada arquivo. O que não deu para compilar é aviso do
+/// build, e segue interpretado.
+pub fn compile_views(pastas: &[&str]) {
+    println!("cargo:rerun-if-env-changed=GLACIER_AOT");
+    println!("cargo:rerun-if-changed=build.rs");
+    let saida = Path::new(&env("OUT_DIR")).join("glacier_aot.rs");
+    let compila = match std::env::var("GLACIER_AOT").as_deref() {
+        Ok("0") => false,
+        Ok(_) => true,
+        Err(_) => env("PROFILE") == "release",
+    };
+    let mut c = Coleta::default();
+    if compila {
+        let raiz = PathBuf::from(env("CARGO_MANIFEST_DIR"));
+        for pasta in pastas {
+            println!("cargo:rerun-if-changed={pasta}");
+            if !raiz.join(pasta).is_dir() {
+                println!("cargo:warning=glacier: a pasta de telas `{pasta}` não existe");
+            }
+        }
+        let libs = ".glacier/libs";
+        if raiz.join(libs).is_dir() {
+            println!("cargo:rerun-if-changed={libs}");
+        } else if raiz.join("glacier.jsonc").is_file() {
+            // É onde uma biblioteca nova se declara.
+            println!("cargo:rerun-if-changed=glacier.jsonc");
+        }
+        for pasta in pastas.iter().chain([&libs]) {
+            compila_pasta(&raiz, &raiz.join(pasta), &mut c);
+        }
+        println!("glacier: {} textos compilados", c.textos.len());
+    }
+    let novo = c.gera("::glacier_ui");
+    // Só grava o que mudou: a data nova recompilaria o app.
+    if std::fs::read_to_string(&saida).ok().as_ref() != Some(&novo) {
+        std::fs::write(&saida, novo)
+            .unwrap_or_else(|e| panic!("gravando {}: {e}", saida.display()));
+    }
+}
+
+fn compila_pasta(raiz: &Path, dir: &Path, c: &mut Coleta) {
+    let mut entradas: Vec<PathBuf> = std::fs::read_dir(dir)
+        .into_iter()
+        .flatten()
+        .flatten()
+        .map(|e| e.path())
+        .collect();
+    entradas.sort();
+    for p in entradas {
+        if p.is_dir() {
+            compila_pasta(raiz, &p, c);
+            continue;
+        }
+        if p.extension().is_none_or(|e| e != "gv") {
+            continue;
+        }
+        let nome = p.strip_prefix(raiz).unwrap_or(&p).display();
+        let mut do_arquivo = Coleta::default();
+        let lido = std::fs::read_to_string(&p)
+            .map_err(|e| e.to_string())
+            .and_then(|src| do_arquivo.gv(&src));
+        if let Err(e) = lido {
+            let e = e.lines().next().unwrap_or_default();
+            println!("cargo:warning=glacier: {nome} ficou interpretado: {e}");
+            continue;
+        }
+        for (texto, motivo) in &do_arquivo.recusados {
+            let curto: String = texto.split_whitespace().collect::<Vec<_>>().join(" ");
+            let curto: String = curto.chars().take(80).collect();
+            println!("cargo:warning=glacier: {nome}: `{curto}` ficou interpretado: {motivo}");
+        }
+        println!("glacier: {nome}: {} textos", do_arquivo.textos.len());
+        c.textos.extend(do_arquivo.textos);
+    }
+}
+
 // ── Windows ──────────────────────────────────────────────────────────────────
 
 /// Embute o `.rc` (ícone, manifest, `VERSIONINFO`) no `.exe`; no-op fora do Windows.
@@ -70,6 +163,7 @@ pub fn sync_deps() {
 /// Passa ao `.rc` duas macros com a versão do crate, prefixadas por `prefix`:
 /// `<PREFIX>_VER_COMMA` (`1,2,3,0`) e `<PREFIX>_VER_STR` (`"1.2.3"`). `watch` são
 /// os arquivos que o `.rc` inclui (para o cargo refazer o build ao mudarem).
+#[cfg(feature = "recursos")]
 pub fn windows_resource(rc: &str, prefix: &str, watch: &[&str]) {
     println!("cargo:rerun-if-changed={rc}");
     for f in watch {
@@ -105,6 +199,7 @@ pub fn windows_resource(rc: &str, prefix: &str, watch: &[&str]) {
 /// Serve para embutir logos pequenos: um logo de 512 px mostrado a 30 px custa
 /// binário e serrilha na GPU. Embuta o resultado com
 /// `glacier_ui::embed_dirs!` (`"$OUT_DIR/<out_subdir>"`).
+#[cfg(feature = "recursos")]
 pub fn stage_images(src: &str, out_subdir: &str, max_dim: u32) {
     let src = Path::new(&env("CARGO_MANIFEST_DIR")).join(src);
     let dst = Path::new(&env("OUT_DIR")).join(out_subdir);
@@ -114,6 +209,7 @@ pub fn stage_images(src: &str, out_subdir: &str, max_dim: u32) {
     copy_images(&src, &dst, max_dim);
 }
 
+#[cfg(feature = "recursos")]
 fn copy_images(src: &Path, dst: &Path, max_dim: u32) {
     let entries = std::fs::read_dir(src).unwrap_or_else(|e| panic!("lendo {}: {e}", src.display()));
     for entry in entries.flatten() {
@@ -141,6 +237,7 @@ fn copy_images(src: &Path, dst: &Path, max_dim: u32) {
     }
 }
 
+#[cfg(feature = "recursos")]
 /// Reduz a imagem se a maior dimensão passar de `max_dim`; `None` = não precisa
 /// (ou não decodifica), e o chamador usa os bytes originais.
 fn downscale_png(bytes: &[u8], max_dim: u32) -> Option<Vec<u8>> {
@@ -301,6 +398,7 @@ mod tests {
         assert_eq!(out, "Exec=\"/a b/\\\\$c\"\nName=y\n");
     }
 
+    #[cfg(feature = "recursos")]
     #[test]
     fn imagem_pequena_nao_e_reduzida_e_grande_sim() {
         let mut png = Vec::new();

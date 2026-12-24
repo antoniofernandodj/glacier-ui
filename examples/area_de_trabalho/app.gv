@@ -122,6 +122,7 @@ screen(title = "Área de trabalho", size = "820 560") {
                       form(on_submit = confirma(), width = fill) {
                         textinput(
                           ::value = @nome_novo,
+                          aria_label = "Novo nome",
                           autofocus,
                           commit_on_blur = true,
                         )

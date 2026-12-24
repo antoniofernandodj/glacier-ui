@@ -224,7 +224,7 @@ completo está em `examples/web_contador`:
 
 ```sh
 rustup target add wasm32-unknown-unknown
-cargo binstall wasm-bindgen-cli@0.2.126   # mesma versão do Cargo.lock
+cargo binstall wasm-bindgen-cli@0.2.128   # mesma versão do Cargo.lock
 make web-contador                         # http://localhost:8080
 ```
 
@@ -688,6 +688,25 @@ component {
   confere o valor: um literal do tipo errado no uso (`ativo = talvez`) é erro,
   mostrado na janela e no terminal; um valor do contexto do tipo errado avisa
   uma vez. Exemplo: [`examples/linguagem_props`](examples/linguagem_props).
+
+A forma curta diz também os **campos**, e o `glacier check` confere cada `@s.campo`:
+
+```gv
+type Servico = { id: number, nome: string, situacao: "live" | "stopped" }
+
+component {
+  props {
+    servicos: {Servico}
+    compacto: bool = false
+  }
+  state { escolhido: Servico? = null }
+  each @servicos as s (key = id) { text(@s.nome) }
+}
+```
+
+`@s.nmoe` é acusado na linha dele, com "você quis dizer `nome`?". O tipo pode vir do Luau
+(`type Servico from "models/servicos.luau"`). Ver "Tipos na tela" em
+[`docs/LINGUAGEM.md`](docs/LINGUAGEM.md) e [`examples/tela_tipada`](examples/tela_tipada).
 
 O motivo de isto ser uma feature e não um comentário no topo do arquivo: as props
 entram como uma **camada** sobre o contexto de quem usa, e um lookup que falha na
@@ -1451,6 +1470,43 @@ dois. O corpo inline é Luau comum: o `require` é relativo ao `.gv`, o erro apo
 - **A tela dona precisa de `script`** (pode ser quase vazio): o módulo roda na VM dela, para os `require` serem os
   mesmos dos handlers. O topo do ViewModel é puro: `require` e a tabela.
 
+### Consultas: `queries`
+
+Uma leitura do servidor mora em `queries`. O motor a faz quando o componente aparece e a refaz quando o valor
+de uma das `keys` muda:
+
+```luau
+queries = {
+  produtos = {
+    keys = { "termo" },   -- campo do state, computed ou prop
+    debounce = 200,       -- ms depois da última mudança (a montagem e o reload não esperam)
+    run = function(vm, signal): { Produto }
+      return api:get("/produtos", { query = { q = vm.termo }, signal = signal })
+    end,
+  },
+},
+```
+
+```gv
+match @produtos.status {
+  "loading" { spinner }
+  "error" { button("Tentar de novo", on_click = produtos.reload()) }
+  "ready" { each @produtos.data as p (key = id) { text(@p.nome) } }
+}
+```
+
+- `@produtos` tem `status` (`"loading"`, `"error"` ou `"ready"`), `data`, `error` (a mensagem, ou `""`) e
+  `refreshing`: há um pedido em voo e o dado anterior continua na tela. Só a primeira carga, e a que vem
+  depois de um erro, passam por `"loading"`.
+- **A resposta velha não vale.** Um pedido novo cancela o anterior pelo `signal` (repasse-o ao `fetch` ou ao
+  `http`) e, mesmo sem ele, a resposta que chega tarde é descartada. O mesmo quando o componente sai da tela;
+  ao voltar, a consulta é refeita com o último dado à vista.
+- `run` devolve o dado, ou a resposta de um `fetch`/`http`: vale o corpo decodificado, e sem `ok` é erro. Um
+  `error("…", 0)` ou `return nil, "mensagem"` também é erro. Ele **não escreve no estado**.
+- Depois de gravar, um comando pede de novo com `vm:reload("produtos")`. Um `computed` pode ler `vm.produtos`.
+- O retorno anotado do `run` dá o tipo de `@produtos.data`, e o `glacier check` cobra os três casos do
+  `match`.
+
 ### Testar
 
 ```luau
@@ -1466,6 +1522,9 @@ end
 
 `viewmodel_test` aceita o `.gv` com o ViewModel inline ou o `.vm.luau`. `vm` também tem `:set_prop`, `:can`, `:answer` e `:toasts`. Numa tela, `component(app):vm("Dominios", 2)` devolve a
 segunda instância montada. Exemplo completo em `examples/viewmodel/`.
+
+Uma consulta se testa sem rede: `vm:resolve("produtos", dados)` e `vm:reject("produtos", "HTTP 500")` fazem o papel
+da resposta, e `vm:reload("produtos")` é o botão. Exemplo com servidor local em `examples/consulta/`.
 
 ## Comportamento em `script` Luau
 
@@ -2145,6 +2204,7 @@ Usar a errada é o que faz um app responsivo ter três cópias do mesmo conteúd
 | caso | ferramenta | onde |
 |---|---|---|
 | **mesma árvore, rearranjada** — cartões lado a lado viram pilha, a barra lateral desce, uma grade 3→2→1 | `flow`, `direction`, `columns`, `display: none` | `.gss` |
+| **o espaço do componente**, e não o da janela — um cartão numa coluna estreita de uma janela larga | `container: true` e `@container (max-width: 480)` | `.gss` |
 | **estrutura diferente de verdade** — barra lateral × gaveta com hambúrguer, mestre-detalhe × pilha | `if @media.is("mobile")` | `.gv` |
 
 A ordem de uso é essa: **`flow` primeiro, o `.gss` depois, o `if` por último.** O
@@ -2224,6 +2284,18 @@ Duas coisas que a troca de ramo leva embora:
   (`::value = @x`, `state { … }`).
 - **Identidade de instância.** Um componente que aparece nos dois ramos com o mesmo
   nome **não** é a mesma instância — o `state` é por caminho do nó. Dê `key`.
+
+### O espaço do componente: `@container`
+
+```gss
+.painel { container: true; width: fill; }
+@container (max-width: 480) { .cartao { direction: column; } }
+```
+
+O mesmo cartão empilha no painel estreito e se deita no largo, na mesma janela. No `.gv`, para
+quando a estrutura muda, `@container.width` e `@container.between(a, b)`. O container precisa de
+`width: fill` ou de um número. Ver [`docs/LINGUAGEM.md`](docs/LINGUAGEM.md) e
+[`examples/container`](examples/container).
 
 ### Plataforma e área segura
 
@@ -2466,7 +2538,11 @@ e as bibliotecas do app:
 ```bash
 glacier preview views/components/cartao.gv --prop titulo="Vendas" --size 360x240
 glacier preview views/app.gv --screen login --cursor 200,140   # com o mouse no botão
+glacier preview views/app.gv --size 360x640,1280x820 --locale pt-BR,en   # quatro imagens
 ```
+
+`glacier tree`, com as mesmas opções, escreve em texto (ou `--json`) o que a tela oferece: papel,
+nome, valor e ação de cada nó, o que ficou sem nome e o que ficou sem área.
 
 Os dados de exemplo podem ficar em `cartao.preview.json`, ao lado do `.gv`:
 
@@ -2678,9 +2754,12 @@ Todos em [`examples/`](examples), rodáveis com `cargo run --example nome`.
 | `linguagem_expressoes` | a linguagem de expressão da 0.169: `&&`/`\|\|`/`!`, comparação numérica, `in`, `is empty`, ternário, `class:x = expr` e `if`/`else` curto e de bloco. |
 | `linguagem_props` | props com tipo (`string`, `bool`, `number`, `list`); troque um literal para ver o erro de tipo na janela. |
 | `linguagem_ocupado` | `app(busy_buttons = true)`: o botão desabilita sozinho durante um diálogo e um `fetch`; `busy = false` num nó. |
+| `tela_tipada` | `type`, `nome: T` em `props` e `state`, `T? = null` e um tipo que vem do Luau. |
+| `consulta` | `queries` no ViewModel: carregando, erro, recarga e descarte da resposta velha, contra um servidor local. |
 | `derivados` | `each … (key = id)` com `state` por item, `match` e `computed`. |
 | `linguagem_frentes` | a linguagem da 0.170: `:`/`::` (uma via e vínculo), ação sempre chamada, `state` por instância num componente importado, slot com reserva, botão ocupado com `submit` e `busy_release = toast`, contexto tipado. |
 | `linguagem_gss` | GSS da 0.169: aninhamento com `&`, `:not()`/`:is()`, `font_weight`, `line_height`, `box_shadow`, `@theme` e `gss_strict`. |
+| `container` | `@container`: o mesmo cartão em dois painéis da mesma janela, cada um com o arranjo do espaço que tem. |
 | `responsivo` | a 0.187 inteira: shell que empilha pelo `direction` do `.gss`, grade 3→2→1 por `@breakpoints`, `if @media.is(…)` com estrutura diferente por faixa, `safearea`, e um campo ligado que sobrevive à troca de ramo. |
 | `gpui_kit_luau` | a fase gpui-kit em Luau: `command` (paleta com Ctrl+K, filtro por palavras, `on_select`), `alert` dirigido pelo script com "×", `descriptionlist` da ficha do serviço e `kbd` nos atalhos. |
 

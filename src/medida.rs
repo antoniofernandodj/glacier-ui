@@ -73,10 +73,19 @@ pub fn colapsos<'a, M>(
 where
     M: 'a,
 {
+    faz_layout(tamanho, montar);
+    let medidas = MEDIDAS.with(|m| std::mem::take(&mut *m.borrow_mut()));
+    let mut out = Vec::new();
+    anda(arvore, &medidas, &mut Vec::new(), &mut out);
+    out
+}
+
+/// Faz o layout do que `montar` devolver, com a medição ligada: os nós anotam o tamanho em
+/// `MEDIDAS`, e os containers o entregam à fila do motor (ver [`crate::container`]).
+pub(crate) fn faz_layout<'a, M: 'a>(tamanho: Size, montar: impl FnOnce() -> Element<'a, M>) {
     MEDIDAS.with(|m| m.borrow_mut().clear());
     ATIVO.with(|a| a.set(true));
     let elemento = montar();
-    ATIVO.with(|a| a.set(false));
 
     let mut renderer = iced::Renderer::Secondary(iced_tiny_skia::Renderer::new(
         iced::Font::DEFAULT,
@@ -89,11 +98,7 @@ where
         &mut renderer,
     );
     drop(ui);
-
-    let medidas = MEDIDAS.with(|m| std::mem::take(&mut *m.borrow_mut()));
-    let mut out = Vec::new();
-    anda(arvore, &medidas, &mut Vec::new(), &mut out);
-    out
+    ATIVO.with(|a| a.set(false));
 }
 
 /// Desce a árvore; reporta o nó colapsado mais EXTERNO de cada ramo (os filhos de
@@ -150,7 +155,9 @@ fn zero_de_proposito(no: &UiNode) -> bool {
     zero(&no.width) || zero(&no.height)
 }
 
-fn rotulo(no: &UiNode) -> String {
+/// `button.icone`: a tag e as classes (que só existem avaliando com
+/// [`crate::eval::manter_identidade`]).
+pub(crate) fn rotulo(no: &UiNode) -> String {
     let mut s = no.kind.tag_name().unwrap_or("?").to_string();
     if let Some(c) = no.class.as_deref() {
         for parte in c.split_whitespace() {

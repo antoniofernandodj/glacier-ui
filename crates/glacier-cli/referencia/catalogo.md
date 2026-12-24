@@ -46,9 +46,9 @@ screen(title = Painel, size = [1080, 760], min_size = [900, 640]) {
 ```gv
 component {
   props {
-    prop(name = titulo, type = string)  // sem default = obrigatória
-    prop(name = cor, default = #89B4FA)
-    prop(name = ativo, type = bool, default = false)
+    titulo: string  // sem padrão e sem `?` = obrigatória
+    ativo: bool = false
+    prop(name = cor, default = #89B4FA)  // a forma por extenso, sem tipo
   }
   container(class = cartao, background = @cor) {
     text("{titulo}")

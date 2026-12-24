@@ -17,7 +17,7 @@ fn textos(no: &UiNode) -> Vec<String> {
 }
 
 fn tela(nome: &str, uso: &str) -> Result<GlacierUI, String> {
-    let d = std::env::temp_dir().join("glacier_linguagem_props");
+    let d = std::env::temp_dir().join(format!("glacier_linguagem_props_{nome}"));
     std::fs::create_dir_all(&d).unwrap();
     std::fs::write(
         d.join("selo.component.gv"),
@@ -85,4 +85,60 @@ fn tipo_desconhecido_e_erro_de_parse() {
         .unwrap_err()
         .to_string();
     assert!(e.contains("tipo 'inteiro' desconhecido"), "{e}");
+}
+
+fn acoes(no: &UiNode, out: &mut Vec<(String, String)>) {
+    if let NodeType::Button {
+        text,
+        on_click: Some(a),
+        ..
+    } = &no.kind
+    {
+        out.push((text.clone(), a.clone()));
+    }
+    for c in &no.children {
+        acoes(c, out);
+    }
+}
+
+/// O exemplo `tela_tipada`, clicado: a lista tipada, o `Servico?` nulo e a ação que
+/// atravessa uma prop.
+#[test]
+fn tela_tipada_carrega_escolhe_e_fecha() {
+    let mut m = GlacierUI::new();
+    m.register_component("painel", "examples/tela_tipada/painel.component.gv")
+        .unwrap();
+    m.set_initial_screen("painel");
+    let clica = |m: &mut GlacierUI, rotulo: &str| {
+        let mut a = Vec::new();
+        acoes(m.evaluated("painel").unwrap(), &mut a);
+        let acao = a.iter().find(|(r, _)| r == rotulo).expect(rotulo).1.clone();
+        let _ = m.dispatch(&glacier_ui::EngineMessage::UiClick(acao));
+        textos(m.evaluated("painel").unwrap())
+    };
+    let vazio = "Nenhum serviço escolhido";
+    let t = clica(&mut m, "Carregar");
+    assert_eq!(
+        t,
+        [
+            "Serviços",
+            "api",
+            "no ar",
+            "fila",
+            "falhou",
+            "painel",
+            "parado",
+            vazio
+        ]
+    );
+    let t = clica(&mut m, "Detalhes");
+    assert_eq!(t[7..], ["api", "Porta: 8080"], "{t:?}");
+    let t = clica(&mut m, "Fechar");
+    assert_eq!(t[7..], [vazio], "{t:?}");
+    clica(&mut m, "Detalhes");
+    let t = clica(&mut m, "Parar todos");
+    assert_eq!(
+        t[2..],
+        ["parado", "fila", "parado", "painel", "parado", vazio]
+    );
 }

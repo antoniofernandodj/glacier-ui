@@ -1,0 +1,22 @@
+type Pedido from "models/pedidos.luau"
+
+component {
+  props {
+    pedido: Pedido
+    destaque: bool = false
+    ao_avancar: action
+  }
+
+  row(class = linha, :class.linha--destaque = @destaque, align_y = center) {
+    text("#{@pedido.id}", class = linha__id)
+    text(@pedido.cliente, class = linha__cliente)
+    text("{@pedido.itens} {@pedido.itens == 1 ? \"item\" : \"itens\"}", class = nota)
+    match @pedido.situacao {
+      "novo" { text("novo", class = selo) }
+      "enviado" { text("enviado", class = [selo, selo--andamento]) }
+      "entregue" { text("entregue", class = [selo, selo--ok]) }
+    }
+    text(@pedido.obs ?? "sem observação", class = [nota, linha__obs])
+    button("Avançar", on_click = @ao_avancar, :disabled = @pedido.situacao == "entregue")
+  }
+}

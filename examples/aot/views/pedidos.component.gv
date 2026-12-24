@@ -1,0 +1,101 @@
+// Um pouco de cada coisa que o `build.rs` compila: texto com buraco, expressão, condição,
+// ternário, `??`, `match`, `each` com chave e prop de componente.
+type Pedido from "models/pedidos.luau"
+
+component {
+  resources {
+    link(rel = import, href = "linha.component.gv", as = Linha)
+  }
+
+  props {
+    compilado: bool
+    textos: number
+  }
+
+  viewmodel {
+    --!strict
+    local Pedidos = require("models/pedidos")
+
+    local QUANTOS = 200
+
+    return {
+      state = {
+        pedidos = json.array(Pedidos.iniciais(QUANTOS)) :: { Pedidos.Pedido },
+        busca = "",
+        so_abertos = false,
+        ao_vivo = false,
+        rodadas = 0,
+      },
+
+      computed = {
+        visiveis = function(vm: ViewModel): { Pedidos.Pedido }
+          return json.array(Pedidos.filtrar(vm.pedidos, vm.busca, vm.so_abertos))
+        end,
+        abertos = function(vm: ViewModel): number
+          return Pedidos.abertos(vm.pedidos)
+        end,
+      },
+
+      -- O relógio anda sempre; só mexe na tela com o "Ao vivo" ligado.
+      init = function(vm: ViewModel)
+        every(100, function()
+          if vm.ao_vivo then
+            vm.rodadas += 1
+            vm.pedidos = json.array(Pedidos.sacudir(vm.pedidos, vm.rodadas))
+          end
+        end)
+      end,
+
+      commands = {
+        avancar = function(vm: ViewModel, id: number)
+          vm.pedidos = json.array(Pedidos.avancar(vm.pedidos, id))
+        end,
+        inverter = function(vm: ViewModel)
+          vm.pedidos = json.array(Pedidos.inverter(vm.pedidos))
+        end,
+        recomecar = function(vm: ViewModel)
+          vm:reset()
+        end,
+      },
+    }
+  }
+
+  column(class = tela) {
+    row(class = topo, align_y = center) {
+      text("Pedidos", class = titulo)
+      if @compilado {
+        text("compilado · {@textos} textos", class = [selo, selo--ok])
+      } else {
+        text("interpretado", class = [selo, selo--andamento])
+      }
+      space
+      text("rodada {@rodadas}", if = @ao_vivo, class = nota)
+    }
+
+    row(class = barra, align_y = center) {
+      textinput(::value = @busca, placeholder = "Buscar cliente", class = barra__busca)
+      toggle(label = "Só abertos", ::value = @so_abertos)
+      toggle(label = "Ao vivo", ::value = @ao_vivo)
+      button("Inverter", on_click = inverter())
+      button("Recomeçar", on_click = recomecar())
+    }
+
+    text(
+      "{len(@visiveis)} de {len(@pedidos)} · {@abertos > 0 ? \"faltam entregar\" : \"tudo entregue\"} {@abertos}",
+      class = nota,
+    )
+
+    if @visiveis is empty {
+      text("Nenhum pedido para “{@busca ?? \"\"}”", class = nota)
+    } else {
+      scrollable(class = lista) {
+        // Sem `virtualize` de propósito: as 200 linhas avaliadas são o que o exemplo mede.
+        column(class = lista__itens) {
+          each @visiveis as p (key = id) {
+            Linha(pedido = @p, :destaque = @p.itens >= 8, ao_avancar = avancar(@p.id))
+          }
+        }
+      }
+    }
+  }
+}

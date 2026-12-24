@@ -1,0 +1,59 @@
+component {
+  viewmodel {
+    --!strict
+    local Produtos = require("models/produtos")
+
+    return {
+      state = { termo = "" },
+      queries = {
+        produtos = {
+          keys = { "termo", "api" },
+          debounce = 200,
+          run = function(vm: ViewModel, signal: AbortController): { Produtos.Produto }
+            return http(vm.props.api):get("/produtos", { query = { q = vm.termo }, signal = signal })
+          end,
+        },
+      },
+      commands = {
+        limpar = function(vm: ViewModel)
+          vm.termo = ""
+        end,
+      },
+    }
+  }
+
+  props {
+    api: string
+  }
+
+  column(class = tela) {
+    row(class = barra, align_y = center) {
+      textinput(::value = @termo, placeholder = "Buscar produto", class = barra__busca)
+      button("Limpar", on_click = limpar())
+      button("Recarregar", on_click = produtos.reload())
+    }
+    // Sem `else`: esquecer um dos três é achado do `check`.
+    match @produtos.status {
+      "loading" {
+        text("Carregando…", class = nota)
+      }
+      "error" {
+        text("Não deu: {@produtos.error}", class = erro)
+        button("Tentar de novo", on_click = produtos.reload())
+      }
+      "ready" {
+        if @produtos.refreshing {
+          text("Atualizando…", class = nota)
+        } else {
+          text("{len(@produtos.data)} produto(s)", class = nota)
+        }
+        each @produtos.data as p (key = id) {
+          row(class = produto) {
+            text(@p.nome, class = produto__nome)
+            text("R$ {@p.preco}")
+          }
+        }
+      }
+    }
+  }
+}

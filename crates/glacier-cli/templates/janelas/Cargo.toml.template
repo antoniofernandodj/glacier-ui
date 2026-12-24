@@ -11,6 +11,10 @@ edition = "2024"
 # macOS não é suportado pela bandeja (exige a thread principal).
 glacier-ui = { version = "{{versao_motor}}", features = ["tray"] }
 
+[build-dependencies]
+# Compila as telas de `views/` no release (ver `build.rs`).
+glacier-build = { version = "0.2", default-features = false }
+
 # O app lê `views/` em runtime (é o que dá o hot-reload), então o .deb leva a
 # pasta junto. O binário instalado é chamado pelo wrapper que o
 # `packaging/linux/instalar.sh` cria — ver o comentário lá sobre por quê.

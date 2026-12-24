@@ -1,0 +1,28 @@
+:root {
+  --fraco: #8B949E;
+  --caixa: #8080801F;
+  --destaque: #89B4FA2E;
+  --ok: #3FB950;
+  --andamento: #D29922;
+}
+
+.tela { padding: 16; spacing: 12; width: fill; height: fill; }
+.topo { spacing: 10; width: fill; }
+.titulo { size: 22; bold: true; }
+.nota { size: 12; color: var(--fraco); }
+
+.selo { size: 12; bold: true; color: var(--fraco); }
+.selo--ok { color: var(--ok); }
+.selo--andamento { color: var(--andamento); }
+
+.barra { spacing: 10; width: fill; }
+.barra__busca { width: fill; }
+
+.lista { width: fill; height: fill; }
+.lista__itens { spacing: 6; width: fill; }
+
+.linha { spacing: 12; padding: 8; width: fill; background: var(--caixa); border_radius: 6; }
+.linha--destaque { background: var(--destaque); }
+.linha__id { width: 44; color: var(--fraco); }
+.linha__cliente { width: 90; }
+.linha__obs { width: fill; }

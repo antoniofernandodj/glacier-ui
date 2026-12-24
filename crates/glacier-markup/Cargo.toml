@@ -1,0 +1,15 @@
+[package]
+name = "glacier-markup"
+version = "0.1.0"
+edition = "2024"
+description = "A linguagem .gv do glacier-ui: parser, expressões e o compilador das telas. Sem iced nem Luau. Usado pelo motor e pelo glacier-build."
+license = "MIT OR Apache-2.0"
+repository = "https://github.com/antoniofernandodj/glacier-ui"
+readme = "README.md"
+keywords = ["glacier", "gui", "markup"]
+categories = ["gui", "parser-implementations"]
+
+[dependencies]
+regex = "1"
+roxmltree = "0.21"
+serde_json = "1"

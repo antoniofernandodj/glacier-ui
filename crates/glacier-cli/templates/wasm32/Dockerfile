@@ -52,6 +52,7 @@ RUN set -eu; \
 
 # `views/` é obrigatória no build da web: no navegador não há disco, e o
 # `embed_assets!` do `src/main.rs` embute esses arquivos no `.wasm`.
+COPY build.rs ./
 COPY src ./src
 COPY views ./views
 COPY web ./web

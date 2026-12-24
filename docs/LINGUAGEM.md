@@ -127,15 +127,86 @@ composto, `"{t('k')}"`.
 
 ```gv
 props {
-  prop(name = rotulo, type = string)
-  prop(name = ativo, type = bool, default = false)
-  prop(name = itens, type = list, default = [])
+  rotulo: string
+  ativo: bool = false
+  itens: {Item} = []
 }
 ```
 
-Tipos: `string`, `number`, `bool`, `list`, `object`, `action`, `component`. Literal do
+A forma por extenso, `prop(name = ativo, type = bool, default = false)`, continua valendo, e as
+duas podem conviver no mesmo bloco. Os tipos com nome e com campos estão em "Tipos na tela".
+
+Tipos de `prop(type = …)`: `string`, `number`, `bool`, `list`, `object`, `action`, `component`. Literal do
 tipo errado no uso é erro; valor do contexto do tipo errado avisa uma vez. Prop sem
 `default` é obrigatória; prop não declarada é erro.
+
+### Tipos na tela (0.196)
+
+```gv
+type Servico = {
+  id: number
+  nome: string
+  situacao: "live" | "stopped" | "failed"
+}
+type Usuario from "models/usuarios.luau"
+
+component {
+  props {
+    servicos: {Servico}
+    compacto: bool = false
+    ao_abrir: action
+  }
+  state {
+    filtro: string = ""
+    escolhido: Servico? = null
+  }
+  column {
+    each @servicos as s (key = id) { text(@s.nome) }
+  }
+}
+```
+
+| Tipo | Significa |
+|---|---|
+| `string`, `number`, `bool` | os escalares (`boolean` também é lido) |
+| `{T}` | lista de `T` |
+| `{ campo: T }` | objeto com esses campos |
+| `{ [string]: T }` | mapa |
+| `T?` | pode faltar |
+| `"a" \| "b"` | um destes textos |
+| `action`, `component` | só em `props` |
+| `any` | não conferir |
+
+- `type` fica no nível do arquivo, começa com maiúscula e vale naquele arquivo. O `:` é anotação
+  só dentro de `type`, `props` e `state`.
+- `type X from "arquivo.luau"` usa um `export type` do módulo. É o caminho quando o script também
+  usa o tipo: uma cópia do tipo nos dois lados é acusada, e também o mesmo nome num módulo que a
+  tela usa. O leitor entende a tabela acima; o
+  que está fora dela (função, genérico) vira `any`, e o `--strict` diz o quê.
+- Uma prop sem padrão e sem `?` é obrigatória. No `state`, o valor inicial é obrigatório.
+- **`T? = null`** é "existe e não tem valor": o `if` não entra, `is empty` vale, `??` cede, o texto
+  sai vazio. No Luau é `nil`, e `ctx.escolhido = nil` volta a deixá-lo sem valor.
+- Num ViewModel, um campo do `state` tem o tipo do valor inicial. Uma lista vazia não diz o que
+  guarda: anote (`servicos = json.array({}) :: { Servico }`).
+- Os tipos não mudam a execução; quem os usa é o `glacier check` e o editor.
+
+O que o `check` acusa, com o `codigo` do `--json`:
+
+| `codigo` | Quando |
+|---|---|
+| `campo-inexistente` | `@s.nmoe`, ou `key` que não é campo do item; sugere o nome mais próximo |
+| `each-sem-lista` | `each` sobre o que não é lista |
+| `tipo-incompativel` | prop, ou valor inicial, de outro tipo; objetos são comparados **pela forma** |
+| `comparacao-impossivel` | `@s.situacao == "liv"` |
+| `match-incompleto` | `match` sobre uma união que esquece um caso e não tem `else` |
+| `argumento-incompativel` | o argumento de uma ação contra a anotação do handler |
+| `nome-repetido` | o mesmo nome em `props` e em `state` (é erro) |
+| `tipo-desconhecido`, `tipo-importado`, `tipo-repetido` | tipo que não existe, que o módulo não exporta, ou declarado nos dois lados |
+| `tipo-fora-do-subconjunto` | só no `--strict`: o que virou `any`, e por quê |
+
+O que não tem tipo não é conferido, então dá para adotar um componente por vez. Um caminho através
+de `T?` não é acusado. `glacier check --tipos` leva estes tipos para o `ctx.d.luau`. Exemplo:
+[`examples/tela_tipada`](../examples/tela_tipada).
 
 ### Botão ocupado
 
@@ -221,6 +292,43 @@ dois. O corpo inline é Luau comum: o `require` é relativo ao `.gv`, o erro apo
 - **A tela dona precisa de `script`** (pode ser quase vazio): o módulo roda na VM dela, para os `require` serem os
   mesmos dos handlers. O topo do ViewModel é puro: `require` e a tabela.
 
+### Consultas: `queries`
+
+Uma leitura do servidor mora em `queries`. O motor a faz quando o componente aparece e a refaz quando o valor
+de uma das `keys` muda:
+
+```luau
+queries = {
+  produtos = {
+    keys = { "termo" },   -- campo do state, computed ou prop
+    debounce = 200,       -- ms depois da última mudança (a montagem e o reload não esperam)
+    run = function(vm, signal): { Produto }
+      return api:get("/produtos", { query = { q = vm.termo }, signal = signal })
+    end,
+  },
+},
+```
+
+```gv
+match @produtos.status {
+  "loading" { spinner }
+  "error" { button("Tentar de novo", on_click = produtos.reload()) }
+  "ready" { each @produtos.data as p (key = id) { text(@p.nome) } }
+}
+```
+
+- `@produtos` tem `status` (`"loading"`, `"error"` ou `"ready"`), `data`, `error` (a mensagem, ou `""`) e
+  `refreshing`: há um pedido em voo e o dado anterior continua na tela. Só a primeira carga, e a que vem
+  depois de um erro, passam por `"loading"`.
+- **A resposta velha não vale.** Um pedido novo cancela o anterior pelo `signal` (repasse-o ao `fetch` ou ao
+  `http`) e, mesmo sem ele, a resposta que chega tarde é descartada. O mesmo quando o componente sai da tela;
+  ao voltar, a consulta é refeita com o último dado à vista.
+- `run` devolve o dado, ou a resposta de um `fetch`/`http`: vale o corpo decodificado, e sem `ok` é erro. Um
+  `error("…", 0)` ou `return nil, "mensagem"` também é erro. Ele **não escreve no estado**.
+- Depois de gravar, um comando pede de novo com `vm:reload("produtos")`. Um `computed` pode ler `vm.produtos`.
+- O retorno anotado do `run` dá o tipo de `@produtos.data`, e o `glacier check` cobra os três casos do
+  `match`.
+
 ### Dividir a tela: `component(scope = parent)`
 
 Um pedaço de um formulário grande (uma sub-aba, um bloco usado em duas telas) vai para outro arquivo sem
@@ -255,6 +363,9 @@ end
 
 `viewmodel_test` aceita o `.gv` com o ViewModel inline ou o `.vm.luau`. `vm` também tem `:set_prop`, `:can`, `:answer` e `:toasts`. Numa tela, `component(app):vm("Dominios", 2)` devolve a
 segunda instância montada. Exemplo completo em `examples/viewmodel/`.
+
+Uma consulta se testa sem rede: `vm:resolve("produtos", dados)` e `vm:reject("produtos", "HTTP 500")` fazem o papel
+da resposta, e `vm:reload("produtos")` é o botão. Exemplo com servidor local em `examples/consulta/`.
 
 ## A linguagem das frentes (`TODO.md`, 0.170)
 
@@ -481,6 +592,39 @@ Fora de comparação, a leitura do tamanho não tem limiar a vigiar, então
 redimensionar reavalia a cada pixel. É correto e caro — `text("{@media.width} px")`
 num rodapé é o caso bom; num app inteiro, não.
 
+### O espaço do componente: `@container`
+
+O `@media` só enxerga a janela. Um cartão numa coluna de 300 px de uma janela de 1600
+responde ao espaço dele com `@container`:
+
+```gss
+.painel { container: true; width: fill; }
+
+@container (max-width: 480) {
+  .cartao { direction: column; }
+}
+```
+
+`container: true` marca o nó que é medido, e a regra vale para o que está **dentro** dele. O
+container que decide é o mais próximo acima do nó, e o próprio container responde ao de fora,
+nunca a si mesmo. Fora de qualquer container, `@container` responde à janela. As features são as
+do `@media`, também com hífen, menos `platform`. Um não vai dentro do outro.
+
+Quando a **estrutura** muda, a mesma medida entra nas expressões do `.gv`:
+`@container.width`, `@container.height`, `@container.portrait`, `@container.between(a, b)` e
+`@container.is("mobile")`. O nome não é reservado: uma variável ou chave do app chamada
+`container` vence.
+
+**O container precisa de um tamanho que não venha do conteúdo**: `width: fill` ou um número. Se o
+conteúdo define a largura, trocar o conteúdo troca a largura, e a tela ficaria alternando entre as
+duas. O `glacier check` acusa, e o motor para na segunda volta, com um aviso no terminal. Quem
+consulta a altura precisa do mesmo na altura, e isso o `check` não confere.
+
+O motor só reavalia quando a medida cruza um limiar, e só o que depende daquele container. A
+medida é a da caixa inteira, com o `padding`. O primeiro quadro é avaliado com o tamanho da
+janela e corrigido antes de ser desenhado. O `glacier test --layout`, o `preview` e o `tree` já
+mostram o resultado corrigido. Exemplo: [`examples/container`](../examples/container).
+
 ### Breakpoints com nome
 
 ```gss
@@ -607,7 +751,7 @@ Texto: `color size font font_family bold font_weight font_style line_height text
 Outros: `cursor transition display` (e `hidden`, depreciado).
 
 - Nomes em `snake_case` (os mesmos dos atributos do `.gv`); variáveis `--com-hifen` e
-  features de `@media` com hífen (sintaxe do CSS).
+  features de `@media` e `@container` com hífen (sintaxe do CSS).
 - `font: mono` é a mono do app (`app(mono_font = "…")`) ou, sem ela, a do sistema.
 - `bold`/`font_weight` mudam só o peso da família da regra.
 - `line_height: 1.4` (fator) ou `20px`. `box_shadow: x y desfoque cor`.
@@ -638,10 +782,27 @@ O `@theme` vence um `link(rel = theme)`, que é ignorado com aviso.
 `app(gss_strict = true)` (e `glacier check --strict`): propriedade desconhecida é erro.
 
 ## Ferramentas
+
+`glacier check` acusa, um por linha, `arquivo:linha: mensagem`; com `--strict`, qualquer achado
+reprova, menos o que começa com `dica:`. `glacier check --json` escreve os mesmos achados num
+array, sozinho no `stdout`:
+
+```json
+[{ "arquivo": "views/app.gv", "linha": 12, "codigo": "forma-depreciada", "gravidade": "aviso",
+   "msg": "…", "correcao": { "inicio": 310, "fim": 316, "texto": "salvar()" } }]
+```
+
+`codigo` é o nome estável da regra e `gravidade` é `erro`, `aviso` ou `dica`. A `correcao` só
+aparece quando a troca é mecânica: troque os **bytes** `inicio..fim` do arquivo por `texto`, do
+fim para o começo quando houver várias.
+
+O `check` também pede um nome para o leitor de tela (ver `docs/ACESSIBILIDADE.md`) e sugere
+`virtualize` numa coluna de `scrollable` cheia por um `each`.
+
 `glacier check --tipos` escreve `views/scripts/ctx.d.luau`: o `ctx` declarado com o
 tipo de cada chave que a árvore conhece — `boolean` do que um `.luau` gravou como
-bool, `string` de um `prop(type = string)`, `table` de uma lista, `any` do que só o
-markup lê. É o que faz o editor saber o que o motor injeta; a reserva
+bool, `string` de um `prop(type = string)`, `table` de uma lista, o tipo inteiro do que
+foi anotado com `nome: T`, `any` do que só o markup lê. É o que faz o editor saber o que o motor injeta; a reserva
 `[string]: any` no fim pode ser tirada para fechar o contrato.
 
 `glacier test --layout [LxA]` mede o layout sem janela, a cada render, e avisa o
@@ -656,9 +817,17 @@ glacier test --layout 400x800,768x900,1280x820
 O viewport de cada medida entra no `.gv` também: um `if @media.between(…)` é
 avaliado em cada uma das larguras pedidas.
 
+No release, os textos, as expressões e as condições dos `.gv` são compilados
+(`glacier_build::compile_views`); no debug, interpretados. O resultado é o mesmo, e
+`glacier test --aot` roda os testes sobre o compilado. Ver `glacier docs rust`.
+
 `glacier preview arquivo.gv` desenha uma tela ou um componente num PNG, com o estilo do app e
-sem rodar os scripts dele. As props e o contexto de exemplo vêm da linha de comando ou de um
+sem rodar os scripts dele. Com listas (`--size 360x640,1280x820 --locale pt-BR,en`), uma imagem
+por combinação. As props e o contexto de exemplo vêm da linha de comando ou de um
 `arquivo.preview.json` ao lado. Ver `glacier docs previa`.
+
+`glacier tree arquivo.gv` escreve o que a mesma tela oferece, em texto ou `--json`: papel, nome,
+valor e ação de cada nó, o controle sem nome e o que ficou sem área. Serve a quem não vê a janela.
 
 ## Formas antigas: erro desde a 0.171
 

@@ -142,13 +142,41 @@ troca a pasta das bibliotecas. Um `AssetSource` próprio precisa implementar `li
 traduções e a folha comum das bibliotecas não carregam.
 
 Para o `cargo build` baixar as bibliotecas que faltam (o `glacier serve` já faz isso), no `build.rs`,
-com `glacier-build = "0.1.1"` em `[build-dependencies]`:
+com `glacier-build = "0.2"` em `[build-dependencies]`:
 
 ```rust
 fn main() {
     glacier_build::sync_deps();   // falha: aviso em desenvolvimento, erro em release
 }
 ```
+
+### Telas compiladas no release
+
+No release, os textos, as expressões e as condições dos `.gv` viram código Rust. No debug a tela
+segue interpretada, com hot-reload. Os presets já vêm assim; num app existente:
+
+```toml
+[build-dependencies]
+glacier-build = { version = "0.2", default-features = false }
+```
+
+```rust
+// build.rs
+fn main() {
+    glacier_build::compile_views(&["views"]);   // inclui .glacier/libs
+}
+
+// main.rs
+GlacierDaemon::new()
+    .compiled_views(glacier_ui::compiled_views!())
+```
+
+- O estilo, o Luau e os arquivos de `views/` seguem como antes: continue a embuti-los ou a levá-los
+  ao lado do binário.
+- `cargo build --release -vv` lista os textos por arquivo. O que não foi compilado vira aviso do Cargo,
+  com o motivo, e o interpretador o avalia.
+- `GLACIER_AOT=1 cargo run` usa o compilado no debug; `GLACIER_AOT=0` faz um release interpretar.
+  `glacier test --aot` roda os testes sobre as telas compiladas.
 
 ### i18n, áudio e acessibilidade no `GlacierDaemon`
 

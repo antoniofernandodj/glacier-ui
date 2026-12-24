@@ -10,7 +10,7 @@ screen {
       name = editar, title = Editar
     ) {
       column {
-        textinput(::value = @__dialog.nome)
+        textinput(::value = @__dialog.nome, aria_label = "Nome")
       }
 
       actions {

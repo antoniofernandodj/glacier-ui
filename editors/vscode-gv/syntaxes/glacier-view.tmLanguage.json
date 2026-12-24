@@ -19,6 +19,15 @@
       "include": "#prose"
     },
     {
+      "include": "#type-import"
+    },
+    {
+      "include": "#type-decl"
+    },
+    {
+      "include": "#annotated-block"
+    },
+    {
       "include": "#load-element"
     },
     {
@@ -44,6 +53,77 @@
     }
   ],
   "repository": {
+    "type-import": {
+      "comment": "`type Servico from \"models/servicos.luau\"`.",
+      "match": "^\\s*(type)\\s+([A-Za-z_]\\w*)\\s+(from)\\s*(\"[^\"\\n]*\")",
+      "captures": {
+        "1": { "name": "storage.type.glacier-view" },
+        "2": { "name": "entity.name.type.glacier-view" },
+        "3": { "name": "keyword.control.import.glacier-view" },
+        "4": { "name": "string.quoted.double.glacier-view" }
+      }
+    },
+    "type-decl": {
+      "comment": "`type Servico = { … }`: até a linha que não continua o tipo.",
+      "begin": "^(\\s*)(type)\\s+([A-Za-z_]\\w*)\\s*(=)",
+      "beginCaptures": {
+        "2": { "name": "storage.type.glacier-view" },
+        "3": { "name": "entity.name.type.glacier-view" },
+        "4": { "name": "keyword.operator.assignment.glacier-view" }
+      },
+      "end": "^(?!\\s*\\|)",
+      "patterns": [{ "include": "#type-expr" }]
+    },
+    "type-expr": {
+      "patterns": [
+        { "include": "#comment" },
+        {
+          "begin": "\\{",
+          "beginCaptures": { "0": { "name": "punctuation.section.block.begin.glacier-view" } },
+          "end": "\\}",
+          "endCaptures": { "0": { "name": "punctuation.section.block.end.glacier-view" } },
+          "patterns": [{ "include": "#type-expr" }]
+        },
+        {
+          "match": "([A-Za-z_]\\w*)\\s*(:)",
+          "captures": {
+            "1": { "name": "variable.other.property.glacier-view" },
+            "2": { "name": "punctuation.separator.type.glacier-view" }
+          }
+        },
+        {
+          "match": "\\b(string|number|bool|boolean|any|action|component)\\b",
+          "name": "support.type.primitive.glacier-view"
+        },
+        { "match": "[A-Za-z_][\\w.]*", "name": "entity.name.type.glacier-view" },
+        { "match": "\"[^\"\\n]*\"", "name": "string.quoted.double.glacier-view" },
+        { "match": "[|?]", "name": "keyword.operator.type.glacier-view" }
+      ]
+    },
+    "annotated-block": {
+      "comment": "`props { nome: T = v }` e `state { … }`: o `:` de anotação só vale aqui.",
+      "begin": "(?:^|(?<=[{)}]))\\s*(props|state)\\s*(\\{)",
+      "beginCaptures": {
+        "1": { "name": "entity.name.tag.glacier-view" },
+        "2": { "name": "punctuation.section.block.begin.glacier-view" }
+      },
+      "end": "\\}",
+      "endCaptures": { "0": { "name": "punctuation.section.block.end.glacier-view" } },
+      "patterns": [
+        { "include": "#comment" },
+        {
+          "begin": "(?:^|(?<=[{,]))\\s*([A-Za-z_]\\w*)\\s*(:)(?!:)",
+          "beginCaptures": {
+            "1": { "name": "entity.other.attribute-name.glacier-view" },
+            "2": { "name": "punctuation.separator.type.glacier-view" }
+          },
+          "end": "(?=[=,}]|$|//)",
+          "patterns": [{ "include": "#type-expr" }]
+        },
+        { "include": "#element" },
+        { "include": "#load-element-body" }
+      ]
+    },
     "script-embed": {
       "comment": "`script \"\"\"` … `\"\"\"` e `script(atributos) \"\"\"` … `\"\"\"` — corpo cru.",
       "begin": "^(\\s*)(script)((?:\\s*\\([^()\\n]*\\))?)(\\s+)(\"\"\")",
@@ -606,6 +686,20 @@
         },
         {
           "match": "(@)(media)(?:\\.((?:width|height|portrait|platform|is|between|breakpoints)\\b))?",
+          "captures": {
+            "1": {
+              "name": "punctuation.section.interpolation.begin.glacier-view"
+            },
+            "2": {
+              "name": "support.variable.media.glacier-view"
+            },
+            "3": {
+              "name": "support.variable.media.field.glacier-view"
+            }
+          }
+        },
+        {
+          "match": "(@)(container)\\.(width|height|portrait|is|between)\\b",
           "captures": {
             "1": {
               "name": "punctuation.section.interpolation.begin.glacier-view"

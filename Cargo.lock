@@ -1378,6 +1378,14 @@ dependencies = [
 ]
 
 [[package]]
+name = "exemplo-aot"
+version = "0.0.0"
+dependencies = [
+ "glacier-build",
+ "glacier-ui",
+]
+
+[[package]]
 name = "exr"
 version = "1.74.0"
 source = "registry+https://github.com/rust-lang/crates.io-index"
@@ -1827,16 +1835,17 @@ dependencies = [
 
 [[package]]
 name = "glacier-build"
-version = "0.1.1"
+version = "0.2.0"
 dependencies = [
  "embed-resource",
  "glacier-deps",
+ "glacier-markup",
  "image",
 ]
 
 [[package]]
 name = "glacier-cli"
-version = "0.43.1"
+version = "0.44.0"
 dependencies = [
  "glacier-deps",
 ]
@@ -1846,8 +1855,26 @@ name = "glacier-deps"
 version = "0.1.0"
 
 [[package]]
+name = "glacier-equivalencia"
+version = "0.0.0"
+dependencies = [
+ "glacier-markup",
+ "glacier-ui",
+ "serde_json",
+]
+
+[[package]]
+name = "glacier-markup"
+version = "0.1.0"
+dependencies = [
+ "regex",
+ "roxmltree 0.21.1",
+ "serde_json",
+]
+
+[[package]]
 name = "glacier-ui"
-version = "0.195.0"
+version = "0.196.0"
 dependencies = [
  "accesskit",
  "accesskit_unix",
@@ -1859,6 +1886,7 @@ dependencies = [
  "flate2",
  "fontdb",
  "futures",
+ "glacier-markup",
  "gtk",
  "http-body-util",
  "hyper",

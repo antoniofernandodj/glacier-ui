@@ -1,0 +1,32 @@
+:root {
+  --fraco: #8B949E;
+  --linha: #30363D;
+}
+
+.tela { padding: 16; spacing: 16; width: fill; height: fill; }
+.barra { spacing: 8; align_y: center; }
+.corpo { spacing: 24; width: fill; height: fill; }
+
+/* A largura vem do uso: um número ou `fill`. Nunca do conteúdo. */
+.painel { container: true; spacing: 10; }
+.painel__topo { spacing: 8; align_y: center; }
+.painel__titulo { size: 18; bold: true; }
+
+.cartao {
+  spacing: 12;
+  padding: 12;
+  width: fill;
+  align_y: center;
+  border_width: 1;
+  border_color: var(--linha);
+}
+.cartao__texto { spacing: 4; width: fill; }
+.cartao__nome { size: 16; bold: true; }
+.selo { size: 13; }
+.nota { size: 12; color: var(--fraco); }
+
+/* O container mais próximo acima do cartão, e não a janela. */
+@container (max-width: 420) {
+  .cartao { direction: column; spacing: 6; }
+  .selo { size: 11; color: var(--fraco); }
+}

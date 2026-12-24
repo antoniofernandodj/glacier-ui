@@ -2,7 +2,7 @@ use glacier_ui::GlacierDaemon;
 
 /// O app, igual no desktop e no Android.
 pub fn run() -> glacier_ui::iced::Result {
-    let daemon = GlacierDaemon::new();
+    let daemon = GlacierDaemon::new().compiled_views(glacier_ui::compiled_views!());
 
     // No Android não há diretório de trabalho com arquivos: `views/` entra no
     // `.so`. No desktop ela segue no disco, que é o que dá o hot-reload.

@@ -26,7 +26,7 @@ component {
   column(class = tela) {
     each @linhas as linha {
       row {
-        textinput(::value = @linha.nome)
+        textinput(::value = @linha.nome, aria_label = "Nome")
         checkbox(label = "ativo", ::checked = @linha.ativo)
       }
     }

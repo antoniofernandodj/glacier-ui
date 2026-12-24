@@ -7,7 +7,7 @@ use std::io;
 use std::path::{Path, PathBuf};
 use std::process::{Command, Stdio};
 
-use crate::config;
+use crate::config::{self, Config};
 use crate::json;
 use crate::prompt::Estilo;
 use crate::serve::{carregar_config, exigir_sucesso, invalido, localizar_acima, passo};
@@ -15,6 +15,8 @@ use crate::serve::{carregar_config, exigir_sucesso, invalido, localizar_acima, p
 /// A primeira versão do motor que conhece `GLACIER_PREVIEW`. Uma anterior ignoraria a
 /// variável e abriria o app.
 const MOTOR_MINIMO: (u32, u32) = (0, 194);
+/// A primeira que aceita vários tamanhos e idiomas, e que conhece o `glacier tree`.
+const MOTOR_DAS_LISTAS: (u32, u32) = (0, 195);
 
 const USO: &str = "uso: `glacier preview <arquivo.gv> [-o saida.png] [--size LxA] \
                    [--prop nome=valor]…` (veja `glacier --help`)";
@@ -30,8 +32,26 @@ struct Opcoes {
 }
 
 pub fn preview(e: &Estilo, argv: Vec<String>) -> io::Result<()> {
+    desenha(e, argv, None)
+}
+
+/// `glacier tree <arquivo.gv> [--json]`: as opções da prévia, mas o que sai é a árvore
+/// semântica, no `stdout`.
+pub fn arvore(e: &Estilo, mut argv: Vec<String>) -> io::Result<()> {
+    let n = argv.len();
+    argv.retain(|a| a != "--json");
+    let formato = if argv.len() < n { "json" } else { "texto" };
+    desenha(e, argv, Some(formato))
+}
+
+fn desenha(e: &Estilo, argv: Vec<String>, arvore: Option<&str>) -> io::Result<()> {
     let (escolhida, argv) = config::extrair_configuracao(argv)?;
     let op = opcoes(argv)?;
+    if arvore.is_some() && op.saida.is_some() {
+        return Err(invalido(
+            "`glacier tree` escreve no terminal; `-o` é do `preview`".into(),
+        ));
+    }
 
     let cwd = std::env::current_dir()?;
     let arquivo = cwd.join(&op.arquivo).canonicalize().map_err(|erro| {
@@ -49,13 +69,28 @@ pub fn preview(e: &Estilo, argv: Vec<String>) -> io::Result<()> {
                 arquivo.display()
             ))
         })?;
-    exigir_motor(&raiz)?;
+    let varias = |c: &String| c.starts_with("\"sizes\"") || c.starts_with("\"locales\"");
+    if arvore.is_some() {
+        exigir_motor(&raiz, MOTOR_DAS_LISTAS, "o `glacier tree`")?;
+    } else if op.campos.iter().any(varias) {
+        exigir_motor(
+            &raiz,
+            MOTOR_DAS_LISTAS,
+            "a prévia com vários tamanhos ou idiomas",
+        )?;
+    } else {
+        exigir_motor(&raiz, MOTOR_MINIMO, "a prévia")?;
+    }
 
     let saida = match &op.saida {
         Some(s) => cwd.join(s),
         None => saida_padrao(&raiz, &arquivo),
     };
-    let cfg = carregar_config(e, &raiz, escolhida.as_deref())?;
+    // O `stdout` do `tree` é só da árvore.
+    let cfg = match arvore {
+        Some(_) => Config::carregar(&raiz, escolhida.as_deref())?,
+        None => carregar_config(e, &raiz, escolhida.as_deref())?,
+    };
     crate::deps::antes_do_build(e, &raiz, op.release)?;
 
     let mut cmd = Command::new("cargo");
@@ -74,6 +109,10 @@ pub fn preview(e: &Estilo, argv: Vec<String>) -> io::Result<()> {
             "GLACIER_PREVIEW_OPTIONS",
             format!("{{{}}}", op.campos.join(",")),
         );
+    if let Some(formato) = arvore {
+        cmd.env("GLACIER_TREE", formato);
+        return exigir_sucesso(cmd.status(), "glacier tree");
+    }
     passo(e, "cargo run (glacier preview)");
     exigir_sucesso(cmd.status(), "glacier preview")
 }
@@ -98,14 +137,23 @@ fn opcoes(argv: Vec<String>) -> io::Result<Opcoes> {
             "-F" | "--features" => op.features = Some(valor()?),
             "--release" => op.release = true,
             "--run" => op.campos.push("\"run\":true".into()),
-            "--size" => op.campos.push(par("size", &valor()?, ['x', 'X'])?),
+            "--size" => op.campos.push(tamanhos(&valor()?)?),
             "--cursor" => op.campos.push(par("cursor", &valor()?, [',', ','])?),
             "--scale" => {
                 let v = valor()?;
                 let n = numero(&v).ok_or_else(|| invalido(format!("`--scale {v}`: um número")))?;
                 op.campos.push(format!("\"scale\":{n}"));
             }
-            "--screen" | "--theme" | "--locale" => {
+            "--locale" => {
+                let v = valor()?;
+                op.campos.push(if v.contains(',') {
+                    let itens: Vec<_> = v.split(',').map(|l| texto(l.trim())).collect();
+                    format!("\"locales\":[{}]", itens.join(","))
+                } else {
+                    format!("\"locale\":{}", texto(&v))
+                });
+            }
+            "--screen" | "--theme" => {
                 let v = valor()?;
                 op.campos
                     .push(format!("{}:{}", texto(&arg[2..]), texto(&v)));
@@ -132,6 +180,18 @@ fn opcoes(argv: Vec<String>) -> io::Result<Opcoes> {
         }
     }
     Ok(op)
+}
+
+/// Um tamanho é o `size` de sempre; uma lista (`360x640,1280x820`), uma imagem de cada.
+fn tamanhos(v: &str) -> io::Result<String> {
+    if !v.contains(',') {
+        return par("size", v, ['x', 'X']);
+    }
+    let itens: Vec<String> = v
+        .split(',')
+        .map(|t| Ok(par("size", t, ['x', 'X'])?["\"size\":".len()..].to_string()))
+        .collect::<io::Result<_>>()?;
+    Ok(format!("\"sizes\":[{}]", itens.join(",")))
 }
 
 /// `360x240` → `"size":[360,240]`.
@@ -189,7 +249,7 @@ fn texto(s: &str) -> String {
     out
 }
 
-fn exigir_motor(raiz: &Path) -> io::Result<()> {
+pub fn exigir_motor(raiz: &Path, minimo: (u32, u32), quem: &str) -> io::Result<()> {
     if localizar_acima(raiz, "Cargo.lock").is_none() {
         // O `cargo run` o criaria de qualquer jeito, mas tarde demais para conferir.
         let _ = Command::new("cargo")
@@ -201,15 +261,15 @@ fn exigir_motor(raiz: &Path) -> io::Result<()> {
     let lock = localizar_acima(raiz, "Cargo.lock")
         .and_then(|l| std::fs::read_to_string(l).ok())
         .unwrap_or_default();
-    let (maior, menor) = MOTOR_MINIMO;
+    let (maior, menor) = minimo;
     match versao_do_motor(&lock) {
-        Some((versao, numeros)) if numeros < MOTOR_MINIMO => Err(invalido(format!(
-            "o projeto usa o glacier-ui {versao}, e a prévia precisa do {maior}.{menor}: \
+        Some((versao, numeros)) if numeros < minimo => Err(invalido(format!(
+            "o projeto usa o glacier-ui {versao}, e {quem} precisa do {maior}.{menor}: \
              troque a versão no Cargo.toml e rode `cargo update -p glacier-ui`"
         ))),
         Some(_) => Ok(()),
         None => Err(invalido(format!(
-            "não achei o glacier-ui no Cargo.lock de {}: a prévia usa o app do projeto",
+            "não achei o glacier-ui no Cargo.lock de {}: {quem} usa o app do projeto",
             raiz.display()
         ))),
     }
@@ -266,6 +326,21 @@ mod testes {
             r#"{"size":[360,240],"cursor":[3,4],"run":true,"props":{"titulo":"Olá \"x\"","n":42},"state":{"aberto":true}}"#
         );
         assert!(json::parse(&json).is_ok());
+    }
+
+    #[test]
+    fn varios_tamanhos_e_idiomas_viram_listas() {
+        let op = le(&["a.gv", "--size", "360x640,1280x820", "--locale", "pt-BR,en"]).unwrap();
+        assert_eq!(
+            op.campos,
+            [
+                r#""sizes":[[360,640],[1280,820]]"#,
+                r#""locales":["pt-BR","en"]"#
+            ]
+        );
+        let op = le(&["a.gv", "--size", "1x2", "--locale", "en"]).unwrap();
+        assert_eq!(op.campos, [r#""size":[1,2]"#, r#""locale":"en""#]);
+        assert!(le(&["a.gv", "--size", "1x2,"]).is_err());
     }
 
     #[test]

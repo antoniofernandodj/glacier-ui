@@ -1,0 +1,12 @@
+:root {
+  --fraco: #8B949E;
+  --erro: #F85149;
+}
+
+.tela { padding: 16; spacing: 10; width: fill; height: fill; }
+.barra { spacing: 8; }
+.barra__busca { width: fill; }
+.produto { spacing: 10; width: fill; }
+.produto__nome { width: fill; }
+.nota { size: 12; color: var(--fraco); }
+.erro { color: var(--erro); }

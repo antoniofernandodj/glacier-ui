@@ -23,6 +23,12 @@ Os pontos em aberto moram nos planos; aqui fica só a referência.
   comum da biblioteca) também. Falta fechar a F6: publicar a `rustploy-ui` e o
   motor, e a GUI consumir os dois. Falta da F4: `deps outdated/update/remove`.
 
+- **[`docs/PLANO_TELA_TIPADA_E_AOT.md`](docs/PLANO_TELA_TIPADA_E_AOT.md)**: tipos em
+  `props`/`state` com `type` nomeado, ferramentas para agentes (`check --json`,
+  `glacier tree`, prévia em matriz), consulta assíncrona no ViewModel e markup
+  compilado no release, com o interpretador e o hot-reload no debug. Proposta;
+  nada implementado.
+
 As **Frentes 1–11** citadas no código e nas docs ("Frente 4 do `TODO.md`") são as do
 plano concluído, arquivado com a história inteira em
 [`docs/arquivados/PLANO_FRENTES_LINGUAGEM.md`](docs/arquivados/PLANO_FRENTES_LINGUAGEM.md).

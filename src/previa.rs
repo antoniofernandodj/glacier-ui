@@ -6,6 +6,8 @@
 //! janela. Os scripts do app **não** rodam, a menos de [`Pedido::rodar`]: uma prévia
 //! refeita a cada salvamento não pode conectar num servidor nem gravar arquivo.
 
+mod arvore;
+use arvore::{No, Tela};
 use std::borrow::Cow;
 use std::path::{Path, PathBuf};
 use std::rc::Rc;
@@ -22,8 +24,11 @@ use crate::{AssetSource, GlacierUI, Point, Size, gv, i18n, parse_markup};
 pub const ENV_PREVIEW: &str = "GLACIER_PREVIEW";
 /// O PNG de saída.
 pub const ENV_SAIDA: &str = "GLACIER_PREVIEW_OUT";
+/// `glacier tree`: `texto` ou `json`. Escreve a árvore no `stdout`, no lugar do PNG.
+pub const ENV_ARVORE: &str = "GLACIER_TREE";
 /// As opções da linha de comando, um objeto JSON no formato do `.preview.json`
-/// mais `scale`, `cursor`, `screen`, `theme`, `locale` e `run`.
+/// mais `scale`, `cursor`, `screen`, `theme`, `locale`, `run` e, para uma imagem por
+/// combinação, `sizes` e `locales`.
 pub const ENV_OPCOES: &str = "GLACIER_PREVIEW_OPTIONS";
 
 /// Sem `size` em lugar nenhum.
@@ -46,6 +51,8 @@ pub(crate) struct Pedido {
     pub tema: Option<String>,
     pub locale: Option<String>,
     pub rodar: bool,
+    pub tamanhos: Vec<Size>,
+    pub locales: Vec<String>,
 }
 
 impl Pedido {
@@ -61,6 +68,19 @@ impl Pedido {
                 "size" => {
                     let (l, a) = par(&v).ok_or("`size` é [largura, altura]")?;
                     self.tamanho = Some(Size::new(l, a));
+                }
+                "sizes" => {
+                    let pares = v.as_array().map(|l| l.iter().map(par).collect());
+                    let pares: Option<Vec<_>> = pares.flatten();
+                    self.tamanhos = pares
+                        .ok_or("`sizes` é uma lista de [largura, altura]")?
+                        .into_iter()
+                        .map(|(l, a)| Size::new(l, a))
+                        .collect();
+                }
+                "locales" => {
+                    self.locales =
+                        serde_json::from_value(v).map_err(|_| "`locales` é uma lista de textos")?;
                 }
                 "cursor" => {
                     let (x, y) = par(&v).ok_or("`cursor` é [x, y]")?;
@@ -79,13 +99,53 @@ impl Pedido {
                 _ => {
                     return Err(format!(
                         "campo desconhecido: `{nome}` (há size, scale, cursor, screen, props, \
-                         ctx, state, theme, locale e run)"
+                         ctx, state, theme, locale, run, sizes e locales)"
                     ));
                 }
             }
         }
         Ok(())
     }
+
+    /// Um pedido por combinação de tamanho e idioma, com o pedaço do nome do arquivo que
+    /// a distingue (`.360x640.pt-BR`; vazio quando é uma imagem só).
+    fn combinacoes(&self) -> Vec<(String, Pedido)> {
+        let tamanhos: Vec<Option<Size>> = match self.tamanhos.as_slice() {
+            [] => vec![None],
+            l => l.iter().copied().map(Some).collect(),
+        };
+        let locales: Vec<Option<&String>> = match self.locales.as_slice() {
+            [] => vec![None],
+            l => l.iter().map(Some).collect(),
+        };
+        let mut out = Vec::new();
+        for t in &tamanhos {
+            for l in &locales {
+                let mut p = self.clone();
+                let mut sufixo = String::new();
+                if let Some(t) = t {
+                    sufixo.push_str(&format!(".{}x{}", t.width, t.height));
+                    p.tamanho = Some(*t);
+                }
+                if let Some(l) = l {
+                    sufixo.push_str(&format!(".{l}"));
+                    p.locale = Some((*l).clone());
+                }
+                out.push((sufixo, p));
+            }
+        }
+        out
+    }
+}
+
+/// `cartao.png` com `.360x640` → `cartao.360x640.png`.
+fn com_sufixo(saida: &Path, sufixo: &str) -> PathBuf {
+    if sufixo.is_empty() {
+        return saida.to_path_buf();
+    }
+    let nome = saida.file_stem().unwrap_or_default().to_string_lossy();
+    let ext = saida.extension().unwrap_or("png".as_ref());
+    saida.with_file_name(format!("{nome}{sufixo}.{}", ext.to_string_lossy()))
 }
 
 fn par(v: &Value) -> Option<(f32, f32)> {
@@ -130,20 +190,23 @@ fn arquivo_de_exemplo(gv: &Path) -> PathBuf {
 /// `GLACIER_PREVIEW=arquivo.gv`: desenha e devolve o código de saída do processo.
 pub(crate) fn run_from_env(app: impl FnOnce() -> App) -> Option<i32> {
     let arquivo = std::env::var(ENV_PREVIEW).ok()?;
+    let comando = match std::env::var_os(ENV_ARVORE) {
+        Some(_) => "glacier tree",
+        None => "glacier preview",
+    };
     match atende(&arquivo, app) {
         Ok(linha) => {
             println!("{linha}");
             Some(0)
         }
         Err(e) => {
-            eprintln!("glacier preview: {e}");
+            eprintln!("{comando}: {e}");
             Some(1)
         }
     }
 }
 
 fn atende(arquivo: &str, app: impl FnOnce() -> App) -> Result<String, String> {
-    let saida = std::env::var(ENV_SAIDA).map_err(|_| format!("falta {ENV_SAIDA}"))?;
     let mut pedido = Pedido::default();
     let exemplo = arquivo_de_exemplo(Path::new(arquivo));
     if exemplo.is_file() {
@@ -156,10 +219,61 @@ fn atende(arquivo: &str, app: impl FnOnce() -> App) -> Result<String, String> {
         pedido.aplica(&json)?;
     }
 
-    let captura = desenha(&app(), &relativo_a_pasta_atual(arquivo), &pedido)?;
-    let png = captura.png().map_err(|e| e.to_string())?;
-    grava(Path::new(&saida), &png).map_err(|e| format!("{saida}: {e}"))?;
-    Ok(format!("{saida}: {}x{}", captura.largura, captura.altura))
+    let app = app();
+    let arquivo = relativo_a_pasta_atual(arquivo);
+    if let Ok(formato) = std::env::var(ENV_ARVORE) {
+        return arvore(&app, &arquivo, &pedido, formato == "json");
+    }
+    let saida = std::env::var(ENV_SAIDA).map_err(|_| format!("falta {ENV_SAIDA}"))?;
+    let mut linhas = Vec::new();
+    for (sufixo, pedido) in pedido.combinacoes() {
+        let saida = com_sufixo(Path::new(&saida), &sufixo);
+        let captura = desenha(&app, &arquivo, &pedido)?;
+        let png = captura.png().map_err(|e| e.to_string())?;
+        grava(&saida, &png).map_err(|e| format!("{}: {e}", saida.display()))?;
+        linhas.push(format!(
+            "{}: {}x{}",
+            saida.display(),
+            captura.largura,
+            captura.altura
+        ));
+    }
+    Ok(linhas.join("\n"))
+}
+
+/// O `glacier tree`: a árvore semântica de cada combinação do pedido.
+fn arvore(app: &App, arquivo: &str, pedido: &Pedido, json: bool) -> Result<String, String> {
+    let mut telas = Vec::new();
+    for (_, pedido) in pedido.combinacoes() {
+        telas.push(tela_semantica(app, arquivo, &pedido)?);
+    }
+    if json {
+        let telas: Vec<Value> = telas.iter().map(Tela::json).collect();
+        return Ok(Value::from(telas).to_string());
+    }
+    let telas: Vec<String> = telas.iter().map(Tela::to_string).collect();
+    Ok(telas.join("\n\n"))
+}
+
+fn tela_semantica(app: &App, arquivo: &str, pedido: &Pedido) -> Result<Tela, String> {
+    let mut p = prepara(app, arquivo, pedido)?;
+    p.ui.set_viewport(p.tamanho.width, p.tamanho.height);
+    let sem_area =
+        p.ui.layout_collapses(&p.tela, p.tamanho)
+            .map_err(|e| e.to_string())?;
+    let ctx = &p.ui.context_data;
+    let raiz =
+        p.ui.evaluated_templates
+            .get(&p.tela)
+            .ok_or("a tela não foi avaliada")?;
+    let nos = crate::a11y::percorre(raiz, &|k| ctx.get(k).cloned());
+    Ok(Tela {
+        arquivo: arquivo.to_string(),
+        tamanho: p.tamanho,
+        locale: pedido.locale.clone(),
+        nos: nos.iter().map(No::de).collect(),
+        sem_area,
+    })
 }
 
 /// Grava ao lado e renomeia: quem olha o arquivo (o editor) nunca lê metade.
@@ -184,11 +298,34 @@ fn relativo_a_pasta_atual(arquivo: &str) -> String {
     relativo().unwrap_or_else(|| arquivo.to_string())
 }
 
+/// Um app montado com o que o pedido descreve, pronto para desenhar ou medir.
+struct Preparada {
+    ui: GlacierUI,
+    tela: String,
+    tamanho: Size,
+    /// O `storage` de quem usa o app não é lugar de prévia escrever.
+    _pasta: Option<StorageTemporario>,
+}
+
 /// Monta um motor com o que é do app, registra `arquivo` e o desenha.
 pub(crate) fn desenha(app: &App, arquivo: &str, pedido: &Pedido) -> Result<Captura, String> {
+    let mut p = prepara(app, arquivo, pedido)?;
+    let tamanho = p.tamanho;
+    let escala = pedido.escala.unwrap_or(1.0);
+    let cabe = |lado: f32| (1.0..=LADO_MAXIMO).contains(&(lado * escala));
+    if !(cabe(tamanho.width) && cabe(tamanho.height)) {
+        return Err(format!(
+            "{}x{} na escala {escala} não dá uma imagem de 1 a {LADO_MAXIMO} pixels de lado",
+            tamanho.width, tamanho.height
+        ));
+    }
+    p.ui.screenshot(&p.tela, tamanho, escala, pedido.cursor)
+        .map_err(|e| e.to_string())
+}
+
+fn prepara(app: &App, arquivo: &str, pedido: &Pedido) -> Result<Preparada, String> {
     let mut ui = GlacierUI::new().with_asset_source(app.assets.clone());
     ui.sem_codigo = !pedido.rodar;
-    // O `storage` de quem usa o app não é lugar de prévia escrever.
     let _pasta = pedido.rodar.then(StorageTemporario::novo);
     if let Some(estilo) = &app.estilo {
         ui.set_style(estilo).map_err(|e| e.to_string())?;
@@ -215,16 +352,12 @@ pub(crate) fn desenha(app: &App, arquivo: &str, pedido: &Pedido) -> Result<Captu
             Some(Size::new(l, a))
         })
         .unwrap_or(TAMANHO_PADRAO);
-    let escala = pedido.escala.unwrap_or(1.0);
-    let cabe = |lado: f32| (1.0..=LADO_MAXIMO).contains(&(lado * escala));
-    if !(cabe(tamanho.width) && cabe(tamanho.height)) {
-        return Err(format!(
-            "{}x{} na escala {escala} não dá uma imagem de 1 a {LADO_MAXIMO} pixels de lado",
-            tamanho.width, tamanho.height
-        ));
-    }
-    ui.screenshot(&tela, tamanho, escala, pedido.cursor)
-        .map_err(|e| e.to_string())
+    Ok(Preparada {
+        ui,
+        tela,
+        tamanho,
+        _pasta,
+    })
 }
 
 /// Um componente escrito em Rust só existe depois que o `.main(…)` do app o registra.
@@ -445,7 +578,7 @@ impl GlacierUI {
     }
 
     /// Registra um template escrito em Rust, sem arquivo.
-    fn registra_inline(&mut self, name: &str, gv: &str) -> crate::Result<()> {
+    pub(crate) fn registra_inline(&mut self, name: &str, gv: &str) -> crate::Result<()> {
         let markup = gv::desugar_inline(gv).map_err(|e| e.in_component(name))?;
         let (ast, _) = parse_markup(None, &markup).map_err(|e| e.in_component(name))?;
         self.inputs.insert_template(name.to_string(), ast);
@@ -568,6 +701,87 @@ mod testes {
             &previa("views/app.gv", r#"{"ctx": {"rodou": true}}"#).unwrap(),
             VERDE,
         );
+    }
+
+    #[test]
+    fn a_matriz_da_uma_imagem_por_combinacao() {
+        let mut p = Pedido::default();
+        p.aplica(
+            r#"{"size": [9, 9], "sizes": [[360, 640], [50, 40]], "locales": ["pt-BR", "en"]}"#,
+        )
+        .unwrap();
+        let nomes: Vec<_> = p
+            .combinacoes()
+            .iter()
+            .map(|(s, p)| {
+                let t = p.tamanho.unwrap();
+                assert!(s.contains(&format!("{}x{}", t.width, t.height)));
+                assert!(s.ends_with(p.locale.as_deref().unwrap()));
+                com_sufixo(Path::new("a/cartao.png"), s)
+            })
+            .collect();
+        assert_eq!(nomes.len(), 4);
+        assert_eq!(nomes[0], Path::new("a/cartao.360x640.pt-BR.png"));
+
+        let uma = Pedido::default().combinacoes();
+        assert_eq!(uma.len(), 1);
+        assert_eq!(
+            com_sufixo(Path::new("x.png"), &uma[0].0),
+            Path::new("x.png")
+        );
+        assert!(Pedido::default().aplica(r#"{"sizes": [[1]]}"#).is_err());
+    }
+
+    #[test]
+    fn a_arvore_diz_o_que_a_tela_oferece_e_o_que_sumiu() {
+        static TELA: &[(&str, &[u8])] = &[(
+            "views/t.gv",
+            br#"component {
+  props { prop(name = nome, type = string) }
+  column {
+    text("Ola, {nome}")
+    button("Salvar", on_click = salvar(), disabled = true)
+    button("+", class = mais, on_click = somar())
+    button("x", hidden = true, on_click = nada())
+    text("enfeite", aria_hidden = true)
+    row(width = shrink) { column(width = fill) { text("sumiu", width = fill) } }
+  }
+}"#,
+        )];
+        let app = App {
+            principal: None,
+            gancho: None,
+            estilo: None,
+            assets: Arc::new(EmbeddedAssets::new(TELA)),
+        };
+        let mut p = Pedido::default();
+        p.aplica(r#"{"size": [400, 300], "props": {"nome": "Ana"}}"#)
+            .unwrap();
+        let texto = arvore(&app, "views/t.gv", &p, false).unwrap();
+        assert!(
+            texto.starts_with("views/t.gv 400x300\n  text \"Ola, Ana\"\n"),
+            "{texto}"
+        );
+        assert!(
+            texto.contains("button \"Salvar\" desabilitado -> T::salvar"),
+            "{texto}"
+        );
+        assert!(
+            texto.contains("button \"+\" (sem nome) -> T::somar"),
+            "{texto}"
+        );
+        assert!(texto.contains("<button.mais>"), "{texto}");
+        assert!(
+            !texto.contains("nada") && !texto.contains("enfeite"),
+            "{texto}"
+        );
+        assert!(texto.contains("sem área"), "{texto}");
+
+        let json = arvore(&app, "views/t.gv", &p, true).unwrap();
+        let v: Value = serde_json::from_str(&json).unwrap();
+        assert_eq!(v[0]["nos"][0]["nome"], "Ola, Ana");
+        assert_eq!(v[0]["nos"][2]["sem_nome"], true);
+        assert_eq!(v[0]["sem_area"].as_array().unwrap().len(), 1, "{json}");
     }
 
     #[test]

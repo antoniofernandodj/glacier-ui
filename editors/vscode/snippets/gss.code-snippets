@@ -29,6 +29,11 @@
     "body": ["@media (${1|min-width,max-width,min-height,max-height|}: ${2:600}) {", "\t.${3:name} {", "\t\t$0", "\t}", "}"],
     "description": "Responsive @media block"
   },
+  "Container query": {
+    "prefix": "container",
+    "body": ["@container (${1|max-width,min-width,max-height,min-height|}: ${2:480}) {", "\t.${3:name} {", "\t\t$0", "\t}", "}"],
+    "description": "Responds to the nearest `container: true` ancestor, not to the window"
+  },
   "var() reference": {
     "prefix": "var",
     "body": ["var(--${1:name}${2:, ${3:fallback}})"],

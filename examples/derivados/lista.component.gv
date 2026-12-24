@@ -9,7 +9,7 @@ component {
     local Servicos = require("models/servicos")
 
     return {
-      state = { servicos = json.array({}) },
+      state = { servicos = json.array({}) :: { Servicos.Servico } },
 
       computed = {
         vazio = function(vm) return #vm.servicos == 0 end,

@@ -90,7 +90,7 @@ Propriedades em `snake_case`: `border_radius`, `border_width`, `border_color`,
 `align_x`, `align_y`, `text_align`, `text_color`, `max_width`, `max_height`,
 `font_family`. O motor só aceita a forma com sublinhado, a mesma dos atributos do `.gv`.
 
-Uma exceção, e ela é obrigatória: dentro de `@media` o nome é uma **feature do
+Uma exceção, e ela é obrigatória: dentro de `@media` e `@container` o nome é uma **feature do
 CSS**, não uma propriedade do motor, e só a forma com hífen é aceita.
 
 ```gss
@@ -146,7 +146,14 @@ A gramática inteira está em **`docs/LINGUAGEM.md`**; o porquê, em
 - **Ação com argumentos**: `on_click = salvar(@item.id, true)`. O `handler:arg` está
   depreciado (fica para os embutidos: `window:drag`, `field:x`).
 - **i18n curto**: `text(t("tela.chave"))`.
-- **Props com tipo**: `prop(name = ativo, type = bool, default = false)`.
+- **Tipos na tela** (0.196): `props { servicos: {Servico}, ativo: bool = false }`,
+  `state { escolhido: Servico? = null }`, com `type Servico = { … }` no arquivo ou
+  `type Servico from "models/x.luau"` quando o script também o usa. O `check` confere campo, `each`,
+  prop, comparação, `match` e argumento de ação. `prop(name = ativo, type = bool, default = false)`
+  continua valendo.
+- **Consulta no ViewModel** (0.196): leitura do servidor em `queries = { x = { keys, debounce, run } }`,
+  com `match @x.status` (`"loading"`, `"error"`, `"ready"`), `@x.data`, `@x.refreshing` e
+  `on_click = x.reload()`. Não refaça à mão o carregando, o erro e o descarte da resposta velha.
 - **`.gss`**: aninhamento com `&` (`&:hover`, `&--primario`), `:not()`, `:is()`,
   `font_weight`, `line_height`, `box_shadow`, `@theme` (a paleta num lugar só),
   `display: none` (não `hidden`). Propriedade em `snake_case`; variável e `@media` com
@@ -159,6 +166,16 @@ A gramática inteira está em **`docs/LINGUAGEM.md`**; o porquê, em
   inclusive no `button` — é o padrão. `app(gss_color = legacy)` (depreciado) volta ao
   sentido antigo (o `color` de um `button` é o fundo); `glacier fmt --migrate-color`
   converte.
+- **Espaço do componente** (0.196): `container: true` no `.gss` e `@container (max-width: 480) { … }`
+  respondem à largura do painel, não à da janela; no `.gv`, `@container.width` e
+  `@container.between(a, b)`. O container precisa de `width: fill` ou de um número (o `check` acusa).
+- **Nome para o leitor de tela** (0.196): botão só com ícone ou símbolo leva `aria_label`; campo de
+  texto, `aria_label`, `placeholder` ou um `field(label = …)`. O `check --strict` reprova sem.
+
+- **Compilado no release** (0.196): `glacier_build::compile_views` traduz os textos e as expressões dos
+  `.gv`; no debug a tela é interpretada. Mudou `expr`, `eval` ou o `glacier-markup`? Rode
+  `cargo test -p glacier-equivalencia`: os dois modos têm de dar a mesma árvore. Mudou o template de um
+  embutido? Regere `src/builtins/compilado.rs` (ver `docs/BUILTINS.md`).
 
 Antes de dizer que um `.gv`/`.gss` está certo: `glacier check --strict`; antes de dizer
 que uma tela desenha: `glacier test --layout`.

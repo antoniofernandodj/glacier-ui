@@ -68,7 +68,7 @@ screen(title = "Glacier - Onda 2", size = [880, 660]) {
 
               row(class = linha) {
                 text(content = "Host", class = texto_2)
-                input(::value = @host, class = campo)
+                input(::value = @host, aria_label = "Host", class = campo)
               }
 
               row(class = linha) {

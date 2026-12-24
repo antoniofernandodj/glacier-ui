@@ -1,0 +1,11 @@
+// `queries` no ViewModel: carregando, erro, recarga e descarte da resposta velha.
+app(id = consulta, size = [460, 480]) {
+  resources {
+    link(rel = import, href = "examples/consulta/busca.component.gv", as = Busca)
+    link(rel = stylesheet, href = "examples/consulta/app.gss")
+  }
+
+  screen(name = principal, initial = true, title = "Consulta") {
+    Busca(api = @api)
+  }
+}

@@ -155,6 +155,10 @@ pub struct StyleRule {
     pub direction: Option<Direction>,
     /// `columns: 3` de um `grid` — o markup vence quando declara a prop.
     pub columns: Option<f32>,
+    /// `container: true` — o nó vira um **container**: as regras `@container` e o
+    /// `@container.*` dos descendentes respondem ao tamanho dele, e não ao da janela.
+    /// Ver [`crate::container`].
+    pub container: Option<bool>,
     /// Valores numéricos que citam `var()` (`spacing: var(--gap)`), guardados como
     /// `(propriedade, valor)` até as variáveis existirem — ver
     /// [`StyleRule::resolve_var_refs`]. Os campos numéricos correspondentes ficam
@@ -255,6 +259,9 @@ impl StyleRule {
         }
         if other.columns.is_some() {
             self.columns = other.columns;
+        }
+        if other.container.is_some() {
+            self.container = other.container;
         }
         // Um valor numérico concreto de `other` apaga o `var()` pendente de `self`
         // para a mesma propriedade, e um pendente de `other` apaga o concreto: vale
@@ -665,6 +672,9 @@ impl MediaCondition {
 #[derive(Debug, Clone)]
 pub struct MediaQuery {
     pub condition: MediaCondition,
+    /// `@container (…)`: a condição é medida no container mais próximo acima do nó, e
+    /// não na janela.
+    pub container: bool,
     pub rules: HashMap<String, StyleRule>,
     /// `.classe:estado { }` declarados dentro deste bloco `@media` (ver
     /// [`StyleSheet::states`] — mesma forma, com escopo de viewport).
@@ -684,7 +694,34 @@ pub struct MediaQuery {
     pub complex: Vec<ComplexRule>,
 }
 
+/// O que decide se um bloco condicional vale para um nó: o tamanho da janela e o do
+/// container mais próximo acima dele. Sem container, a janela faz as vezes de um.
+#[derive(Debug, Clone, Copy, Default, PartialEq)]
+pub struct Medidas {
+    pub janela: Option<(f32, f32)>,
+    pub container: Option<(f32, f32)>,
+}
+
+impl From<Option<(f32, f32)>> for Medidas {
+    fn from(janela: Option<(f32, f32)>) -> Self {
+        Self {
+            janela,
+            container: janela,
+        }
+    }
+}
+
 impl MediaQuery {
+    /// Este bloco vale com estas medidas?
+    fn vale(&self, medidas: Medidas, sheets: &[&StyleSheet]) -> bool {
+        let lado = if self.container {
+            medidas.container
+        } else {
+            medidas.janela
+        };
+        lado.is_some_and(|(w, h)| self.matches(w, h, &breakpoints_ativas(sheets)))
+    }
+
     /// O `.gss` aceita tanto a sintaxe CSS inclusiva quanto breakpoints com
     /// nome, e a lista com nome vem do sheet onde o bloco vive.
     pub fn matches(&self, w: f32, h: f32, breakpoints: &[Breakpoint]) -> bool {
@@ -1140,9 +1177,9 @@ pub fn resolve_classes(
     classes: &str,
     id: Option<&str>,
     sheets: &[&StyleSheet],
-    viewport: Option<(f32, f32)>,
+    medidas: impl Into<Medidas>,
 ) -> StyleRule {
-    resolve_classes_in(tag, classes, id, None, sheets, viewport)
+    resolve_classes_in(tag, classes, id, None, sheets, medidas)
 }
 
 /// [`resolve_classes`] ciente da posição do nó na árvore: `lineage` é o nó (com
@@ -1162,9 +1199,10 @@ pub fn resolve_classes_in(
     id: Option<&str>,
     lineage: Option<Lineage>,
     sheets: &[&StyleSheet],
-    viewport: Option<(f32, f32)>,
+    medidas: impl Into<Medidas>,
 ) -> StyleRule {
-    let hits = complex_hits(tag, classes, id, lineage, sheets, viewport);
+    let medidas = medidas.into();
+    let hits = complex_hits(tag, classes, id, lineage, sheets, medidas);
     let apply = |merged: &mut StyleRule, tier: usize| {
         for c in &hits[tier] {
             if c.selector.state.is_none() {
@@ -1187,14 +1225,12 @@ pub fn resolve_classes_in(
                 merged.merge_from(rule);
             }
         }
-        if let Some((w, h)) = viewport {
-            for sheet in sheets {
-                for mq in &sheet.media {
-                    if mq.matches(w, h, &breakpoints_ativas(sheets))
-                        && let Some(rule) = mq.tags.get(tag)
-                    {
-                        merged.merge_from(rule);
-                    }
+        for sheet in sheets {
+            for mq in &sheet.media {
+                if mq.vale(medidas, sheets)
+                    && let Some(rule) = mq.tags.get(tag)
+                {
+                    merged.merge_from(rule);
                 }
             }
         }
@@ -1210,15 +1246,13 @@ pub fn resolve_classes_in(
             }
         }
     }
-    if let Some((w, h)) = viewport {
-        for name in classes.split_whitespace() {
-            for sheet in sheets {
-                for mq in &sheet.media {
-                    if mq.matches(w, h, &breakpoints_ativas(sheets))
-                        && let Some(rule) = mq.rules.get(name)
-                    {
-                        merged.merge_from(rule);
-                    }
+    for name in classes.split_whitespace() {
+        for sheet in sheets {
+            for mq in &sheet.media {
+                if mq.vale(medidas, sheets)
+                    && let Some(rule) = mq.rules.get(name)
+                {
+                    merged.merge_from(rule);
                 }
             }
         }
@@ -1233,14 +1267,12 @@ pub fn resolve_classes_in(
                 merged.merge_from(rule);
             }
         }
-        if let Some((w, h)) = viewport {
-            for sheet in sheets {
-                for mq in &sheet.media {
-                    if mq.matches(w, h, &breakpoints_ativas(sheets))
-                        && let Some(rule) = mq.ids.get(id)
-                    {
-                        merged.merge_from(rule);
-                    }
+        for sheet in sheets {
+            for mq in &sheet.media {
+                if mq.vale(medidas, sheets)
+                    && let Some(rule) = mq.ids.get(id)
+                {
+                    merged.merge_from(rule);
                 }
             }
         }
@@ -1267,9 +1299,9 @@ pub fn resolve_state_classes(
     classes: &str,
     id: Option<&str>,
     sheets: &[&StyleSheet],
-    viewport: Option<(f32, f32)>,
+    medidas: impl Into<Medidas>,
 ) -> StateStyles {
-    resolve_state_classes_in(tag, classes, id, None, sheets, viewport)
+    resolve_state_classes_in(tag, classes, id, None, sheets, medidas)
 }
 
 /// [`resolve_state_classes`] ciente da posição do nó — ver
@@ -1281,9 +1313,10 @@ pub fn resolve_state_classes_in(
     id: Option<&str>,
     lineage: Option<Lineage>,
     sheets: &[&StyleSheet],
-    viewport: Option<(f32, f32)>,
+    medidas: impl Into<Medidas>,
 ) -> StateStyles {
-    let hits = complex_hits(tag, classes, id, lineage, sheets, viewport);
+    let medidas = medidas.into();
+    let hits = complex_hits(tag, classes, id, lineage, sheets, medidas);
     let apply = |out: &mut StateStyles, tier: usize| {
         for c in &hits[tier] {
             if let Some(state) = c.selector.state {
@@ -1302,15 +1335,13 @@ pub fn resolve_state_classes_in(
                 }
             }
         }
-        if let Some((w, h)) = viewport {
-            for sheet in sheets {
-                for mq in &sheet.media {
-                    if mq.matches(w, h, &breakpoints_ativas(sheets))
-                        && let Some(by_state) = mq.tag_states.get(tag)
-                    {
-                        for (state, rule) in by_state {
-                            out.get_mut(*state).merge_from(rule);
-                        }
+        for sheet in sheets {
+            for mq in &sheet.media {
+                if mq.vale(medidas, sheets)
+                    && let Some(by_state) = mq.tag_states.get(tag)
+                {
+                    for (state, rule) in by_state {
+                        out.get_mut(*state).merge_from(rule);
                     }
                 }
             }
@@ -1327,16 +1358,14 @@ pub fn resolve_state_classes_in(
             }
         }
     }
-    if let Some((w, h)) = viewport {
-        for name in classes.split_whitespace() {
-            for sheet in sheets {
-                for mq in &sheet.media {
-                    if mq.matches(w, h, &breakpoints_ativas(sheets))
-                        && let Some(by_state) = mq.states.get(name)
-                    {
-                        for (state, rule) in by_state {
-                            out.get_mut(*state).merge_from(rule);
-                        }
+    for name in classes.split_whitespace() {
+        for sheet in sheets {
+            for mq in &sheet.media {
+                if mq.vale(medidas, sheets)
+                    && let Some(by_state) = mq.states.get(name)
+                {
+                    for (state, rule) in by_state {
+                        out.get_mut(*state).merge_from(rule);
                     }
                 }
             }
@@ -1352,15 +1381,13 @@ pub fn resolve_state_classes_in(
                 }
             }
         }
-        if let Some((w, h)) = viewport {
-            for sheet in sheets {
-                for mq in &sheet.media {
-                    if mq.matches(w, h, &breakpoints_ativas(sheets))
-                        && let Some(by_state) = mq.id_states.get(id)
-                    {
-                        for (state, rule) in by_state {
-                            out.get_mut(*state).merge_from(rule);
-                        }
+        for sheet in sheets {
+            for mq in &sheet.media {
+                if mq.vale(medidas, sheets)
+                    && let Some(by_state) = mq.id_states.get(id)
+                {
+                    for (state, rule) in by_state {
+                        out.get_mut(*state).merge_from(rule);
                     }
                 }
             }
@@ -1409,7 +1436,7 @@ fn complex_hits<'s>(
     id: Option<&str>,
     lineage: Option<Lineage>,
     sheets: &[&'s StyleSheet],
-    viewport: Option<(f32, f32)>,
+    medidas: Medidas,
 ) -> [Vec<&'s ComplexRule>; 4] {
     let mut out: [Vec<&ComplexRule>; 4] = Default::default();
     if !sheets.iter().any(|s| s.has_complex_rules()) {
@@ -1439,11 +1466,9 @@ fn complex_hits<'s>(
     };
     for (folha, sheet) in sheets.iter().enumerate() {
         colhe(&sheet.complex, false, folha);
-        if let Some((w, h)) = viewport {
-            for mq in &sheet.media {
-                if mq.matches(w, h, &breakpoints_ativas(sheets)) {
-                    colhe(&mq.complex, true, folha);
-                }
+        for mq in &sheet.media {
+            if mq.vale(medidas, sheets) {
+                colhe(&mq.complex, true, folha);
             }
         }
     }
@@ -1452,6 +1477,43 @@ fn complex_hits<'s>(
         out[c.selector.tier() as usize].push(c);
     }
     out
+}
+
+/// O nó casa alguma regra de `@container`, valha ela agora ou não? É o que diz se o
+/// estilo dele depende do tamanho do container — e só então a avaliação o lê.
+pub fn depende_do_container(
+    tag: Option<&str>,
+    classes: &str,
+    id: Option<&str>,
+    lineage: Option<Lineage>,
+    sheets: &[&StyleSheet],
+) -> bool {
+    let proprio;
+    let lineage = match lineage {
+        Some(l) => l,
+        None => {
+            proprio = Element::new(tag, classes, id);
+            Lineage {
+                subject: &proprio,
+                ancestors: &[],
+            }
+        }
+    };
+    sheets
+        .iter()
+        .flat_map(|s| &s.media)
+        .filter(|mq| mq.container)
+        .any(|mq| {
+            tag.is_some_and(|t| mq.tags.contains_key(t) || mq.tag_states.contains_key(t))
+                || classes
+                    .split_whitespace()
+                    .any(|c| mq.rules.contains_key(c) || mq.states.contains_key(c))
+                || id.is_some_and(|i| mq.ids.contains_key(i) || mq.id_states.contains_key(i))
+                || mq
+                    .complex
+                    .iter()
+                    .any(|c| c.selector.matches(lineage.subject, lineage.ancestors))
+        })
 }
 
 /// Substitui `//` e `/* ... */` por espaços, **preservando a posição de tudo o
@@ -1641,6 +1703,12 @@ pub fn parse_gss(input: &str) -> Result<StyleSheet> {
 /// nenhuma. Para um arquivo `.gss` de verdade, `line_offset` é 1 e as duas
 /// numerações coincidem.
 pub fn parse_gss_in(input: &str, file: Option<&str>, line_offset: u32) -> Result<StyleSheet> {
+    crate::perf::fase(crate::perf::Fase::Estilo, || {
+        monta_folha(input, file, line_offset)
+    })
+}
+
+fn monta_folha(input: &str, file: Option<&str>, line_offset: u32) -> Result<StyleSheet> {
     // Comentários viram espaços — preservando linhas e colunas, para as posições
     // que reportamos serem as do arquivo original (ver `strip_comments`).
     let cleaned = strip_comments(input).map_err(|d| gss_error(*d, input, file, line_offset))?;
@@ -1674,18 +1742,36 @@ pub fn parse_gss_in(input: &str, file: Option<&str>, line_offset: u32) -> Result
         // primeiro `}`, que fecharia a 1ª regra interna). O corpo é reparseado
         // como um mini-sheet (`rules` e `states` interessam; `variables`
         // aninhadas num `@media` não são suportadas — `:root` fica de fora).
-        if selector.starts_with("@media") {
+        let container = selector
+            .strip_prefix("@container")
+            .is_some_and(|r| !r.starts_with(|c: char| c.is_alphanumeric() || c == '_'));
+        if container || selector.starts_with("@media") {
             let (inner, remainder) = split_balanced_block(after_open)
                 .map_err(|m| err(Diagnostic::new(sel_line, sel_col, m)))?;
-            let condition = parse_media_condition(selector)
-                .map_err(|m| err(Diagnostic::new(sel_line, sel_col, m)))?;
+            let condition = if container {
+                parse_container_condition(selector)
+            } else {
+                parse_media_condition(selector)
+            }
+            .map_err(|m| err(Diagnostic::new(sel_line, sel_col, m)))?;
             // O interior começa logo após o `{`, ainda na linha do `@media` —
             // então a linha 1 dele é a linha do `@media` (as posições compõem
             // pela mesma conta em cada nível de aninhamento).
             let (inner_line, _) = at(brace_at);
             let inner_sheet = parse_gss_in(inner, file, line_offset + inner_line - 1)?;
+            // Um bloco condicional dentro de outro não é aplicado: calar aqui faria a
+            // regra de `@container` sumir sem explicação.
+            if inner_sheet.media.iter().any(|m| m.container || container) {
+                return Err(err(Diagnostic::new(
+                    sel_line,
+                    sel_col,
+                    "`@media` e `@container` não se aninham".to_string(),
+                )
+                .with_hint("escreva os dois blocos lado a lado, na raiz do arquivo")));
+            }
             sheet.media.push(MediaQuery {
                 condition,
+                container,
                 rules: inner_sheet.rules,
                 states: inner_sheet.states,
                 ids: inner_sheet.ids,
@@ -1987,7 +2073,7 @@ fn aplicar_aninhado(
                 format!("`{sel}` dentro de uma regra não é suportado"),
             )
             .with_hint(
-                "ponha a regra dentro do `@media`, e não o contrário: `@media (…) { .a { … } }`",
+                "ponha a regra dentro do bloco, e não o contrário: `@media (…) { .a { … } }`",
             )));
         }
         let mut completos = Vec::new();
@@ -2437,6 +2523,29 @@ fn parse_media_condition(selector: &str) -> std::result::Result<MediaCondition, 
     Ok(cond)
 }
 
+/// `@container (max-width: 480)`: as medidas do `@media`, mais `breakpoint` e `portrait`.
+/// Um container não tem plataforma, e sem condição o bloco não quer dizer nada.
+fn parse_container_condition(selector: &str) -> std::result::Result<MediaCondition, String> {
+    let resto = selector.strip_prefix("@container").unwrap_or(selector);
+    if !resto.trim_start().starts_with('(') {
+        return Err(format!(
+            "`{selector}` precisa de uma condição: `@container (max-width: 480)` (container com nome não é suportado)"
+        ));
+    }
+    let cond = parse_media_condition(&format!("@media{resto}"))
+        .map_err(|m| m.replace("@media", "@container"))?;
+    if cond
+        .breakpoint
+        .as_deref()
+        .is_some_and(|b| b.starts_with("__platform:"))
+    {
+        return Err(
+            "`platform` não é uma medida de container; use `@media (platform: …)`".to_string(),
+        );
+    }
+    Ok(cond)
+}
+
 /// Parses the `--nome: valor;` declarations of a `:root { ... }` block into the
 /// sheet's design-token map. As chaves guardam o `--nome` completo.
 fn parse_root_vars(
@@ -2616,6 +2725,24 @@ fn parse_rule_body(
                     ));
                 }
                 rule.columns = Some(n);
+            }
+            "container" => {
+                rule.container = Some(match value.as_str() {
+                    "true" => true,
+                    "false" => false,
+                    _ => {
+                        return Err(ctx.err(
+                            Diagnostic::new(
+                                line,
+                                col,
+                                format!("'container' em '{selector}': '{value}' não vale"),
+                            )
+                            .with_hint(
+                                "`container: true` — o nó vira a medida dos `@container` de dentro",
+                            ),
+                        ));
+                    }
+                });
             }
             // `hidden: true|false` ou `display: none|flex|block` (só `none`
             // esconde; qualquer outro valor de `display` = visível).
@@ -2854,6 +2981,7 @@ const KNOWN_PROPERTIES: &[&str] = &[
     "box_shadow",
     "direction",
     "columns",
+    "container",
 ];
 
 /// `font_weight`: `100`…`900` (de cem em cem), `normal` (400) ou `bold` (700).
@@ -3047,7 +3175,7 @@ mod diagnostic_tests {
                 "padding" | "spacing" | "border_radius" | "border_width" | "stroke_width"
                 | "size" | "max_width" | "max_height" => "4",
                 "opacity" => "0.5",
-                "bold" | "hidden" => "true",
+                "bold" | "hidden" | "container" => "true",
                 "display" => "none",
                 "align_x" | "align_y" | "text_align" => "center",
                 "cursor" => "pointer",

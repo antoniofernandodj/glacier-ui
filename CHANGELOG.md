@@ -6,6 +6,112 @@ O crate está em **0.x**: pela convenção do Cargo, um bump de *minor* (`0.40` 
 `0.41`) **pode quebrar API**, e é o que este projeto usa para mudanças
 incompatíveis. Toda quebra vem listada em **Quebras** com o que fazer para migrar.
 
+## glacier-ui 0.196.0, glacier-cli 0.44.0, glacier-build 0.2.0, glacier-markup 0.1.0, extensão glacier-view 0.44.0 — não publicado
+
+Da F1 à F7 do `docs/PLANO_TELA_TIPADA_E_AOT.md`.
+
+### Quebras
+- **`glacier check --strict` reprova controle sem nome para o leitor de tela**: botão só com ícone
+  ou símbolo, `image`/`svg` com ação, e campo de texto sem `placeholder` e fora de um `field`.
+  Acrescente `aria_label = "…"`, ou `aria_hidden = true` no que é decorativo.
+- Em Rust, `ferramentas::Achado` e `previa::Pedido` ganharam campos. Quem os constrói à mão
+  completa com `..Default::default()`.
+- Em Rust, `eval::StyleContext` e `stylesheet::StyleRule` ganharam o campo `container`.
+- Em Rust, `UiNode::pseudo` é `Option<Arc<Pseudo>>`, e não mais `Option<Box<Pseudo>>`: nós de mesmo
+  estilo dividem os estados. Quem altera usa `Arc::make_mut`.
+
+### Adicionado
+- **`@container`: o componente responde ao espaço que tem, e não à janela.** Marque o pai com
+  `container: true` no `.gss` e escreva `@container (max-width: 480) { … }`. No `.gv`, para quando a
+  estrutura muda, `@container.width`, `.height`, `.portrait`, `.between(a, b)` e `.is("…")`. O motor só
+  reavalia quando a medida cruza um limiar. O container precisa de `width: fill` ou de um número: o
+  `glacier check` acusa o resto. Ver `docs/LINGUAGEM.md` e o exemplo `container`.
+- Em Rust, `GlacierUI::settle_containers` repete avaliação e layout até a tela assentar, para testes
+  sem janela.
+- **As telas são compiladas no release.** `glacier_build::compile_views(&["views"])` no `build.rs`
+  traduz os textos, as expressões e as condições dos `.gv` em Rust, e o `main` os entrega com
+  `.compiled_views(glacier_ui::compiled_views!())`. No debug a tela segue interpretada, com
+  hot-reload. `GLACIER_AOT=1` liga o compilado no debug (também ao compilar), e `GLACIER_AOT=0` volta ao
+  interpretador. `cargo build --release -vv` lista o que foi compilado por arquivo, e o que não foi vira
+  aviso do Cargo. Os presets já vêm assim. Num app existente, ver `glacier docs rust`.
+- **`glacier test --aot`** roda os testes Luau sobre as telas compiladas. O exemplo é `examples/aot`.
+- Crate `glacier-markup`: a linguagem `.gv` sem `iced` nem Luau, para o `build.rs` não compilar o
+  motor. É interno; os caminhos de `glacier_ui` são os mesmos.
+- `glacier-build`: a feature `recursos` (padrão) cobre logos e o recurso do Windows. Sem ela o
+  `build.rs` não compila a biblioteca de imagens.
+- **A tela tipada**: `type Servico = { … }`, `type Servico from "models/servicos.luau"`, e `nome: T`
+  em `props` e `state`. O `glacier check` acusa campo que não existe (com o nome mais próximo),
+  `each` sobre o que não é lista, prop de outro tipo, comparação que nunca dá verdadeiro, `match`
+  que esquece um caso, argumento de ação errado e nome repetido entre `props` e `state`. O que não
+  tem tipo não é conferido, e `prop(name = …)` continua valendo. Ver "Tipos na tela" em
+  `docs/LINGUAGEM.md` e o exemplo `tela_tipada`.
+- **`T? = null`** no `state`: um campo que existe e não tem valor. No Luau é `nil`.
+- **`queries` no ViewModel**: a leitura assíncrona declarada, refeita quando uma das `keys` muda, com
+  `debounce`. A view lê `@x.status` (`"loading"`, `"error"`, `"ready"`), `@x.data`, `@x.error` e
+  `@x.refreshing`, e refaz com `on_click = x.reload()` (num comando, `vm:reload("x")`). Um pedido novo
+  cancela o anterior, e a resposta que chega tarde, ou depois de o componente sair da tela, é
+  descartada. Nos testes, `vm:resolve("x", dado)` e `vm:reject("x", erro)` dispensam a rede. Ver
+  "Consultas" em `docs/LINGUAGEM.md` e o exemplo `consulta`.
+- `glacier check --tipos` leva os tipos da tela para o `ctx.d.luau`, e lê a anotação do `state` de
+  um ViewModel (`json.array({}) :: { Servico }`).
+- Extensão glacier-view: cor para os tipos, hover, F12 até a declaração do campo e completar depois
+  de `@s.`.
+- **`glacier check --json`**: os achados num array JSON, sozinho no `stdout`, com um `codigo`
+  estável por regra, a `gravidade` e, quando a troca é mecânica, a `correcao` em bytes.
+- `glacier check` sugere `virtualize` numa coluna de `scrollable` cheia por um `each`. É uma
+  `dica:`, que não reprova com `--strict`.
+- **`glacier preview --size 360x640,1280x820 --locale pt-BR,en`** grava uma imagem por combinação,
+  numa execução só.
+- **`glacier tree arquivo.gv`**: o que a tela oferece, em texto ou `--json`: papel, nome, valor,
+  estado e ação de cada nó, com o controle **sem nome** e o que ficou **sem área** no layout. É a
+  mesma árvore que o leitor de tela recebe, e aceita as opções do `preview`.
+- Nos testes Luau, `find`/`find_all` aceitam `role` e `name`:
+  `tela:find({ role = "button", name = "Salvar" })`.
+
+### Corrigido
+- **O motor voltou a compilar para o navegador** (`wasm32`). Uma tela com `viewmodel` ali falha no
+  registro, com o motivo, como já falhava uma com `script`. A CI passa a compilar o alvo.
+- Um texto com `size` zero, vindo de um dado, derrubava o app.
+- No navegador, um toast ou um botão com `transition` derrubava o app, por usar o relógio do sistema.
+- `on_click = foo.bar()` em que `foo` não é ação do motor passava calado pelo `glacier check`, e o
+  botão não fazia nada.
+- O `glacier check` lia o Luau de um `viewmodel { … }` como se fosse expressão do `.gv`, e acusava
+  nome solto dentro dele.
+- O leitor de tela recebia também os nós com `hidden` ou `display: none`.
+- O `placeholder` de uma `textarea` não chegava ao leitor de tela como nome dela, e o nível de um
+  título também não chegava fora do `prose`.
+- O relatório do `glacier test --layout` podia sair sem as classes (`column` em vez de
+  `column.form`).
+- Um `::value` numérico sobre um campo de item (`each @itens as i`) gravava `2.0` no lugar de `2`.
+
+### Mudado
+- **Reavaliar uma tela custa menos da metade**: 60% menos instruções numa lista sem `.gss` e 82%
+  menos numa com. Mudar um item só, por um `::value` ou pelo script, também ficou mais barato. O
+  estilo de um nó é guardado entre avaliações, e uma lista ou um objeto no `ctx` deixou de ir e
+  voltar por JSON em texto. Nada muda na escrita. Ver `docs/MEDICOES.md`.
+- Abrir o app gasta menos com os componentes embutidos (de 12 ms
+  para menos de 1 ms no preset `dashboard`): cada um só é lido no primeiro uso.
+- **Um trecho da tela que não lê nada é guardado**, e não montado de novo. Uma tela quase toda fixa
+  com um contador reavalia cerca de dez vezes mais rápido.
+- `GLACIER_PRIMEIRA_TELA=1` reparte o tempo até a primeira tela por fase.
+- O leitor de tela lê o `tooltip` de uma imagem, e de um botão só com ícone ou símbolo, quando não
+  há `aria_label`.
+
+## glacier-ui 0.195.1
+
+### Adicionado
+- **`image(zoom = …, on_zoom = …)`**: clique amplia, clique secundário reduz, `Ctrl` + rolagem
+  faz os dois, ancorados no mouse, e `Espaço` + arrasto move a imagem.
+
+- Uma lupa desenhada pelo widget segue o mouse sobre a imagem.
+
+### Mudou
+- A imagem com `zoom` deixou de usar barras de rolagem arrastáveis: os indicadores só mostram a
+  posição.
+
+### Atenção
+- Em Rust, `NodeType::Image` ganhou `on_zoom`.
+
 ## glacier-ui 0.195.0
 
 ### Adicionado

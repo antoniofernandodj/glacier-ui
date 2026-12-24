@@ -18,6 +18,8 @@ fn styles<'a>(sheets: &'a [StyleSheet], viewport: Option<(f32, f32)>) -> StyleCo
         posicao_fixa: Default::default(),
         ancestors: Default::default(),
         pending_root: Default::default(),
+        arrasto: Default::default(),
+        container: Default::default(),
     }
 }
 

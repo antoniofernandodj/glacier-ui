@@ -386,6 +386,11 @@ PainelDetalhe(if = !@media.is("mobile"))
 grid(:columns = @media.width < 600 ? 1 : 3) { … }
 ```
 
+**O espaço do componente, e não o da janela**, é `@container.width`, `.height`, `.portrait`,
+`.between(a, b)` e `.is("…")`: a medida do nó `container: true` mais próximo acima (no `.gss`,
+`@container (max-width: 480) { … }`). O container precisa de `width: fill` ou de um número.
+Ver *`@container`* em `glacier docs gss`.
+
 **A ordem de uso é a regra:** `flow` primeiro, o `.gss` depois, o `if @media` por
 último. Três cartões que viram pilha quando falta largura são o `flow`, o
 `direction` ou o `columns` da folha — a mesma árvore, rearranjada. O `if` é para

@@ -1,0 +1,11 @@
+// `type`, `nome: T` em `props` e `state`, e `T? = null`.
+app(id = tela_tipada, size = [560, 460]) {
+  resources {
+    link(rel = import, href = "examples/tela_tipada/painel.component.gv", as = Painel)
+    link(rel = stylesheet, href = "examples/tela_tipada/app.gss")
+  }
+
+  screen(name = principal, initial = true, title = "Tela tipada") {
+    Painel
+  }
+}

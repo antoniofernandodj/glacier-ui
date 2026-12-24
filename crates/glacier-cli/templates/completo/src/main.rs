@@ -4,5 +4,7 @@ use glacier_ui::GlacierDaemon;
 // sem moldura, a geometria lembrada e o diretório de dados estão declarados nele
 // (`decorations = false` e `remember_geometry` no `app`).
 fn main() -> glacier_ui::iced::Result {
-    GlacierDaemon::new().run()
+    GlacierDaemon::new()
+        .compiled_views(glacier_ui::compiled_views!())
+        .run()
 }

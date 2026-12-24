@@ -171,11 +171,7 @@ impl SerieNomeada {
     /// cai no caminho de `items=` (série única). É a mesma degradação silenciosa
     /// de [`Serie::ler`]: uma tela que ainda não carregou é uma moldura.
     pub fn ler(context: &ContextMap, chave: &str) -> Vec<Self> {
-        let Some(bruto) = context.get(chave) else {
-            return Vec::new();
-        };
-        let Ok(serde_json::Value::Array(itens)) = serde_json::from_str::<serde_json::Value>(bruto)
-        else {
+        let Some(serde_json::Value::Array(itens)) = context.container(chave).map(|v| &**v) else {
             return Vec::new();
         };
 

@@ -1,0 +1,35 @@
+component {
+  resources {
+    link(rel = import, href = "painel.component.gv", as = Painel)
+    link(rel = import, href = "cartao.component.gv", as = Cartao)
+  }
+
+  state {
+    largura: number = 280
+  }
+
+  column(class = tela) {
+    row(class = barra) {
+      button("Estreitar", on_click = muda(-80), :disabled = @largura <= 200)
+      button("Alargar", on_click = muda(80), :disabled = @largura >= 680)
+      text("Painel lateral: {@largura}", class = nota)
+    }
+    row(class = corpo) {
+      Painel(titulo = "Lateral", largura = "{@largura}") {
+        Cartao(nome = "api", estado = "no ar", descricao = "Recebe os pedidos")
+        Cartao(nome = "fila", estado = "parado", descricao = "Entrega as mensagens")
+      }
+      Painel(titulo = "Principal") {
+        Cartao(nome = "api", estado = "no ar", descricao = "Recebe os pedidos")
+        Cartao(nome = "fila", estado = "parado", descricao = "Entrega as mensagens")
+      }
+    }
+  }
+
+  script """
+    --!strict
+    function muda(quanto: number)
+      ctx.largura = ctx.largura + quanto
+    end
+  """
+}

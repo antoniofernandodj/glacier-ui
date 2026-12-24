@@ -87,8 +87,8 @@ screen(title = "Glacier — script inline (.gv)", size = [560, 420]) {
     text(class = nota, content = "soma da tabela: @soma — @email")
 
     row(class = botoes) {
-      button(text = "−", on_click = decrementar())
-      button(text = "+", on_click = incrementar())
+      button(text = "−", aria_label = "Diminuir", on_click = decrementar())
+      button(text = "+", aria_label = "Aumentar", on_click = incrementar())
       button(text = "Zerar", on_click = zerar())
       button(text = "Ajuda", on_click = mostrar_ajuda())
     }

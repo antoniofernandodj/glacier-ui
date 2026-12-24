@@ -3,257 +3,17 @@ use crate::ctx_types::Tag;
 use crate::error::Result;
 use crate::parser::{BoolAttr, NodeType, NumAttr, UiNode};
 use crate::stylesheet::{
-    Element, Lineage, StateStyles, StyleRule, StyleSheet, resolve_classes, resolve_classes_in,
-    resolve_state_classes, resolve_state_classes_in,
+    Element, Lineage, Medidas, StateStyles, StyleRule, StyleSheet, resolve_classes,
+    resolve_classes_in, resolve_state_classes, resolve_state_classes_in,
 };
 use std::cell::OnceCell;
 use std::collections::HashMap;
 
-/// Splits a `script...` block out of an XML document, returning the
-/// markup with the block removed and the script body (if any).
-///
-/// The script is stripped *before* XML parsing, so it may sit as a sibling of
-/// the root element (it would otherwise make the document multi-rooted). The
-/// markup parser ignores the script; its Lua body is interpreted at runtime by
-/// [`crate::luau::LuauComponent`].
-///
-/// O bloco é substituído por **tantas quebras de linha quantas ele ocupava**, em
-/// vez de simplesmente sumir. Sem isso, todo o markup abaixo de um `script`
-/// inline de 30 linhas subiria 30 linhas aos olhos do parser de XML — e um erro
-/// na linha 80 sairia reportado como linha 50, que é pior do que não ter linha
-/// nenhuma: manda o autor olhar para um trecho inocente.
-pub fn strip_script(xml: &str) -> (String, Option<String>) {
-    let Some(open_start) = find_script_open(xml) else {
-        return (xml.to_string(), None);
-    };
-    // Find the end of the opening tag (supports `script` and `script(...)`).
-    let Some(gt_rel) = xml[open_start..].find('>') else {
-        return (xml.to_string(), None);
-    };
-    let body_start = open_start + gt_rel + 1;
-    let lower_tail = xml[body_start..].to_ascii_lowercase();
-    let Some(close_rel) = lower_tail.find("</script>") else {
-        return (xml.to_string(), None);
-    };
-
-    let body_end = body_start + close_rel;
-    let close_end = body_end + "</script>".len();
-    let script = xml[body_start..body_end].to_string();
-
-    let mut markup = String::with_capacity(xml.len());
-    markup.push_str(&xml[..open_start]);
-    for _ in 0..xml[open_start..close_end].matches('\n').count() {
-        markup.push('\n');
-    }
-    markup.push_str(&xml[close_end..]);
-    (markup, Some(script))
-}
-
-/// Índice do `<script` que abre o bloco de script — ignorando um citado dentro
-/// de um comentário XML (`<!-- script -->`), que não é um bloco de verdade.
-///
-/// É a **única** definição de onde o bloco começa, e por isso é `pub(crate)`:
-/// além do [`strip_script`] aqui, a camada Luau precisa exatamente da mesma
-/// resposta (`crate::luau::extract_script`/`extract_script_src`). Enquanto ela
-/// tinha uma varredura própria — um `find("<script")` cru, sem pular
-/// comentários —, as duas discordavam: o parser de markup via o bloco certo e o
-/// Luau via o do comentário, extraindo como código o texto entre a tag citada e
-/// o `` de verdade. O sintoma era um erro de sintaxe Luau na linha 1,
-/// sem relação visível com o comentário que o causou.
-///
-/// O índice vale tanto no texto original quanto no minúsculo: `to_ascii_lowercase`
-/// só troca bytes ASCII, então nenhum deslocamento muda.
-pub(crate) fn find_script_open(xml: &str) -> Option<usize> {
-    let lower = xml.to_ascii_lowercase();
-    let mut from = 0;
-    while let Some(i) = lower[from..].find("<script").map(|i| from + i) {
-        // Dentro de um comentário? Basta olhar para trás: se o `<!--` mais
-        // recente ainda não foi fechado por um `-->`, estamos comentados.
-        let before = &lower[..i];
-        let open = before.rfind("<!--");
-        let closed = open.is_none_or(|o| before[o..].contains("-->"));
-        if closed {
-            return Some(i);
-        }
-        from = i + 7;
-    }
-    None
-}
-
-/// Lê o atributo `lang="..."` da tag de abertura `script(...)`, se houver, em
-/// minúsculas: `None` é Luau (o padrão, sem atributo). Só Luau existe — `"lua"` e
-/// `"luau"` são aceitos; qualquer outro valor é recusado com erro claro por
-/// [`script_lang_suportada`]. Usa
-/// [`find_script_open`] — nunca um `find("<script")` cru —, então um
-/// `lang="..."` citado dentro de um comentário XML não conta (mesma razão de
-/// [`find_script_open`] existir: ver o doc dela).
-pub(crate) fn script_lang(markup: &str) -> Option<String> {
-    let open = find_script_open(markup)?;
-    let lower = markup.to_ascii_lowercase();
-    let gt = lower[open..].find('>')? + open;
-    let tag = &markup[open..gt];
-    let re = regex::Regex::new(r#"(?i)\blang\s*=\s*["']([^"']+)["']"#).ok()?;
-    let raw = re
-        .captures(tag)
-        .and_then(|c| c.get(1))
-        .map(|m| m.as_str().to_ascii_lowercase())?;
-    Some(raw)
-}
-
-/// `Ok` se o `script` de `markup` é Luau (sem `lang`, `"lua"` ou `"luau"`); senão
-/// o `lang` recusado. Um `lang="python"` não pode cair em Luau em silêncio: o
-/// código rodaria como Luau e falharia de forma obscura.
-pub(crate) fn script_lang_suportada(markup: &str) -> std::result::Result<(), String> {
-    match script_lang(markup).as_deref() {
-        None | Some("lua") | Some("luau") => Ok(()),
-        Some(outro) => Err(format!(
-            "script(lang = \"{outro}\") não é suportado: só Luau (sem `lang`, `lua` ou `luau`)"
-        )),
-    }
-}
-
-/// Normalizes bare directives like `else` (without value) inside XML tags
-/// by rewriting them to `else=""` before XML parsing.
-pub fn normalize_bare_directives(xml: &str) -> String {
-    let mut result = String::with_capacity(xml.len());
-    let mut in_tag = false;
-    let mut in_comment = false;
-    let mut quote_char = None;
-    let chars: Vec<char> = xml.chars().collect();
-    let mut i = 0;
-    while i < chars.len() {
-        if in_comment {
-            // Check for end of comment "-->"
-            if i + 2 < chars.len() && chars[i] == '-' && chars[i + 1] == '-' && chars[i + 2] == '>'
-            {
-                result.push('-');
-                result.push('-');
-                result.push('>');
-                in_comment = false;
-                i += 3;
-            } else {
-                result.push(chars[i]);
-                i += 1;
-            }
-            continue;
-        }
-
-        // Check for start of comment "<!--"
-        if i + 3 < chars.len()
-            && chars[i] == '<'
-            && chars[i + 1] == '!'
-            && chars[i + 2] == '-'
-            && chars[i + 3] == '-'
-        {
-            result.push_str("<!--");
-            in_comment = true;
-            i += 4;
-            continue;
-        }
-
-        let c = chars[i];
-        if !in_tag {
-            if c == '<' {
-                in_tag = true;
-                quote_char = None;
-            }
-            result.push(c);
-            i += 1;
-        } else {
-            // We are inside a tag
-            if c == '>' {
-                in_tag = false;
-                result.push(c);
-                i += 1;
-            } else if let Some(q) = quote_char {
-                if c == q {
-                    quote_char = None;
-                }
-                result.push(c);
-                i += 1;
-            } else {
-                // Not in quotes
-                if c == '"' || c == '\'' {
-                    quote_char = Some(c);
-                    result.push(c);
-                    i += 1;
-                } else {
-                    // Bare directives: an attribute name with no `="…"`
-                    // value, rewritten to `name=""` so the XML parser
-                    // accepts it. Longest word first so a shorter word that
-                    // happens to be a PREFIX of a longer one (there isn't
-                    // one today, but keep the invariant) never shadows it.
-                    //
-                    // `component` é o marcador de
-                    // `prop(component, name = vazio)` (ver `PropDecl`).
-                    const BARE_WORDS: &[&str] = &["not_empty", "component", "empty", "else"];
-
-                    let mut matched_len = None;
-                    let mut replaced_with = None;
-                    let remaining_len = chars.len() - i;
-                    for word in BARE_WORDS {
-                        let len = word.len();
-                        if remaining_len >= len {
-                            let candidate: String = chars[i..i + len].iter().collect();
-                            if candidate.eq_ignore_ascii_case(word) {
-                                matched_len = Some(len);
-                                replaced_with = Some(*word);
-                                break;
-                            }
-                        }
-                    }
-
-                    // A longer attribute name that merely STARTS with one of
-                    // `BARE_WORDS` (`else-if`, `not_empty_something`) must be
-                    // left alone — only the bare word followed by a
-                    // name-boundary char (whitespace, `=`, `>`, `/`) counts.
-                    // Without this check, `else-if="…"` got rewritten into
-                    // the invalid `else=""-if="…"` (the bug this comment
-                    // fixes, found while adding `else-if` — ver
-                    // `docs/plano-convergencia-templates-gui-webui.md` Fase 1
-                    // item 2 no rustploy).
-                    if let (Some(len), Some(_)) = (matched_len, replaced_with)
-                        && i + len < chars.len()
-                    {
-                        let next_char = chars[i + len];
-                        if next_char.is_ascii_alphanumeric() || next_char == '-' || next_char == '_'
-                        {
-                            matched_len = None;
-                            replaced_with = None;
-                        }
-                    }
-
-                    if let (Some(len), Some(word)) = (matched_len, replaced_with) {
-                        // Check preceding character (must be whitespace for an attribute)
-                        let preceded_ok = i > 0 && chars[i - 1].is_ascii_whitespace();
-
-                        if preceded_ok {
-                            // Check succeeding characters to see if it's followed by '='
-                            let mut next_idx = i + len;
-                            while next_idx < chars.len() && chars[next_idx].is_ascii_whitespace() {
-                                next_idx += 1;
-                            }
-                            let is_followed_by_equals =
-                                next_idx < chars.len() && chars[next_idx] == '=';
-
-                            if !is_followed_by_equals {
-                                // It is a bare attribute! Replace it.
-                                result.push_str(word);
-                                result.push_str("=\"\"");
-                                i += len;
-                                continue;
-                            }
-                        }
-                    }
-
-                    result.push(c);
-                    i += 1;
-                }
-            }
-        }
-    }
-    result
-}
+use glacier_markup::expr::{Pedaco, buraco_unico, pedacos};
+pub(crate) use glacier_markup::texto::find_script_open;
+#[cfg(not(target_arch = "wasm32"))]
+pub(crate) use glacier_markup::texto::script_lang_suportada;
+pub use glacier_markup::texto::{normalize_bare_directives, strip_script};
 
 /// O contexto **durante a avaliação**: a base (o contexto do motor) mais uma
 /// cadeia de camadas com as variáveis locais — as vars de um item de `for-each`
@@ -314,6 +74,11 @@ pub type Deps = Vec<(String, Option<String>)>;
 #[derive(Default)]
 pub struct Reads {
     frames: std::cell::RefCell<Vec<Frame>>,
+    /// Quantas vezes a avaliação dependeu de **onde** a subárvore está, e não de um valor:
+    /// expandiu um componente ou um `slot` (o dono das ações e o conteúdo vêm do uso) ou
+    /// traduziu a chave de um vínculo (o índice do item). Nada disso é leitura, e uma
+    /// subárvore que o faça não é estática. Ver [`eval_filho`].
+    do_lugar: std::cell::Cell<u64>,
 }
 
 /// Um quadro de leituras: as chaves lidas por uma subárvore, cada uma com o
@@ -409,11 +174,14 @@ impl Reads {
             // A entrada de cache guarda o valor, não a origem — recalculamos a
             // profundidade contra as camadas de agora (as mesmas contra as quais
             // as dependências acabaram de ser validadas).
-            if ctx.src_depth(k) < depth {
-                frame
-                    .reads
-                    .entry(k.clone())
-                    .or_insert_with(|| (v.clone(), ctx.src_depth(k)));
+            // Numa lista reaproveitada, a chave de fora do item é a mesma em toda linha:
+            // já registrada, não há o que procurar de novo.
+            if frame.reads.contains_key(k) {
+                continue;
+            }
+            let origem = ctx.src_depth(k);
+            if origem < depth {
+                frame.reads.insert(k.clone(), (v.clone(), origem));
             }
         }
     }
@@ -454,6 +222,18 @@ pub struct EvalCache {
     /// porta para o que um hash de 64 bits abriria — servir a lista velha por
     /// colisão, silenciosamente.
     json: FxMap<String, (String, std::sync::Arc<Vec<serde_json::Value>>)>,
+    /// O estilo de folha já resolvido, por [`PedidoDeEstilo`]: as cem linhas de uma lista
+    /// pedem o mesmo. As folhas não entram na chave porque a época as cobre.
+    estilos: FxMap<u64, EstiloGuardado>,
+    /// Os insets da área segura com que [`Self::estilos`] foi resolvido (`var(--safe-top)`),
+    /// que mudam sem avançar a época.
+    insets: Option<crate::safearea::Insets>,
+    /// As subárvores que não leem nada do contexto, já avaliadas. Uma só para todas as
+    /// linhas de uma lista: sem leitura, o resultado não depende de quem é o item.
+    /// Ver [`eval_filho`].
+    estaticas: FxMap<u64, UiNode>,
+    /// Os nós (`node_id`) que já se viu lerem alguma coisa: não vale tentar de novo.
+    dinamicos: std::collections::HashSet<u64, Fx>,
 }
 
 struct CacheEntry {
@@ -490,6 +270,9 @@ impl EvalCache {
         self.entries.clear();
         self.live.clear();
         self.json.clear();
+        self.estilos.clear();
+        self.estaticas.clear();
+        self.dinamicos.clear();
         true
     }
 
@@ -594,6 +377,27 @@ impl ItemVars<'_> {
         Some(crate::expr::de_json(v.clone()))
     }
 
+    /// O JSON de `key` neste item: ele inteiro, um campo, ou o que o caminho alcança.
+    fn cru(&self, key: &str) -> Option<&serde_json::Value> {
+        if key == self.var {
+            return Some(self.inteiro.0);
+        }
+        let resto = key.strip_prefix(self.var)?.strip_prefix('.')?;
+        if let Some((_, v, _)) = self.campos.iter().find(|(k, _, _)| *k == resto) {
+            return Some(v);
+        }
+        crate::ctx_path::descer(self.inteiro.0, resto)
+    }
+
+    /// `true` se [`ItemVars::get`] acharia `key`, sem serializar nada.
+    fn tem(&self, key: &str) -> bool {
+        key == self.var
+            || key
+                .strip_prefix(self.var)
+                .and_then(|r| r.strip_prefix('.'))
+                .is_some_and(|campo| self.campos.iter().any(|(k, _, _)| *k == campo))
+    }
+
     /// O valor de `key` neste item, ou `None` se a chave não é dele.
     fn get(&self, key: &str) -> Option<&str> {
         if key == self.var {
@@ -683,12 +487,78 @@ pub(crate) type FxMap<K, V> = HashMap<K, V, Fx>;
 /// O mesmo, visível fora do avaliador.
 pub type FxMapPub<K, V> = HashMap<K, V, Fx>;
 
+/// O texto de uma variável de camada: próprio, ou o de uma chave do contexto que guarda
+/// uma lista ou um objeto, que só vira texto (ou só é lida como valor) se alguém pedir.
+enum Texto<'a> {
+    Pronto(String),
+    DoContexto(&'a ContextMap, String),
+}
+
+impl Texto<'_> {
+    fn as_str(&self) -> &str {
+        match self {
+            Texto::Pronto(s) => s,
+            Texto::DoContexto(ctx, chave) => ctx.get(chave).map_or("", String::as_str),
+        }
+    }
+
+    /// O contexto e a chave, quando a variável é uma lista ou um objeto dele.
+    fn do_contexto(&self) -> Option<(&ContextMap, &str)> {
+        match self {
+            Texto::Pronto(_) => None,
+            Texto::DoContexto(ctx, chave) => Some((ctx, chave)),
+        }
+    }
+}
+
+/// De onde sai uma lista ou um objeto ainda como valor. Ver [`EvalCtx::fonte`].
+enum Fonte<'x, 'k> {
+    /// Uma chave do contexto (direto, ou pelo estado de uma instância).
+    Chave(&'x ContextMap, &'k str),
+    /// Existe, mas só como texto (uma prop, um campo de item, um texto comum).
+    SoTexto,
+    Ausente,
+}
+
+/// Os itens de um `each`.
+enum Itens<'x> {
+    /// Uma lista dentro do item de um `each` de fora.
+    DoItem(&'x Vec<serde_json::Value>),
+    /// Dentro de uma chave do contexto, no caminho (vazio = a chave inteira).
+    DaChave(std::sync::Arc<serde_json::Value>, String),
+    /// Interpretada de um texto.
+    DoTexto(std::sync::Arc<Vec<serde_json::Value>>),
+}
+
+impl Itens<'_> {
+    fn lista(&self) -> &[serde_json::Value] {
+        match self {
+            Itens::DoItem(l) => l,
+            Itens::DoTexto(l) => l,
+            Itens::DaChave(raiz, caminho) => folha_do_caminho(raiz, caminho)
+                .and_then(serde_json::Value::as_array)
+                .map_or(&[], Vec::as_slice),
+        }
+    }
+}
+
+fn folha_do_caminho<'v>(
+    raiz: &'v serde_json::Value,
+    caminho: &str,
+) -> Option<&'v serde_json::Value> {
+    if caminho.is_empty() {
+        Some(raiz)
+    } else {
+        crate::ctx_path::descer(raiz, caminho)
+    }
+}
+
 /// Um conjunto de variáveis locais empilhado sobre o contexto. Ver [`EvalCtx`].
 pub struct Layer<'a> {
     /// `(chave, texto, tipo)` — o tipo acompanha o valor para dentro do componente
     /// e do item, senão um bool `false` passado como prop viraria o texto
     /// "false", que é verdadeiro.
-    vars: Vec<(String, String, Option<Tag>)>,
+    vars: Vec<(String, Texto<'a>, Option<Tag>)>,
     /// As variáveis de um item de `for-each`, preguiçosas. Ver [`ItemVars`].
     item: Option<ItemVars<'a>>,
     outer: Option<&'a Layer<'a>>,
@@ -728,6 +598,10 @@ impl<'a> Layer<'a> {
     }
 
     fn set(&mut self, key: String, value: String, tag: Option<Tag>) {
+        self.set_texto(key, Texto::Pronto(value), tag);
+    }
+
+    fn set_texto(&mut self, key: String, value: Texto<'a>, tag: Option<Tag>) {
         // Uma chave repetida na MESMA camada sobrescreve (semântica de `insert`).
         match self.vars.iter_mut().find(|(k, _, _)| *k == key) {
             Some(slot) => {
@@ -745,7 +619,7 @@ impl<'a> Layer<'a> {
         self.vars
             .iter()
             .find(|(k, _, _)| k == key)
-            .map(|(_, v, t)| (v.clone(), *t))
+            .map(|(_, v, t)| (v.as_str().to_string(), *t))
     }
 
     /// O valor **com tipo** de `key` nas camadas, na mesma ordem de busca do
@@ -754,7 +628,13 @@ impl<'a> Layer<'a> {
         let mut cur = Some(self);
         while let Some(l) = cur {
             if let Some((_, v, tag)) = l.vars.iter().find(|(k, _, _)| k == key) {
-                return Some(valor_do_tipo(v.clone(), *tag));
+                if *tag == Some(Tag::Json)
+                    && let Some((ctx, chave)) = v.do_contexto()
+                    && let Some(j) = ctx.container(chave)
+                {
+                    return Some(crate::expr::de_json((**j).clone()));
+                }
+                return Some(valor_do_tipo(v.as_str().to_string(), *tag));
             }
             if let Some(v) = l.item.as_ref().and_then(|i| i.valor(key)) {
                 return Some(v);
@@ -802,7 +682,7 @@ impl<'a> Layer<'a> {
             // (o `{var.__dragging}`, por exemplo, que sobrescreve um campo
             // homônimo — a mesma precedência que o `set` ansioso dava).
             if let Some((_, v, _)) = l.vars.iter().find(|(k, _, _)| k == key) {
-                return Some((v, d));
+                return Some((v.as_str(), d));
             }
             if let Some(v) = l.item.as_ref().and_then(|i| i.get(key)) {
                 return Some((v, d));
@@ -814,7 +694,111 @@ impl<'a> Layer<'a> {
     }
 }
 
+impl<'a> Layer<'a> {
+    /// Quem dá `key`, sem montar texto: a variável ou o item, e a profundidade.
+    fn fonte(&self, key: &str, depth: u32) -> Option<(Fonte<'_, '_>, u32)> {
+        let mut cur = Some(self);
+        let mut d = depth;
+        while let Some(l) = cur {
+            if let Some((_, v, _)) = l.vars.iter().find(|(k, _, _)| k == key) {
+                let f = match v.do_contexto() {
+                    Some((ctx, chave)) => Fonte::Chave(ctx, chave),
+                    None => Fonte::SoTexto,
+                };
+                return Some((f, d));
+            }
+            if l.item.as_ref().is_some_and(|i| i.tem(key)) {
+                return Some((Fonte::SoTexto, d));
+            }
+            cur = l.outer;
+            d = d.saturating_sub(1);
+        }
+        None
+    }
+
+    /// A lista em `key`, quando ela é (ou está dentro de) um campo de item de `each`.
+    fn lista_do_item(&self, key: &str) -> Option<&Vec<serde_json::Value>> {
+        let mut cur = Some(self);
+        while let Some(l) = cur {
+            if l.vars.iter().any(|(k, _, _)| k == key) {
+                return None;
+            }
+            if let Some(v) = l.item.as_ref().and_then(|i| i.cru(key)) {
+                return v.as_array();
+            }
+            cur = l.outer;
+        }
+        None
+    }
+}
+
 impl<'a> EvalCtx<'a> {
+    /// Quem dá `key` **exata**, sem montar o texto dela, e a profundidade.
+    fn fonte<'x: 'k, 'k>(&'x self, key: &'k str) -> (Fonte<'x, 'k>, u32) {
+        if let Some(achada) = self.layer.and_then(|l| l.fonte(key, self.depth)) {
+            return achada;
+        }
+        if self.base.versao_do_container(key).is_some() {
+            (Fonte::Chave(self.base, key), 0)
+        } else if self.base.contains_key(key) {
+            (Fonte::SoTexto, 0)
+        } else {
+            (Fonte::Ausente, 0)
+        }
+    }
+
+    /// O contexto e a chave da lista ou do objeto que contém `key`, com o caminho que falta
+    /// descer (vazio quando `key` é a própria chave). `None` quando `key` não sai de um
+    /// valor do contexto: aí vale o texto.
+    fn raiz<'x: 'k, 'k>(&'x self, key: &'k str) -> Option<(&'x ContextMap, &'k str, &'k str, u32)> {
+        if key.starts_with("media.") {
+            return None;
+        }
+        match self.fonte(key) {
+            (Fonte::Chave(ctx, chave), d) => return Some((ctx, chave, "", d)),
+            (Fonte::SoTexto, _) => return None,
+            (Fonte::Ausente, _) => {}
+        }
+        // O maior prefixo que existe decide, como em `ctx_path::resolver`.
+        for (p, _) in key.rmatch_indices('.') {
+            match self.fonte(&key[..p]) {
+                (Fonte::Chave(ctx, chave), d) => return Some((ctx, chave, &key[p + 1..], d)),
+                (Fonte::SoTexto, _) => return None,
+                (Fonte::Ausente, _) => {}
+            }
+        }
+        None
+    }
+
+    /// O valor de `key` dentro de uma lista ou de um objeto do contexto, sem passar por
+    /// texto, e a profundidade. `None` = não é o caso; `Some((None, _))` = o caminho não
+    /// existe lá dentro.
+    fn no_valor<'x>(&'x self, key: &str) -> Option<(Option<&'x serde_json::Value>, u32)> {
+        let (ctx, chave, caminho, d) = self.raiz(key)?;
+        Some((folha_do_caminho(ctx.container(chave)?, caminho), d))
+    }
+
+    /// Os itens que `each @key` percorre, registrando a leitura.
+    fn itens<'x>(&'x self, key: &str, cache: &mut EvalCache) -> Option<Itens<'x>> {
+        if let Some((ctx, chave, caminho, d)) = self.raiz(key)
+            && let Some(raiz) = ctx.container(chave)
+        {
+            if folha_do_caminho(raiz, caminho).is_some() {
+                self.leu_versao(key, ctx, chave, d);
+            } else {
+                self.leu(key, None, d);
+            }
+            return folha_do_caminho(raiz, caminho)?
+                .is_array()
+                .then(|| Itens::DaChave(std::sync::Arc::clone(raiz), caminho.to_string()));
+        }
+        let bruto = self.get(key)?;
+        if let Some(l) = self.layer.and_then(|l| l.lista_do_item(key)) {
+            return Some(Itens::DoItem(l));
+        }
+        cache.array(key, &bruto).map(Itens::DoTexto)
+    }
+
     /// Contexto de avaliação sobre `base`, sem camadas nem rastreamento.
     pub fn new(base: &'a ContextMap) -> Self {
         Self {
@@ -839,6 +823,38 @@ impl<'a> EvalCtx<'a> {
         }
     }
 
+    /// `container.width` (e `height`, `portrait`): o tamanho do container mais próximo.
+    ///
+    /// Ao contrário de `media`, `container` é um nome comum (a tela de um painel de Docker
+    /// itera `@containers as container`), então uma chave ou variável do app com esse nome
+    /// vence. `__container.` é a forma interna, que nada sombreia.
+    fn campo_do_container<'k>(&self, key: &'k str) -> Option<&'k str> {
+        let campo = match key.strip_prefix("__container.") {
+            Some(c) => return Some(c),
+            None => key.strip_prefix("container.")?,
+        };
+        (matches!(campo, "width" | "height" | "portrait")
+            && matches!(self.fonte("container").0, Fonte::Ausente)
+            && self.exata(key).is_none())
+        .then_some(campo)
+    }
+
+    /// O tamanho do container mais próximo acima do nó em avaliação: o medido ou, antes do
+    /// primeiro layout e fora de qualquer container, o da janela.
+    ///
+    /// A leitura fica registrada pela chave do container, que é a que o motor regrava.
+    pub(crate) fn tamanho_do_container(&self) -> Option<(f32, f32)> {
+        let medido = container_atual().and_then(|id| {
+            let chave = format!("{}{id:x}", crate::container::PREFIXO);
+            let texto = self.base.get(&chave).map(String::as_str);
+            if let Some(r) = self.reads {
+                r.record(&chave, texto, 0);
+            }
+            crate::container::le_tamanho(texto?)
+        });
+        medido.or_else(janela_atual)
+    }
+
     /// Resolve `key` sem registrar a leitura: o valor e a profundidade da camada
     /// que o deu (0 = base).
     ///
@@ -859,6 +875,14 @@ impl<'a> EvalCtx<'a> {
                 return (Some(std::borrow::Cow::Owned(v)), 0);
             }
         }
+        if let Some(campo) = self.campo_do_container(key) {
+            let valor = self.tamanho_do_container().map(|(l, a)| match campo {
+                "width" => l.to_string(),
+                "height" => a.to_string(),
+                _ => (a > l).to_string(),
+            });
+            return (valor.map(std::borrow::Cow::Owned), 0);
+        }
         if let Some((v, d)) = self.exata(key) {
             return (Some(std::borrow::Cow::Borrowed(v)), d);
         }
@@ -867,11 +891,23 @@ impl<'a> EvalCtx<'a> {
             if let Some((v, d)) = self.layer.and_then(|l| l.get_path(key, self.depth)) {
                 return (Some(std::borrow::Cow::Owned(v)), d);
             }
-            if let Some((v, d)) = crate::ctx_path::resolver(key, |k| {
-                self.exata(k)
-                    .map(|(v, d)| (std::borrow::Cow::Borrowed(v), d))
-            }) {
-                return (Some(v), d);
+            // Uma tabela do contexto também.
+            match self.no_valor(key) {
+                Some((Some(serde_json::Value::String(s)), d)) => {
+                    return (Some(std::borrow::Cow::Borrowed(s)), d);
+                }
+                Some((None | Some(serde_json::Value::Null), _)) => {}
+                Some((Some(outro), d)) => {
+                    return (Some(std::borrow::Cow::Owned(outro.to_string())), d);
+                }
+                None => {
+                    if let Some((v, d)) = crate::ctx_path::resolver(key, |k| {
+                        self.exata(k)
+                            .map(|(v, d)| (std::borrow::Cow::Borrowed(v), d))
+                    }) {
+                        return (Some(v), d);
+                    }
+                }
             }
         }
         // `@app.x` — o global **explícito** (Frente 2 do `TODO.md`): não existe
@@ -889,7 +925,31 @@ impl<'a> EvalCtx<'a> {
     /// Registra a leitura de `key` — e a da chave global que um `@app.x` abriu.
     fn leu(&self, key: &str, value: Option<&str>, src: u32) {
         let Some(reads) = self.reads else { return };
+        // Já registrada por `tamanho_do_container`, com a chave do container.
+        if self.campo_do_container(key).is_some() {
+            return;
+        }
+        // Uma lista ou um objeto inteiro entra pela versão, e não pelo texto.
+        if value.is_some_and(crate::ctx_types::parece_container)
+            && let (Fonte::Chave(ctx, chave), d) = self.fonte(key)
+        {
+            self.leu_versao(key, ctx, chave, d);
+            return;
+        }
         reads.record(key, self.assinatura(key, value).as_deref(), src);
+        self.leu_por_tras(key, src);
+    }
+
+    /// Registra a leitura de `key`, que saiu da lista ou do objeto em `ctx[chave]`.
+    fn leu_versao(&self, key: &str, ctx: &ContextMap, chave: &str, src: u32) {
+        let Some(reads) = self.reads else { return };
+        reads.record(key, assinatura_da_chave(ctx, chave).as_deref(), src);
+        self.leu_por_tras(key, src);
+    }
+
+    /// As chaves do contexto por trás de uma leitura feita por outro nome.
+    fn leu_por_tras(&self, key: &str, src: u32) {
+        let Some(reads) = self.reads else { return };
         // O estado de uma instância chega por camada, mas mora no contexto: a leitura é
         // também uma dependência dessa chave, que é a que sobe até a tela e a invalida
         // quando o estado muda. Um caminho (`errors.campo`) resolve a profundidade 0 mesmo
@@ -897,21 +957,22 @@ impl<'a> EvalCtx<'a> {
         if (src != 0 || key.contains('.'))
             && let Some(chave) = self.layer.and_then(|l| l.chave_de_estado(key))
         {
-            let atual = self.base.get(chave).map(String::as_str);
-            reads.record(chave, self.assinatura(chave, atual).as_deref(), 0);
+            reads.record(chave, self.assinatura_da_base(chave).as_deref(), 0);
         }
         if src != 0 {
             return;
         }
         if let Some(global) = key.strip_prefix("app.")
-            && let Some(v) = self.base.get(global)
+            && self.base.contains_key(global)
         {
-            reads.record(
-                global,
-                self.assinatura(global, Some(v.as_str())).as_deref(),
-                0,
-            );
+            reads.record(global, self.assinatura_da_base(global).as_deref(), 0);
         }
+    }
+
+    /// A assinatura de uma chave da base, vista **como chave da base** (a camada que a
+    /// espelha com outro nome não entra).
+    fn assinatura_da_base(&self, chave: &str) -> Option<String> {
+        assinatura_da_chave(self.base, chave)
     }
 
     /// A chave exata, sem caminho: camadas locais primeiro, base depois.
@@ -924,6 +985,12 @@ impl<'a> EvalCtx<'a> {
 
     /// A profundidade da camada que resolve `key` hoje (0 = base/ausente).
     fn src_depth(&self, key: &str) -> u32 {
+        if !key.starts_with("media.") {
+            match self.fonte(key) {
+                (Fonte::Ausente, _) => {}
+                (_, d) => return d,
+            }
+        }
         self.lookup(key).1
     }
 
@@ -944,6 +1011,15 @@ impl<'a> EvalCtx<'a> {
     ///
     /// Continua sendo UMA leitura pelo caminho único de rastreamento.
     pub(crate) fn valor(&self, key: &str) -> Option<crate::expr::Valor> {
+        // Uma lista com tipo sai do valor guardado, sem virar texto no caminho.
+        if let (Fonte::Chave(ctx, chave), d) = self.fonte(key)
+            && !key.starts_with("media.")
+            && ctx.tag(chave) == Some(Tag::Json)
+            && let Some(v) = ctx.container(chave)
+        {
+            self.leu_versao(key, ctx, chave, d);
+            return Some(crate::expr::de_json((**v).clone()));
+        }
         let (value, src) = self.lookup(key);
         self.leu(key, value.as_deref(), src);
         let texto = value?.into_owned();
@@ -954,7 +1030,10 @@ impl<'a> EvalCtx<'a> {
     /// a mesma ordem de busca dele.
     fn tipado(&self, key: &str, texto: String) -> crate::expr::Valor {
         use crate::expr::Valor;
-        if let Some(campo) = key.strip_prefix("media.") {
+        if let Some(campo) = key
+            .strip_prefix("media.")
+            .or_else(|| self.campo_do_container(key))
+        {
             return match campo {
                 "width" | "height" => Valor::Num(texto.parse::<f64>().unwrap_or_default()),
                 "portrait" => Valor::Bool(texto == "true"),
@@ -970,6 +1049,9 @@ impl<'a> EvalCtx<'a> {
         if key.contains('.') {
             if let Some(v) = self.layer.and_then(|l| l.valor_path(key)) {
                 return v;
+            }
+            if let Some((Some(v), _)) = self.no_valor(key) {
+                return crate::expr::de_json(v.clone());
             }
             if let Some(v) = crate::ctx_path::folha_tipada(key, |k| {
                 self.exata(k)
@@ -1067,10 +1149,29 @@ impl<'a> EvalCtx<'a> {
     /// com o contexto de agora. É a pergunta "algo de que essa subárvore depende
     /// mudou?" — e nada além disso decide um acerto de cache.
     fn deps_hold(&self, deps: &[(String, Option<String>)]) -> bool {
-        deps.iter().all(|(k, v)| {
-            let atual = self.lookup(k).0;
-            self.assinatura(k, atual.as_deref()).as_deref() == v.as_deref()
-        })
+        deps.iter().all(|(k, v)| self.vale(k, v.as_deref()))
+    }
+
+    /// A leitura de `key` guardada com a assinatura `guardada` daria o mesmo hoje?
+    fn vale(&self, key: &str, guardada: Option<&str>) -> bool {
+        // Lida pela versão da lista: basta comparar o número.
+        if let Some(versao) = guardada.and_then(|g| g.strip_prefix(MARCA_VERSAO)) {
+            return self.raiz(key).is_some_and(|(ctx, chave, _, _)| {
+                ctx.versao_do_container(chave)
+                    .is_some_and(|v| versao.parse() == Ok(v))
+            });
+        }
+        let atual = self.lookup(key).0;
+        // Era texto e hoje é uma lista inteira: mudou, ainda que se escreva igual.
+        if guardada.is_some()
+            && atual
+                .as_deref()
+                .is_some_and(crate::ctx_types::parece_container)
+            && matches!(self.fonte(key).0, Fonte::Chave(..))
+        {
+            return false;
+        }
+        self.assinatura(key, atual.as_deref()).as_deref() == guardada
     }
 }
 
@@ -1084,6 +1185,9 @@ impl EvalCtx<'_> {
     /// (`linhas` → `__estado.<inst>.linhas`); o nome como veio se não for estado.
     fn chave_do_estado<'s>(&'s self, nome: &'s str) -> &'s str {
         let mut camada = self.layer();
+        if camada.is_some() {
+            self.marca_do_lugar();
+        }
         while let Some(l) = camada {
             if let Some((_, chave)) = l.estado.iter().find(|(n, _)| n == nome) {
                 return chave;
@@ -1095,6 +1199,9 @@ impl EvalCtx<'_> {
 
     pub(crate) fn chave_de_vinculo(&self, nome: String) -> String {
         let mut camada = self.layer();
+        if camada.is_some() {
+            self.marca_do_lugar();
+        }
         while let Some(l) = camada {
             if let Some(item) = &l.item
                 && let Some((lista, i)) = &item.origem
@@ -1114,6 +1221,13 @@ impl EvalCtx<'_> {
             camada = l.outer;
         }
         nome
+    }
+
+    /// Ver [`Reads::do_lugar`].
+    fn marca_do_lugar(&self) {
+        if let Some(r) = self.reads {
+            r.do_lugar.set(r.do_lugar.get() + 1);
+        }
     }
 
     /// Abre um quadro de leituras para a subárvore que vem a seguir (no-op se
@@ -1388,7 +1502,7 @@ fn expand_table(
         let mut cabeca = bruta.clone();
         cabeca.children = Vec::new().into();
         let cabeca = eval_owned(
-            &cabeca, context, templates, styles, scope, owner, None, None, None, None, slot, cache,
+            &cabeca, context, templates, styles, scope, owner, None, None, slot, cache,
         )?;
         if cabeca.hidden == Some(true) {
             continue;
@@ -1400,15 +1514,15 @@ fn expand_table(
         return Ok(());
     }
 
-    let mut linhas: Vec<serde_json::Value> = context
-        .get(items_var)
-        .and_then(|j| serde_json::from_str::<serde_json::Value>(&j).ok())
-        .and_then(|v| match v {
-            serde_json::Value::Array(a) => Some(a),
-            _ => None,
-        })
-        .unwrap_or_default();
-    crate::widget::ordena_tabela(&mut linhas, context.get(sort_var).as_deref());
+    let itens = context.itens(items_var, cache);
+    let linhas = itens.as_ref().map_or(&[][..], Itens::lista);
+    let ordem = context.get(sort_var);
+    let ordenadas = ordem.as_deref().filter(|o| !o.is_empty()).map(|o| {
+        let mut copia = linhas.to_vec();
+        crate::widget::ordena_tabela(&mut copia, Some(o));
+        copia
+    });
+    let linhas = ordenadas.as_deref().unwrap_or(linhas);
 
     for (i, linha) in linhas.iter().enumerate() {
         let (layer, _) = item_layer(linha, row_var, None, context, None);
@@ -1618,35 +1732,14 @@ fn process_tpl(template: &str, context: &EvalCtx) -> String {
         return template.to_string();
     }
     let mut result = String::new();
-    let mut chars = template.chars().peekable();
-    while let Some(c) = chars.next() {
-        if c == '{' {
-            let mut key = String::new();
-            let mut closed = false;
-            // A chave fecha no primeiro `}` FORA de aspas: uma expressão pode
-            // conter `'}'` num texto (`{@a ? '}' : ''}`).
-            let mut aspas: Option<char> = None;
-            while let Some(&nc) = chars.peek() {
-                if aspas.is_none() && nc == '}' {
-                    chars.next(); // Consume '}'
-                    closed = true;
-                    break;
-                }
-                match (aspas, nc) {
-                    (None, '"' | '\'') => aspas = Some(nc),
-                    (Some(q), _) if q == nc => aspas = None,
-                    _ => {}
-                }
-                key.push(chars.next().unwrap());
-            }
-            if closed {
-                interpola_chave(&key, context, &mut result);
-            } else {
-                result.push('{');
-                result.push_str(&key);
-            }
-        } else {
-            result.push(c);
+    if let Some(t) = crate::aot::acha(template) {
+        (t.texto)(context, &mut result);
+        return result;
+    }
+    for p in pedacos(template) {
+        match p {
+            Pedaco::Texto(t) => result.push_str(t),
+            Pedaco::Buraco(k) => interpola_chave(k, context, &mut result),
         }
     }
     result
@@ -1667,23 +1760,13 @@ fn process_tpl(template: &str, context: &EvalCtx) -> String {
 fn interpola_chave(key: &str, context: &EvalCtx, result: &mut String) {
     let k = key.trim();
     if crate::expr::eh_caminho(k) {
-        let lookup = k.strip_prefix('@').unwrap_or(k);
-        match context.get(lookup) {
-            Some(val) => result.push_str(&val),
-            None => anotar_ausente(lookup, false),
-        }
+        poe_chave(k.strip_prefix('@').unwrap_or(k), context, result);
         return;
     }
     match crate::expr::parse_cached(k) {
         Ok(expr) => {
             if let crate::expr::Expr::Padrao(chave, padrao) = &*expr {
-                match context.get(chave) {
-                    Some(val) => result.push_str(&val),
-                    None => {
-                        anotar_ausente(chave, true);
-                        result.push_str(padrao);
-                    }
-                }
+                poe_chave_ou(chave, padrao, context, result);
                 return;
             }
             let mut ler = |k: &str| context.valor(k);
@@ -1700,6 +1783,56 @@ fn interpola_chave(key: &str, context: &EvalCtx, result: &mut String) {
             }
         }
     }
+}
+
+/// `{chave}`: o valor, ou nada. Com [`poe_chave_ou`], [`chave_lida`] e [`chave_lida_ou`], é o
+/// que o código compilado ([`crate::aot`]) também chama.
+pub(crate) fn poe_chave(chave: &str, context: &EvalCtx, result: &mut String) {
+    match context.get(chave) {
+        Some(val) => result.push_str(&val),
+        None => anotar_ausente(chave, false),
+    }
+}
+
+/// `{chave|padrão}`.
+pub(crate) fn poe_chave_ou(chave: &str, padrao: &str, context: &EvalCtx, result: &mut String) {
+    match context.get(chave) {
+        Some(val) => result.push_str(&val),
+        None => {
+            anotar_ausente(chave, true);
+            result.push_str(padrao);
+        }
+    }
+}
+
+/// O valor com tipo de `{chave}`.
+pub(crate) fn chave_lida(chave: &str, context: &EvalCtx) -> Option<crate::expr::Valor> {
+    let v = context.valor(chave);
+    if v.is_none() {
+        anotar_ausente(chave, false);
+    }
+    v
+}
+
+/// O valor com tipo de `{chave|padrão}`.
+pub(crate) fn chave_lida_ou(chave: &str, padrao: &str, context: &EvalCtx) -> crate::expr::Valor {
+    context.valor(chave).unwrap_or_else(|| {
+        anotar_ausente(chave, true);
+        valor_do_tipo(padrao.to_string(), crate::ctx_types::tag_do_literal(padrao))
+    })
+}
+
+/// Ver [`crate::aot::prova`].
+pub(crate) fn prova(texto: &str, base: &ContextMap) -> (String, bool, String, Deps) {
+    let reads = Reads::default();
+    reads.push(0);
+    let ctx = EvalCtx::tracked(base, &reads);
+    let r = (
+        process_tpl(texto, &ctx),
+        verdade_tpl(texto, &ctx),
+        format!("{:?}", resolve_tipado(texto, &ctx)),
+    );
+    (r.0, r.1, r.2, reads.pop())
 }
 
 fn avisar_expressao_invalida(texto: &str, erro: &crate::expr::ErroExpr) {
@@ -1888,11 +2021,29 @@ pub fn acao_livre_para_reentrada(nome: &str) -> bool {
 /// [`EvalCtx::assinatura`]).
 const MARCA_TEXTO: char = '\u{1}';
 
+/// O prefixo de uma dependência que é uma lista ou um objeto do contexto: o que vem depois
+/// é a versão da entrada ([`ContextMap::versao_do_container`]), e não o texto dela.
+const MARCA_VERSAO: char = '\u{2}';
+
+/// O que uma dependência guarda de `ctx[chave]`: a versão, numa lista ou num objeto; o
+/// texto, no resto. O texto que se escreve como um valor falso leva a [`MARCA_TEXTO`]
+/// quando a chave não tem tipo.
+fn assinatura_da_chave(ctx: &ContextMap, chave: &str) -> Option<String> {
+    if let Some(v) = ctx.versao_do_container(chave) {
+        return Some(format!("{MARCA_VERSAO}{v}"));
+    }
+    let texto = ctx.get(chave)?;
+    if ctx.tag(chave).is_none() && crate::ctx_types::texto_ambiguo(texto) {
+        return Some(format!("{MARCA_TEXTO}{texto}"));
+    }
+    Some(texto.clone())
+}
+
 /// A comparação "a dependência guardada ainda vale?" contra a base, para o motor
 /// (que confere as dependências da tela sem um [`EvalCtx`] em mãos).
 pub(crate) fn dependencia_vale(base: &ContextMap, key: &str, guardada: Option<&str>) -> bool {
-    let atual = base.get(key).map(String::as_str);
-    EvalCtx::new(base).assinatura(key, atual).as_deref() == guardada
+    // `media.*` sai do viewport da última avaliação, que pode ser a de outra janela.
+    !key.starts_with("media.") && EvalCtx::new(base).vale(key, guardada)
 }
 
 /// O texto guardado volta ao tipo com que foi gravado: `Bool` é booleano, `Number`
@@ -1904,6 +2055,8 @@ fn valor_do_tipo(texto: String, tag: Option<Tag>) -> crate::expr::Valor {
         Some(Tag::Number) => {
             crate::ctx_types::texto_para_numero(&texto).map_or(Valor::Texto(texto), Valor::Num)
         }
+        // O nulo guardado: ver `gv::NULO`.
+        Some(Tag::Json) if texto.is_empty() => Valor::Nulo,
         Some(Tag::Json) => match serde_json::from_str::<serde_json::Value>(texto.trim()) {
             Ok(v) => crate::expr::de_json(v),
             Err(_) => Valor::Texto(texto),
@@ -1923,6 +2076,9 @@ fn verdade_tpl(template: &str, context: &EvalCtx) -> bool {
     if !t.contains('{') {
         return crate::ctx_types::literal_verdadeiro(t);
     }
+    if let Some(verdade) = crate::aot::acha(t).and_then(|t| t.verdade) {
+        return verdade(context);
+    }
     match buraco_unico(t) {
         Some(k) => valor_do_buraco(k, context).is_some_and(|v| v.verdadeiro()),
         None => !process_tpl(template, context).is_empty(),
@@ -1935,38 +2091,15 @@ pub(crate) fn verdade_do_template(template: &str, context: &ContextMap) -> bool 
     verdade_tpl(template, &EvalCtx::new(context))
 }
 
-/// O conteúdo de `{…}` quando o template inteiro é um buraco só.
-fn buraco_unico(t: &str) -> Option<&str> {
-    let dentro = t.strip_prefix('{')?.strip_suffix('}')?;
-    let mut aspas: Option<char> = None;
-    for c in dentro.chars() {
-        match (aspas, c) {
-            (None, '}') => return None,
-            (None, '"' | '\'') => aspas = Some(c),
-            (Some(q), _) if q == c => aspas = None,
-            _ => {}
-        }
-    }
-    Some(dentro.trim())
-}
-
 /// O valor com tipo do conteúdo de um buraco; `None` quando é uma chave ausente.
 fn valor_do_buraco(k: &str, context: &EvalCtx) -> Option<crate::expr::Valor> {
     if crate::expr::eh_caminho(k) {
-        let chave = k.strip_prefix('@').unwrap_or(k);
-        let v = context.valor(chave);
-        if v.is_none() {
-            anotar_ausente(chave, false);
-        }
-        return v;
+        return chave_lida(k.strip_prefix('@').unwrap_or(k), context);
     }
     match crate::expr::parse_cached(k) {
         Ok(expr) => {
             if let crate::expr::Expr::Padrao(chave, padrao) = &*expr {
-                return Some(context.valor(chave).unwrap_or_else(|| {
-                    anotar_ausente(chave, true);
-                    valor_do_tipo(padrao.clone(), crate::ctx_types::tag_do_literal(padrao))
-                }));
+                return Some(chave_lida_ou(chave, padrao, context));
             }
             let mut ler = |k: &str| context.valor(k);
             Some(crate::expr::avalia_tipado(&expr, &mut ler))
@@ -1988,15 +2121,20 @@ fn resolve_tipado(template: &str, context: &EvalCtx) -> (String, Option<Tag>) {
         return (texto, tag);
     }
     use crate::expr::Valor;
-    let tag = buraco_unico(template.trim())
-        .and_then(|k| valor_do_buraco(k, context))
+    let t = template.trim();
+    let valor = match crate::aot::acha(t) {
+        Some(c) => c.valor.and_then(|valor| valor(context)),
+        None => buraco_unico(t).and_then(|k| valor_do_buraco(k, context)),
+    };
+    let tag = valor
         .and_then(|v| match v {
             Valor::Bool(_) => Some(Tag::Bool),
             Valor::Num(_) => Some(Tag::Number),
             Valor::Lista(_) | Valor::Objeto(_) => Some(Tag::Json),
+            Valor::Nulo if texto.is_empty() => Some(Tag::Json),
             Valor::Texto(_) | Valor::Nulo => None,
         })
-        .filter(|tag| texto_serve(*tag, &texto));
+        .filter(|tag| texto.is_empty() || texto_serve(*tag, &texto));
     (texto, tag)
 }
 
@@ -2016,6 +2154,9 @@ fn pelo_contrato(
     (texto, tag): (String, Option<Tag>),
 ) -> (String, Option<Tag>) {
     use crate::parser::TipoProp as T;
+    if texto.is_empty() && tag == Some(Tag::Json) {
+        return (texto, tag); // o nulo não tem tipo a conferir
+    }
     match tipo {
         None => (texto, tag),
         Some(T::Bool) => match texto.trim() {
@@ -2201,6 +2342,20 @@ pub fn set_media_atual(width: f32, height: f32, breakpoints: Vec<crate::styleshe
     });
 }
 
+thread_local! {
+    /// A instância do container mais próximo acima do nó em avaliação. `None` fora de um.
+    static CONTAINER: std::cell::Cell<Option<u64>> = const { std::cell::Cell::new(None) };
+}
+
+/// O tamanho da janela da avaliação em curso.
+fn janela_atual() -> Option<(f32, f32)> {
+    MEDIA.with(|m| m.borrow().as_ref().map(|m| (m.width, m.height)))
+}
+
+fn container_atual() -> Option<u64> {
+    CONTAINER.with(|c| c.get())
+}
+
 pub fn media_atual() -> Option<MediaAtual> {
     MEDIA.with(|m| m.borrow().clone())
 }
@@ -2210,15 +2365,30 @@ pub(crate) fn media_width() -> Option<f32> {
 }
 
 pub(crate) fn media_is(nome: &str) -> bool {
-    match media_atual() {
-        Some(m) => crate::stylesheet::breakpoint_casa(&m.breakpoints, nome, m.width),
-        None => false,
-    }
+    janela_atual().is_some_and(|(l, _)| faixa_casa(nome, l))
 }
 
-/// Resultado da coleta estática de `@media` de um template.
+/// `largura` está na faixa `nome` do `@breakpoints` em vigor?
+pub(crate) fn faixa_casa(nome: &str, largura: f32) -> bool {
+    MEDIA.with(|m| {
+        m.borrow()
+            .as_ref()
+            .is_some_and(|m| crate::stylesheet::breakpoint_casa(&m.breakpoints, nome, largura))
+    })
+}
+
+/// Resultado da coleta estática de `@media` e de `@container` de um template.
 #[derive(Debug, Default, PartialEq)]
 pub struct MediaTemplate {
+    /// O que ele pergunta da janela.
+    pub media: Limiares,
+    /// O que ele pergunta do container.
+    pub container: Limiares,
+}
+
+/// O que um template pergunta de um tamanho.
+#[derive(Debug, Default, Clone, PartialEq)]
+pub struct Limiares {
     /// Limiares que viram media queries sintéticas (invalidação barata).
     pub condicoes: Vec<crate::stylesheet::MediaCondition>,
     /// Leitura de tamanho que não tem limiar extraível: reavalia a cada resize.
@@ -2230,117 +2400,92 @@ pub struct MediaTemplate {
 /// é só de texto, mas o AST é a fonte, e cada template só é lido na carga.
 pub fn media_do_template(node: &UiNode) -> MediaTemplate {
     let fonte = format!("{node:?}");
-    let mut out = MediaTemplate::default();
-    let cs: Vec<char> = fonte.chars().collect();
-    let mut i = 0usize;
+    MediaTemplate {
+        media: limiares(&fonte, "@media."),
+        container: limiares(&fonte, "@container."),
+    }
+}
 
-    while i < cs.len() {
-        let rest: String = cs[i..].iter().take(24).collect();
-        if rest.starts_with("@media.between") {
-            if let Some(close) = cs[i..].iter().position(|c| *c == ')') {
-                let args: String = cs[i + "@media.between(".len()..i + close].iter().collect();
-                let mut nums = args.split(',');
-                if let (Some(a), Some(b)) = (nums.next(), nums.next())
-                    && let (Ok(a), Ok(b)) = (a.trim().parse::<f64>(), b.trim().parse::<f64>())
-                {
-                    out.condicoes.push(crate::stylesheet::MediaCondition {
-                        min_width: Some(a as f32),
-                        max_width: Some(b as f32),
-                        max_exclusive: true,
-                        ..Default::default()
-                    });
-                }
-                i += close + 1;
-                continue;
+/// Os limiares das leituras `<prefixo>width < 600`, `<prefixo>between(a, b)`… de `fonte`.
+fn limiares(fonte: &str, prefixo: &str) -> Limiares {
+    use crate::stylesheet::MediaCondition;
+    let mut out = Limiares::default();
+    // Quase todo template (e todo componente embutido) não tem nenhuma.
+    for (i, _) in fonte.match_indices(prefixo) {
+        let resto = &fonte[i + prefixo.len()..];
+        let argumentos = |nome: &str| {
+            let dentro = resto.strip_prefix(nome)?.strip_prefix('(')?;
+            Some(&dentro[..dentro.find(')')?])
+        };
+        if let Some(args) = argumentos("between") {
+            if let Some((a, b)) = args.split_once(',')
+                && let (Ok(a), Ok(b)) = (a.trim().parse::<f32>(), b.trim().parse::<f32>())
+            {
+                out.condicoes.push(MediaCondition {
+                    min_width: Some(a),
+                    max_width: Some(b),
+                    max_exclusive: true,
+                    ..Default::default()
+                });
             }
-        } else if rest.starts_with("@media.is") {
-            if let Some(close) = cs[i..].iter().position(|c| *c == ')') {
-                let args: String = cs[i + "@media.is(".len()..i + close].iter().collect();
-                let nome = args
-                    .trim()
-                    .trim_matches(['"', '\''])
-                    .trim()
-                    .trim_start_matches('@')
-                    .to_string();
-                if !nome.is_empty() {
-                    out.condicoes.push(crate::stylesheet::MediaCondition {
-                        breakpoint: Some(nome),
-                        ..Default::default()
-                    });
-                }
-                i += close + 1;
-                continue;
+        } else if let Some(args) = argumentos("is") {
+            // No Debug, as aspas do nome saem escapadas.
+            let nome = args.trim().trim_matches(['"', '\'', '\\']);
+            if !nome.is_empty() {
+                out.condicoes.push(MediaCondition {
+                    breakpoint: Some(nome.to_string()),
+                    ..Default::default()
+                });
             }
-        } else if rest.starts_with("@media.portrait") {
-            out.condicoes.push(crate::stylesheet::MediaCondition {
+        } else if resto.starts_with("portrait") {
+            out.condicoes.push(MediaCondition {
                 portrait: true,
                 ..Default::default()
             });
-            i += "@media.portrait".len();
-            continue;
-        } else if rest.starts_with("@media.width") || rest.starts_with("@media.height") {
-            let width = rest.starts_with("@media.width");
-            let (cond, usou) = limiar_lado(&cs, i, width);
-            if let Some(c) = cond {
-                out.condicoes.push(c);
-            }
-            out.crua |= usou == 0;
-            i += "@media.".len() + if width { 5 } else { 6 };
-            continue;
-        } else if rest.starts_with("@media.platform") {
-            i += "@media.platform".len();
-            continue;
+        } else if let Some(depois) = resto.strip_prefix("width") {
+            limiar_lado(depois, true, &mut out);
+        } else if let Some(depois) = resto.strip_prefix("height") {
+            limiar_lado(depois, false, &mut out);
         }
-        i += 1;
     }
     out
 }
 
-/// Tenta extrair `@media.width (<|<=|>|>=) n`. Sem operador, a leitura é crua.
-fn limiar_lado(
-    cs: &[char],
-    ini: usize,
-    width: bool,
-) -> (Option<crate::stylesheet::MediaCondition>, usize) {
-    let fim = cs
-        .iter()
-        .skip(ini)
-        .take(120)
-        .position(|c| matches!(c, '}' | ')' | ',' | '"' | '\''))
-        .map(|n| ini + n)
-        .unwrap_or(cs.len().min(ini + 120));
-    let texto: String = cs[ini..fim].iter().collect();
-    let depois = texto
-        .trim_start_matches("@media.width")
-        .trim_start_matches("@media.height");
-    let operador = ["<=", ">=", "<", ">"]
-        .iter()
-        .find(|op| depois.starts_with(*op));
-    let Some(op) = operador else { return (None, 0) };
-    let num: String = depois[op.len()..]
-        .trim()
-        .chars()
-        .take_while(|c| c.is_ascii_digit() || *c == '.')
-        .collect();
-    let Ok(n) = num.parse::<f32>() else {
-        return (None, 0);
+/// O limiar de `@media.width (<|<=|>|>=) n`. Sem operador, a leitura é crua.
+fn limiar_lado(depois: &str, width: bool, out: &mut Limiares) {
+    use crate::stylesheet::MediaCondition;
+    let depois = depois.trim_start();
+    let limiar = ["<=", ">=", "<", ">"].iter().find_map(|op| {
+        let resto = depois.strip_prefix(op)?.trim_start();
+        let fim = resto
+            .find(|c: char| !c.is_ascii_digit() && c != '.')
+            .unwrap_or(resto.len());
+        Some((*op, resto[..fim].parse::<f32>().ok()?))
+    });
+    let Some((op, n)) = limiar else {
+        out.crua = true;
+        return;
     };
-    let cond = if op.starts_with('<') {
-        crate::stylesheet::MediaCondition {
-            max_width: width.then_some(n),
-            max_height: (!width).then_some(n),
-            ..Default::default()
-        }
-    } else {
-        crate::stylesheet::MediaCondition {
-            min_width: width.then_some(n),
-            min_height: (!width).then_some(n),
-            ..Default::default()
-        }
+    // Só importa **quando** a resposta muda: `< 600` muda onde `>= 600` muda, e `> 600`,
+    // onde `<= 600`.
+    let (minimo, maximo) = match op {
+        "<" | ">=" => (Some(n), None),
+        _ => (None, Some(n)),
     };
-    let usado = "@media.".len() + if width { 5 } else { 6 } + op.len() + num.chars().count();
-    (Some(cond), usado)
+    out.condicoes.push(match width {
+        true => MediaCondition {
+            min_width: minimo,
+            max_width: maximo,
+            ..Default::default()
+        },
+        false => MediaCondition {
+            min_height: minimo,
+            max_height: maximo,
+            ..Default::default()
+        },
+    });
 }
+
 /// The stylesheets in effect during evaluation, split by scope.
 ///
 /// `global` sheets apply everywhere: loaded via `GlacierUI::load_stylesheet`,
@@ -2380,12 +2525,273 @@ pub struct StyleContext<'a> {
     /// Os elementos de cima do nó em avaliação, da raiz até o pai. Empilhado em
     /// volta da avaliação dos filhos de cada nó; é o que um seletor `a > b` ou
     /// `a b` consulta. Ver [`Lineage`].
-    pub ancestors: std::cell::RefCell<Vec<Element>>,
+    pub ancestors: std::cell::RefCell<Ancestrais>,
     /// A identidade do USO de um componente (`Card`, a classe e o id escritos
     /// nele), à espera da raiz avaliada do template — que é o mesmo elemento
     /// na tela. Posto logo antes de avaliar o template e consumido pelo
     /// primeiro `eval_owned` que vier (ver o topo dele).
     pub pending_root: std::cell::RefCell<Option<Element>>,
+    /// Dentro de um item de lista reordenável, cujo corpo leva a ordem da lista escrita nos
+    /// próprios nós ([`hydrate_drag_item`]): nada ali é estático.
+    pub arrasto: std::cell::Cell<bool>,
+    /// As condições de `@container` em uso. Ver [`crate::container`].
+    pub container: std::sync::Arc<crate::container::Regras>,
+}
+
+/// A cadeia de ancestrais do nó em avaliação, com o hash dela acumulado a cada nível:
+/// quem pergunta por ele (todo nó, para a chave do estilo) não percorre a cadeia.
+#[derive(Default)]
+pub struct Ancestrais {
+    elementos: Vec<Element>,
+    hashes: Vec<u64>,
+}
+
+impl Ancestrais {
+    fn push(&mut self, el: Element) {
+        self.hashes.push(hash_do_elemento(self.assinatura(), &el));
+        self.elementos.push(el);
+    }
+
+    fn pop(&mut self) {
+        self.hashes.pop();
+        self.elementos.pop();
+    }
+
+    /// Tira e devolve os elementos a partir do nível `n`.
+    fn corta(&mut self, n: usize) -> Self {
+        Self {
+            elementos: self.elementos.split_off(n),
+            hashes: self.hashes.split_off(n),
+        }
+    }
+
+    /// Zero na raiz.
+    fn assinatura(&self) -> u64 {
+        self.hashes.last().copied().unwrap_or(0)
+    }
+
+    pub fn is_empty(&self) -> bool {
+        self.elementos.is_empty()
+    }
+}
+
+/// Mistura em `h` tudo de um elemento que um seletor pode perguntar.
+fn hash_do_elemento(mut h: u64, el: &Element) -> u64 {
+    for (marca, partes) in [(1, &el.tags), (2, &el.classes), (3, &el.ids)] {
+        for parte in partes {
+            h = mix(mix(h, marca), hash_str(parte));
+        }
+    }
+    if let Some((i, n)) = el.posicao {
+        h = mix(mix(h, i as u64), n as u64);
+    }
+    mix(h, 0x2f00 | (el.hover as u64) << 1 | el.active as u64)
+}
+
+/// O estilo que as folhas dão a um nó: a regra base e os pseudo-estados que existem.
+#[derive(Clone, Default, PartialEq, Debug)]
+struct EstiloResolvido {
+    base: StyleRule,
+    estados: Option<std::sync::Arc<crate::parser::Pseudo>>,
+}
+
+impl EstiloResolvido {
+    fn novo(base: StyleRule, estados: StateStyles) -> Self {
+        let caixa = |r: StyleRule| (r != StyleRule::default()).then(|| Box::new(r));
+        let p = crate::parser::Pseudo {
+            hover_style: caixa(estados.hover),
+            focus_style: caixa(estados.focus),
+            active_style: caixa(estados.active),
+            disabled_style: caixa(estados.disabled),
+            invalid_style: caixa(estados.invalid),
+        };
+        Self {
+            base,
+            estados: (p != Default::default()).then(|| std::sync::Arc::new(p)),
+        }
+    }
+
+    /// Sobrepõe `outro` campo a campo ([`StyleRule::merge_from`]).
+    fn sobrepoe(&mut self, outro: &Self) {
+        self.base.merge_from(&outro.base);
+        let Some(de) = &outro.estados else { return };
+        let Some(em) = &mut self.estados else {
+            self.estados = Some(std::sync::Arc::clone(de));
+            return;
+        };
+        let em = std::sync::Arc::make_mut(em);
+        for (em, de) in [
+            (&mut em.hover_style, &de.hover_style),
+            (&mut em.focus_style, &de.focus_style),
+            (&mut em.active_style, &de.active_style),
+            (&mut em.disabled_style, &de.disabled_style),
+            (&mut em.invalid_style, &de.invalid_style),
+        ] {
+            if let Some(de) = de {
+                em.get_or_insert_with(Default::default).merge_from(de);
+            }
+        }
+    }
+
+    /// Fase 7 — a semântica de cor do CSS nos quatro widgets que pintam o próprio fundo:
+    /// o fundo da classe vira o `color` do widget, e a cor da classe, o rótulo.
+    fn para_cor_css(&mut self) {
+        let fundo = self.base.background.take();
+        let rotulo = self.base.text_color.take().or(self.base.color.take());
+        self.base.color = fundo;
+        self.base.text_color = rotulo;
+        let Some(p) = &mut self.estados else { return };
+        let p = std::sync::Arc::make_mut(p);
+        for r in [
+            &mut p.hover_style,
+            &mut p.focus_style,
+            &mut p.active_style,
+            &mut p.disabled_style,
+            &mut p.invalid_style,
+        ]
+        .into_iter()
+        .flatten()
+        {
+            if let Some(c) = r.color.take() {
+                r.text_color.get_or_insert(c);
+            }
+        }
+    }
+}
+
+/// O que decide o estilo de folha de um nó, além das próprias folhas (que são da época
+/// do cache): dois nós com o mesmo pedido têm o mesmo [`EstiloResolvido`].
+#[derive(Clone, Copy)]
+struct PedidoDeEstilo<'p> {
+    escopo: Option<&'p str>,
+    tag: Option<&'p str>,
+    classes: &'p str,
+    id: Option<&'p str>,
+    /// O nó como elemento, quando há regra composta. Os ancestrais vêm do contexto.
+    sujeito: Option<&'p Element>,
+    /// Ver [`EstiloResolvido::para_cor_css`].
+    cor_css: bool,
+}
+
+/// Uma entrada do cache de estilo. Os textos são conferidos por igualdade, e não só pelo
+/// hash; a cadeia de ancestrais vale pelo hash, como em [`StyleContext::salt`].
+struct EstiloGuardado {
+    /// O tamanho de container com que foi resolvido. `None` se não depende dele.
+    container: Option<(f32, f32)>,
+    escopo: Option<String>,
+    tag: Option<String>,
+    classes: String,
+    id: Option<String>,
+    linhagem: u64,
+    cor_css: bool,
+    estilo: std::sync::Arc<EstiloResolvido>,
+}
+
+/// Quantos estilos distintos o cache guarda antes de recomeçar. Uma classe interpolada com
+/// um valor sempre novo (`class = "c-{@id}"`) o encheria sem fim.
+const MAX_ESTILOS: usize = 4096;
+
+/// Quantas subárvores estáticas o cache guarda antes de recomeçar (o dono das ações, que
+/// entra na chave, traz o id de instância de um componente).
+const MAX_ESTATICAS: usize = 8192;
+
+/// O estilo de folha de `p`, do cache quando um nó igual já o pediu nesta época.
+fn estilo_de(
+    p: PedidoDeEstilo,
+    context: &EvalCtx,
+    styles: &StyleContext,
+    cache: &mut EvalCache,
+) -> std::sync::Arc<EstiloResolvido> {
+    use std::hash::{Hash, Hasher};
+    // Só um nó que casa alguma regra de `@container` lê o tamanho dele: os outros não
+    // reavaliam quando ele muda.
+    let container = (!styles.container.vazias() && depende(p, styles))
+        .then(|| context.tamanho_do_container())
+        .flatten();
+    let linhagem = match p.sujeito {
+        Some(el) => mix(
+            hash_do_elemento(styles.ancestors.borrow().assinatura(), el),
+            1,
+        ),
+        None => 0,
+    };
+    let mut h = FxHasher::default();
+    (p.escopo, p.tag, p.classes, p.id, linhagem, p.cor_css).hash(&mut h);
+    container
+        .map(|(l, a)| (l.to_bits(), a.to_bits()))
+        .hash(&mut h);
+    let chave = h.finish();
+    if let Some(g) = cache.estilos.get(&chave)
+        && g.classes == p.classes
+        && g.tag.as_deref() == p.tag
+        && g.escopo.as_deref() == p.escopo
+        && g.id.as_deref() == p.id
+        && g.linhagem == linhagem
+        && g.cor_css == p.cor_css
+        && g.container == container
+    {
+        return std::sync::Arc::clone(&g.estilo);
+    }
+    let estilo = std::sync::Arc::new(resolve_estilo(p, styles, container));
+    if cache.estilos.len() >= MAX_ESTILOS {
+        cache.estilos.clear();
+    }
+    cache.estilos.insert(
+        chave,
+        EstiloGuardado {
+            container,
+            escopo: p.escopo.map(str::to_string),
+            tag: p.tag.map(str::to_string),
+            classes: p.classes.to_string(),
+            id: p.id.map(str::to_string),
+            linhagem,
+            cor_css: p.cor_css,
+            estilo: std::sync::Arc::clone(&estilo),
+        },
+    );
+    estilo
+}
+
+/// O estilo de `p` direto das folhas, sem cache.
+fn resolve_estilo(
+    p: PedidoDeEstilo,
+    styles: &StyleContext,
+    container: Option<(f32, f32)>,
+) -> EstiloResolvido {
+    let medidas = Medidas {
+        janela: styles.viewport,
+        container,
+    };
+    let folhas = styles.active(p.escopo);
+    let ancestrais = styles.ancestors.borrow();
+    let linhagem = p.sujeito.map(|subject| Lineage {
+        subject,
+        ancestors: &ancestrais.elementos,
+    });
+    let mut e = EstiloResolvido::novo(
+        resolve_classes_in(p.tag, p.classes, p.id, linhagem, &folhas, medidas),
+        resolve_state_classes_in(p.tag, p.classes, p.id, linhagem, &folhas, medidas),
+    );
+    if p.cor_css {
+        e.para_cor_css();
+    }
+    e
+}
+
+/// O estilo de `p` depende do tamanho do container?
+fn depende(p: PedidoDeEstilo, styles: &StyleContext) -> bool {
+    let ancestrais = styles.ancestors.borrow();
+    let linhagem = p.sujeito.map(|subject| Lineage {
+        subject,
+        ancestors: &ancestrais.elementos,
+    });
+    crate::stylesheet::depende_do_container(
+        p.tag,
+        p.classes,
+        p.id,
+        linhagem,
+        &styles.active(p.escopo),
+    )
 }
 
 impl<'a> StyleContext<'a> {
@@ -2402,23 +2808,26 @@ impl<'a> StyleContext<'a> {
     }
 
     fn lineage_sig(&self) -> u64 {
-        if !self.has_complex_rules {
-            return 0;
+        let ancestrais = match self.has_complex_rules {
+            true => self.ancestors.borrow().assinatura(),
+            false => 0,
+        };
+        // O conteúdo de um `slot` pode ser avaliado sob dois containers (ver
+        // [`Uso::refaz`]), e cada um tem a sua árvore.
+        match container_atual() {
+            Some(id) if !self.container.vazias() => mix(ancestrais, id),
+            _ => ancestrais,
         }
-        let mut h = 0u64;
-        for el in self.ancestors.borrow().iter() {
-            for parte in el.tags.iter().chain(&el.classes).chain(&el.ids) {
-                h = mix(h, hash_str(parte));
-            }
-            if el.hover {
-                h = mix(h, 0x48);
-            }
-            if el.active {
-                h = mix(h, 0x41);
-            }
-            h = mix(h, 0x2f);
+    }
+
+    /// As medidas que as regras condicionais de um nó consultam agora.
+    fn medidas(&self, context: &EvalCtx) -> Medidas {
+        Medidas {
+            janela: self.viewport,
+            container: (!self.container.vazias())
+                .then(|| context.tamanho_do_container())
+                .flatten(),
         }
-        h
     }
 
     /// The ordered sheets that apply for the given component scope: global
@@ -2514,10 +2923,8 @@ fn expand_children(
             let on_reorder = child
                 .on_reorder()
                 .map(|s| namespace_action(process_tpl(s, context), owner));
-            if let Some(arr) = context
-                .get(&items_evaluated)
-                .and_then(|bruto| cache.array(&items_evaluated, &bruto))
-            {
+            if let Some(itens) = context.itens(&items_evaluated, cache) {
+                let arr = itens.lista();
                 // Full identity snapshot, needed by the handle's `DragStart`.
                 let full_order: Vec<String> = match &reorder_key {
                     Some(rk) => arr
@@ -2535,6 +2942,13 @@ fn expand_children(
                 // reavaliá-las sempre não custa nada.
                 let cacheable = on_reorder.is_none();
                 let mut vistas = HashMap::new();
+                // O corpo do laço, sem as diretivas: um só para todos os itens, a menos que
+                // o arrasto precise escrever nele.
+                let mut corpo = child.clone();
+                corpo.set_for_each(None);
+                corpo.set_for_each_var(None);
+                corpo.set_on_reorder(None);
+                corpo.set_reorder_key(None);
 
                 for (index, item) in arr.iter().enumerate() {
                     // Variáveis do item numa CAMADA sobre o contexto, sem
@@ -2560,18 +2974,12 @@ fn expand_children(
                         continue;
                     }
 
-                    // Clone the child without the for_each directive
-                    let mut clone = child.clone();
-                    clone.set_for_each(None);
-                    clone.set_for_each_var(None);
-                    clone.set_on_reorder(None);
-                    clone.set_reorder_key(None);
-
+                    let mut do_item = None;
                     if let (Some(on_reorder), Some(key), Some(rk)) =
                         (&on_reorder, &this_key, &reorder_key)
                     {
                         hydrate_drag_item(
-                            std::slice::from_mut(&mut clone),
+                            std::slice::from_mut(do_item.insert(corpo.clone())),
                             &items_evaluated,
                             key,
                             &full_order,
@@ -2590,8 +2998,10 @@ fn expand_children(
                         styles.posicao.set(Some((index + 1, arr.len())));
                         styles.posicao_fixa.set(true);
                     }
-                    expand_children(
-                        std::slice::from_ref(&clone),
+                    let arrasto = styles.arrasto.get();
+                    styles.arrasto.set(arrasto || do_item.is_some());
+                    let feito = expand_children(
+                        std::slice::from_ref(do_item.as_ref().unwrap_or(&corpo)),
                         &item_ctx,
                         templates,
                         styles,
@@ -2600,7 +3010,9 @@ fn expand_children(
                         &mut item_out,
                         slot,
                         cache,
-                    )?;
+                    );
+                    styles.arrasto.set(arrasto);
+                    feito?;
                     marca_chave_de_item(&mut item_out, chave_unica.as_deref());
                     if cacheable {
                         store(&item_ctx, cache, &item_out);
@@ -2615,12 +3027,8 @@ fn expand_children(
         // 2. Process else attribute directive
         if child.is_else {
             if last_if == Some(false) {
-                // Clone child and clear else directive
-                let mut clone = child.clone();
-                clone.is_else = false;
-                out.push(eval_owned(
-                    &clone, context, templates, styles, scope, owner, None, None, None, None, slot,
-                    cache,
+                out.push(eval_filho(
+                    child, context, templates, styles, scope, owner, slot, cache,
                 )?);
             }
             last_if = None;
@@ -2650,18 +3058,8 @@ fn expand_children(
                     context,
                 );
                 if truthy {
-                    let mut clone = child.clone();
-                    clone.set_else_if_cond(None);
-                    clone.set_if_equals(None);
-                    clone.set_if_not_equals(None);
-                    clone.set_if_one_of(None);
-                    clone.set_if_contains(None);
-                    clone.set_if_matches(None);
-                    clone.if_empty = false;
-                    clone.if_not_empty = false;
-                    out.push(eval_owned(
-                        &clone, context, templates, styles, scope, owner, None, None, None, None,
-                        slot, cache,
+                    out.push(eval_filho(
+                        child, context, templates, styles, scope, owner, slot, cache,
                     )?);
                 }
                 last_if = Some(truthy);
@@ -2683,19 +3081,8 @@ fn expand_children(
                 context,
             );
             if truthy {
-                // Clone child and clear if directives
-                let mut clone = child.clone();
-                clone.set_if_cond(None);
-                clone.set_if_equals(None);
-                clone.set_if_not_equals(None);
-                clone.set_if_one_of(None);
-                clone.set_if_contains(None);
-                clone.set_if_matches(None);
-                clone.if_empty = false;
-                clone.if_not_empty = false;
-                out.push(eval_owned(
-                    &clone, context, templates, styles, scope, owner, None, None, None, None, slot,
-                    cache,
+                out.push(eval_filho(
+                    child, context, templates, styles, scope, owner, slot, cache,
                 )?);
             }
             last_if = Some(truthy);
@@ -2734,11 +3121,9 @@ fn expand_children(
                     .map(|s| namespace_action(process_tpl(s, context), owner));
                 // Lista vazia e chave sem array são o mesmo caso para o
                 // `fallback` — a mesma leitura do `if(empty)`.
-                let arr = context
-                    .get(&items_evaluated)
-                    .and_then(|bruto| cache.array(&items_evaluated, &bruto))
-                    .filter(|arr| !arr.is_empty());
-                if let Some(arr) = arr {
+                let itens = context.itens(&items_evaluated, cache);
+                let arr = itens.as_ref().map_or(&[][..], Itens::lista);
+                if !arr.is_empty() {
                     let full_order: Vec<String> = match &reorder_key {
                         Some(rk) => arr
                             .iter()
@@ -2774,15 +3159,13 @@ fn expand_children(
                             continue;
                         }
 
-                        // The `ForEach` tag's body isn't a single node like
-                        // the attribute form's — clone its children so the
-                        // hydration below has somewhere of its own to live.
-                        let mut body: Vec<UiNode> = child.children.to_vec();
+                        // O corpo é o do bloco, sem cópia; só o arrasto escreve nele.
+                        let mut do_item = None;
                         if let (Some(on_reorder), Some(key), Some(rk)) =
                             (&on_reorder, &this_key, &reorder_key)
                         {
                             hydrate_drag_item(
-                                &mut body,
+                                do_item.insert(child.children.to_vec()),
                                 &items_evaluated,
                                 key,
                                 &full_order,
@@ -2790,6 +3173,7 @@ fn expand_children(
                                 rk,
                             );
                         }
+                        let body: &[UiNode] = do_item.as_deref().unwrap_or(&child.children);
                         // Re-run the structural expansion on the body so that
                         // nested `if`/`else`/`ForEach` are honoured per item.
                         let mut item_out = Vec::new();
@@ -2803,8 +3187,10 @@ fn expand_children(
                             styles.posicao.set(Some((index + 1, arr.len())));
                             styles.posicao_fixa.set(true);
                         }
-                        expand_children(
-                            &body,
+                        let arrasto = styles.arrasto.get();
+                        styles.arrasto.set(arrasto || do_item.is_some());
+                        let feito = expand_children(
+                            body,
                             &item_ctx,
                             templates,
                             styles,
@@ -2813,7 +3199,9 @@ fn expand_children(
                             &mut item_out,
                             slot,
                             cache,
-                        )?;
+                        );
+                        styles.arrasto.set(arrasto);
+                        feito?;
                         marca_chave_de_item(&mut item_out, chave_unica.as_deref());
                         if cacheable {
                             store(&item_ctx, cache, &item_out);
@@ -2922,10 +3310,7 @@ fn expand_children(
                 last_if = None;
             }
             _ => {
-                let n = eval_owned(
-                    child, context, templates, styles, scope, owner, None, None, None, None, slot,
-                    cache,
-                )?;
+                let n = eval_filho(child, context, templates, styles, scope, owner, slot, cache)?;
                 // A `Fragment` (a multi-root component template, or an explicit
                 // `Fragment { … }`) is transparent: splice its already-evaluated
                 // children into this list instead of pushing a wrapper node, so
@@ -2973,7 +3358,7 @@ fn resolve_fallback(
     if nome.is_empty() {
         return Ok(None);
     }
-    if !templates.contains_key(nome) {
+    if crate::render_inputs::modelo(templates, nome).is_none() {
         return Err(crate::error::GlacierError::UnknownComponent(
             nome.to_string(),
         ));
@@ -3007,7 +3392,7 @@ fn expand_fallback(
     // ids), que é o que o cache de componente precisa para reaproveitar.
     uso.node_id = mix(lista.node_id, hash_str(nome));
     let n = eval_owned(
-        &uso, context, templates, styles, scope, owner, None, None, None, None, None, cache,
+        &uso, context, templates, styles, scope, owner, None, None, None, cache,
     )?;
     if matches!(n.kind, NodeType::Fragment) {
         out.extend(n.children.into_vec());
@@ -3044,10 +3429,11 @@ pub fn evaluate_node(
     } else {
         MEDIA.with(|m| *m.borrow_mut() = None);
     }
+    CONTAINER.with(|c| c.set(None));
     let ctx = EvalCtx::new(context);
     let mut cache = EvalCache::default();
     eval_owned(
-        node, &ctx, templates, styles, scope, None, None, None, None, None, None, &mut cache,
+        node, &ctx, templates, styles, scope, None, None, None, None, &mut cache,
     )
 }
 
@@ -3076,11 +3462,18 @@ pub fn evaluate_template(
     } else {
         MEDIA.with(|m| *m.borrow_mut() = None);
     }
+    let insets = crate::safearea::current();
+    if cache.insets != Some(insets) {
+        cache.insets = Some(insets);
+        cache.estilos.clear();
+        cache.estaticas.clear();
+    }
     let reads = Reads::default();
     reads.push(0);
+    CONTAINER.with(|c| c.set(None));
     let ctx = EvalCtx::tracked(context, &reads);
     let tree = eval_owned(
-        node, &ctx, templates, styles, scope, None, None, None, None, None, None, cache,
+        node, &ctx, templates, styles, scope, None, None, None, None, cache,
     )?;
     let deps = reads.pop();
     // A pilha de quadros tem de terminar vazia: cada `push_frame` fecha no
@@ -3294,16 +3687,72 @@ const PROFUNDIDADE_MAXIMA: u32 = 16;
 /// ainda existe); cada balde é expandido no contexto e com o dono de quem
 /// escreveu, exatamente como antes.
 #[derive(Default)]
-pub(crate) struct SlotContent {
+pub(crate) struct SlotContent<'a> {
     /// O que não foi etiquetado — o que um `slot` sem `name` recebe.
     anonimo: Vec<UiNode>,
     /// `nome -> conteúdo`. Vec de pares, não mapa: são dois ou três slots por
     /// widget, e a busca linear numa lista desse tamanho é mais barata que o
     /// hash (além de preservar a ordem em que o uso escreveu).
     nomeados: Vec<(String, Vec<UiNode>)>,
+    /// Como avaliar o conteúdo de novo. Só quando alguém usa `@container`.
+    uso: Option<Uso<'a>>,
 }
 
-impl SlotContent {
+/// O lugar em que o conteúdo de um `slot` foi escrito.
+///
+/// Ele é avaliado antes do template, e por isso com o container de quem usou o componente.
+/// Quando o template o põe dentro de um container dele (um `Painel` cuja raiz tem
+/// `container: true`), é esse que vale, e o `slot` o avalia de novo.
+struct Uso<'a> {
+    baldes: Vec<(Option<String>, Vec<UiNode>)>,
+    context: &'a EvalCtx<'a>,
+    scope: Option<&'a str>,
+    owner: Option<&'a str>,
+    slot: Option<&'a SlotContent<'a>>,
+    container: Option<u64>,
+    /// O uso como elemento, e quantos ancestrais havia acima dele.
+    elemento: Option<Element>,
+    nivel: usize,
+}
+
+impl Uso<'_> {
+    /// O conteúdo do destino `nome` avaliado sob o container de agora.
+    fn refaz(
+        &self,
+        nome: Option<&str>,
+        templates: &HashMap<String, UiNode>,
+        styles: &StyleContext,
+        cache: &mut EvalCache,
+    ) -> Result<Vec<UiNode>> {
+        let mut saida = Vec::new();
+        let Some((_, crus)) = self.baldes.iter().find(|(d, _)| d.as_deref() == nome) else {
+            return Ok(saida);
+        };
+        // Os ancestrais do conteúdo são os de onde foi escrito, como na primeira vez.
+        let do_template = styles.ancestors.borrow_mut().corta(self.nivel);
+        if let Some(el) = &self.elemento {
+            styles.ancestors.borrow_mut().push(el.clone());
+        }
+        let feito = expand_children(
+            crus,
+            self.context,
+            templates,
+            styles,
+            self.scope,
+            self.owner,
+            &mut saida,
+            self.slot,
+            cache,
+        );
+        let mut ancestrais = styles.ancestors.borrow_mut();
+        ancestrais.corta(self.nivel);
+        ancestrais.elementos.extend(do_template.elementos);
+        ancestrais.hashes.extend(do_template.hashes);
+        feito.map(|()| saida)
+    }
+}
+
+impl SlotContent<'_> {
     /// O conteúdo de um slot, ou `None` se o uso não preencheu esse destino —
     /// caso em que o `slot` cai no conteúdo de reserva dele.
     fn get(&self, name: Option<&str>) -> Option<&[UiNode]> {
@@ -3390,16 +3839,14 @@ fn eval_owned(
     // avaliada do template de um componente: entra como o tier de MENOR
     // especificidade (abaixo de tag builtin/classe/id/inline). `None` no caso
     // comum. Aninhamento: o componente interno recebe o do externo já mesclado.
-    underlay: Option<&StyleRule>,
-    underlay_states: Option<&StateStyles>,
+    underlay: Option<&EstiloResolvido>,
     // Overlay de **classe/id escritos no USO** de um componente, passado só para
     // a raiz avaliada do template dele. Gêmeo do `underlay` acima, no outro
     // extremo: entra ACIMA da classe do template e ABAIXO dos atributos inline
     // dele. A regra em uma frase: a classe escrita no uso vence as classes do
     // template, e perde para o que o template cravou inline. `None` no caso
     // comum. Ver `PLANO_CLASS_EM_COMPONENTE.md`.
-    overlay: Option<&StyleRule>,
-    overlay_states: Option<&StateStyles>,
+    overlay: Option<&EstiloResolvido>,
     // Conteúdo escrito entre as tags do componente que está sendo expandido —
     // **já avaliado**, no contexto e com o dono de QUEM USOU, repartido por
     // destino. É o que um `slot` no template devolve. `None` fora de um
@@ -3410,36 +3857,73 @@ fn eval_owned(
     let decls = computados(&node.children, true);
     if decls.is_empty() {
         return eval_no(
-            node,
-            context,
-            templates,
-            styles,
-            scope,
-            owner,
-            underlay,
-            underlay_states,
-            overlay,
-            overlay_states,
-            slot,
-            cache,
+            node, context, templates, styles, scope, owner, underlay, overlay, slot, cache,
         );
     }
     let camada = camada_computada(&decls, context);
     let context = &context.sobre(&camada);
     eval_no(
-        node,
-        context,
-        templates,
-        styles,
-        scope,
-        owner,
-        underlay,
-        underlay_states,
-        overlay,
-        overlay_states,
-        slot,
-        cache,
+        node, context, templates, styles, scope, owner, underlay, overlay, slot, cache,
     )
+}
+
+/// Um filho comum de uma lista de irmãos. As diretivas dele (`if =`, `else`) já foram
+/// resolvidas por [`expand_children`], e o [`eval_no`] não as olha.
+///
+/// Uma subárvore que terminou sem ler nada do contexto é guardada e devolvida nas próximas
+/// avaliações. Quem diz se ela é estática é a própria leitura, como no resto do cache, e não
+/// uma análise do markup. Além do contexto, um nó só depende do que está na chave: o escopo
+/// das folhas, o dono das ações, os ancestrais e a posição entre os irmãos.
+#[allow(clippy::too_many_arguments)]
+fn eval_filho(
+    node: &UiNode,
+    context: &EvalCtx,
+    templates: &HashMap<String, UiNode>,
+    styles: &StyleContext,
+    scope: Option<&str>,
+    owner: Option<&str>,
+    slot: Option<&SlotContent>,
+    cache: &mut EvalCache,
+) -> Result<UiNode> {
+    let tenta = !styles.arrasto.get()
+        && !cache.dinamicos.contains(&node.node_id)
+        && crate::aot::guarda_estaticas();
+    let Some(reads) = context.reads.filter(|_| tenta) else {
+        return eval_owned(
+            node, context, templates, styles, scope, owner, None, None, slot, cache,
+        );
+    };
+    let chave = {
+        use std::hash::{Hash, Hasher};
+        let mut h = FxHasher::default();
+        let posicao = styles
+            .has_structural
+            .then(|| styles.posicao.get())
+            .flatten();
+        (node.node_id, scope, owner, styles.lineage_sig(), posicao).hash(&mut h);
+        h.finish()
+    };
+    if let Some(pronta) = cache.estaticas.get(&chave) {
+        styles.posicao.take();
+        return Ok(pronta.clone());
+    }
+    let do_lugar = reads.do_lugar.get();
+    // Um quadro da mesma camada: tudo o que ele lê é leitura de quem está em volta.
+    reads.push(u32::MAX);
+    let n = eval_owned(
+        node, context, templates, styles, scope, owner, None, None, slot, cache,
+    );
+    let deps = reads.pop();
+    let n = n?;
+    if deps.is_empty() && reads.do_lugar.get() == do_lugar {
+        if cache.estaticas.len() >= MAX_ESTATICAS {
+            cache.estaticas.clear();
+        }
+        cache.estaticas.insert(chave, n.clone());
+    } else {
+        cache.dinamicos.insert(node.node_id);
+    }
+    Ok(n)
 }
 
 /// Core of [`evaluate_node`]. `owner` is the name of the nearest enclosing
@@ -3458,16 +3942,14 @@ fn eval_no(
     // avaliada do template de um componente: entra como o tier de MENOR
     // especificidade (abaixo de tag builtin/classe/id/inline). `None` no caso
     // comum. Aninhamento: o componente interno recebe o do externo já mesclado.
-    underlay: Option<&StyleRule>,
-    underlay_states: Option<&StateStyles>,
+    underlay: Option<&EstiloResolvido>,
     // Overlay de **classe/id escritos no USO** de um componente, passado só para
     // a raiz avaliada do template dele. Gêmeo do `underlay` acima, no outro
     // extremo: entra ACIMA da classe do template e ABAIXO dos atributos inline
     // dele. A regra em uma frase: a classe escrita no uso vence as classes do
     // template, e perde para o que o template cravou inline. `None` no caso
     // comum. Ver `PLANO_CLASS_EM_COMPONENTE.md`.
-    overlay: Option<&StyleRule>,
-    overlay_states: Option<&StateStyles>,
+    overlay: Option<&EstiloResolvido>,
     // Conteúdo escrito entre as tags do componente que está sendo expandido —
     // **já avaliado**, no contexto e com o dono de QUEM USOU, repartido por
     // destino. É o que um `slot` no template devolve. `None` fora de um
@@ -3489,6 +3971,15 @@ fn eval_no(
     } else {
         None
     };
+    if matches!(
+        node.kind,
+        NodeType::Slot { .. }
+            | NodeType::Render { .. }
+            | NodeType::Include { .. }
+            | NodeType::Component { .. }
+    ) {
+        context.marca_do_lugar();
+    }
     if let NodeType::Slot { name } = &node.kind {
         // **Nome dinâmico** (habilitador A da Onda 5): o nome interpola antes da
         // busca, no contexto do componente — que é onde as props dele vivem.
@@ -3511,7 +4002,12 @@ fn eval_no(
             outro => outro.clone(),
         };
         let conteudo: Vec<UiNode> = match slot.and_then(|s| s.get(name.as_deref())) {
-            Some(nodes) => nodes.to_vec(),
+            Some(nodes) => match slot.and_then(|s| s.uso.as_ref()) {
+                Some(uso) if uso.container != container_atual() => {
+                    uso.refaz(name.as_deref(), templates, styles, cache)?
+                }
+                _ => nodes.to_vec(),
+            },
             // Reserva: os filhos do `slot` são do componente, então avaliam
             // no contexto dele — inclusive enxergando as props da instância.
             _ => {
@@ -3551,18 +4047,7 @@ fn eval_no(
         uso.node_id = mix(node.node_id, hash_str(nome));
         *styles.pending_root.borrow_mut() = pendente;
         return eval_owned(
-            &uso,
-            context,
-            templates,
-            styles,
-            scope,
-            owner,
-            underlay,
-            underlay_states,
-            overlay,
-            overlay_states,
-            slot,
-            cache,
+            &uso, context, templates, styles, scope, owner, underlay, overlay, slot, cache,
         );
     }
     // A component reference — either the legacy `Include(src = "...")` or a tag
@@ -3595,7 +4080,7 @@ fn eval_no(
                 limite: PROFUNDIDADE_MAXIMA,
             });
         }
-        let template_ast = match templates.get(name) {
+        let template_ast = match crate::render_inputs::modelo(templates, name) {
             Some(t) => t,
             None => {
                 // `app(imports = local)`: o nome existe, importado por OUTRO
@@ -3671,6 +4156,7 @@ fn eval_no(
         });
 
         let mut slot_conteudo = SlotContent::default();
+        let mut refazer = Vec::new();
         if !node.children.is_empty() {
             let mut baldes: Vec<(Option<String>, Vec<&UiNode>)> = Vec::new();
             for filho in &node.children {
@@ -3740,11 +4226,26 @@ fn eval_no(
                     styles.ancestors.borrow_mut().pop();
                 }
                 r?;
+                if !styles.container.vazias() {
+                    refazer.push((destino.clone(), crus));
+                }
                 match destino {
                     None => slot_conteudo.anonimo = saida,
                     Some(nome) => slot_conteudo.nomeados.push((nome, saida)),
                 }
             }
+        }
+        if !refazer.is_empty() {
+            slot_conteudo.uso = Some(Uso {
+                baldes: refazer,
+                context,
+                scope,
+                owner,
+                slot,
+                container: container_atual(),
+                nivel: styles.ancestors.borrow().elementos.len(),
+                elemento: uso_el.clone(),
+            });
         }
 
         // Contrato do componente, quando ele declara um (`props` no cabeçalho).
@@ -3861,6 +4362,16 @@ fn eval_no(
                     // leitura de `{nome}` DENTRO da expansão que o cache da instância
                     // valida (a mesma regra de uma prop comum). Registrar aqui fazia a
                     // tela toda depender da chave digitada, e cada tecla reavaliava tudo.
+                    if context.base.versao_do_container(&chave).is_some() {
+                        let tag = context.base.tag(&chave);
+                        layer.set_texto(
+                            decl.name.clone(),
+                            Texto::DoContexto(context.base, chave.clone()),
+                            tag,
+                        );
+                        layer.estado.push((decl.name.clone(), chave));
+                        continue;
+                    }
                     let (valor, tag) = match context.lookup(&chave).0 {
                         Some(v) => resolve_gravado(&chave, v.into_owned(), context),
                         None => pelo_contrato(
@@ -4013,7 +4524,7 @@ fn eval_no(
                     },
                 };
                 let valor = valor.trim();
-                if !valor.is_empty() && !templates.contains_key(valor) {
+                if !valor.is_empty() && crate::render_inputs::modelo(templates, valor).is_none() {
                     return Err(crate::error::GlacierError::NotAComponent {
                         component: name.clone(),
                         prop: decl.name.clone(),
@@ -4126,51 +4637,50 @@ fn eval_no(
         // resolvido aqui (sheets do escopo do USO) e passado como underlay de
         // menor especificidade para a raiz avaliada do template. Herda o
         // underlay do componente externo (aninhamento), com este por cima.
-        let mut underlay_rule = underlay.cloned().unwrap_or_default();
-        let mut underlay_st = underlay_states.cloned().unwrap_or_default();
-        if styles.has_tag_rules {
-            let active = styles.active(scope);
+        let pela_tag = styles.has_tag_rules.then(|| {
             let tag = crate::nome_visivel(name).to_lowercase();
-            underlay_rule.merge_from(&resolve_classes(
-                Some(&tag),
-                "",
-                None,
-                &active,
-                styles.viewport,
-            ));
-            underlay_st.merge_from(&resolve_state_classes(
-                Some(&tag),
-                "",
-                None,
-                &active,
-                styles.viewport,
-            ));
-        }
+            estilo_de(
+                PedidoDeEstilo {
+                    escopo: scope,
+                    tag: Some(&tag),
+                    classes: "",
+                    id: None,
+                    sujeito: None,
+                    cor_css: false,
+                },
+                context,
+                styles,
+                cache,
+            )
+        });
+        let underlay_do_uso = match (underlay, pela_tag) {
+            (Some(de_fora), Some(daqui)) => {
+                let mut u = de_fora.clone();
+                u.sobrepoe(&daqui);
+                Some(std::sync::Arc::new(u))
+            }
+            (Some(de_fora), None) => Some(std::sync::Arc::new(de_fora.clone())),
+            (None, daqui) => daqui,
+        };
 
         // Overlay: a classe/id do uso, resolvida no escopo do uso (`scope`), no
         // outro extremo da escada de especificidade em relação ao underlay
         // acima. Só custa a busca quando alguém de fato escreveu uma.
-        let (overlay_rule, overlay_st) = if uso_class.is_empty() && uso_id.is_none() {
-            (None, None)
-        } else {
-            let active = styles.active(scope);
-            (
-                Some(resolve_classes(
-                    None,
-                    &uso_class,
-                    uso_id.as_deref(),
-                    &active,
-                    styles.viewport,
-                )),
-                Some(resolve_state_classes(
-                    None,
-                    &uso_class,
-                    uso_id.as_deref(),
-                    &active,
-                    styles.viewport,
-                )),
+        let overlay_do_uso = (!uso_class.is_empty() || uso_id.is_some()).then(|| {
+            estilo_de(
+                PedidoDeEstilo {
+                    escopo: scope,
+                    tag: None,
+                    classes: &uso_class,
+                    id: uso_id.as_deref(),
+                    sujeito: None,
+                    cor_css: false,
+                },
+                context,
+                styles,
+                cache,
             )
-        };
+        });
 
         // The referenced subtree's actions and scoped styles belong to `name`
         // (innermost wins).
@@ -4190,10 +4700,8 @@ fn eval_no(
                     .or(dono_herdado)
                     .unwrap_or(name),
             ),
-            Some(&underlay_rule),
-            Some(&underlay_st),
-            overlay_rule.as_ref(),
-            overlay_st.as_ref(),
+            underlay_do_uso.as_deref(),
+            overlay_do_uso.as_deref(),
             (!slot_conteudo.is_empty()).then_some(&slot_conteudo),
             cache,
         );
@@ -4228,9 +4736,24 @@ fn eval_no(
         .then(|| pendente.unwrap_or_default());
     let mut hover_key: Option<String> = None;
     let mut active_key: Option<String> = None;
-    let (style, state_styles): (StyleRule, StateStyles) = {
-        let mut base = underlay.cloned().unwrap_or_default();
-        let mut states = underlay_states.cloned().unwrap_or_default();
+    // Fase 7 — semântica de cor do CSS (`app(gss_color = css)`): `background` é o
+    // fundo e `color` a cor do conteúdo, em TODO widget. Quatro widgets pintam o
+    // próprio fundo e guardam a cor dele no campo `color` (o sentido antigo do
+    // `.gss`): `button`, `select`, `comboedit` e `menu`. Para eles a regra é
+    // traduzida para o formato interno ([`EstiloResolvido::para_cor_css`]), e o
+    // resto do motor segue igual. Os builtins da lib são escritos no sentido do
+    // CSS: dentro de um deles a regra vale mesmo num app que ainda pede
+    // `gss_color = legacy`.
+    let css_proprio = (cor_css() || escopo_builtin(scope))
+        && matches!(
+            node.kind,
+            NodeType::Button { .. }
+                | NodeType::Select { .. }
+                | NodeType::ComboEdit { .. }
+                | NodeType::Menu { .. }
+        );
+    // `None` = nenhuma folha diz nada deste nó.
+    let resolvido: Option<std::sync::Arc<EstiloResolvido>> = {
         let tag = node.kind.tag_name();
         // A interpolação vem ANTES da decisão de buscar folhas: os builtins
         // escrevem `class="{item_class}"` em nós internos para que o app possa
@@ -4277,82 +4800,49 @@ fn eval_no(
         }
         let needs_lookup =
             !processed.trim().is_empty() || id.is_some() || (tag.is_some() && styles.has_tag_rules);
-        if needs_lookup {
-            let active = styles.active(scope);
-            let ancestors = styles.ancestors.borrow();
-            let lineage = subject.as_ref().map(|subject| Lineage {
-                subject,
-                ancestors: &ancestors,
-            });
-            base.merge_from(&resolve_classes_in(
-                tag,
-                &processed,
-                id.as_deref(),
-                lineage,
-                &active,
-                styles.viewport,
-            ));
-            states.merge_from(&resolve_state_classes_in(
-                tag,
-                &processed,
-                id.as_deref(),
-                lineage,
-                &active,
-                styles.viewport,
-            ));
-        }
-        // O overlay entra por ÚLTIMO entre os tiers de folha — depois da classe
-        // e do id deste nó — porque ele é a classe que quem USOU o componente
-        // escreveu, e ela precisa poder redefinir o que o template deixou como
-        // padrão. Os atributos inline do template ainda vencem: eles são
-        // aplicados no `match` por campo mais abaixo, sobre este resultado.
-        if let Some(o) = overlay {
-            base.merge_from(o);
-        }
-        if let Some(o) = overlay_states {
-            states.merge_from(o);
-        }
-        (base, states)
-    };
-
-    // Fase 7 — semântica de cor do CSS (`app(gss_color = css)`): `background` é o
-    // fundo e `color` a cor do conteúdo, em TODO widget. Quatro widgets pintam o
-    // próprio fundo e guardam a cor dele no campo `color` (o sentido antigo do
-    // `.gss`): `button`, `select`, `comboedit` e `menu`. Para eles a regra é
-    // traduzida aqui para o formato interno — o fundo da classe vira o `color`
-    // do widget, a cor da classe vira o rótulo —, e o resto do motor segue igual.
-    // Os builtins da lib são escritos no sentido do CSS: dentro de um deles a
-    // regra vale mesmo num app que ainda pede `gss_color = legacy`.
-    let css_proprio = (cor_css() || escopo_builtin(scope))
-        && matches!(
-            node.kind,
-            NodeType::Button { .. }
-                | NodeType::Select { .. }
-                | NodeType::ComboEdit { .. }
-                | NodeType::Menu { .. }
-        );
-    let (style, state_styles) = if css_proprio {
-        let mut base = style;
-        let fundo = base.background.take();
-        let rotulo = base.text_color.take().or(base.color.take());
-        base.color = fundo;
-        base.text_color = rotulo;
-        let mut st = state_styles;
-        for r in [
-            &mut st.hover,
-            &mut st.focus,
-            &mut st.active,
-            &mut st.disabled,
-            &mut st.invalid,
-        ] {
-            if let Some(c) = r.color.take() {
-                r.text_color.get_or_insert(c);
+        // O underlay (a tag do componente de fora) e o overlay (a classe escrita no
+        // USO) só existem na raiz de um template. Sem eles, o estilo guardado é o do
+        // nó, sem copiar nada.
+        let puro = underlay.is_none() && overlay.is_none();
+        let das_folhas = needs_lookup.then(|| {
+            estilo_de(
+                PedidoDeEstilo {
+                    escopo: scope,
+                    tag,
+                    classes: &processed,
+                    id: id.as_deref(),
+                    sujeito: subject.as_ref(),
+                    cor_css: css_proprio && puro,
+                },
+                context,
+                styles,
+                cache,
+            )
+        });
+        if puro {
+            das_folhas
+        } else {
+            // O overlay entra por ÚLTIMO entre os tiers de folha — depois da classe
+            // e do id deste nó — porque ele é a classe que quem USOU o componente
+            // escreveu, e ela precisa poder redefinir o que o template deixou como
+            // padrão. Os atributos inline do template ainda vencem: eles são
+            // aplicados no `match` por campo mais abaixo, sobre este resultado.
+            let mut e = underlay.cloned().unwrap_or_default();
+            if let Some(f) = &das_folhas {
+                e.sobrepoe(f);
             }
+            if let Some(o) = overlay {
+                e.sobrepoe(o);
+            }
+            if css_proprio {
+                e.para_cor_css();
+            }
+            Some(std::sync::Arc::new(e))
         }
-        (base, st)
-    } else {
-        (style, state_styles)
     };
+    let sem_estilo = StyleRule::default();
+    let style = resolvido.as_ref().map_or(&sem_estilo, |r| &r.base);
+
     // O fundo de um desses quatro, no modo CSS: o `background` inline, ou o da
     // classe (já traduzido para `style.color` acima). No modo antigo, o `color`.
     let fundo_proprio = |color: &Option<String>| -> Option<String> {
@@ -4536,7 +5026,9 @@ fn eval_no(
             source,
             clip_circle,
             zoom,
+            on_zoom,
         } => NodeType::Image {
+            on_zoom: namespace_action(process_tpl(on_zoom, context), owner),
             source: process_tpl(source, context),
             clip_circle: *clip_circle,
             zoom: process_tpl(zoom, context),
@@ -5170,19 +5662,13 @@ fn eval_no(
             let look =
                 (!header_class.trim().is_empty() || !row_class.trim().is_empty()).then(|| {
                     let active = styles.active(scope);
-                    let resolve =
-                        |c: &str| resolve_classes(None, c, None, &active, styles.viewport);
+                    let medidas = styles.medidas(context);
+                    let resolve = |c: &str| resolve_classes(None, c, None, &active, medidas);
                     Box::new(crate::parser::TableLook {
                         header: resolve(&header_class),
                         row: resolve(&row_class),
-                        row_hover: resolve_state_classes(
-                            None,
-                            &row_class,
-                            None,
-                            &active,
-                            styles.viewport,
-                        )
-                        .hover,
+                        row_hover: resolve_state_classes(None, &row_class, None, &active, medidas)
+                            .hover,
                     })
                 });
             NodeType::TableView {
@@ -5625,22 +6111,6 @@ fn eval_no(
         Some(true) => Some(true),
         _ => disabled_eval,
     };
-    // Overlays por pseudo-estado: só embrulha num `Box` quando o `.gss`
-    // realmente declarou algo para aquele estado, para não pagar uma
-    // alocação por nó no caso comum (nenhum `:hover`/`:focus`/etc. no sheet).
-    let box_state = |r: StyleRule| -> Option<Box<StyleRule>> {
-        if r == StyleRule::default() {
-            None
-        } else {
-            Some(Box::new(r))
-        }
-    };
-    let hover_style_eval = box_state(state_styles.hover);
-    let focus_style_eval = box_state(state_styles.focus);
-    let active_style_eval = box_state(state_styles.active);
-    let disabled_style_eval = box_state(state_styles.disabled);
-    let invalid_style_eval = box_state(state_styles.invalid);
-
     // Evaluate children recursively. ForEach/if/else/Import are structural:
     // they are expanded or dropped rather than rendered directly.
     let mut children_eval = Vec::new();
@@ -5648,6 +6118,14 @@ fn eval_no(
     // [`StyleContext::ancestors`]). Desempilhado logo depois, com erro ou sem.
     if let Some(el) = subject {
         styles.ancestors.borrow_mut().push(el);
+    }
+    // Daqui para dentro, o `@container` é este nó. Ele mesmo responde ao de fora: um
+    // container que muda com o próprio tamanho não teria onde parar.
+    let instancia = (style.container == Some(true) && !styles.container.vazias())
+        .then(|| mix(context.ident, node.node_id));
+    let de_fora = container_atual();
+    if instancia.is_some() {
+        CONTAINER.with(|c| c.set(instancia));
     }
     let filhos = if matches!(kind_eval, NodeType::TableView { .. })
         && node
@@ -5682,6 +6160,7 @@ fn eval_no(
             cache,
         )
     };
+    CONTAINER.with(|c| c.set(de_fora));
     if styles.has_complex_rules {
         styles.ancestors.borrow_mut().pop();
     }
@@ -5847,13 +6326,9 @@ fn eval_no(
             aria_hidden: aria_hidden_eval,
             busy: node.busy_attr().map(|b| process_tpl(b, context)),
         }),
-        pseudo: crate::parser::caixa(crate::parser::Pseudo {
-            hover_style: hover_style_eval,
-            focus_style: focus_style_eval,
-            active_style: active_style_eval,
-            disabled_style: disabled_style_eval,
-            invalid_style: invalid_style_eval,
-        }),
+        // Os overlays por pseudo-estado são os do estilo guardado, divididos entre todos
+        // os nós iguais.
+        pseudo: resolvido.as_ref().and_then(|r| r.estados.clone()),
         // As diretivas de fluxo são consumidas pela própria avaliação — o que
         // sai daqui já é o resultado delas, nunca a condição.
         cond: None,
@@ -5874,6 +6349,10 @@ fn eval_no(
             item_key: node.item_key().map(str::to_string),
             hover_key: hover_key.clone(),
             active_key: active_key.clone(),
+            container: instancia.map(|id| crate::container::Marca {
+                id: format!("{id:x}").into(),
+                regras: std::sync::Arc::clone(&styles.container),
+            }),
         }),
         form: crate::parser::caixa(crate::parser::FormBits {
             form_control: node.form_control().map(|s| process_tpl(s, context)),
@@ -6243,6 +6722,8 @@ mod tests {
             posicao_fixa: Default::default(),
             ancestors: Default::default(),
             pending_root: Default::default(),
+            arrasto: Default::default(),
+            container: Default::default(),
         };
         evaluate_node(
             &parse(xml),
@@ -6272,6 +6753,8 @@ mod tests {
             posicao_fixa: Default::default(),
             ancestors: Default::default(),
             pending_root: Default::default(),
+            arrasto: Default::default(),
+            container: Default::default(),
         };
         assert_eq!(styles().hover_ancestral.len(), 1);
         let xml = parse(r#"<column class="cartao"><text class="titulo" content="t"/></column>"#);
@@ -6320,6 +6803,8 @@ mod tests {
             posicao_fixa: Default::default(),
             ancestors: Default::default(),
             pending_root: Default::default(),
+            arrasto: Default::default(),
+            container: Default::default(),
         };
         let xml = parse(r#"<column class="cartao"><text class="titulo" content="t"/></column>"#);
         let templates = HashMap::default();
@@ -6364,6 +6849,8 @@ mod tests {
             posicao_fixa: Default::default(),
             ancestors: Default::default(),
             pending_root: Default::default(),
+            arrasto: Default::default(),
+            container: Default::default(),
         };
         evaluate_node(node, ctx, &HashMap::default(), &styles, None).unwrap()
     }
@@ -6549,6 +7036,8 @@ mod tests {
             posicao_fixa: Default::default(),
             ancestors: Default::default(),
             pending_root: Default::default(),
+            arrasto: Default::default(),
+            container: Default::default(),
         };
         let mut ctx: ContextMap = crate::ContextMap::default();
         ctx.insert("itens".to_string(), r#"["a","b"]"#.to_string());

@@ -1,0 +1,10 @@
+app(id = container, size = [980, 620]) {
+  resources {
+    link(rel = import, href = "examples/container/tela.component.gv", as = Tela)
+    link(rel = stylesheet, href = "examples/container/app.gss")
+  }
+
+  screen(name = principal, initial = true, title = "O espaço do componente") {
+    Tela
+  }
+}

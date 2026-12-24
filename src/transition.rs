@@ -29,9 +29,9 @@
 //! vez), `color`/`text-color` (a cor do rótulo), `border-color` e `opacity` (que o
 //! motor já aplicou nas cores). Espessura e raio da borda trocam de uma vez.
 
+use iced::time::{Duration, Instant};
 use std::cell::{Cell, RefCell};
 use std::rc::Rc;
-use std::time::{Duration, Instant};
 
 use iced::advanced::widget::{Operation, Tree, tree};
 use iced::advanced::{Clipboard, Layout, Shell, Widget, layout, mouse, overlay, renderer};

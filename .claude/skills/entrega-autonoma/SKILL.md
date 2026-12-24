@@ -136,7 +136,8 @@ só acontece com a CI verde (passo 7). Localmente vale `cargo fmt`, `cargo clipp
      houver.
    - `glacier-view` / `glacier-gss` (`package.json`): *minor* com tag/propriedade nova, *patch* em
      correção.
-   - `glacier-build`: só se mudou.
+   - `glacier-markup` e `glacier-build`: só se mudaram. A lib e o `glacier-build` dependem do
+     `glacier-markup`, que é publicado antes dos dois.
    - `cargo update -p glacier-ui -p glacier-cli --offline` (ou um `cargo build`) para o `Cargo.lock`.
 
 9. **Verificação local antes do push**: `cargo fmt --all` (a CI falha com `--check`; foi o motivo

@@ -408,7 +408,7 @@ pub type ComboMap = HashMap<String, combo_box::State<SelectOption>>;
 use crate::parser::{NodeType, UiNode};
 use iced::Radians;
 use iced::gradient::Linear;
-use iced::{Alignment, Background, Border, Color, Element, Font, Gradient, Length, Padding, Size};
+use iced::{Alignment, Background, Border, Color, Element, Font, Gradient, Length, Padding};
 
 /// Selects an `iced::Font` from a `font="..."` hint. `mono`/`monospace`/`code`
 /// map to the monospaced font, `bold` to a bold weight; anything else is looked
@@ -961,6 +961,9 @@ pub enum EngineMessage {
         width: f32,
         height: f32,
     },
+    /// Um ou mais containers (`container: true` no `.gss`) mudaram de tamanho a ponto de
+    /// trocar um `@container`. As medidas estão na fila do motor. Ver [`crate::container`].
+    Containers,
     /// A `fetch` requested by a component's Lua (`crate::lua`) finished: resume
     /// the suspended coroutine `id` on component `owner` with the HTTP result.
     LuauResume {
@@ -1126,6 +1129,7 @@ impl EngineMessage {
             Self::FocusNext { .. } => "FocusNext",
             Self::FocusPrev { .. } => "FocusPrev",
             Self::Viewport { .. } => "Viewport",
+            Self::Containers => "Containers",
             Self::LuauResume { .. } => "LuauResume",
             Self::LuauStream { .. } => "LuauStream",
             Self::FetchProgress { .. } => "FetchProgress",
@@ -1520,46 +1524,6 @@ pub(crate) fn cached_image_handle(
 
 pub(crate) fn image_size(source: &str) -> Option<(u32, u32)> {
     IMAGE_SIZES.with(|c| c.borrow().get(source).copied())
-}
-
-/// O tamanho da imagem na tela: o que cabe em `area`, vezes o zoom.
-fn zoomed_size(natural: (u32, u32), area: Size, fator: f32) -> Size {
-    let (w, h) = (natural.0.max(1) as f32, natural.1.max(1) as f32);
-    let cabe = (area.width / w).min(area.height / h);
-    let escala = cabe * fator.clamp(0.1, 20.0);
-    Size::new(w * escala, h * escala)
-}
-
-/// Imagem com zoom: centrada enquanto cabe, rolável quando passa do espaço.
-fn zoomable_image<'a>(
-    handle: image::Handle,
-    natural: (u32, u32),
-    fator: f32,
-    width: Option<Length>,
-    height: Option<Length>,
-) -> Element<'a, EngineMessage> {
-    let vista = iced::widget::responsive(move |area: Size| {
-        let alvo = zoomed_size(natural, area, fator);
-        let tela = container(
-            image(handle.clone())
-                .width(Length::Fixed(alvo.width))
-                .height(Length::Fixed(alvo.height)),
-        )
-        .center_x(Length::Fixed(alvo.width.max(area.width)))
-        .center_y(Length::Fixed(alvo.height.max(area.height)));
-        scrollable(tela)
-            .direction(scrollable::Direction::Both {
-                vertical: scrollable::Scrollbar::new(),
-                horizontal: scrollable::Scrollbar::new(),
-            })
-            .width(Length::Fill)
-            .height(Length::Fill)
-            .into()
-    });
-    container(vista)
-        .width(width.unwrap_or(Length::Fill))
-        .height(height.unwrap_or(Length::Fill))
-        .into()
 }
 
 thread_local! {
@@ -3143,18 +3107,10 @@ fn render_autocomplete<'a>(
     use crate::anchored::{Align, Largura, Placement, anchored};
 
     let digitado = context.get(value_var).cloned().unwrap_or_default();
-    let candidatos: Vec<SelectOption> = crate::ctx_path::get(context, items_var)
-        .and_then(|j| serde_json::from_str::<serde_json::Value>(&j).ok())
-        .and_then(|v| match v {
-            serde_json::Value::Array(a) => Some(a),
-            _ => None,
-        })
-        .map(|arr| {
-            arr.iter()
-                .map(|item| SelectOption::from_json(item, "label", "id"))
-                .collect()
-        })
-        .unwrap_or_default();
+    let candidatos: Vec<SelectOption> = crate::ctx_path::lista(context, items_var)
+        .iter()
+        .map(|item| SelectOption::from_json(item, "label", "id"))
+        .collect();
 
     let visiveis = sugestoes(&candidatos, &digitado, filter, min_chars, max_items);
 
@@ -3513,9 +3469,7 @@ fn ordena(linhas: &mut [serde_json::Value], campo: &str, desc: bool) {
 /// As colunas de um `tableview`: do array JSON na chave, ou — quando o
 /// atributo não nomeia chave nenhuma — da própria especificação de trilhas.
 fn colunas_de(context: &ContextMap, spec: &str) -> Vec<Coluna> {
-    if let Some(json) = context.get(spec)
-        && let Ok(serde_json::Value::Array(arr)) = serde_json::from_str::<serde_json::Value>(json)
-    {
+    if let Some(serde_json::Value::Array(arr)) = context.container(spec).map(|v| &**v) {
         return arr.iter().map(Coluna::from_json).collect();
     }
     // Sem chave, `columns="140 fill 80"` ainda descreve a grade — só que sem
@@ -3695,19 +3649,13 @@ fn render_tableview<'a>(
     // coluna do rótulo e a da célula tenham a mesma largura sem ninguém
     // combinar nada. Um cabeçalho numa grade e um corpo noutra sairiam
     // desalinhados no primeiro texto longo.
-    let mut linhas: Vec<serde_json::Value> = if header_only {
-        Vec::new()
+    let mut linhas: std::borrow::Cow<[serde_json::Value]> = if header_only {
+        Vec::new().into()
     } else {
-        crate::ctx_path::get(context, items_var)
-            .and_then(|j| serde_json::from_str::<serde_json::Value>(&j).ok())
-            .and_then(|v| match v {
-                serde_json::Value::Array(a) => Some(a),
-                _ => None,
-            })
-            .unwrap_or_default()
+        crate::ctx_path::lista(context, items_var).into()
     };
     if !ordem.campo.is_empty() {
-        ordena(&mut linhas, &ordem.campo, ordem.desc);
+        ordena(linhas.to_mut(), &ordem.campo, ordem.desc);
     }
 
     let selecao = context.get(value_var).cloned().unwrap_or_default();
@@ -4035,21 +3983,15 @@ fn render_tabela_decorada<'a>(
     }
 
     // ── O corpo ────────────────────────────────────────────────────────────
-    let mut linhas: Vec<serde_json::Value> = if k.header_only {
-        Vec::new()
+    let mut linhas: std::borrow::Cow<[serde_json::Value]> = if k.header_only {
+        Vec::new().into()
     } else {
-        crate::ctx_path::get(context, k.items_var)
-            .and_then(|j| serde_json::from_str::<serde_json::Value>(&j).ok())
-            .and_then(|v| match v {
-                serde_json::Value::Array(a) => Some(a),
-                _ => None,
-            })
-            .unwrap_or_default()
+        crate::ctx_path::lista(context, k.items_var).into()
     };
     // A MESMA ordenação que o eval aplicou às células avaliadas — é o que
     // casa a linha `i` daqui com o `i`-ésimo bloco de `corpo_avaliado`.
     if !ordem.campo.is_empty() {
-        ordena(&mut linhas, &ordem.campo, ordem.desc);
+        ordena(linhas.to_mut(), &ordem.campo, ordem.desc);
     }
 
     let faixa_cab = cab.map(|r| faixa_de(r, None)).unwrap_or_default();
@@ -4241,17 +4183,6 @@ fn achata_arvore(
     }
 }
 
-/// Lê o array JSON de uma chave, ou vazio.
-fn array_de(context: &ContextMap, chave: &str) -> Vec<serde_json::Value> {
-    crate::ctx_path::get(context, chave)
-        .and_then(|j| serde_json::from_str::<serde_json::Value>(&j).ok())
-        .and_then(|v| match v {
-            serde_json::Value::Array(a) => Some(a),
-            _ => None,
-        })
-        .unwrap_or_default()
-}
-
 /// `treeview` — ver [`NodeType::TreeView`].
 fn render_treeview<'a>(
     node: &'a UiNode,
@@ -4262,12 +4193,12 @@ fn render_treeview<'a>(
     indent: f32,
     on_select: &'a str,
 ) -> Element<'a, EngineMessage> {
-    let raiz = array_de(context, items_var);
+    let raiz = crate::ctx_path::lista(context, items_var);
     let abertos = context.get(open_var).cloned().unwrap_or_default();
     let escolhido = context.get(value_var).cloned().unwrap_or_default();
 
     let mut planos = Vec::new();
-    achata_arvore(&raiz, "", 0, &abertos, &mut planos);
+    achata_arvore(raiz, "", 0, &abertos, &mut planos);
 
     let mut col = column![].width(Length::Fill);
     for no in &planos {
@@ -4345,14 +4276,14 @@ fn render_columnview<'a>(
     column_width: f32,
     on_select: &'a str,
 ) -> Element<'a, EngineMessage> {
-    let raiz = array_de(context, items_var);
+    let raiz = crate::ctx_path::lista(context, items_var);
     let caminho = context.get(value_var).cloned().unwrap_or_default();
     let trilho: Vec<&str> = caminho.split('/').filter(|s| !s.is_empty()).collect();
 
     // Um nível por coluna: a raiz, mais um por segmento do caminho que tenha
     // filhos. É o Finder — e é quase de graça depois da árvore, porque a
     // identidade continua sendo o caminho.
-    let mut niveis: Vec<(Vec<serde_json::Value>, String)> = vec![(raiz, String::new())];
+    let mut niveis: Vec<(&[serde_json::Value], String)> = vec![(raiz, String::new())];
     for (i, seg) in trilho.iter().enumerate() {
         let Some((itens, prefixo)) = niveis.last() else {
             break;
@@ -4364,8 +4295,7 @@ fn render_columnview<'a>(
             .get("items")
             .or_else(|| no.get("children"))
             .and_then(|v| v.as_array())
-            .cloned()
-            .unwrap_or_default();
+            .map_or(&[][..], Vec::as_slice);
         if filhos.is_empty() {
             break;
         }
@@ -4381,7 +4311,7 @@ fn render_columnview<'a>(
     let mut linha = row![].spacing(1);
     for (itens, prefixo) in &niveis {
         let mut col = column![].width(Length::Fixed(column_width)).spacing(1);
-        for item in itens {
+        for item in *itens {
             let id = celula_texto(item, "id");
             let rotulo = {
                 let l = celula_texto(item, "label");
@@ -4946,7 +4876,8 @@ pub fn render_node<'a>(
         } => {
             let mut t = text(content.as_str());
             if let Some(s) = size {
-                t = t.size(*s);
+                // Tamanho zero (de um dado, ou de uma animação) derruba o `cosmic-text`.
+                t = t.size(s.max(0.1));
             }
             // `bold` muda o peso da família do `font` (ou da padrão do app).
             if let Some(f) = fonte_de(node, *bold) {
@@ -5114,7 +5045,7 @@ pub fn render_node<'a>(
                     match (transicao_estilo, slot_estilo.borrow().clone()) {
                         (Some(tr), Some(anim)) => {
                             anim.borrow_mut()
-                                .estilo(estilo, &tr, std::time::Instant::now())
+                                .estilo(estilo, &tr, iced::time::Instant::now())
                         }
                         _ => estilo,
                     }
@@ -5467,6 +5398,7 @@ pub fn render_node<'a>(
             source,
             clip_circle,
             zoom,
+            on_zoom,
         } => {
             // Handle memoizado por caminho (ver `cached_image_handle`): o
             // `render_node` roda a cada redraw, então sem cache isto releria o
@@ -5476,13 +5408,21 @@ pub fn render_node<'a>(
             if let Ok(fator) = zoom.trim().parse::<f32>()
                 && let Some(natural) = image_size(source)
             {
-                return zoomable_image(
+                // Sem medida declarada, ocupa o que houver.
+                let medida = |m: &Option<String>| match m {
+                    Some(_) => parse_length(m),
+                    None => Length::Fill,
+                };
+                return crate::zoom::Zoomable {
+                    source: source.clone(),
                     handle,
                     natural,
                     fator,
-                    node.width.is_some().then(|| parse_length(&node.width)),
-                    node.height.is_some().then(|| parse_length(&node.height)),
-                );
+                    on_zoom: on_zoom.clone(),
+                    width: medida(&node.width),
+                    height: medida(&node.height),
+                }
+                .into();
             }
             let img = image(handle);
 
@@ -5707,18 +5647,10 @@ pub fn render_node<'a>(
             color,
         } => {
             // Options come from a context JSON array (same shape as ForEach).
-            let opts: Vec<SelectOption> = crate::ctx_path::get(context, options)
-                .and_then(|j| serde_json::from_str::<serde_json::Value>(&j).ok())
-                .and_then(|v| match v {
-                    serde_json::Value::Array(a) => Some(a),
-                    _ => None,
-                })
-                .map(|arr| {
-                    arr.iter()
-                        .map(|item| SelectOption::from_json(item, label_field, value_field))
-                        .collect()
-                })
-                .unwrap_or_default();
+            let opts: Vec<SelectOption> = crate::ctx_path::lista(context, options)
+                .iter()
+                .map(|item| SelectOption::from_json(item, label_field, value_field))
+                .collect();
 
             let current = context.get(value_var).map(|s| s.as_str()).unwrap_or("");
             let selected = opts.iter().find(|o| o.value == current).cloned();
@@ -8054,6 +7986,11 @@ pub fn render_node<'a>(
         element = balao.into();
     }
 
+    // Um `container: true` diz ao motor quando o tamanho dele muda um `@container`.
+    if let Some(marca) = node.container() {
+        element = crate::container::Sensor::new(element, marca, context).into();
+    }
+
     // `glacier test --layout`: embrulha cada nó num medidor que anota o tamanho
     // que o layout lhe deu (só com a medição ligada; fora dela, um `bool`).
     #[cfg(not(target_arch = "wasm32"))]
@@ -8987,18 +8924,5 @@ mod espacador_tests {
             comprimentos_do_espacador(&Some("fill".into()), &dez, false),
             (Length::Fill, Length::Fixed(10.0))
         );
-    }
-}
-
-#[cfg(test)]
-mod zoom_tests {
-    use super::*;
-
-    #[test]
-    fn zoom_um_cabe_no_espaco_e_os_outros_partem_dele() {
-        let area = Size::new(400.0, 600.0);
-        assert_eq!(zoomed_size((800, 400), area, 1.0), Size::new(400.0, 200.0));
-        assert_eq!(zoomed_size((800, 400), area, 2.0), Size::new(800.0, 400.0));
-        assert_eq!(zoomed_size((100, 300), area, 1.0), Size::new(200.0, 600.0));
     }
 }

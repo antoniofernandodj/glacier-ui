@@ -28,8 +28,11 @@ glacier docs buscar padding   # onde um termo aparece
 
 ```sh
 glacier fmt                  # reindenta
-glacier check --strict       # .gv/.gss: classe órfã, ação sem handler, propriedade desconhecida
+glacier check --strict       # .gv/.gss: classe órfã, ação sem handler, botão sem nome
+                             # (`--json`: com a correção pronta, quando ela é mecânica)
 glacier test --layout        # testes Luau e a geometria: acusa nó com área zero
+glacier test --aot           # os mesmos testes sobre as telas compiladas, como no release
+glacier tree views/x.gv      # o que a tela oferece, em texto: papel, nome, ação, o que sumiu
 glacier preview views/x.gv   # um PNG da tela ou do componente (`glacier docs previa`)
 ```
 
@@ -52,6 +55,16 @@ Só diga que uma tela está pronta depois dos três, e de abrir o app (`make run
   do widget (`size` de um `colorwheel`) e estrutura/ação.
 - `::value = @x` liga nos dois sentidos; `:attr = expr` é expressão de uma via.
 - Ação é sempre chamada: `on_click = salvar()`.
+- Botão só com ícone ou símbolo leva `aria_label = "Fechar"`; campo de texto, `placeholder`,
+  `aria_label` ou um `field(label = …)` em volta.
+- Dê tipo às props e ao estado: `props { itens: {Item} }`, `state { sel: Item? = null }`, com
+  `type Item from "models/itens.luau"` (o `export type` do módulo). O `check` passa a acusar
+  `@item.nmoe`, prop de outro tipo e `match` que esquece um caso.
+- Um componente que muda conforme o espaço que tem, e não conforme a janela, usa
+  `container: true` no pai e `@container (max-width: …) { … }` no `.gss`. O pai precisa
+  de `width: fill` ou de um número.
+- Leitura do servidor vai em `queries` do ViewModel (`glacier docs viewmodel`), com
+  `match @x.status` e `on_click = x.reload()`: a resposta velha já é descartada.
 - Condição é expressão: `if @n > 0 && !@ocupado`, `@lista is empty`.
 - Indentação de dois espaços.
 

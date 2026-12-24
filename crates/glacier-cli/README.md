@@ -83,6 +83,7 @@ glacier test tests/itens.test.luau um arquivo
 glacier test -t filtrar            só os testes cujo nome contém "filtrar"
 glacier test -vv                   nomes + documentação de cada teste
 glacier test -svvv                 sem logs; com tempo e stacktrace das falhas
+glacier test --aot                 sobre as telas compiladas, como no release
 ```
 
 Um teste é uma função `test_*`; o comentário `---` acima dela é a documentação:
@@ -120,6 +121,11 @@ Grava um PNG em `target/glacier-preview/` (ou no `-o`) com o estilo do app. Como
 salvar um `.gv`, um `.gss` ou um `.luau` não recompila nada. Os scripts do app não rodam, a menos
 de `--run`. Os dados de exemplo podem morar em `cartao.preview.json`, ao lado do `.gv`.
 
+`--size 360x640,1280x820 --locale pt-BR,en` grava uma imagem por combinação (glacier-ui 0.196).
+
+`glacier tree`, com as mesmas opções, escreve em texto (ou `--json`) o papel, o nome, o valor e a
+ação de cada nó, e o que ficou sem nome ou sem área (glacier-ui 0.196).
+
 Precisa do glacier-ui 0.194 no projeto. As opções estão em `glacier docs previa`.
 
 ## `docs`: a referência da lib
@@ -146,6 +152,8 @@ ferramenta), sobre `views/` ou a pasta dada:
   Confere também as bibliotecas de `.glacier/libs/`, no que quebraria ou alcançaria o app
   (`global = true`, tema, `ctx` global, arquivo que falta). Para conferir uma que você
   escreve, com todas as regras: `glacier check ../ui-kit`, de dentro de um app.
+- `glacier check --json` — os achados em JSON, sozinhos no `stdout`, cada um com `codigo`,
+  `gravidade` e, quando a troca é mecânica, a `correcao`. Precisa do glacier-ui 0.196.
 - `glacier check --tipos` — escreve `views/scripts/ctx.d.luau` com o tipo de cada
   chave do `ctx` (o arquivo fechado, sem `[string]: any`, continua fechado);
   `--tipos-check` só confere e falha se estiver desatualizado (para o CI). O

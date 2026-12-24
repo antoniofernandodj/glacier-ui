@@ -194,6 +194,7 @@ pub struct GlacierDaemon {
     /// (é lá que o arquivo mora). Ver [`GlacierDaemon::remember_window_geometry`].
     remember_geometry: bool,
     /// Onde achar o `.desktop`/ícones para `--install-desktop`. Ver [`GlacierDaemon::install_desktop`].
+    #[cfg(not(target_arch = "wasm32"))]
     desktop_entry: Option<crate::desktop_entry::DesktopEntry>,
     /// Configuração da bandeja (ícone + menu), quando o app quer sobreviver à
     /// última janela. Ver [`GlacierDaemon::tray`].
@@ -244,6 +245,7 @@ impl GlacierDaemon {
             toast_period: None,
             storage_dir: None,
             remember_geometry: false,
+            #[cfg(not(target_arch = "wasm32"))]
             desktop_entry: None,
             tray_config: None,
             on_tray: None,
@@ -293,6 +295,18 @@ impl GlacierDaemon {
     /// [`DiskAssets`] (disco + hot-reload). Ver [`crate::asset_source`].
     pub fn assets(mut self, assets: Arc<dyn AssetSource>) -> Self {
         self.assets = assets;
+        self
+    }
+
+    /// As telas compiladas pelo `build.rs` (`glacier_build::compile_views`), que o release
+    /// usa no lugar do interpretador. Num build de desenvolvimento a lista vem vazia, e as
+    /// telas seguem interpretadas, com hot-reload.
+    ///
+    /// ```ignore
+    /// GlacierDaemon::new().compiled_views(glacier_ui::compiled_views!()).run()
+    /// ```
+    pub fn compiled_views(self, telas: &'static [crate::aot::Texto]) -> Self {
+        crate::aot::instala(telas);
         self
     }
 
@@ -589,16 +603,21 @@ impl GlacierDaemon {
     /// em `~/.local/share` (para quem instalou por `cargo install`) e sai. Os
     /// arquivos vêm da [`AssetSource`] do app, sob `base` (ex.: `"packaging/"`),
     /// com a disposição descrita em [`crate::desktop_entry`]. Só Linux.
+    #[cfg_attr(target_arch = "wasm32", allow(unused_mut, unused_variables))]
     pub fn install_desktop(mut self, base: impl Into<String>, id: impl Into<String>) -> Self {
-        self.desktop_entry = Some(crate::desktop_entry::DesktopEntry {
-            base: base.into(),
-            id: id.into(),
-        });
+        #[cfg(not(target_arch = "wasm32"))]
+        {
+            self.desktop_entry = Some(crate::desktop_entry::DesktopEntry {
+                base: base.into(),
+                id: id.into(),
+            });
+        }
         self
     }
 
     /// Sobe o daemon e roda o loop do iced até a última janela fechar.
     pub fn run(self) -> iced::Result {
+        #[cfg(not(target_arch = "wasm32"))]
         if let Some(entry) = &self.desktop_entry
             && let Some(code) = crate::desktop_entry::handle_args(entry, self.assets.as_ref())
         {
@@ -724,7 +743,8 @@ impl GlacierDaemon {
             toast_period,
             storage_dir,
             remember_geometry,
-            desktop_entry: _,
+            #[cfg(not(target_arch = "wasm32"))]
+                desktop_entry: _,
             tray_config,
             on_tray,
             assets,

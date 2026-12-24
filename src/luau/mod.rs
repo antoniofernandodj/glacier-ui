@@ -350,7 +350,9 @@ impl LuauComponent {
         module_base: &Path,
         assets: Arc<dyn AssetSource>,
     ) -> std::result::Result<Self, String> {
-        Self::build_with(script, path, name, module_base, assets, None)
+        crate::perf::fase(crate::perf::Fase::Luau, || {
+            Self::build_with(script, path, name, module_base, assets, None)
+        })
     }
 
     /// [`Self::build`] com um gancho `pre` que roda na VM depois de TODOS os
@@ -453,10 +455,12 @@ impl LuauComponent {
         if let Some(pre) = pre {
             pre(&luau).map_err(|e| format!("Erro ao instalar o ambiente de testes: {}", e))?;
         }
-        luau.load(script)
-            .set_name(format!("<script:{name}>"))
-            .exec()
-            .map_err(|e| format!("Erro ao carregar script Luau de '{}': {}", name, e))?;
+        crate::perf::fase(crate::perf::Fase::Scripts, || {
+            luau.load(script)
+                .set_name(format!("<script:{name}>"))
+                .exec()
+        })
+        .map_err(|e| format!("Erro ao carregar script Luau de '{}': {}", name, e))?;
         Ok(Self {
             name,
             path,
@@ -513,41 +517,52 @@ impl LuauComponent {
         // Só as chaves que ainda são JSON tipado (e existem) ficam no espelho.
         json.chaves
             .retain(|k, _| ctx.tag_of(k) == Some(Tag::Json) && ctx.data.contains_key(k));
-        for (k, v) in ctx.data.iter() {
+        for k in ctx.data.keys() {
+            // Uma chave JSON não passa pelo texto dela: ver o ramo `Tag::Json`.
+            let v = match ctx.tag_of(k) {
+                Some(Tag::Json) => "",
+                _ => ctx.data.get(k).map_or("", String::as_str),
+            };
             // Uma chave que um script gravou com tipo volta com esse tipo —
             // desde que o texto ainda seja o que a tag gravou (ver `ctx_types`).
             match ctx.tag_of(k) {
                 Some(Tag::Bool) => self.ctx_table.raw_set(k.as_str(), v == "true")?,
                 Some(Tag::Number) => match texto_para_numero(v) {
                     Some(n) => self.ctx_table.raw_set(k.as_str(), n)?,
-                    None => self.ctx_table.raw_set(k.as_str(), v.as_str())?,
+                    None => self.ctx_table.raw_set(k.as_str(), v)?,
                 },
                 // Não vai para a tabela agora: o primeiro acesso do script a
                 // `ctx.chave` a materializa (ver `instalar_ctx_preguicoso`).
-                // O texto só é copiado quando MUDOU desde o turno anterior (e aí
-                // reaproveitando a capacidade da `String` do espelho); no caso
-                // comum — o handler é de outra coisa — não há alocação nenhuma.
-                Some(Tag::Json) => match json.chaves.get_mut(k) {
-                    Some(e) => {
-                        if e.texto != *v {
-                            e.texto.clear();
-                            e.texto.push_str(v);
-                            e.tabela = None;
+                // Quem diz se mudou desde o turno anterior é a versão da chave: no
+                // caso comum — o handler é de outra coisa — não há cópia nenhuma.
+                Some(Tag::Json) => {
+                    let versao = ctx.data.versao(k).unwrap_or_default();
+                    match json.chaves.get_mut(k) {
+                        Some(e) => {
+                            if e.versao != versao {
+                                e.versao = versao;
+                                e.tabela = None;
+                                e.fonte = FonteJson::Solta;
+                            }
+                            e.pendente = true;
+                            if e.tabela.is_none() && matches!(e.fonte, FonteJson::Solta) {
+                                e.fonte = FonteJson::de(ctx.data, k);
+                            }
                         }
-                        e.pendente = true;
+                        None => {
+                            json.chaves.insert(
+                                k.clone(),
+                                EntradaJson {
+                                    versao,
+                                    fonte: FonteJson::de(ctx.data, k),
+                                    tabela: None,
+                                    pendente: true,
+                                },
+                            );
+                        }
                     }
-                    None => {
-                        json.chaves.insert(
-                            k.clone(),
-                            EntradaJson {
-                                texto: v.clone(),
-                                tabela: None,
-                                pendente: true,
-                            },
-                        );
-                    }
-                },
-                None => self.ctx_table.raw_set(k.as_str(), v.as_str())?,
+                }
+                None => self.ctx_table.raw_set(k.as_str(), v)?,
             }
         }
         self.viewport_table.set("width", ctx.viewport.0)?;
@@ -584,34 +599,30 @@ impl LuauComponent {
         for pair in self.ctx_table.pairs::<String, Value>() {
             let (k, val) = pair?;
             present.insert(k.clone());
+            // Uma tabela vai e volta como valor, sem virar texto: grava só se difere do que
+            // o contexto guarda.
+            if let Value::Table(t) = &val
+                && let Some(novo) = table_to_value(&self.luau, t)
+            {
+                let igual = ctx.tag_of(&k) == Some(Tag::Json)
+                    && ctx.data.container(&k).is_some_and(|v| **v == novo);
+                if !igual {
+                    ctx.data.insert_json(k.clone(), novo);
+                }
+                let versao = ctx.data.versao(&k).unwrap_or_default();
+                self.json.borrow_mut().chaves.insert(
+                    k,
+                    EntradaJson {
+                        versao,
+                        fonte: FonteJson::Solta,
+                        tabela: Some(t.clone()),
+                        pendente: false,
+                    },
+                );
+                continue;
+            }
             match luau_value_to_ctx(&self.luau, &val) {
                 Some((s, tag)) => {
-                    // O espelho acompanha o que vai para o contexto. Copia o texto
-                    // só se ele mudou — antes, toda chave materializada era
-                    // copiada de novo a cada turno.
-                    if let (Some(Tag::Json), Value::Table(t)) = (tag, &val) {
-                        let mut json = self.json.borrow_mut();
-                        match json.chaves.get_mut(&k) {
-                            Some(e) => {
-                                if e.texto != s {
-                                    e.texto.clear();
-                                    e.texto.push_str(&s);
-                                }
-                                e.tabela = Some(t.clone());
-                                e.pendente = false;
-                            }
-                            None => {
-                                json.chaves.insert(
-                                    k.clone(),
-                                    EntradaJson {
-                                        texto: s.clone(),
-                                        tabela: Some(t.clone()),
-                                        pendente: false,
-                                    },
-                                );
-                            }
-                        }
-                    }
                     // Um número que não mudou mantém o texto que o widget escreveu
                     // (`0.50` de um slider, `5.00` de um spinbox): re-serializar
                     // o `0.5` que o script devolveu mudaria o que o markup exibe.
@@ -643,7 +654,14 @@ impl LuauComponent {
         // setou para nil) são removidas. Uma chave JSON que o script não tocou
         // neste turno (ainda pendente) não está na tabela, mas também não foi
         // apagada: continua como estava.
-        let json = self.json.borrow();
+        let mut json = self.json.borrow_mut();
+        // O valor é solto no fim do turno: quem o segurasse obrigaria a próxima escrita
+        // num item (`insert_no_caminho`) a copiar a lista inteira.
+        for e in json.chaves.values_mut() {
+            if matches!(e.fonte, FonteJson::Valor(_)) {
+                e.fonte = FonteJson::Solta;
+            }
+        }
         let removed: Vec<String> = ctx
             .data
             .keys()
@@ -733,6 +751,12 @@ impl LuauComponent {
     /// se nenhuma foi encontrada (aí quem chama decide o fallback — ver
     /// [`Self::dispatch`]).
     fn run_inner(&self, func: &str, value: Option<&str>, ctx: &mut Context) -> mlua::Result<bool> {
+        crate::perf::fase(crate::perf::Fase::Scripts, || {
+            self.roda_acao(func, value, ctx)
+        })
+    }
+
+    fn roda_acao(&self, func: &str, value: Option<&str>, ctx: &mut Context) -> mlua::Result<bool> {
         // Guarda de reentrada (Frente 4 do `TODO.md`): com `busy_buttons` ligado,
         // a ação cujo handler está suspenso não roda de novo — o segundo clique é
         // **descartado**, não só desenhado como desabilitado. `busy = false` num
@@ -771,6 +795,14 @@ impl LuauComponent {
         // é dentro porque `route_to_owner` já aceita prefixo de componente sem script:
         // um nome que NÃO é comando tem de cair no handler da tela, como caía antes.
         if let Some(chamada) = ctx.vm.clone() {
+            // `produtos.reload()`: só deixa o pedido; a passada depois deste turno dispara.
+            if let Some(consulta) = chamada.declaracao.recarga(func) {
+                globals
+                    .get::<Function>("__glacier_recarrega")?
+                    .call::<()>((chamada.instancia.as_str(), consulta))?;
+                self.sync_from_luau(ctx)?;
+                return Ok(true);
+            }
             let nome = crate::eval::nome_do_handler(func);
             if chamada.declaracao.e_comando(nome) {
                 let mut itens: Vec<Value> = Vec::new();
@@ -1203,6 +1235,7 @@ impl LuauComponent {
                     Some(n) => Value::Number(n),
                     None => Value::String(self.luau.create_string(texto)?),
                 },
+                Some(Tag::Json) if texto.is_empty() => Value::Nil,
                 Some(Tag::Json) => match json_to_table(&self.luau, texto) {
                     Some(tab) => Value::Table(tab),
                     None => Value::String(self.luau.create_string(texto)?),
@@ -1298,6 +1331,36 @@ impl LuauComponent {
         Ok(true)
     }
 
+    /// Cancela as consultas em voo de uma instância e faz a próxima montagem refazê-las.
+    fn cancela_consultas_de(&self, instancia: &str) -> mlua::Result<()> {
+        self.luau
+            .globals()
+            .get::<Function>("__glacier_consultas_cancela")?
+            .call(instancia)
+    }
+
+    /// As consultas da instância que precisam começar nesta passada: na montagem, quando
+    /// uma das `keys` mudou e depois de um `reload`. Ver "Consultas" no `prelude.luau`.
+    fn consultas_a_comecar(
+        &self,
+        modulo: &Table,
+        chamada: &crate::component::VmChamada,
+    ) -> mlua::Result<Vec<(String, bool)>> {
+        let quais: Table = self
+            .luau
+            .globals()
+            .get::<Function>("__glacier_consultas")?
+            .call((
+                modulo.clone(),
+                chamada.instancia.as_str(),
+                self.props_para_luau(&chamada.props)?,
+            ))?;
+        quais
+            .sequence_values::<Table>()
+            .map(|par| par.and_then(|p| Ok((p.get(1)?, p.get(2)?))))
+            .collect()
+    }
+
     /// Uma passada de montagem de UMA instância: apaga o estado e roda o `init` quando a
     /// passada mandou reiniciar, e recalcula os derivados sempre. `true` se algo mudou.
     ///
@@ -1343,6 +1406,13 @@ impl LuauComponent {
                     .map(|nome| format!("{prefixo}{nome}")),
             );
             chaves.push(format!("{prefixo}__tentou"));
+            if !chamada.declaracao.consultas.is_empty() {
+                self.cancela_consultas_de(&chamada.instancia)?;
+                for c in &chamada.declaracao.consultas {
+                    chaves.push(format!("{prefixo}{}", c.nome));
+                    chaves.push(format!("{prefixo}__recarga.{}", c.nome));
+                }
+            }
             // As pastas de status saem junto. São recalculadas na mesma passada, mas
             // limpar aqui é o que evita um botão aparecer habilitado pelo `can` do
             // formulário antigo durante o turno entre o reset e a passada.
@@ -1367,6 +1437,7 @@ impl LuauComponent {
         let inicio: Function = self.luau.globals().get("__vm_deps_inicio")?;
         let fim: Function = self.luau.globals().get("__vm_deps_fim")?;
         inicio.call::<()>(())?;
+        let mut comecar = Vec::new();
         let calculo = (|| -> mlua::Result<bool> {
             let mut mudou = false;
             if !chamada.declaracao.derivados.is_empty() {
@@ -1384,12 +1455,30 @@ impl LuauComponent {
                 let n: i64 = status.call((modulo.clone(), chamada.instancia.as_str(), props))?;
                 mudou |= n > 0;
             }
+            if !chamada.declaracao.consultas.is_empty() {
+                comecar = self.consultas_a_comecar(&modulo, chamada)?;
+            }
             Ok(mudou)
         })();
         // Desliga o rastreio em qualquer caso; num erro as dependências não valem nada
         // (a próxima passada tem de rodar de novo).
         let lidas: mlua::Result<Vec<String>> = fim.call(());
         let calculo = calculo?;
+        // Fora do rastreio: o que o `run` lê não é dependência de cálculo nenhum.
+        mudou |= !comecar.is_empty();
+        for (nome, imediata) in comecar {
+            let roda: Function = self.luau.globals().get("__glacier_consulta")?;
+            let args = (
+                modulo.clone(),
+                chamada.instancia.as_str(),
+                self.props_para_luau(&chamada.props)?,
+                nome,
+                imediata,
+            );
+            let args = mlua::IntoLuaMulti::into_lua_multi(args, &self.luau)?;
+            let thread = self.luau.create_thread(roda)?;
+            self.drive(thread, args, ctx)?;
+        }
         Ok((mudou | calculo, lidas.ok()))
     }
 
@@ -1444,6 +1533,9 @@ impl LuauComponent {
             if let Some(v) = ctx.data.get(&d.nome).cloned() {
                 let tag = ctx.tag_of(&d.nome);
                 ctx.set_tagged(&chave(&d.nome), v, tag);
+            } else if d.default.is_empty() && d.tag == Some(Tag::Json) {
+                // `ctx.selecionado = nil` num campo que pode faltar.
+                ctx.set_tagged(&chave(&d.nome), String::new(), Some(Tag::Json));
             }
             match antes {
                 Some((v, tag)) => ctx.set_tagged(&d.nome, v, tag),
@@ -2290,6 +2382,12 @@ impl Component for LuauComponent {
         self.vm_modulos.borrow_mut().remove(arquivo);
     }
 
+    fn cancela_consultas(&mut self, instancia: &str) {
+        if let Err(e) = self.cancela_consultas_de(instancia) {
+            eprintln!("[glacier-ui] {}: {e}", self.name);
+        }
+    }
+
     fn roda_viewmodels(
         &mut self,
         chamadas: &[crate::component::VmChamada],
@@ -2988,27 +3086,46 @@ fn luau_value_to_ctx(lua: &Lua, v: &Value) -> Option<(String, Option<Tag>)> {
 /// só vira tabela no primeiro acesso do script a `ctx.chave`. No fim do turno só as
 /// materializadas são recodificadas; as outras ficam exatamente como estavam.
 ///
-/// **Memória.** O espelho é UMA cópia persistente do texto de cada chave JSON,
-/// atualizada só quando o texto muda. A versão anterior clonava o texto de toda
-/// chave JSON no começo de **cada** turno (para as pendentes) e de novo no fim
-/// (para o cache) — com um snapshot de centenas de KB no contexto e um evento a
-/// cada 2 s, isso era o grosso do lixo do heap de um app como o rustploy-gui.
+/// **Memória.** O espelho não copia a lista: divide o valor com o contexto enquanto o
+/// turno dura e o solta no fim. Só uma chave que o contexto guarda como texto (e que
+/// ninguém interpretou ainda) tem o texto copiado, uma vez por versão.
 #[derive(Default)]
 struct JsonState {
     /// `chave → entrada`, uma por chave JSON do contexto.
     chaves: HashMap<String, EntradaJson>,
 }
 
-/// Uma chave JSON do `ctx`: o texto atual, a tabela decodificada (se já houve
-/// acesso a este texto) e se ela ainda está pendente neste turno.
+/// Uma chave JSON do `ctx`: a versão dela, a tabela decodificada (se já houve
+/// acesso a esta versão) e se ela ainda está pendente neste turno.
 struct EntradaJson {
-    /// O texto, igual ao do contexto no começo do turno.
-    texto: String,
-    /// A tabela decodificada de `texto`. Reusa o mesmo objeto Luau enquanto o
-    /// texto for o mesmo, mantendo referências válidas entre turnos.
+    /// A versão da chave no contexto (ver `ContextMap::versao`).
+    versao: u64,
+    /// De onde sai a tabela, se o script pedir a chave.
+    fonte: FonteJson,
+    /// A tabela decodificada. Reusa o mesmo objeto Luau enquanto a versão for
+    /// a mesma, mantendo referências válidas entre turnos.
     tabela: Option<Table>,
     /// `true` = o script ainda não leu nem escreveu `ctx.chave` neste turno.
     pendente: bool,
+}
+
+/// O conteúdo de uma chave JSON à espera de virar tabela.
+enum FonteJson {
+    /// A lista ou o objeto, dividido com o contexto.
+    Valor(std::sync::Arc<serde_json::Value>),
+    /// O contexto a guarda como texto, ainda não interpretado.
+    Texto(String),
+    /// Nada guardado: a tabela já existe, ou o turno acabou.
+    Solta,
+}
+
+impl FonteJson {
+    fn de(data: &crate::ContextMap, chave: &str) -> Self {
+        match data.container_pronto(chave) {
+            Some(v) => FonteJson::Valor(v.clone()),
+            None => FonteJson::Texto(data.get(chave).cloned().unwrap_or_default()),
+        }
+    }
 }
 
 /// Dá à tabela `ctx` o `__index` que materializa uma chave JSON pendente no primeiro
@@ -3031,22 +3148,33 @@ fn instalar_ctx_preguicoso(
             let Some(entrada) = st.chaves.get_mut(k.to_str()?.as_ref()) else {
                 return Ok(Value::Nil);
             };
-            if !entrada.pendente {
+            // O nulo (`T? = null`) é `nil` para o script, e continua pendente: a chave
+            // existe, só não tem valor.
+            let nulo = matches!(&entrada.fonte, FonteJson::Texto(t) if t.is_empty());
+            if !entrada.pendente || nulo {
                 return Ok(Value::Nil);
             }
             entrada.pendente = false;
             let tabela = match &entrada.tabela {
                 Some(tab) => Some(tab.clone()),
-                None => json_to_table(lua, &entrada.texto),
+                None => match &entrada.fonte {
+                    FonteJson::Valor(v) => value_to_table(lua, v),
+                    FonteJson::Texto(t) => json_to_table(lua, t),
+                    FonteJson::Solta => None,
+                },
             };
             match tabela {
                 Some(tab) => {
                     entrada.tabela = Some(tab.clone());
+                    entrada.fonte = FonteJson::Solta;
                     t.raw_set(k, tab.clone())?;
                     Ok(Value::Table(tab))
                 }
                 None => {
-                    let s = lua.create_string(&entrada.texto)?;
+                    let s = lua.create_string(match &entrada.fonte {
+                        FonteJson::Texto(t) => t.as_str(),
+                        _ => "",
+                    })?;
                     t.raw_set(k, s.clone())?;
                     Ok(Value::String(s))
                 }
@@ -3093,18 +3221,22 @@ pub(crate) fn json_de_tabela(lua: &Lua, t: &Table) -> Option<String> {
 /// Uma tabela marcada como array mas que ganhou chaves que não são sequência
 /// (`ctx.x.foo = 1`) vira objeto — a marca não pode produzir um JSON que perde o dado.
 fn table_to_json(lua: &Lua, t: &Table) -> Option<String> {
+    serde_json::to_string(&table_to_value(lua, t)?).ok()
+}
+
+/// [`table_to_json`] sem o texto: o valor, com as mesmas regras.
+fn table_to_value(lua: &Lua, t: &Table) -> Option<serde_json::Value> {
     let objeto = lua
         .named_registry_value::<Table>(OBJECT_MT)
         .ok()
         .is_some_and(|mt| tem_marca(t, &mt));
     if t.is_empty() && !objeto {
-        return Some("[]".to_string());
+        return Some(serde_json::Value::Array(Vec::new()));
     }
     let array = tem_marca(t, &lua.array_metatable());
     let misto = array && t.raw_len() == 0 && !t.is_empty();
     let opts = mlua::DeserializeOptions::new().detect_mixed_tables(misto);
-    let json: serde_json::Value = lua.from_value_with(Value::Table(t.clone()), opts).ok()?;
-    serde_json::to_string(&json).ok()
+    lua.from_value_with(Value::Table(t.clone()), opts).ok()
 }
 
 /// A tabela Luau que o texto JSON `texto` descreve — o caminho do `json.decode`
@@ -3112,11 +3244,15 @@ fn table_to_json(lua: &Lua, t: &Table) -> Option<String> {
 /// objeto, para um `{}` vazio voltar `{}` e não `[]`. `None` se não for JSON, ou se
 /// for um escalar (a tag `Json` só guarda tabelas).
 fn json_to_table(lua: &Lua, texto: &str) -> Option<Table> {
-    let v: serde_json::Value = serde_json::from_str(texto).ok()?;
+    value_to_table(lua, &serde_json::from_str(texto).ok()?)
+}
+
+/// [`json_to_table`] a partir do valor já interpretado.
+fn value_to_table(lua: &Lua, v: &serde_json::Value) -> Option<Table> {
     let opts = mlua::SerializeOptions::new()
         .serialize_none_to_null(false)
         .serialize_unit_to_null(false);
-    let Value::Table(t) = lua.to_value_with(&v, opts).ok()? else {
+    let Value::Table(t) = lua.to_value_with(v, opts).ok()? else {
         return None;
     };
     if v.is_object() {
@@ -3130,6 +3266,11 @@ fn json_to_table(lua: &Lua, texto: &str) -> Option<Table> {
 /// carregados por `require` — o equivalente ao `package.loaded` do Luau padrão,
 /// mas privado ao motor.
 const LOADED_KEY: &str = "glacier.loaded";
+
+/// O arquivo que `require(modname)` carregaria a partir de `base`, no disco.
+pub(crate) fn arquivo_do_require(base: &Path, modname: &str) -> Option<PathBuf> {
+    resolve_module(modname, &module_roots(base), &DiskAssets)
+}
 
 /// Diretórios onde `require` procura módulos, em ordem de prioridade, a partir
 /// de `base_file` — o **script externo** (`script(src)`) quando há um, senão o

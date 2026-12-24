@@ -237,6 +237,8 @@ pub fn testar(e: &Estilo, argv: Vec<String>) -> io::Result<()> {
     // `luau/testing.rs::verificar_layout`); `--strict` faz o colapso reprovar.
     let mut layout: Option<String> = None;
     let mut estrito = false;
+    // `--aot`: com as telas compiladas, como no release, num build de debug.
+    let mut compilado = false;
 
     let mut args = argv.into_iter();
     while let Some(arg) = args.next() {
@@ -262,6 +264,7 @@ pub fn testar(e: &Estilo, argv: Vec<String>) -> io::Result<()> {
                 });
             }
             "--strict" => estrito = true,
+            "--aot" => compilado = true,
             "--verbose" => verbosidade = verbosidade.saturating_add(1).min(3),
             "--silent" => silencioso = true,
             "-F" | "--features" => {
@@ -333,6 +336,9 @@ pub fn testar(e: &Estilo, argv: Vec<String>) -> io::Result<()> {
     if estrito {
         cmd.env("GLACIER_TEST_LAYOUT_STRICT", "1");
     }
+    if compilado {
+        cmd.env("GLACIER_AOT", "1");
+    }
 
     passo(e, "cargo run (modo de teste)");
     exigir_sucesso(cmd.status(), "glacier test")
@@ -340,20 +346,30 @@ pub fn testar(e: &Estilo, argv: Vec<String>) -> io::Result<()> {
 
 // ── check / fmt ───────────────────────────────────────────────────────────────
 
+/// A primeira que conhece o `check --json`: uma anterior escreveria texto no lugar do JSON.
+const MOTOR_DO_JSON: (u32, u32) = (0, 195);
+
 /// As ferramentas da linguagem que rodam dentro do app, como o `test`.
 pub enum Ferramenta {
     Check,
     Fmt,
 }
 
-/// `glacier check [--strict] [--tipos] [dir]` e `glacier fmt [--migrate] [--migrate-color]
+/// `glacier check [--strict] [--json] [--tipos] [dir]` e `glacier fmt [--migrate] [--migrate-color]
 /// [--check] [dir]`: `cargo run` do projeto com a variável da ferramenta, para ela
 /// usar o motor da versão do app (ver `glacier_ui::ferramentas`). O diretório
 /// padrão é `views/`.
 pub fn ferramenta(e: &Estilo, qual: Ferramenta, argv: Vec<String>) -> io::Result<()> {
     let raiz = raiz_do_projeto()?;
     let (escolhida, argv) = config::extrair_configuracao(argv)?;
-    let cfg = carregar_config(e, &raiz, escolhida.as_deref())?;
+    // Com `--json`, o `stdout` é só dos achados.
+    let em_json = matches!(qual, Ferramenta::Check) && argv.iter().any(|a| a == "--json");
+    let cfg = if em_json {
+        crate::preview::exigir_motor(&raiz, MOTOR_DO_JSON, "o `glacier check --json`")?;
+        Config::carregar(&raiz, escolhida.as_deref())?
+    } else {
+        carregar_config(e, &raiz, escolhida.as_deref())?
+    };
     let features = cfg.features(&["test"]);
     let mut dir = raiz.join("views");
     let mut envs: Vec<(&str, String)> = Vec::new();
@@ -370,6 +386,7 @@ pub fn ferramenta(e: &Estilo, qual: Ferramenta, argv: Vec<String>) -> io::Result
             continue;
         }
         match (&qual, arg.as_str()) {
+            (Ferramenta::Check, "--json") => envs.push(("GLACIER_CHECK_JSON", "1".into())),
             (Ferramenta::Check, "--strict") => envs.push(("GLACIER_CHECK_STRICT", "1".into())),
             (Ferramenta::Check, "--sem-ctx") => envs.push(("GLACIER_CHECK_SEM_CTX", "1".into())),
             (Ferramenta::Check, "--vm-inline") => vm_inline = true,
@@ -404,7 +421,9 @@ pub fn ferramenta(e: &Estilo, qual: Ferramenta, argv: Vec<String>) -> io::Result
     for (k, v) in envs {
         cmd.env(k, v);
     }
-    passo(e, &format!("cargo run ({nome})"));
+    if !em_json {
+        passo(e, &format!("cargo run ({nome})"));
+    }
     exigir_sucesso(cmd.status(), nome)
 }
 

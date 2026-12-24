@@ -26,6 +26,8 @@ use crate::eval::Fx;
 use std::borrow::Borrow;
 use std::collections::HashMap;
 use std::hash::Hash;
+use std::sync::atomic::{AtomicU64, Ordering};
+use std::sync::{Arc, OnceLock};
 
 /// O tipo de um valor do `ctx`. Sem tag = texto (o padrão).
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
@@ -151,16 +153,116 @@ impl From<serde_json::Value> for Value {
     }
 }
 
-/// Uma entrada do contexto: o texto canônico e o tipo dele.
-#[derive(Clone, Debug, PartialEq, Eq)]
+/// Uma entrada do contexto: o valor e o tipo dele.
+///
+/// Uma lista ou um objeto existe em duas formas, o **texto** (JSON compacto) e o **valor**
+/// interpretado. Cada uma é montada quando alguém a pede e guardada: uma lista que o
+/// script gravou não vira texto se ninguém a ler como texto, e uma que o app gravou como
+/// texto é interpretada uma vez só, para o `each`, os widgets e os caminhos.
+/// Pelo menos uma das duas formas está sempre preenchida.
+#[derive(Clone, Debug)]
 struct Entrada {
-    texto: String,
+    texto: OnceLock<String>,
     tag: Option<Tag>,
+    /// `Some(None)` = já se tentou, e o texto não é uma lista nem um objeto.
+    json: OnceLock<Option<Arc<serde_json::Value>>>,
+    /// Muda a cada escrita que muda o conteúdo, e nunca se repete no processo: duas
+    /// entradas de mesma versão têm o mesmo valor. É o que uma dependência de lista guarda
+    /// no lugar do texto dela.
+    versao: u64,
+}
+
+pub(crate) static PROXIMA_VERSAO: AtomicU64 = AtomicU64::new(1);
+
+fn nova_versao() -> u64 {
+    PROXIMA_VERSAO.fetch_add(1, Ordering::Relaxed)
+}
+
+/// `true` se o texto pode ser o JSON de uma lista ou de um objeto.
+pub(crate) fn parece_container(texto: &str) -> bool {
+    matches!(texto.trim_start().as_bytes().first(), Some(b'[' | b'{'))
 }
 
 impl Entrada {
+    fn nova(texto: String, tag: Option<Tag>) -> Self {
+        Entrada {
+            texto: texto.into(),
+            tag,
+            json: OnceLock::new(),
+            versao: nova_versao(),
+        }
+    }
+
     fn texto(texto: String) -> Self {
-        Entrada { texto, tag: None }
+        Self::nova(texto, None)
+    }
+
+    /// Uma lista ou um objeto, sem montar o texto.
+    fn estruturada(v: Arc<serde_json::Value>) -> Self {
+        Entrada {
+            texto: OnceLock::new(),
+            tag: Some(Tag::Json),
+            json: Some(v).into(),
+            versao: nova_versao(),
+        }
+    }
+
+    fn como_texto(&self) -> &String {
+        self.texto.get_or_init(|| {
+            self.json
+                .get()
+                .and_then(Option::as_deref)
+                .map(|v| v.to_string())
+                .unwrap_or_default()
+        })
+    }
+
+    /// A lista ou o objeto que a entrada guarda.
+    fn container(&self) -> Option<&Arc<serde_json::Value>> {
+        self.json
+            .get_or_init(|| {
+                let texto = self.texto.get()?;
+                if !parece_container(texto) {
+                    return None;
+                }
+                serde_json::from_str::<serde_json::Value>(texto)
+                    .ok()
+                    .filter(|v| v.is_array() || v.is_object())
+                    .map(Arc::new)
+            })
+            .as_ref()
+    }
+
+    /// `true` se a entrada **pode** ser uma lista ou um objeto, sem interpretar o texto.
+    fn e_container(&self) -> bool {
+        match self.texto.get() {
+            Some(t) => parece_container(t),
+            None => true,
+        }
+    }
+
+    /// O mesmo conteúdo e o mesmo tipo? Sem montar a forma que falta quando as duas
+    /// entradas têm uma em comum.
+    fn igual(&self, outra: &Self) -> bool {
+        if self.versao == outra.versao {
+            return true;
+        }
+        if self.tag != outra.tag {
+            return false;
+        }
+        match (self.texto.get(), outra.texto.get()) {
+            (Some(a), Some(b)) => a == b,
+            _ => match (self.json.get(), outra.json.get()) {
+                (Some(Some(a)), Some(Some(b))) => Arc::ptr_eq(a, b) || a == b,
+                _ => self.como_texto() == outra.como_texto(),
+            },
+        }
+    }
+}
+
+impl PartialEq for Entrada {
+    fn eq(&self, outra: &Self) -> bool {
+        self.igual(outra)
     }
 }
 
@@ -193,7 +295,7 @@ impl ContextMap {
         String: Borrow<Q>,
         Q: Hash + Eq + ?Sized,
     {
-        self.m.get(k).map(|e| &e.texto)
+        self.m.get(k).map(Entrada::como_texto)
     }
 
     /// O texto de `k` para editar no lugar. Editar o texto é uma escrita de
@@ -203,10 +305,7 @@ impl ContextMap {
         String: Borrow<Q>,
         Q: Hash + Eq + ?Sized,
     {
-        self.m.get_mut(k).map(|e| {
-            e.tag = None;
-            &mut e.texto
-        })
+        self.m.get_mut(k).map(texto_editavel)
     }
 
     /// O tipo com que `k` foi gravado (`None` = texto ou ausente).
@@ -225,7 +324,12 @@ impl ContextMap {
         Q: Hash + Eq + ?Sized,
     {
         let e = self.m.get(k)?;
-        Some(Value::de_entrada(&e.texto, e.tag))
+        if e.tag == Some(Tag::Json)
+            && let Some(v) = e.container()
+        {
+            return Some(Value::from((**v).clone()));
+        }
+        Some(Value::de_entrada(e.como_texto(), e.tag))
     }
 
     /// A verdade de `k` pelo tipo com que foi gravado ([`Value::is_truthy`]);
@@ -238,8 +342,15 @@ impl ContextMap {
         match self.m.get(k) {
             None => false,
             // O caso comum, sem montar o `Value`: texto só é falso quando vazio.
-            Some(e) if e.tag.is_none() => !e.texto.is_empty(),
-            Some(e) => Value::de_entrada(&e.texto, e.tag).is_truthy(),
+            Some(e) if e.tag.is_none() => !e.como_texto().is_empty(),
+            Some(e) if e.tag == Some(Tag::Json) && e.container().is_some() => {
+                match e.container().map(|v| &**v) {
+                    Some(serde_json::Value::Array(a)) => !a.is_empty(),
+                    Some(serde_json::Value::Object(o)) => !o.is_empty(),
+                    _ => true,
+                }
+            }
+            Some(e) => Value::de_entrada(e.como_texto(), e.tag).is_truthy(),
         }
     }
 
@@ -254,18 +365,85 @@ impl ContextMap {
     /// Escrita **de texto**: grava `v` como string e apaga o tipo que `k` tinha.
     /// Devolve o texto anterior.
     pub fn insert(&mut self, k: String, v: String) -> Option<String> {
-        self.m.insert(k, Entrada::texto(v)).map(|e| e.texto)
+        self.grava(k, Entrada::texto(v)).map(texto_da)
+    }
+
+    /// Toda escrita passa por aqui. Gravar o que já estava lá não muda a versão (nem joga
+    /// fora o JSON interpretado): é o que faz um servidor que repete o mesmo snapshot não
+    /// custar uma reavaliação.
+    fn grava(&mut self, k: String, mut nova: Entrada) -> Option<Entrada> {
+        match self.m.entry(k) {
+            std::collections::hash_map::Entry::Occupied(mut o) => {
+                let velha = o.get();
+                if velha.igual(&nova) {
+                    nova.versao = velha.versao;
+                    // A forma que só a velha tinha continua valendo.
+                    if nova.json.get().is_none()
+                        && let Some(j) = velha.json.get()
+                    {
+                        let _ = nova.json.set(j.clone());
+                    }
+                    if nova.texto.get().is_none()
+                        && let Some(t) = velha.texto.get()
+                    {
+                        let _ = nova.texto.set(t.clone());
+                    }
+                }
+                Some(o.insert(nova))
+            }
+            std::collections::hash_map::Entry::Vacant(v) => {
+                v.insert(nova);
+                None
+            }
+        }
+    }
+
+    /// Grava uma lista ou um objeto sem montar o texto dele.
+    pub(crate) fn insert_json(&mut self, k: String, v: serde_json::Value) {
+        self.grava(k, Entrada::estruturada(Arc::new(v)));
+    }
+
+    /// A lista ou o objeto de `k`, interpretado uma vez por escrita.
+    pub(crate) fn container<Q>(&self, k: &Q) -> Option<&Arc<serde_json::Value>>
+    where
+        String: Borrow<Q>,
+        Q: Hash + Eq + ?Sized,
+    {
+        self.m.get(k)?.container()
+    }
+
+    /// A versão de `k`, seja qual for o tipo: mudou o conteúdo, mudou a versão.
+    pub(crate) fn versao<Q>(&self, k: &Q) -> Option<u64>
+    where
+        String: Borrow<Q>,
+        Q: Hash + Eq + ?Sized,
+    {
+        self.m.get(k).map(|e| e.versao)
+    }
+
+    /// A lista ou o objeto de `k` **se já está interpretado**, sem pagar por isso agora.
+    pub(crate) fn container_pronto<Q>(&self, k: &Q) -> Option<&Arc<serde_json::Value>>
+    where
+        String: Borrow<Q>,
+        Q: Hash + Eq + ?Sized,
+    {
+        self.m.get(k)?.json.get()?.as_ref()
+    }
+
+    /// A versão de `k` quando ela guarda (ou parece guardar) uma lista ou um objeto. Mudou
+    /// o conteúdo, mudou a versão; a mesma versão é o mesmo conteúdo.
+    pub(crate) fn versao_do_container<Q>(&self, k: &Q) -> Option<u64>
+    where
+        String: Borrow<Q>,
+        Q: Hash + Eq + ?Sized,
+    {
+        self.m.get(k).filter(|e| e.e_container()).map(|e| e.versao)
     }
 
     /// Grava `texto` com o tipo `tag` (`None` = string). O texto tem de ser o
     /// canônico do tipo — quem chama é que garante.
-    pub(crate) fn insert_tagged(
-        &mut self,
-        k: String,
-        texto: String,
-        tag: Option<Tag>,
-    ) -> Option<String> {
-        self.m.insert(k, Entrada { texto, tag }).map(|e| e.texto)
+    pub(crate) fn insert_tagged(&mut self, k: String, texto: String, tag: Option<Tag>) {
+        self.grava(k, Entrada::nova(texto, tag));
     }
 
     /// Grava `texto` num campo de uma lista ou objeto JSON pelo caminho
@@ -286,14 +464,25 @@ impl ContextMap {
             let Some(e) = self.m.get(prefixo) else {
                 continue;
             };
-            let inicio = e.texto.trim_start().as_bytes().first().copied();
-            if !matches!(inicio, Some(b'[' | b'{')) {
+            if !e.e_container() {
                 return false;
             }
-            let Ok(mut raiz) = serde_json::from_str::<serde_json::Value>(&e.texto) else {
+            // Confere o caminho antes de escrever: uma falha não pode deixar a lista mexida.
+            let Some(raiz) = e.container() else {
                 return false;
             };
-            let mut alvo = &mut raiz;
+            if crate::ctx_path::descer(raiz, resto).is_none() {
+                return false;
+            }
+            // O item é alterado no lugar: sem reinterpretar nem remontar a lista (o texto
+            // sai de novo só se alguém o ler). `make_mut` copia se alguém ainda a segura.
+            let Some(e) = self.m.get_mut(prefixo) else {
+                return false;
+            };
+            let Some(Some(raiz)) = e.json.get_mut() else {
+                return false;
+            };
+            let mut alvo = Arc::make_mut(raiz);
             for seg in resto.split('.') {
                 let proximo = match alvo {
                     serde_json::Value::Array(a) => {
@@ -307,29 +496,24 @@ impl ContextMap {
                 };
                 alvo = p;
             }
-            *alvo = match tag {
+            let novo = match tag {
                 Some(Tag::Bool) => serde_json::Value::Bool(texto == "true"),
-                Some(Tag::Number) => texto
-                    .parse::<f64>()
+                // Direto do texto: `2` continua inteiro, e não vira `2.0`.
+                Some(Tag::Number) => serde_json::from_str::<serde_json::Number>(texto)
                     .ok()
-                    .and_then(serde_json::Number::from_f64)
+                    .or_else(|| serde_json::Number::from_f64(texto.parse().ok()?))
                     .map_or_else(
                         || serde_json::Value::String(texto.to_string()),
                         serde_json::Value::Number,
                     ),
                 _ => serde_json::Value::String(texto.to_string()),
             };
-            let Ok(novo) = serde_json::to_string(&raiz) else {
-                return false;
-            };
-            let tag_da_lista = e.tag;
-            self.m.insert(
-                prefixo.to_string(),
-                Entrada {
-                    texto: novo,
-                    tag: tag_da_lista,
-                },
-            );
+            if *alvo == novo {
+                return true;
+            }
+            *alvo = novo;
+            e.texto = OnceLock::new();
+            e.versao = nova_versao();
             return true;
         }
         false
@@ -338,9 +522,20 @@ impl ContextMap {
     /// Grava um valor com o tipo dele. `false` (nada gravado) para um número sem
     /// texto (`NaN`, `±inf`).
     pub fn insert_value(&mut self, k: String, v: impl Into<Value>) -> bool {
-        match v.into().para_entrada() {
+        let v = match v.into() {
+            Value::List(l) => {
+                self.insert_json(k, serde_json::Value::Array(l));
+                return true;
+            }
+            Value::Object(o) => {
+                self.insert_json(k, serde_json::Value::Object(o));
+                return true;
+            }
+            v => v,
+        };
+        match v.para_entrada() {
             Some((texto, tag)) => {
-                self.m.insert(k, Entrada { texto, tag });
+                self.insert_tagged(k, texto, tag);
                 true
             }
             None => false,
@@ -352,7 +547,7 @@ impl ContextMap {
         String: Borrow<Q>,
         Q: Hash + Eq + ?Sized,
     {
-        self.m.remove(k).map(|e| e.texto)
+        self.m.remove(k).map(texto_da)
     }
 
     pub fn len(&self) -> usize {
@@ -381,17 +576,18 @@ impl ContextMap {
     }
 
     pub fn values(&self) -> impl Iterator<Item = &String> + '_ {
-        self.m.values().map(|e| &e.texto)
+        self.m.values().map(Entrada::como_texto)
     }
 
     /// Mantém as entradas para as quais `f(chave, texto)` é verdadeiro. Editar o
     /// texto dentro de `f` é escrita de texto (apaga o tipo).
     pub fn retain(&mut self, mut f: impl FnMut(&String, &mut String) -> bool) {
         self.m.retain(|k, e| {
-            let antes = e.texto.clone();
-            let fica = f(k, &mut e.texto);
-            if e.texto != antes {
-                e.tag = None;
+            let antes = e.como_texto().clone();
+            let mut texto = antes.clone();
+            let fica = f(k, &mut texto);
+            if texto != antes {
+                *e = Entrada::texto(texto);
             }
             fica
         });
@@ -411,21 +607,37 @@ impl ContextMap {
     }
 }
 
+fn texto_da(e: Entrada) -> String {
+    e.como_texto();
+    e.texto.into_inner().unwrap_or_default()
+}
+
+/// O texto para editar no lugar: vira uma entrada de texto, sem tipo.
+fn texto_editavel(e: &mut Entrada) -> &mut String {
+    e.tag = None;
+    texto_do_entry(e)
+}
+
+/// O texto para editar no lugar, conservando o tipo.
+fn texto_do_entry(e: &mut Entrada) -> &mut String {
+    e.como_texto();
+    e.json = OnceLock::new();
+    e.versao = nova_versao();
+    e.texto.get_mut().expect("montado acima")
+}
+
 /// Ver [`ContextMap::entry`].
 pub struct Entry<'a>(std::collections::hash_map::Entry<'a, String, Entrada>);
 
 impl<'a> Entry<'a> {
     pub fn or_insert(self, v: String) -> &'a mut String {
-        &mut self.0.or_insert_with(|| Entrada::texto(v)).texto
+        texto_do_entry(self.0.or_insert_with(|| Entrada::texto(v)))
     }
     pub fn or_insert_with(self, f: impl FnOnce() -> String) -> &'a mut String {
-        &mut self.0.or_insert_with(|| Entrada::texto(f())).texto
+        texto_do_entry(self.0.or_insert_with(|| Entrada::texto(f())))
     }
     pub fn or_default(self) -> &'a mut String {
-        &mut self
-            .0
-            .or_insert_with(|| Entrada::texto(String::new()))
-            .texto
+        texto_do_entry(self.0.or_insert_with(|| Entrada::texto(String::new())))
     }
 }
 
@@ -435,7 +647,7 @@ pub struct Iter<'a>(std::collections::hash_map::Iter<'a, String, Entrada>);
 impl<'a> Iterator for Iter<'a> {
     type Item = (&'a String, &'a String);
     fn next(&mut self) -> Option<Self::Item> {
-        self.0.next().map(|(k, e)| (k, &e.texto))
+        self.0.next().map(|(k, e)| (k, e.como_texto()))
     }
     fn size_hint(&self) -> (usize, Option<usize>) {
         self.0.size_hint()
@@ -456,7 +668,7 @@ pub struct IntoIter(std::collections::hash_map::IntoIter<String, Entrada>);
 impl Iterator for IntoIter {
     type Item = (String, String);
     fn next(&mut self) -> Option<Self::Item> {
-        self.0.next().map(|(k, e)| (k, e.texto))
+        self.0.next().map(|(k, e)| (k, texto_da(e)))
     }
     fn size_hint(&self) -> (usize, Option<usize>) {
         self.0.size_hint()
@@ -515,7 +727,7 @@ impl serde::Serialize for ContextMap {
         use serde::ser::SerializeMap;
         let mut m = s.serialize_map(Some(self.m.len()))?;
         for (k, e) in &self.m {
-            m.serialize_entry(k, &e.texto)?;
+            m.serialize_entry(k, e.como_texto())?;
         }
         m.end()
     }
@@ -554,7 +766,7 @@ pub(crate) fn literal_verdadeiro(texto: &str) -> bool {
 /// `"false"`, `"[]"`…): é o caso em que o cache de avaliação precisa distinguir os
 /// dois, porque o texto é o mesmo e a verdade não.
 pub(crate) fn texto_ambiguo(texto: &str) -> bool {
-    matches!(texto, "false" | "null" | "[]" | "{}")
+    matches!(texto, "" | "false" | "null" | "[]" | "{}")
         || (texto.starts_with(['0', '-']) && texto.parse::<f64>() == Ok(0.0))
 }
 
@@ -610,6 +822,47 @@ mod tests {
     }
 
     use super::*;
+
+    #[test]
+    fn a_versao_muda_so_quando_o_conteudo_muda() {
+        let mut m = ContextMap::new();
+        m.insert_json("l".into(), serde_json::json!([1, 2]));
+        let v = m.versao_do_container("l").unwrap();
+        m.insert_json("l".into(), serde_json::json!([1, 2]));
+        assert_eq!(m.versao_do_container("l"), Some(v), "o mesmo valor");
+        m.insert_tagged("l".into(), "[1,2]".into(), Some(Tag::Json));
+        assert_eq!(m.versao_do_container("l"), Some(v), "o mesmo, como texto");
+        m.insert("l".into(), "[1,2]".into());
+        assert_ne!(m.versao_do_container("l"), Some(v), "perdeu o tipo");
+
+        m.insert_json("l".into(), serde_json::json!([1, 3]));
+        let v = m.versao_do_container("l").unwrap();
+        assert!(m.insert_no_caminho("l.0", "1", Some(Tag::Number)));
+        assert_eq!(m.versao_do_container("l"), Some(v), "o item já era 1");
+        assert!(m.insert_no_caminho("l.0", "7", Some(Tag::Number)));
+        assert_ne!(m.versao_do_container("l"), Some(v));
+        assert_eq!(m.get("l").map(String::as_str), Some("[7,3]"));
+
+        m.get_mut("l").unwrap().push(' ');
+        assert_ne!(m.versao_do_container("l"), Some(v));
+        assert_eq!(m.tag("l"), None);
+        m.insert("t".into(), "texto".into());
+        assert_eq!(m.versao_do_container("t"), None);
+    }
+
+    /// Alterar um item não copia a lista, a menos que alguém ainda a segure.
+    #[test]
+    fn alterar_um_item_nao_mexe_em_quem_segura_a_lista() {
+        let mut m = ContextMap::new();
+        m.insert_json("l".into(), serde_json::json!([{"a": 1}]));
+        let p = Arc::as_ptr(m.container("l").unwrap());
+        assert!(m.insert_no_caminho("l.0.a", "2", Some(Tag::Number)));
+        assert_eq!(Arc::as_ptr(m.container("l").unwrap()), p, "no lugar");
+        let segura = m.container("l").unwrap().clone();
+        assert!(m.insert_no_caminho("l.0.a", "3", Some(Tag::Number)));
+        assert_eq!(*segura, serde_json::json!([{"a": 2}]));
+        assert_eq!(m.get("l").map(String::as_str), Some(r#"[{"a":3}]"#));
+    }
 
     #[test]
     fn numeros_canonicos() {

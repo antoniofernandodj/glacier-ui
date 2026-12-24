@@ -1,0 +1,15 @@
+// A raiz é o container: o que entra pelo `slot` responde à largura dela.
+component {
+  props {
+    titulo: string
+    largura: string = "fill"
+  }
+
+  column(class = painel, width = @largura) {
+    row(class = painel__topo) {
+      text(@titulo, class = painel__titulo)
+      text("{@container.between(0, 420) ? \"estreito\" : \"largo\"}", class = nota)
+    }
+    slot()
+  }
+}
