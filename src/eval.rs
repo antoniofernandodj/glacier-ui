@@ -5070,8 +5070,16 @@ fn eval_no(
                 .filter(|c| !c.trim().is_empty())
                 .or_else(|| style.color.clone()),
         },
-        NodeType::Scrollable { direction } => NodeType::Scrollable {
+        NodeType::Scrollable {
+            direction,
+            on_end,
+            end_margin,
+            has_more,
+        } => NodeType::Scrollable {
             direction: direction.clone(),
+            on_end: namespace_action(process_tpl(on_end, context), owner),
+            end_margin: *end_margin,
+            has_more: has_more.as_ref().map(|v| process_tpl(v, context)),
         },
         NodeType::Checkbox {
             label,

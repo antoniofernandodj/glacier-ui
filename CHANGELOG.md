@@ -6,6 +6,17 @@ O crate está em **0.x**: pela convenção do Cargo, um bump de *minor* (`0.40` 
 `0.41`) **pode quebrar API**, e é o que este projeto usa para mudanças
 incompatíveis. Toda quebra vem listada em **Quebras** com o que fazer para migrar.
 
+## glacier-ui 0.197.0 — 2026-12-27
+
+### Quebras
+- Em Rust, `NodeType::Scrollable` ganhou os campos `on_end`, `end_margin` e `has_more`.
+
+### Adicionado
+- **`scrollable(on_end = carregar_mais())`: carregar mais ao chegar perto do fim.** Dispara a
+  `end_margin` pixels do fim (600), uma vez por chegada, e também quando o conteúdo nem enche a
+  janela. `:has_more = @tem_mais && !@carregando` o segura enquanto carrega e quando acaba. Ver
+  "Carregar mais ao rolar" em `glacier docs layout`.
+
 ## glacier-ui 0.196.0, glacier-cli 0.44.0, glacier-build 0.2.0, glacier-markup 0.1.0, extensão glacier-view 0.44.0 — 2026-12-27
 
 Da F1 à F7 do `docs/PLANO_TELA_TIPADA_E_AOT.md`.

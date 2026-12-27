@@ -331,7 +331,9 @@ Imagem. Atributos: `source`/`src`, `clip="Circle"`.
 Ícone/SVG. Atributos: `source`/`src`, `color`.
 
 ### `scrollable` (`scroll`)
-Área rolável. Atributos: `direction` (`vertical`/`horizontal`).
+Área rolável. Atributos: `direction` (`vertical`/`horizontal`), `on_end` (ação disparada perto do
+fim, para carregar mais), `end_margin` (a quantos pixels do fim; 600) e `has_more` (falso cala o
+`on_end`: use `:has_more = @tem_mais && !@carregando && @erro == ""`).
 
 ### `checkbox` (`check`)
 Caixa de seleção. Atributos: `label`, `checked`, `on_toggle`, `form_control`,

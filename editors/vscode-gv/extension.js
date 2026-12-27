@@ -339,6 +339,7 @@ const ACTION_ATTRS = new Set(
     "on_message",
     "on_error",
     "on_close",
+    "on_end",
     // `on_app_event = acao()` — escuta o `app.emit("acao")` da própria janela (0.187)
     "on_app_event",
   ].map((s) => s.toLowerCase())

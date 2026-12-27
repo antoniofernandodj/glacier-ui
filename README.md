@@ -358,7 +358,7 @@ Todas as tags e atributos se escrevem em `snake_case`, em minúsculas.
 | `safearea` | — | `container` cujo padding são os **insets reais do sistema** nos lados nomeados (`top`/`right`/`bottom`/`left`); zero fora do Android. Ver [Plataforma e área segura](#plataforma-e-área-segura). |
 | `column` | — | empilha os filhos verticalmente. |
 | `row` | — | dispõe os filhos horizontalmente. |
-| `scrollable` | `scroll` | viewport rolável de 1 filho; `direction`: `vertical` (padrão), `horizontal`, `both`. |
+| `scrollable` | `scroll` | viewport rolável de 1 filho; `direction`: `vertical` (padrão), `horizontal`, `both`. `on_end = acao()` dispara perto do fim (`end_margin`, 600 px) enquanto `has_more` valer: é a rolagem infinita. |
 | `rule` | `divider` | linha separadora; `direction`: `horizontal` (padrão) ou `vertical`. |
 
 ### Conteúdo e controles

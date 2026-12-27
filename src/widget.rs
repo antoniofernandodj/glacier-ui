@@ -5517,7 +5517,12 @@ pub fn render_node<'a>(
             }
             s.into()
         }
-        NodeType::Scrollable { direction } => {
+        NodeType::Scrollable {
+            direction,
+            on_end,
+            end_margin,
+            has_more,
+        } => {
             // A janela deste scrollable, para quem estiver abaixo virtualizar.
             // A altura é a da janela do app: quem sabe a altura real deste
             // widget é o layout do iced, e pedi-la aqui seria circular — então
@@ -5562,11 +5567,20 @@ pub fn render_node<'a>(
                     }
                 });
             }
+            let ha_mais = has_more
+                .as_deref()
+                .is_none_or(|v| !matches!(v.trim(), "" | "false" | "0"));
+            let fim = (ha_mais && !on_end.is_empty()).then(|| crate::smooth_scroll::Fim {
+                margem: *end_margin,
+                horizontal: matches!(dir, scrollable::Direction::Horizontal(_)),
+                mensagem: EngineMessage::UiClick(on_end.clone()),
+            });
             // Roda do mouse suave (o scrollable do iced rola em degraus de 60 px).
             crate::smooth_scroll::smooth_scroll(
                 s.width(parse_length(&node.width))
                     .height(parse_length(&node.height)),
             )
+            .ao_fim(fim)
             .into()
         }
         NodeType::Checkbox {

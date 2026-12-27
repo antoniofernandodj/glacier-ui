@@ -1644,6 +1644,12 @@ fn no_para_lua(lua: &Lua, n: &crate::parser::UiNode) -> mlua::Result<mlua::Table
         T::ProgressBar { value_var, .. } => {
             attrs.set("value_var", value_var.as_str())?;
         }
+        T::Scrollable {
+            on_end, has_more, ..
+        } => {
+            attrs.set("on_end", on_end.as_str())?;
+            set_some(&attrs, "has_more", has_more.as_deref())?;
+        }
         _ => {}
     }
     t.set("attrs", attrs)?;

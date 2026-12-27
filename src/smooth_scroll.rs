@@ -12,6 +12,9 @@
 //! `on_scroll` do iced continua valendo.
 //!
 //! Só a roda com `Lines` é suavizada. `Pixels` (touchpad) passa direto.
+//!
+//! É daqui também que sai o `on_end` do `scrollable` (ver [`Fim`]): o `on_scroll` do iced se
+//! cala quando o conteúdo cabe na janela, que é quando uma lista mais precisa pedir o resto.
 
 use iced::advanced::layout::{self, Layout};
 use iced::advanced::renderer;
@@ -32,9 +35,63 @@ const TAU: f32 = 0.035;
 /// Abaixo disto (px) o resto é entregue de uma vez e a animação termina.
 const RESTO_MINIMO: f32 = 0.5;
 
+/// O `end_margin` de quem não o declara: perto de uma tela, para o resto chegar antes da mão.
+pub(crate) const MARGEM_DO_FIM: f32 = 600.0;
+
+/// O aviso de "chegou perto do fim", para carregar mais.
+///
+/// Sai **uma vez** por chegada. Arma de novo quando a rolagem se afasta, quando o conteúdo muda
+/// de tamanho (a página nova entrou e ainda não basta) ou quando o app retira o `Fim` e o põe de
+/// volta (`has_more`, enquanto carrega).
+pub(crate) struct Fim<Message> {
+    /// Distância do fim, em px, a partir da qual o aviso sai.
+    pub margem: f32,
+    pub horizontal: bool,
+    pub mensagem: Message,
+}
+
+/// Quanto falta rolar e o tamanho do conteúdo, lidos do `scrollable` de dentro. A posição mora no
+/// estado privado dele, e uma operação é o único jeito de lê-la.
+struct Medir {
+    horizontal: bool,
+    /// `(falta, conteudo)`.
+    lido: Option<(f32, f32)>,
+}
+
+impl Operation for Medir {
+    /// Não desce: um `scrollable` aninhado responde pelo próprio fim.
+    fn traverse(&mut self, _: &mut dyn FnMut(&mut dyn Operation)) {}
+
+    fn scrollable(
+        &mut self,
+        _id: Option<&iced::advanced::widget::Id>,
+        area: Rectangle,
+        conteudo: Rectangle,
+        rolado: Vector,
+        _state: &mut dyn iced::advanced::widget::operation::Scrollable,
+    ) {
+        // Sem área, está escondido: não há fim a que chegar.
+        if self.lido.is_none() && area.width > 0.0 && area.height > 0.0 {
+            self.lido = Some(if self.horizontal {
+                (conteudo.width - area.width - rolado.x, conteudo.width)
+            } else {
+                (conteudo.height - area.height - rolado.y, conteudo.height)
+            });
+        }
+    }
+}
+
 /// Ver o [módulo](self). Criado por [`smooth_scroll`].
 pub struct SmoothScroll<'a, Message> {
     content: Element<'a, Message, iced::Theme, iced::Renderer>,
+    fim: Option<Fim<Message>>,
+}
+
+impl<Message> SmoothScroll<'_, Message> {
+    pub(crate) fn ao_fim(mut self, fim: Option<Fim<Message>>) -> Self {
+        self.fim = fim;
+        self
+    }
 }
 
 /// Envolve `content` (um `scrollable`) com a rolagem suave da roda.
@@ -43,6 +100,7 @@ pub fn smooth_scroll<'a, Message>(
 ) -> SmoothScroll<'a, Message> {
     SmoothScroll {
         content: content.into(),
+        fim: None,
     }
 }
 
@@ -55,9 +113,11 @@ struct State {
     ultimo: Option<Instant>,
     /// Shift está segurado (visto por `ModifiersChanged`).
     shift: bool,
+    /// O tamanho do conteúdo quando o [`Fim`] avisou; `None` é armado.
+    avisado: Option<f32>,
 }
 
-impl<Message> Widget<Message, iced::Theme, iced::Renderer> for SmoothScroll<'_, Message> {
+impl<Message: Clone> Widget<Message, iced::Theme, iced::Renderer> for SmoothScroll<'_, Message> {
     fn tag(&self) -> tree::Tag {
         tree::Tag::of::<State>()
     }
@@ -72,6 +132,9 @@ impl<Message> Widget<Message, iced::Theme, iced::Renderer> for SmoothScroll<'_, 
 
     fn diff(&self, tree: &mut Tree) {
         tree.diff_children(std::slice::from_ref(&self.content));
+        if self.fim.is_none() {
+            tree.state.downcast_mut::<State>().avisado = None;
+        }
     }
 
     fn size(&self) -> Size<Length> {
@@ -224,6 +287,29 @@ impl<Message> Widget<Message, iced::Theme, iced::Renderer> for SmoothScroll<'_, 
             shell,
             viewport,
         );
+
+        // Depois do filho, e só no quadro: a rolagem deste evento já valeu.
+        if let (Some(fim), Event::Window(window::Event::RedrawRequested(_))) = (&self.fim, event) {
+            let mut medir = Medir {
+                horizontal: fim.horizontal,
+                lido: None,
+            };
+            self.content.as_widget_mut().operate(
+                &mut tree.children[0],
+                filho,
+                renderer,
+                &mut medir,
+            );
+            if let Some((falta, conteudo)) = medir.lido {
+                let state = tree.state.downcast_mut::<State>();
+                if falta > fim.margem {
+                    state.avisado = None;
+                } else if state.avisado != Some(conteudo) {
+                    state.avisado = Some(conteudo);
+                    shell.publish(fim.mensagem.clone());
+                }
+            }
+        }
     }
 
     fn mouse_interaction(
@@ -282,7 +368,7 @@ impl<Message> Widget<Message, iced::Theme, iced::Renderer> for SmoothScroll<'_, 
     }
 }
 
-impl<'a, Message: 'a> From<SmoothScroll<'a, Message>>
+impl<'a, Message: Clone + 'a> From<SmoothScroll<'a, Message>>
     for Element<'a, Message, iced::Theme, iced::Renderer>
 {
     fn from(w: SmoothScroll<'a, Message>) -> Self {
@@ -378,5 +464,85 @@ mod testes {
         assert_eq!(*vistos.borrow(), [false, false]);
         assert!(*rolagem.borrow() > 0.0, "a roda precisa ter rolado");
         assert!(!mensagens.is_empty(), "o `on_scroll` precisa chegar");
+    }
+
+    /// Um bloco de altura fixa, para o conteúdo ter o tamanho que o teste quer.
+    fn bloco(altura: f32) -> Element<'static, &'static str, iced::Theme, iced::Renderer> {
+        iced::widget::Space::new().width(100).height(altura).into()
+    }
+
+    /// Desenha um quadro de uma lista de `altura` numa janela de 200 px, depois de rolar `roda`
+    /// px, e devolve o que o `on_end` publicou.
+    fn quadro(cache: Cache, altura: f32, ha_mais: bool, roda: f32) -> (Cache, Vec<&'static str>) {
+        let mut renderer = iced::Renderer::Secondary(iced_tiny_skia::Renderer::new(
+            iced::Font::DEFAULT,
+            iced::Pixels(16.0),
+        ));
+        let lista = smooth_scroll(scrollable(bloco(altura)).height(Length::Fill)).ao_fim(
+            ha_mais.then_some(Fim {
+                margem: 100.0,
+                horizontal: false,
+                mensagem: "mais",
+            }),
+        );
+        let mut ui = UserInterface::build(
+            Element::new(lista),
+            Size::new(200.0, 200.0),
+            cache,
+            &mut renderer,
+        );
+        let mut mensagens = Vec::new();
+        let _ = ui.update(
+            &[
+                Event::Mouse(mouse::Event::WheelScrolled {
+                    delta: mouse::ScrollDelta::Pixels { x: 0.0, y: -roda },
+                }),
+                Event::Window(window::Event::RedrawRequested(Instant::now())),
+            ],
+            mouse::Cursor::Available(Point::new(50.0, 100.0)),
+            &mut renderer,
+            &mut iced::advanced::clipboard::Null,
+            &mut mensagens,
+        );
+        (ui.into_cache(), mensagens)
+    }
+
+    #[test]
+    fn o_fim_avisa_uma_vez_por_chegada() {
+        let (c, m) = quadro(Cache::default(), 1000.0, true, 0.0);
+        assert!(m.is_empty(), "no topo, faltam 800 px");
+        let (c, m) = quadro(c, 1000.0, true, 750.0);
+        assert_eq!(m, ["mais"]);
+        let (c, m) = quadro(c, 1000.0, true, 10.0);
+        assert!(m.is_empty(), "continua no fim: já avisou");
+        let (c, m) = quadro(c, 1000.0, true, -500.0);
+        assert!(m.is_empty(), "afastou-se");
+        let (_, m) = quadro(c, 1000.0, true, 500.0);
+        assert_eq!(m, ["mais"], "voltou ao fim");
+    }
+
+    /// O caso que o `on_scroll` do iced não cobre.
+    #[test]
+    fn o_fim_avisa_quando_o_conteudo_nem_enche_a_janela() {
+        let (c, m) = quadro(Cache::default(), 50.0, true, 0.0);
+        assert_eq!(m, ["mais"]);
+        let (c, m) = quadro(c, 50.0, true, 0.0);
+        assert!(m.is_empty());
+        let (c, m) = quadro(c, 120.0, true, 0.0);
+        assert_eq!(m, ["mais"], "cresceu e ainda não basta");
+        let (_, m) = quadro(c, 1000.0, true, 0.0);
+        assert!(m.is_empty(), "agora sobra lista");
+    }
+
+    /// A página nova pode ocupar exatamente o lugar dos esqueletos: o tamanho não muda, e quem
+    /// arma de novo é o `has_more`.
+    #[test]
+    fn o_fim_cala_sem_has_more_e_arma_de_novo_quando_ele_volta() {
+        let (c, m) = quadro(Cache::default(), 1000.0, true, 800.0);
+        assert_eq!(m, ["mais"]);
+        let (c, m) = quadro(c, 1000.0, false, 0.0);
+        assert!(m.is_empty());
+        let (_, m) = quadro(c, 1000.0, true, 0.0);
+        assert_eq!(m, ["mais"]);
     }
 }

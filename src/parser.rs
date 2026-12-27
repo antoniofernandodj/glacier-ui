@@ -1948,6 +1948,14 @@ pub enum NodeType {
     /// `direction` is `vertical` (default), `horizontal` or `both`.
     Scrollable {
         direction: String,
+        /// Ação disparada quando a rolagem chega perto do fim (vazia = nenhuma).
+        /// Ver `crate::smooth_scroll::Fim`.
+        on_end: String,
+        /// A quantos pixels do fim o `on_end` dispara.
+        end_margin: f32,
+        /// Se ainda há o que carregar. `None` (não declarado) vale `true`; falso cala o
+        /// `on_end`, e voltar a verdadeiro o arma de novo.
+        has_more: Option<String>,
     },
     /// A checkbox bound to a context key. `checked_var` holds the truthy state;
     /// toggling emits `on_toggle` as an `UiInputChanged` carrying `"true"`/`"false"`.
@@ -5617,7 +5625,14 @@ impl UiNode {
             "scrollable" | "scroll" => {
                 let direction = Self::get_attr(&node, &["direction", "axis"])
                     .unwrap_or_else(|| "vertical".to_string());
-                NodeType::Scrollable { direction }
+                NodeType::Scrollable {
+                    direction,
+                    on_end: Self::get_attr(&node, &["on_end"]).unwrap_or_default(),
+                    end_margin: Self::get_attr(&node, &["end_margin"])
+                        .and_then(|v| v.trim().parse::<f32>().ok())
+                        .unwrap_or(crate::smooth_scroll::MARGEM_DO_FIM),
+                    has_more: Self::get_attr(&node, &["has_more"]),
+                }
             }
             "checkbox" | "check" => {
                 let label = Self::get_attr(&node, &["label", "text"]).unwrap_or_default();

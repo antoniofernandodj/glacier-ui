@@ -836,6 +836,7 @@ fn leva_valor(attr: &str) -> bool {
             | "on_double_click"
             | "on_right_click"
             | "on_middle_click"
+            | "on_end"
     )
 }
 

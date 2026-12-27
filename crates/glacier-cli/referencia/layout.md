@@ -74,6 +74,34 @@ scrollable {
 **`scrollable(direction = vertical)`** — área rolável. `direction` aceita
 `vertical` (default), `horizontal`/`h`/`x`, e `both`/`xy`.
 
+| atributo | default | o que faz |
+|---|---|---|
+| `on_end` | — | ação disparada quando a rolagem chega perto do fim |
+| `end_margin` | `600` | a quantos pixels do fim |
+| `has_more` | `true` | se ainda há o que carregar; falso cala o `on_end` |
+
+**Carregar mais ao rolar:** ponha esqueletos do tamanho do item na própria lista enquanto a página
+nova não vem. Ela entra no lugar deles, e a rolagem não pula.
+
+```gv
+scrollable(
+  height = fill,
+  on_end = carregar_mais(),
+  :has_more = @tem_mais && !@carregando && @erro == "",
+) {
+  flow(spacing = 25, row_spacing = 19, virtualize = 237, item_width = 134) {
+    each @filmes as f (key = id) { Capa(item = @f) }
+    each @esqueletos as e (key = id) { skeleton(width = 134, height = 237) }
+  }
+}
+```
+
+- O `on_end` sai **uma vez** por chegada, inclusive quando o conteúdo nem enche a janela. Arma de
+  novo quando a rolagem se afasta, quando o conteúdo muda de tamanho ou quando o `has_more` volta a
+  ser verdadeiro.
+- Ponha o carregando **e** o erro no `has_more`. Sem o erro, uma rede fora do ar vira um pedido
+  atrás do outro: a mensagem de erro muda o tamanho do conteúdo, e isso arma o `on_end`.
+
 **`space`** — espaço vazio. Sem `width`/`height` é o empurrador flexível: dentro
 de uma `row` enche só a **largura** (joga o resto para a direita) e dentro de uma
 `column` só a **altura**. O eixo transversal é `shrink` — antes da 0.182.4 era
