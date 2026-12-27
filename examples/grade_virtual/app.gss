@@ -1,12 +1,11 @@
 :root {
-  --fundo: #1E1E2E;
   --cartao: #313244;
   --realce: #89B4FA;
   --texto: #CDD6F4;
   --fraco: #9399B2;
 }
 
-.rolagem { width: fill; height: fill; background: var(--fundo); }
+.rolagem { width: fill; height: fill; }
 .pagina  { width: fill; padding: 16; spacing: 14; }
 .titulo  { size: 16; font_weight: 600; color: var(--texto); }
 .grade   { width: fill; spacing: 12; }

@@ -1,5 +1,6 @@
 app(id = grade_virtual, size = [900, 640]) {
   resources {
+    link(rel = theme, href = "examples/grade_virtual/theme.json")
     link(rel = import, href = "examples/grade_virtual/tela.component.gv", as = Tela)
     link(rel = stylesheet, href = "examples/grade_virtual/app.gss")
   }
