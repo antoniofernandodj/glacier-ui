@@ -78,6 +78,8 @@ Da F1 à F7 do `docs/PLANO_TELA_TIPADA_E_AOT.md`.
   `tela:find({ role = "button", name = "Salvar" })`.
 
 ### Corrigido
+- Rolando com a roda do mouse, os botões ignoravam os quadros. Um que entrasse na tela no meio da
+  rolagem, numa lista com `virtualize`, aparecia desabilitado até o próximo redesenho.
 - **O motor voltou a compilar para o navegador** (`wasm32`). Uma tela com `viewmodel` ali falha no
   registro, com o motivo, como já falhava uma com `script`. A CI passa a compilar o alvo.
 - Um texto com `size` zero, vindo de um dado, derrubava o app.

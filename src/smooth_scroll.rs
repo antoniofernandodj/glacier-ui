@@ -178,6 +178,11 @@ impl<Message> Widget<Message, iced::Theme, iced::Renderer> for SmoothScroll<'_, 
                             y: passo.y,
                         },
                     });
+                    // Num `Shell` à parte: o `scrollable` captura a roda, e a captura não pode
+                    // valer para o `RedrawRequested` que segue. O `button` do iced ignora um
+                    // evento capturado e, recém-montado, ficaria desenhado como desabilitado.
+                    let mut mensagens = Vec::new();
+                    let mut da_roda = Shell::new(&mut mensagens);
                     self.content.as_widget_mut().update(
                         &mut tree.children[0],
                         &sintetico,
@@ -185,9 +190,19 @@ impl<Message> Widget<Message, iced::Theme, iced::Renderer> for SmoothScroll<'_, 
                         cursor,
                         renderer,
                         clipboard,
-                        shell,
+                        &mut da_roda,
                         viewport,
                     );
+                    if da_roda.is_layout_invalid() {
+                        shell.invalidate_layout();
+                    }
+                    if da_roda.are_widgets_invalid() {
+                        shell.invalidate_widgets();
+                    }
+                    shell.request_redraw_at(da_roda.redraw_request());
+                    for m in mensagens {
+                        shell.publish(m);
+                    }
                     if continua {
                         shell.request_redraw();
                     }
@@ -272,5 +287,96 @@ impl<'a, Message: 'a> From<SmoothScroll<'a, Message>>
 {
     fn from(w: SmoothScroll<'a, Message>) -> Self {
         Element::new(w)
+    }
+}
+
+#[cfg(test)]
+mod testes {
+    use super::*;
+    use iced::Point;
+    use iced::widget::scrollable;
+    use iced_runtime::user_interface::{Cache, UserInterface};
+    use std::cell::RefCell;
+    use std::rc::Rc;
+
+    /// Anota se cada quadro chegou capturado, que é o que faz um `button` ignorá-lo.
+    struct Espia(Rc<RefCell<Vec<bool>>>);
+
+    impl Widget<(), iced::Theme, iced::Renderer> for Espia {
+        fn size(&self) -> Size<Length> {
+            Size::new(Length::Fixed(100.0), Length::Fixed(5000.0))
+        }
+
+        fn layout(&mut self, _: &mut Tree, _: &iced::Renderer, _: &layout::Limits) -> layout::Node {
+            layout::Node::new(Size::new(100.0, 5000.0))
+        }
+
+        fn update(
+            &mut self,
+            _: &mut Tree,
+            event: &Event,
+            _: Layout<'_>,
+            _: mouse::Cursor,
+            _: &iced::Renderer,
+            _: &mut dyn Clipboard,
+            shell: &mut Shell<'_, ()>,
+            _: &Rectangle,
+        ) {
+            if matches!(event, Event::Window(window::Event::RedrawRequested(_))) {
+                self.0.borrow_mut().push(shell.is_event_captured());
+            }
+        }
+
+        fn draw(
+            &self,
+            _: &Tree,
+            _: &mut iced::Renderer,
+            _: &iced::Theme,
+            _: &renderer::Style,
+            _: Layout<'_>,
+            _: mouse::Cursor,
+            _: &Rectangle,
+        ) {
+        }
+    }
+
+    #[test]
+    fn rolar_nao_captura_o_quadro() {
+        let mut renderer = iced::Renderer::Secondary(iced_tiny_skia::Renderer::new(
+            iced::Font::DEFAULT,
+            iced::Pixels(16.0),
+        ));
+        let vistos = Rc::new(RefCell::new(Vec::new()));
+        let rolagem = Rc::new(RefCell::new(0.0));
+        let anota = rolagem.clone();
+        let espia: Element<'_, (), iced::Theme, iced::Renderer> =
+            Element::new(Espia(vistos.clone()));
+        let conteudo = scrollable(espia)
+            .height(Length::Fill)
+            .on_scroll(move |v| *anota.borrow_mut() = v.absolute_offset().y);
+        let mut ui = UserInterface::build(
+            Element::new(smooth_scroll(conteudo)),
+            Size::new(200.0, 200.0),
+            Cache::default(),
+            &mut renderer,
+        );
+        let quadro = |ms| {
+            let agora = Instant::now() + iced::time::Duration::from_millis(ms);
+            Event::Window(window::Event::RedrawRequested(agora))
+        };
+        let roda = Event::Mouse(mouse::Event::WheelScrolled {
+            delta: mouse::ScrollDelta::Lines { x: 0.0, y: -3.0 },
+        });
+        let mut mensagens = Vec::new();
+        let _ = ui.update(
+            &[roda, quadro(20), quadro(40)],
+            mouse::Cursor::Available(Point::new(50.0, 100.0)),
+            &mut renderer,
+            &mut iced::advanced::clipboard::Null,
+            &mut mensagens,
+        );
+        assert_eq!(*vistos.borrow(), [false, false]);
+        assert!(*rolagem.borrow() > 0.0, "a roda precisa ter rolado");
+        assert!(!mensagens.is_empty(), "o `on_scroll` precisa chegar");
     }
 }
