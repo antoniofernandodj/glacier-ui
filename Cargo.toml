@@ -68,6 +68,10 @@ name = "container"
 path = "examples/container/main.rs"
 
 [[example]]
+name = "grade_virtual"
+path = "examples/grade_virtual/main.rs"
+
+[[example]]
 name = "consulta"
 path = "examples/consulta/main.rs"
 

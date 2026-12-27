@@ -282,7 +282,7 @@ na tabela de cada widget:
 | `cursor` | `pointer`, `text`, `grab`, `grabbing`, `move`, `crosshair`, `wait`, `progress`, `help`, `not_allowed`, `none`, e as alças `resize_h`, `resize_v`, `resize_ne`, `resize_nw` (com os apelidos de bússola `n`, `s`, `e`, `w`, `ne`, `nw`, `sw`) |
 | `on_press`, `on_double_click` | nome de uma ação; clique em **qualquer** elemento (o `on_click` é do `button`) |
 | `font`, `text_align`, `text_color`, `size`, `bold`, `color` | o texto **dentro** do nó |
-| `virtualize` | só numa `column`/`row` dentro de `scrollable` — ver "Listas longas" |
+| `virtualize` | só numa `column`/`row`/`flow` dentro de `scrollable` (no `flow`, com `item_width`) — ver "Listas longas" |
 | `x`, `y`, `anchor` | só num filho de `stack` — ver Sobreposição |
 | `form_control` | liga o campo à `form` que o envolve; com `rules="…"`, `msg="…"`, `pattern="…"` o motor valida esse campo no envio (ver "Validação declarada no próprio `form`") |
 | `if`, `else`, `else_if`, `each`, `slot` | diretivas; ver "Estrutura de template" (`for_each`/`var` são a forma antiga do `each`) |

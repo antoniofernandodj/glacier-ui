@@ -69,7 +69,7 @@ render 0.43 méd | dispatch 1.20/quadro (14 msgs) | app 0.05 | resto 15.6ms (90.
 
 | Parcela grande | Onde mexer |
 |---|---|
-| `render` | o motor monta nós demais → `virtualize` numa coluna dentro de `scrollable` |
+| `render` | o motor monta nós demais → `virtualize` numa `column` ou num `flow` dentro de `scrollable` |
 | `dispatch` | tratamento de mensagem: `update`, Luau, reavaliação |
 | `app` | seus ganchos (`on_message`) — um lock disputado aqui trava a UI |
 | `resto`, com árvore pequena | `iced`/GPU: layout, texto, **pintura** |
@@ -128,3 +128,29 @@ desalinha a barra de rolagem, não quebra a tela.
 
 Só vale para listas que **não cabem** na tela: com poucos itens ela não age, de
 propósito.
+
+**Grade que quebra linha:** no `flow`, declare também a largura do item. O motor calcula as
+colunas pela largura que o `flow` tem, e refaz a conta quando a janela muda:
+
+```gv
+scrollable(height = fill) {
+  column(class = pagina) {
+    text("Filmes", class = titulo)
+    flow(spacing = 25, row_spacing = 19, virtualize = 237, item_width = 134) {
+      each @filmes as f (key = id) { Capa(item = @f) }
+    }
+  }
+}
+```
+
+- As duas medidas são do item **inteiro**, sem o vão, e aceitam valor do contexto
+  (`virtualize = @altura`). Sem `item_width`, todos os itens são montados, e o `check` avisa
+  (`flow-sem-item-width`).
+- O item é montado **dentro** desse tamanho: o que passar dele fica espremido. Num cartão com
+  texto, dê `height` às linhas.
+- Ao contrário da `column`, o `flow` **não** precisa ser filho direto do `scrollable`.
+- Sem `width`, o `flow` virtualizado enche o pai (o comum encolhe).
+- Use `key` no `each`: o foco e o hover seguem o item, e não a posição.
+
+**Imagens numa lista:** dê `width` **e** `height` em número. Assim o motor não abre o arquivo para
+medir, e o decodifica em segundo plano, começando pelas que estão na tela.

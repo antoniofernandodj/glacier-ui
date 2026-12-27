@@ -5633,8 +5633,12 @@ fn eval_no(
             columns: process_tpl(columns, context),
             row_spacing: *row_spacing,
         },
-        NodeType::Flow { row_spacing } => NodeType::Flow {
+        NodeType::Flow {
+            row_spacing,
+            item_width,
+        } => NodeType::Flow {
             row_spacing: *row_spacing,
+            item_width: num_template(NumAttr::ItemWidth).or(*item_width),
         },
         NodeType::TableView {
             items_var,

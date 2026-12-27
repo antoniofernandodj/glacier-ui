@@ -272,3 +272,50 @@ flag gravada por variável, vinda de JSON em texto ou do Rust, só procurando.
   valem dentro dela; declare a classe no `app.gss`. O `glacier check --strict` a acusa como órfã.
 - **A cor do app não chega nela:** o que atravessa é o token. Declare o `--nome` que ela usa no
   `:root` do `app.gss`.
+
+## Rolagem travada com a CPU em 100%: o app está sem GPU
+
+### Sintoma
+
+O app abre e funciona, mas rolar uma lista com imagens dá poucos quadros por segundo e um núcleo fica
+em 100%, mesmo em release. Nada aparece no log.
+
+### Causa
+
+Quando o `wgpu` não acha uma GPU que sirva, o `iced` troca para o renderizador de software
+(`tiny-skia`) sem avisar. Confira se o processo abriu a placa:
+
+```bash
+ls -l /proc/$(pgrep -n meu-app)/fd | grep renderD    # nada = software
+```
+
+Um caso conhecido são as Intel de 3ª geração (HD 2500/4000) no OpenGL, driver `crocus` da Mesa. O
+`wgpu-hal` 27 pede um contexto EGL "robusto", o driver responde `EGL_BAD_MATCH`, e o `wgpu-hal` só
+tenta de novo sem isso quando o erro é `EGL_BAD_ATTRIBUTE`. O Vulkan dessas placas também não serve
+(ver a primeira seção).
+
+### Correção
+
+Uma lib do crates.io não consegue corrigir a dependência de quem a usa, então a correção é no **app**:
+uma cópia do `wgpu-hal` 27.0.4 com o caso tratado, e no `Cargo.toml`
+
+```toml
+[patch.crates-io]
+wgpu-hal = { path = "vendor/wgpu-hal" }
+```
+
+Em `src/gles/egl.rs`, dentro do `loop` que cria o contexto, antes do braço do `BadAttribute`:
+
+```rust
+(Err(khronos_egl::Error::BadMatch), Some(_)) => {
+    robustness = None;
+    continue;
+}
+```
+
+e, antes do `create_context` do ramo `supports_opengl`, `let _ = egl.bind_api(khronos_egl::OPENGL_API);`,
+porque a primeira tentativa deixa a API em OpenGL ES.
+
+**Cuidado:** com a GPU ligada, uma janela X11 aberta com `WAYLAND_DISPLAY` vazio e um compositor
+Wayland alcançável pelo `XDG_RUNTIME_DIR` terminou em pânico (`Surface::configure: Invalid surface`)
+no nosso teste. Num X11 sem compositor Wayland por perto, funcionou.

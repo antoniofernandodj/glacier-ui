@@ -1,0 +1,19 @@
+:root {
+  --fundo: #1E1E2E;
+  --cartao: #313244;
+  --realce: #89B4FA;
+  --texto: #CDD6F4;
+  --fraco: #9399B2;
+}
+
+.rolagem { width: fill; height: fill; background: var(--fundo); }
+.pagina  { width: fill; padding: 16; spacing: 14; }
+.titulo  { size: 16; font_weight: 600; color: var(--texto); }
+.grade   { width: fill; spacing: 12; }
+
+.cartao { width: 120; height: 96; padding: 10; background: var(--cartao); color: var(--texto); border_radius: 4; border_width: 1; border_color: var(--cartao); }
+.cartao:hover    { border_color: var(--fraco); }
+.cartao--marcado { border_color: var(--realce); }
+.miolo { spacing: 6; }
+.nome  { size: 14; color: var(--texto); }
+.grupo { size: 12; color: var(--fraco); }

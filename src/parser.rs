@@ -2996,9 +2996,14 @@ pub enum NodeType {
     ///
     /// É a sexta vez que este documento descobre que algo catalogado como caro
     /// já existia, e a primeira em que quem já tinha era o `iced`, não o motor.
+    ///
+    /// Com `virtualize` (a altura do item) e `item_width`, só os itens visíveis são
+    /// montados, e quem desenha é o `crate::fluxo`.
     Flow {
         /// Vão vertical entre as linhas quebradas. Sem ele, o `spacing` do nó.
         row_spacing: Option<f32>,
+        /// A largura de cada item, para o `virtualize`.
+        item_width: Option<f32>,
     },
     /// `tableview` (`QTableView`) e `tableheader` (`QHeaderView`): a tabela
     /// com cabeçalho, ordenação, seleção e colunas redimensionáveis.
@@ -3842,8 +3847,10 @@ pub enum NumAttr {
     MaxHeight,
     /// `size` of a `Text` node.
     Size,
-    /// `virtualize` de um `Column`/`Row`: a altura (ou largura) de cada filho.
+    /// `virtualize` de um `Column`/`Row`/`Flow`: a altura (ou largura) de cada filho.
     Virtualize,
+    /// `item_width` de um `Flow` com `virtualize`.
+    ItemWidth,
 }
 
 /// A boolean attribute that normally parses to `bool` at parse time. Same
@@ -5879,6 +5886,12 @@ impl UiNode {
             "flow" | "wrap" => NodeType::Flow {
                 row_spacing: Self::get_attr(&node, &["row_spacing", "vspacing"])
                     .and_then(|v| v.trim().parse::<f32>().ok()),
+                item_width: Self::get_attr_num(
+                    &node,
+                    &["item_width"],
+                    NumAttr::ItemWidth,
+                    &mut numeric_templates,
+                ),
             },
             // As duas tags da tabela, uma primitiva só — o cabeçalho é a
             // tabela sem o corpo, pelo padrão `dateedit`/`timeedit`.

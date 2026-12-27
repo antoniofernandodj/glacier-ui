@@ -223,6 +223,37 @@ Três coisas para acertar:
 3. **Errar a altura não quebra**, só desalinha a barra de rolagem: os vãos de
    cima e de baixo são calculados com o valor declarado.
 
+### A grade que quebra linha (0.196)
+
+No `flow`, a janela não pode ser decidida antes do layout: quantos itens cabem numa linha
+depende da largura, e ela só existe depois. Por isso o `flow(virtualize = altura,
+item_width = largura)` é outro widget (`src/fluxo.rs`), que monta os itens **dentro** do
+layout, como o `responsive` do iced. Quando a área visível alcança uma linha não montada, ele
+chama `invalidate_layout`, e o iced refaz o layout antes de desenhar, no mesmo quadro.
+
+Isso dá três diferenças em relação à `column`: rolar não manda mensagem nem refaz a `view`; um
+salto da barra de rolagem não mostra faixa em branco; e o `flow` pode estar em qualquer
+profundidade dentro do `scrollable`. O preço é a largura declarada, e um item que não pode
+passar do tamanho dele.
+
+### Uma `image` de tamanho fixo é outro widget
+
+Com `width` e `height` numéricos, sem `clip_circle` nem `zoom`, a `image` é o `src/imagem.rs`, e não
+a do iced. Ele resolve dois custos de uma grade longa:
+
+- **O layout abria cada arquivo** para saber o tamanho natural, que com as duas medidas fixas não
+  entra na conta. No renderizador de software, que só guarda as imagens do último quadro, cada layout
+  decodificava de novo todas as que estavam fora da tela.
+- **Na GPU, uma só thread decodifica, em fila.** Numa rolagem rápida as imagens à vista esperavam as
+  que já tinham passado. O motor decodifica com mais threads, e o pedido vale enquanto a imagem está
+  na tela: o mais recente vai primeiro, e o que saiu é descartado.
+
+As decodificadas ficam em até 128 MB. Até 64×64 a imagem é decodificada na hora, para um ícone não
+aparecer um quadro depois do resto. Uma captura (`screenshot`) também decodifica na hora, porque não
+tem um segundo quadro. No navegador, sem threads, quem decodifica continua sendo o iced.
+
+Dê sempre as duas medidas às imagens de uma lista.
+
 Sem `scrollable` acima, com `virtualize="0"` ou com a lista já cabendo inteira
 na tela, o nó renderiza normalmente — a virtualização degrada para o
 comportamento de sempre, nunca para uma tela vazia.

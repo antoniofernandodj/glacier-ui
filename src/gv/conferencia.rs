@@ -12,6 +12,7 @@ pub(crate) enum Problema {
     CampoSemNome,
     ListaSemVirtualize,
     ContainerSemLargura,
+    FlowSemLarguraDoItem,
 }
 
 impl Problema {
@@ -22,6 +23,7 @@ impl Problema {
             Self::CampoSemNome => "campo-sem-nome",
             Self::ListaSemVirtualize => "lista-sem-virtualize",
             Self::ContainerSemLargura => "container-sem-largura",
+            Self::FlowSemLarguraDoItem => "flow-sem-item-width",
         }
     }
 
@@ -41,6 +43,9 @@ impl Problema {
             }
             Self::ContainerSemLargura => {
                 "`container: true` sem largura própria: quem a define é o conteúdo, que muda com o `@container` — a tela pode piscar entre dois tamanhos. Declare `width: fill` ou um número"
+            }
+            Self::FlowSemLarguraDoItem => {
+                "`flow` com `virtualize` e sem `item_width`: sem a largura do item não dá para saber quantos cabem na linha, e todos são desenhados. Declare as duas medidas (`virtualize = 237, item_width = 134`)"
             }
         }
     }
@@ -106,6 +111,11 @@ fn anda(nodes: &[Node], pai: Option<&Node>, em_field: bool, out: &mut Vec<(u32, 
                 "image" | "svg" if clicavel && !tem_nome(n) => Some(Problema::ImagemSemNome),
                 "textinput" | "input" | "textarea" if !em_field && !tem_nome(n) => {
                     Some(Problema::CampoSemNome)
+                }
+                "flow" | "wrap"
+                    if attr_de(n, "virtualize").is_some() && attr_de(n, "item_width").is_none() =>
+                {
+                    Some(Problema::FlowSemLarguraDoItem)
                 }
                 "foreach"
                     if pai.is_some_and(|p| {
@@ -257,5 +267,16 @@ mod testes {
         assert_eq!(acha(&lista("")), [(4, "lista-sem-virtualize")]);
         assert_eq!(acha(&lista("(virtualize = 30)")), []);
         assert_eq!(acha("column { each @l as i { text(@i.a) } }"), []);
+    }
+
+    #[test]
+    fn flow_virtualizado_precisa_das_duas_medidas() {
+        let grade = |a: &str| format!("flow{a} {{\n each @l as i {{ text(@i.a) }}\n}}");
+        assert_eq!(
+            acha(&grade("(virtualize = 90)")),
+            [(2, "flow-sem-item-width")]
+        );
+        assert_eq!(acha(&grade("(virtualize = 90, item_width = @l)")), []);
+        assert_eq!(acha(&grade("")), []);
     }
 }

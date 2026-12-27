@@ -619,6 +619,14 @@ flow("…", spacing = 8, row_spacing = 8, width = fill)
 
 Props: `spacing`, `row_spacing` (sem ele, o `spacing`), `align_y`. Não passa pela medição do `grid`: é o `Row::wrap()` do próprio iced.
 
+**Grade longa** (0.196): com `virtualize` (a altura do item) e `item_width` (a largura), só os itens visíveis são montados. As colunas saem da largura do `flow`, que aqui enche o pai. Não precisa ser filho direto do `scrollable`.
+
+```gv
+flow(spacing = 25, row_spacing = 19, virtualize = 237, item_width = 134) {
+  each @filmes as f (key = id) { Capa(item = @f) }
+}
+```
+
 ### `tableview` · `tableheader`
 A tabela (`QTableView`/`QHeaderView`). **Uma primitiva só**: o cabeçalho é a tabela **sem o corpo**, para quem monta as linhas à mão.
 

@@ -68,13 +68,16 @@ pub(crate) fn desenhar<M>(
     // O `button` do iced só descobre o próprio estado neste evento; sem ele, é
     // desenhado como desabilitado.
     let quadro = Event::Window(window::Event::RedrawRequested(iced::time::Instant::now()));
-    let _ = ui.update(
-        &[quadro],
-        cursor,
-        &mut desenhista,
-        &mut clipboard::Null,
-        &mut Vec::new(),
-    );
+    // Não há outro quadro para a imagem que chegasse depois.
+    crate::imagem::oficina::sem_janela(|| {
+        let _ = ui.update(
+            &[quadro],
+            cursor,
+            &mut desenhista,
+            &mut clipboard::Null,
+            &mut Vec::new(),
+        );
+    });
 
     let base = tema.base();
     ui.draw(

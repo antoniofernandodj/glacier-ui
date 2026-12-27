@@ -96,6 +96,7 @@ pub mod external;
 #[cfg(not(target_arch = "wasm32"))]
 pub mod ferramentas;
 pub mod file_dialog;
+mod fluxo;
 pub mod focus_button;
 pub mod fonts;
 pub mod forms;
@@ -109,6 +110,7 @@ pub mod handlers;
 #[cfg(not(target_arch = "wasm32"))]
 mod http_client;
 pub mod i18n;
+mod imagem;
 pub mod keys;
 mod link_focus;
 #[cfg(not(target_arch = "wasm32"))]

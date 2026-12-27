@@ -1,0 +1,27 @@
+component {
+  resources {
+    script(src = "scripts/tela.luau")
+  }
+
+  scrollable(class = rolagem) {
+    column(class = pagina) {
+      text("{len(@itens)} cartões, {@marcados} marcados", class = titulo)
+
+      // 120 x 96 é o cartão inteiro, como no `.gss`.
+      flow(class = grade, virtualize = 96, item_width = 120) {
+        each @itens as i (key = id) {
+          button(
+            class = cartao,
+            :class.cartao--marcado = @i.marcado,
+            on_click = marcar(@i.id),
+          ) {
+            column(class = miolo) {
+              text(@i.nome, class = nome)
+              text(@i.grupo, class = grupo)
+            }
+          }
+        }
+      }
+    }
+  }
+}

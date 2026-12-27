@@ -1587,6 +1587,17 @@ pub struct RenderView<'a> {
     pub janela: Option<(f32, f32)>,
 }
 
+/// A chave de um item de lista: a do `each`, ou o nó do AST e a posição `i`.
+fn chave_de_item(c: &UiNode, i: usize) -> u64 {
+    use std::hash::{Hash, Hasher};
+    let mut h = std::collections::hash_map::DefaultHasher::new();
+    match c.item_key() {
+        Some(k) => ("item", k).hash(&mut h),
+        None => ("no", c.node_id, i).hash(&mut h),
+    }
+    h.finish()
+}
+
 impl RenderView<'_> {
     /// A fatia de filhos que cai na janela visível deste `scrollable`.
     fn fatia(&self, total: usize, passo: f32) -> Option<(usize, usize)> {
@@ -2936,7 +2947,7 @@ fn empilha<'a>(
     context: &'a ContextMap,
     editors: &'a EditorMap,
     combos: &'a ComboMap,
-    assets: &dyn crate::asset_source::AssetSource,
+    assets: &'a dyn crate::asset_source::AssetSource,
     view: RenderView<'a>,
 ) -> Element<'a, EngineMessage> {
     match filhos {
@@ -2959,7 +2970,7 @@ fn render_popover<'a>(
     context: &'a ContextMap,
     editors: &'a EditorMap,
     combos: &'a ComboMap,
-    assets: &dyn crate::asset_source::AssetSource,
+    assets: &'a dyn crate::asset_source::AssetSource,
     view: RenderView<'a>,
     value_var: &'a str,
     placement: crate::anchored::Placement,
@@ -3835,7 +3846,7 @@ fn render_tabela_decorada<'a>(
     context: &'a ContextMap,
     editors: &'a EditorMap,
     combos: &'a ComboMap,
-    assets: &dyn crate::asset_source::AssetSource,
+    assets: &'a dyn crate::asset_source::AssetSource,
     view: RenderView<'a>,
     k: TabelaChaves<'a>,
     look: Option<&'a crate::parser::TableLook>,
@@ -4640,7 +4651,7 @@ fn render_prose<'a>(
     blocos: &'a [crate::prose::Bloco],
     size: Option<f32>,
     color: Option<&str>,
-    assets: &dyn crate::asset_source::AssetSource,
+    assets: &'a dyn crate::asset_source::AssetSource,
 ) -> Element<'a, EngineMessage> {
     use crate::prose::Bloco;
     let tam = size.unwrap_or(16.0);
@@ -4798,7 +4809,7 @@ fn filho_do_pai<'a>(
     context: &'a ContextMap,
     editors: &'a EditorMap,
     combos: &'a ComboMap,
-    assets: &dyn crate::asset_source::AssetSource,
+    assets: &'a dyn crate::asset_source::AssetSource,
     view: RenderView<'a>,
 ) -> Element<'a, EngineMessage> {
     if matches!(child.kind, NodeType::Space) {
@@ -4818,7 +4829,7 @@ fn um_filho<'a>(
     context: &'a ContextMap,
     editors: &'a EditorMap,
     combos: &'a ComboMap,
-    assets: &dyn crate::asset_source::AssetSource,
+    assets: &'a dyn crate::asset_source::AssetSource,
     view: RenderView<'a>,
 ) -> Element<'a, EngineMessage> {
     let mut filhos: Vec<_> = node
@@ -4838,7 +4849,7 @@ pub fn render_node<'a>(
     context: &'a ContextMap,
     editors: &'a EditorMap,
     combos: &'a ComboMap,
-    assets: &dyn crate::asset_source::AssetSource,
+    assets: &'a dyn crate::asset_source::AssetSource,
     view: RenderView<'a>,
 ) -> Element<'a, EngineMessage> {
     // `hidden: true` (`display: none`) — sai do layout por completo. Os
@@ -5400,6 +5411,14 @@ pub fn render_node<'a>(
             zoom,
             on_zoom,
         } => {
+            // Largura e altura em número, sem recorte nem zoom: o caso das listas.
+            if !*clip_circle
+                && zoom.trim().is_empty()
+                && let (Length::Fixed(w), Length::Fixed(h)) =
+                    (parse_length(&node.width), parse_length(&node.height))
+            {
+                return crate::imagem::Imagem::new(source, assets, iced::Size::new(w, h)).into();
+            }
             // Handle memoizado por caminho (ver `cached_image_handle`): o
             // `render_node` roda a cada redraw, então sem cache isto releria o
             // arquivo do disco (dev) ou recopiaria os bytes embutidos (release)
@@ -6834,7 +6853,41 @@ pub fn render_node<'a>(
         // colhe da árvore avaliada (`collect_tree_bindings`) e casa contra o
         // teclado. Sai do layout inteiro, como um `hidden`.
         NodeType::Shortcut { .. } => Space::new().width(0).height(0).into(),
-        NodeType::Flow { row_spacing } => {
+        // `virtualize` + `item_width`: só os itens visíveis (ver `crate::fluxo`).
+        NodeType::Flow {
+            row_spacing,
+            item_width: Some(largura),
+        } if *largura > 0.0 && node.virtualize.is_some_and(|h| h > 0.0) => {
+            let vao = node.spacing.unwrap_or(0.0);
+            let visiveis: Vec<&'a UiNode> = node
+                .children
+                .iter()
+                .filter(|c| c.hidden != Some(true))
+                .collect();
+            let chaves = visiveis
+                .iter()
+                .enumerate()
+                .map(|(i, c)| chave_de_item(c, i))
+                .collect();
+            crate::fluxo::Fluxo::new(
+                crate::fluxo::Medidas {
+                    item: iced::Size::new(*largura, node.virtualize.unwrap_or(0.0)),
+                    vao,
+                    vao_linha: row_spacing.unwrap_or(vao),
+                    padding: parse_padding(&node.padding),
+                },
+                // Quem não declara largura enche o pai: é dela que saem as colunas.
+                match node.width {
+                    Some(_) => parse_length(&node.width),
+                    None => Length::Fill,
+                },
+                chaves,
+                view.altura_janela,
+                move |i| render_node(visiveis[i], context, editors, combos, assets, view),
+            )
+            .into()
+        }
+        NodeType::Flow { row_spacing, .. } => {
             // O `Row::wrap()` do próprio iced. A Onda 6 catalogava este item
             // como "a mesma medição num eixo só", saindo do `grid`; ele já
             // existia pronto, e escrever de novo o que a biblioteca de baixo
@@ -7207,15 +7260,6 @@ pub fn render_node<'a>(
             // no meio não leva o foco/texto/rolagem de um item para o vizinho. Um
             // filho sem chave (o cabeçalho escrito ao lado do `each`) usa o nó do
             // AST, que é estável entre avaliações.
-            use std::hash::{Hash, Hasher};
-            let chave_de = |c: &UiNode, i: usize| {
-                let mut h = std::collections::hash_map::DefaultHasher::new();
-                match c.item_key() {
-                    Some(k) => ("item", k).hash(&mut h),
-                    None => ("no", c.node_id, i).hash(&mut h),
-                }
-                h.finish()
-            };
             let mut col = iced::widget::keyed::Column::<u64, EngineMessage>::new();
             if let Some(align_val) = parse_alignment(node.align_x()) {
                 col = col.align_items(align_val);
@@ -7246,11 +7290,11 @@ pub fn render_node<'a>(
             }
             let mut vistas = std::collections::HashSet::new();
             for (i, child) in visiveis.iter().enumerate().skip(pular).take(quantos) {
-                let mut k = chave_de(child, 0);
+                let mut k = chave_de_item(child, 0);
                 // Chave repetida (o mesmo nó estático duas vezes): desempata
                 // pela posição.
                 if !vistas.insert(k) {
-                    k = chave_de(child, i + 1);
+                    k = chave_de_item(child, i + 1);
                     vistas.insert(k);
                 }
                 col = col.push(

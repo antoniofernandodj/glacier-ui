@@ -1,0 +1,10 @@
+app(id = grade_virtual, size = [900, 640]) {
+  resources {
+    link(rel = import, href = "examples/grade_virtual/tela.component.gv", as = Tela)
+    link(rel = stylesheet, href = "examples/grade_virtual/app.gss")
+  }
+
+  screen(name = principal, initial = true, title = "Grade virtualizada") {
+    Tela
+  }
+}

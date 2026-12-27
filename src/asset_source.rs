@@ -83,6 +83,12 @@ pub trait AssetSource: Send + Sync + std::fmt::Debug {
     /// Reads a text asset (template/stylesheet/JSON/Luau) as UTF-8.
     fn read_to_string(&self, path: &str) -> std::io::Result<Cow<'static, str>>;
 
+    /// O arquivo em disco de `path`, se é de lá que [`Self::read_bytes`] o lê. Deixa o motor
+    /// abrir uma imagem fora da thread da tela. `None` (o padrão) lê por `read_bytes`.
+    fn disk_path(&self, _path: &str) -> Option<std::path::PathBuf> {
+        None
+    }
+
     /// Whether an asset exists at `path`. Used by the Luau module resolver to
     /// probe candidate module files without reading them.
     fn exists(&self, path: &str) -> bool;
@@ -121,6 +127,10 @@ pub struct DiskAssets;
 impl AssetSource for DiskAssets {
     fn read_bytes(&self, path: &str) -> std::io::Result<Cow<'static, [u8]>> {
         std::fs::read(path).map(Cow::Owned)
+    }
+
+    fn disk_path(&self, path: &str) -> Option<std::path::PathBuf> {
+        Some(path.into())
     }
 
     fn read_to_string(&self, path: &str) -> std::io::Result<Cow<'static, str>> {

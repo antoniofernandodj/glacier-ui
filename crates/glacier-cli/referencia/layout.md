@@ -58,6 +58,19 @@ grid("…", columns = "140 fill 80", spacing = 8, row_spacing = 4)
 **`flow`** — como uma `row`, mas quebra a linha quando não cabe. `spacing`
 horizontal, `row_spacing` vertical.
 
+Numa grade longa (capas, fotos, produtos), declare o tamanho do item e só os visíveis são montados:
+
+```gv
+scrollable {
+  flow(spacing = 25, row_spacing = 19, virtualize = 237, item_width = 134) {
+    each @filmes as f (key = id) { Capa(item = @f) }
+  }
+}
+```
+
+`virtualize` é a altura e `item_width` a largura de **cada** item; ver "Listas longas" em
+`glacier docs desempenho`.
+
 **`scrollable(direction = vertical)`** — área rolável. `direction` aceita
 `vertical` (default), `horizontal`/`h`/`x`, e `both`/`xy`.
 

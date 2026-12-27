@@ -6,7 +6,7 @@ O crate está em **0.x**: pela convenção do Cargo, um bump de *minor* (`0.40` 
 `0.41`) **pode quebrar API**, e é o que este projeto usa para mudanças
 incompatíveis. Toda quebra vem listada em **Quebras** com o que fazer para migrar.
 
-## glacier-ui 0.196.0, glacier-cli 0.44.0, glacier-build 0.2.0, glacier-markup 0.1.0, extensão glacier-view 0.44.0 — não publicado
+## glacier-ui 0.196.0, glacier-cli 0.44.0, glacier-build 0.2.0, glacier-markup 0.1.0, extensão glacier-view 0.44.0 — 2026-12-27
 
 Da F1 à F7 do `docs/PLANO_TELA_TIPADA_E_AOT.md`.
 
@@ -17,10 +17,19 @@ Da F1 à F7 do `docs/PLANO_TELA_TIPADA_E_AOT.md`.
 - Em Rust, `ferramentas::Achado` e `previa::Pedido` ganharam campos. Quem os constrói à mão
   completa com `..Default::default()`.
 - Em Rust, `eval::StyleContext` e `stylesheet::StyleRule` ganharam o campo `container`.
+- Em Rust, `NodeType::Flow` ganhou o campo `item_width`, e `NumAttr`, a variante `ItemWidth`.
+- Em Rust, `widget::render_node` pede `assets` com a mesma vida da árvore (`&'a dyn AssetSource`).
 - Em Rust, `UiNode::pseudo` é `Option<Arc<Pseudo>>`, e não mais `Option<Box<Pseudo>>`: nós de mesmo
   estilo dividem os estados. Quem altera usa `Arc::make_mut`.
 
 ### Adicionado
+- **`flow(virtualize = altura, item_width = largura)`: a grade longa só monta os itens visíveis.**
+  As colunas saem da largura que o `flow` tem, e rolar não refaz a tela. Ele não precisa ser
+  filho direto do `scrollable`. Sem os dois atributos, o `flow` é o de sempre; só com o primeiro,
+  o `glacier check` avisa (`flow-sem-item-width`). Ver "Listas longas" em `glacier docs
+  desempenho` e o exemplo `grade_virtual`.
+- Em Rust, `AssetSource::disk_path` (opcional): o arquivo em disco de um asset, para o motor o ler fora
+  da thread da tela. O padrão é `None`, que lê por `read_bytes`.
 - **`@container`: o componente responde ao espaço que tem, e não à janela.** Marque o pai com
   `container: true` no `.gss` e escreva `@container (max-width: 480) { … }`. No `.gv`, para quando a
   estrutura muda, `@container.width`, `.height`, `.portrait`, `.between(a, b)` e `.is("…")`. O motor só
@@ -89,6 +98,12 @@ Da F1 à F7 do `docs/PLANO_TELA_TIPADA_E_AOT.md`.
   menos numa com. Mudar um item só, por um `::value` ou pelo script, também ficou mais barato. O
   estilo de um nó é guardado entre avaliações, e uma lista ou um objeto no `ctx` deixou de ir e
   voltar por JSON em texto. Nada muda na escrita. Ver `docs/MEDICOES.md`.
+- **Uma `image` com `width` e `height` numéricos não abre mais o arquivo no layout, e é decodificada
+  em segundo plano.** No renderizador de software, uma grade de capas decodificava de novo, a cada
+  layout, todas as que estavam fora da tela. Na GPU, as que estavam à vista esperavam a fila das que
+  já tinham passado. Agora quem está na tela vai primeiro, e as decodificadas ficam em até 128 MB de
+  cache. Uma imagem de até 64×64 continua saindo no primeiro quadro. Com `clip_circle` ou
+  `zoom`, nada muda.
 - Abrir o app gasta menos com os componentes embutidos (de 12 ms
   para menos de 1 ms no preset `dashboard`): cada um só é lido no primeiro uso.
 - **Um trecho da tela que não lê nada é guardado**, e não montado de novo. Uma tela quase toda fixa
