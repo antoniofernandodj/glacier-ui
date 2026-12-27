@@ -751,6 +751,198 @@ pub(crate) fn websocket(
     )
 }
 
+// ───────────────────────────────── Cookies ─────────────────────────────────
+
+/// Um cookie guardado. **Só do host que o definiu** (o atributo `Domain` é ignorado):
+/// um cookie nunca vai para um host que não o escreveu — a escolha segura, e a que cobre
+/// o uso de um app falando com a própria API.
+#[derive(Debug, Clone)]
+struct Cookie {
+    nome: String,
+    valor: String,
+    caminho: String,
+    seguro: bool,
+    expira: Option<std::time::Instant>,
+}
+
+/// O jar do processo, por host (com a porta). Em memória: não sobrevive ao app.
+fn jar() -> &'static std::sync::Mutex<std::collections::HashMap<String, Vec<Cookie>>> {
+    static JAR: OnceLock<std::sync::Mutex<std::collections::HashMap<String, Vec<Cookie>>>> =
+        OnceLock::new();
+    JAR.get_or_init(Default::default)
+}
+
+fn host_chave(uri: &hyper::Uri) -> Option<String> {
+    let h = uri.host()?.to_ascii_lowercase();
+    Some(match uri.port_u16() {
+        Some(p) => format!("{h}:{p}"),
+        None => h,
+    })
+}
+
+/// O valor do header `Cookie` para `url`, se o jar guarda algum que valha.
+fn cookie_header(url: &str) -> Option<String> {
+    let uri: hyper::Uri = url.parse().ok()?;
+    let chave = host_chave(&uri)?;
+    let https = uri.scheme_str() == Some("https");
+    let caminho = uri.path();
+    let agora = std::time::Instant::now();
+    let mut jar = jar().lock().ok()?;
+    let lista = jar.get_mut(&chave)?;
+    lista.retain(|c| c.expira.is_none_or(|e| e > agora));
+    let pares: Vec<String> = lista
+        .iter()
+        .filter(|c| (!c.seguro || https) && caminho.starts_with(&c.caminho))
+        .map(|c| format!("{}={}", c.nome, c.valor))
+        .collect();
+    (!pares.is_empty()).then(|| pares.join("; "))
+}
+
+/// Guarda os `Set-Cookie` de uma resposta. `Max-Age <= 0` apaga o cookie.
+fn guarda_cookies(url: &str, headers: &hyper::HeaderMap) {
+    let Ok(uri) = url.parse::<hyper::Uri>() else {
+        return;
+    };
+    let Some(chave) = host_chave(&uri) else {
+        return;
+    };
+    let mut novos = Vec::new();
+    for v in headers.get_all(hyper::header::SET_COOKIE) {
+        let Ok(texto) = v.to_str() else { continue };
+        let mut partes = texto.split(';');
+        let Some((nome, valor)) = partes.next().and_then(|p| p.split_once('=')) else {
+            continue;
+        };
+        let mut c = Cookie {
+            nome: nome.trim().to_string(),
+            valor: valor.trim().to_string(),
+            caminho: "/".to_string(),
+            seguro: false,
+            expira: None,
+        };
+        let mut apagar = false;
+        for atr in partes {
+            let atr = atr.trim();
+            let (k, val) = atr.split_once('=').map_or((atr, ""), |(k, v)| (k, v));
+            match k.to_ascii_lowercase().as_str() {
+                "path" if val.starts_with('/') => c.caminho = val.to_string(),
+                "secure" => c.seguro = true,
+                "max-age" => match val.trim().parse::<i64>() {
+                    Ok(n) if n <= 0 => apagar = true,
+                    Ok(n) => {
+                        c.expira = Some(
+                            std::time::Instant::now() + std::time::Duration::from_secs(n as u64),
+                        )
+                    }
+                    Err(_) => {}
+                },
+                _ => {}
+            }
+        }
+        if !c.nome.is_empty() {
+            novos.push((c, apagar));
+        }
+    }
+    if novos.is_empty() {
+        return;
+    }
+    if let Ok(mut jar) = jar().lock() {
+        let lista = jar.entry(chave).or_default();
+        for (c, apagar) in novos {
+            lista.retain(|x| !(x.nome == c.nome && x.caminho == c.caminho));
+            if !apagar {
+                lista.push(c);
+            }
+        }
+    }
+}
+
+/// Esvazia o jar (de um host, ou de todos com `None`).
+pub(crate) fn limpa_cookies(host: Option<&str>) {
+    if let Ok(mut jar) = jar().lock() {
+        match host {
+            Some(h) => {
+                jar.remove(&h.to_ascii_lowercase());
+            }
+            None => jar.clear(),
+        }
+    }
+}
+
+// ─────────────────────────────── Multipart ────────────────────────────────
+
+/// Monta um `multipart/form-data`: devolve o corpo e o boundary. Lê cada arquivo inteiro
+/// em memória (`tokio::fs`, sem bloquear a UI).
+async fn montar_multipart(
+    mp: &crate::component::Multipart,
+) -> Result<(Vec<u8>, String), Box<dyn std::error::Error + Send + Sync>> {
+    use std::sync::atomic::{AtomicU64, Ordering};
+    static N: AtomicU64 = AtomicU64::new(0);
+    let nanos = std::time::SystemTime::now()
+        .duration_since(std::time::UNIX_EPOCH)
+        .map(|d| d.as_nanos())
+        .unwrap_or(0);
+    let boundary = format!(
+        "----glacier{nanos:x}{:x}",
+        N.fetch_add(1, Ordering::Relaxed)
+    );
+    let mut corpo: Vec<u8> = Vec::new();
+    // Aspas e quebras de linha no nome quebrariam o cabeçalho (e seriam injeção nele).
+    let limpa = |s: &str| s.replace(['"', '\r', '\n'], "_");
+    for (nome, valor) in &mp.fields {
+        corpo.extend_from_slice(
+            format!(
+                "--{boundary}\r\nContent-Disposition: form-data; name=\"{}\"\r\n\r\n",
+                limpa(nome)
+            )
+            .as_bytes(),
+        );
+        corpo.extend_from_slice(valor.as_bytes());
+        corpo.extend_from_slice(b"\r\n");
+    }
+    for f in &mp.files {
+        let bytes = tokio::fs::read(&f.path)
+            .await
+            .map_err(|e| format!("multipart: não consegui ler '{}': {e}", f.path))?;
+        let arquivo = f.filename.clone().unwrap_or_else(|| {
+            std::path::Path::new(&f.path)
+                .file_name()
+                .and_then(|n| n.to_str())
+                .unwrap_or("arquivo")
+                .to_string()
+        });
+        let tipo = f
+            .content_type
+            .as_deref()
+            .unwrap_or("application/octet-stream");
+        corpo.extend_from_slice(
+            format!(
+                "--{boundary}\r\nContent-Disposition: form-data; name=\"{}\"; filename=\"{}\"\r\nContent-Type: {}\r\n\r\n",
+                limpa(&f.name),
+                limpa(&arquivo),
+                limpa(tipo)
+            )
+            .as_bytes(),
+        );
+        corpo.extend_from_slice(&bytes);
+        corpo.extend_from_slice(b"\r\n");
+    }
+    corpo.extend_from_slice(format!("--{boundary}--\r\n").as_bytes());
+    Ok((corpo, boundary))
+}
+
+// ──── Rust API ────
+
+pub use crate::component::{
+    AbortHandle, Multipart, MultipartFile, Progress, ProgressFn, ProgressPhase,
+};
+pub use crate::http_client::{Client, ErrorInfo, Request, RequestBuilder, RequestParts, Response};
+
+/// Forget the stored cookies for `host` (or all of them with `None`).
+pub fn clear_cookies(host: Option<&str>) {
+    limpa_cookies(host)
+}
+
 #[cfg(test)]
 mod tests {
     use super::*;
@@ -1164,196 +1356,4 @@ mod tests {
             assert_eq!(msgs, vec!["hello".to_string(), "world".to_string()]);
         });
     }
-}
-
-// ───────────────────────────────── Cookies ─────────────────────────────────
-
-/// Um cookie guardado. **Só do host que o definiu** (o atributo `Domain` é ignorado):
-/// um cookie nunca vai para um host que não o escreveu — a escolha segura, e a que cobre
-/// o uso de um app falando com a própria API.
-#[derive(Debug, Clone)]
-struct Cookie {
-    nome: String,
-    valor: String,
-    caminho: String,
-    seguro: bool,
-    expira: Option<std::time::Instant>,
-}
-
-/// O jar do processo, por host (com a porta). Em memória: não sobrevive ao app.
-fn jar() -> &'static std::sync::Mutex<std::collections::HashMap<String, Vec<Cookie>>> {
-    static JAR: OnceLock<std::sync::Mutex<std::collections::HashMap<String, Vec<Cookie>>>> =
-        OnceLock::new();
-    JAR.get_or_init(Default::default)
-}
-
-fn host_chave(uri: &hyper::Uri) -> Option<String> {
-    let h = uri.host()?.to_ascii_lowercase();
-    Some(match uri.port_u16() {
-        Some(p) => format!("{h}:{p}"),
-        None => h,
-    })
-}
-
-/// O valor do header `Cookie` para `url`, se o jar guarda algum que valha.
-fn cookie_header(url: &str) -> Option<String> {
-    let uri: hyper::Uri = url.parse().ok()?;
-    let chave = host_chave(&uri)?;
-    let https = uri.scheme_str() == Some("https");
-    let caminho = uri.path();
-    let agora = std::time::Instant::now();
-    let mut jar = jar().lock().ok()?;
-    let lista = jar.get_mut(&chave)?;
-    lista.retain(|c| c.expira.is_none_or(|e| e > agora));
-    let pares: Vec<String> = lista
-        .iter()
-        .filter(|c| (!c.seguro || https) && caminho.starts_with(&c.caminho))
-        .map(|c| format!("{}={}", c.nome, c.valor))
-        .collect();
-    (!pares.is_empty()).then(|| pares.join("; "))
-}
-
-/// Guarda os `Set-Cookie` de uma resposta. `Max-Age <= 0` apaga o cookie.
-fn guarda_cookies(url: &str, headers: &hyper::HeaderMap) {
-    let Ok(uri) = url.parse::<hyper::Uri>() else {
-        return;
-    };
-    let Some(chave) = host_chave(&uri) else {
-        return;
-    };
-    let mut novos = Vec::new();
-    for v in headers.get_all(hyper::header::SET_COOKIE) {
-        let Ok(texto) = v.to_str() else { continue };
-        let mut partes = texto.split(';');
-        let Some((nome, valor)) = partes.next().and_then(|p| p.split_once('=')) else {
-            continue;
-        };
-        let mut c = Cookie {
-            nome: nome.trim().to_string(),
-            valor: valor.trim().to_string(),
-            caminho: "/".to_string(),
-            seguro: false,
-            expira: None,
-        };
-        let mut apagar = false;
-        for atr in partes {
-            let atr = atr.trim();
-            let (k, val) = atr.split_once('=').map_or((atr, ""), |(k, v)| (k, v));
-            match k.to_ascii_lowercase().as_str() {
-                "path" if val.starts_with('/') => c.caminho = val.to_string(),
-                "secure" => c.seguro = true,
-                "max-age" => match val.trim().parse::<i64>() {
-                    Ok(n) if n <= 0 => apagar = true,
-                    Ok(n) => {
-                        c.expira = Some(
-                            std::time::Instant::now() + std::time::Duration::from_secs(n as u64),
-                        )
-                    }
-                    Err(_) => {}
-                },
-                _ => {}
-            }
-        }
-        if !c.nome.is_empty() {
-            novos.push((c, apagar));
-        }
-    }
-    if novos.is_empty() {
-        return;
-    }
-    if let Ok(mut jar) = jar().lock() {
-        let lista = jar.entry(chave).or_default();
-        for (c, apagar) in novos {
-            lista.retain(|x| !(x.nome == c.nome && x.caminho == c.caminho));
-            if !apagar {
-                lista.push(c);
-            }
-        }
-    }
-}
-
-/// Esvazia o jar (de um host, ou de todos com `None`).
-pub(crate) fn limpa_cookies(host: Option<&str>) {
-    if let Ok(mut jar) = jar().lock() {
-        match host {
-            Some(h) => {
-                jar.remove(&h.to_ascii_lowercase());
-            }
-            None => jar.clear(),
-        }
-    }
-}
-
-// ─────────────────────────────── Multipart ────────────────────────────────
-
-/// Monta um `multipart/form-data`: devolve o corpo e o boundary. Lê cada arquivo inteiro
-/// em memória (`tokio::fs`, sem bloquear a UI).
-async fn montar_multipart(
-    mp: &crate::component::Multipart,
-) -> Result<(Vec<u8>, String), Box<dyn std::error::Error + Send + Sync>> {
-    use std::sync::atomic::{AtomicU64, Ordering};
-    static N: AtomicU64 = AtomicU64::new(0);
-    let nanos = std::time::SystemTime::now()
-        .duration_since(std::time::UNIX_EPOCH)
-        .map(|d| d.as_nanos())
-        .unwrap_or(0);
-    let boundary = format!(
-        "----glacier{nanos:x}{:x}",
-        N.fetch_add(1, Ordering::Relaxed)
-    );
-    let mut corpo: Vec<u8> = Vec::new();
-    // Aspas e quebras de linha no nome quebrariam o cabeçalho (e seriam injeção nele).
-    let limpa = |s: &str| s.replace(['"', '\r', '\n'], "_");
-    for (nome, valor) in &mp.fields {
-        corpo.extend_from_slice(
-            format!(
-                "--{boundary}\r\nContent-Disposition: form-data; name=\"{}\"\r\n\r\n",
-                limpa(nome)
-            )
-            .as_bytes(),
-        );
-        corpo.extend_from_slice(valor.as_bytes());
-        corpo.extend_from_slice(b"\r\n");
-    }
-    for f in &mp.files {
-        let bytes = tokio::fs::read(&f.path)
-            .await
-            .map_err(|e| format!("multipart: não consegui ler '{}': {e}", f.path))?;
-        let arquivo = f.filename.clone().unwrap_or_else(|| {
-            std::path::Path::new(&f.path)
-                .file_name()
-                .and_then(|n| n.to_str())
-                .unwrap_or("arquivo")
-                .to_string()
-        });
-        let tipo = f
-            .content_type
-            .as_deref()
-            .unwrap_or("application/octet-stream");
-        corpo.extend_from_slice(
-            format!(
-                "--{boundary}\r\nContent-Disposition: form-data; name=\"{}\"; filename=\"{}\"\r\nContent-Type: {}\r\n\r\n",
-                limpa(&f.name),
-                limpa(&arquivo),
-                limpa(tipo)
-            )
-            .as_bytes(),
-        );
-        corpo.extend_from_slice(&bytes);
-        corpo.extend_from_slice(b"\r\n");
-    }
-    corpo.extend_from_slice(format!("--{boundary}--\r\n").as_bytes());
-    Ok((corpo, boundary))
-}
-
-// ──── Rust API ────
-
-pub use crate::component::{
-    AbortHandle, Multipart, MultipartFile, Progress, ProgressFn, ProgressPhase,
-};
-pub use crate::http_client::{Client, ErrorInfo, Request, RequestBuilder, RequestParts, Response};
-
-/// Forget the stored cookies for `host` (or all of them with `None`).
-pub fn clear_cookies(host: Option<&str>) {
-    limpa_cookies(host)
 }
