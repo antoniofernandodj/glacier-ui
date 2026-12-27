@@ -53,6 +53,23 @@ decodifica em **uma** thread, em fila. Depois de uma rolagem rápida por 400 cap
 os retângulos vazios enquanto a fila atendia as que já tinham passado. Por isso o `src/imagem.rs`
 decodifica por conta própria, dando a vez a quem está à vista, e entrega ao iced a imagem pronta.
 
+## Medidas
+
+Rolagem contínua numa Intel HD 2500, em release, janela de 1280×800 a 60 Hz.
+
+A grade de um app de filmes, com 400 capas JPEG:
+
+| | quadros/s | CPU da thread da tela |
+|---|---|---|
+| CPU desenhando, `flow` comum, 0.194 | 2 a 3 | 100% |
+| CPU desenhando, `flow` virtualizado, 0.196 | 6 | 98% |
+| GPU, `flow` comum | 25 a 57 | 32 a 58% |
+| GPU, `flow` virtualizado, 0.196 | 59 a 60 | 21% |
+
+Na primeira linha a GPU não era usada, sem aviso: ver "o app está sem GPU" no
+`docs/TROUBLESHOOTING.md`. O maior ganho veio daí. O exemplo `grade_virtual`, na GPU, custa o mesmo
+com 1000 e com 5000 cartões: 60 quadros/s e 12% da thread da tela.
+
 ## Compatibilidade
 
 - Um `flow` sem `virtualize` passa pelo mesmo código de antes.
