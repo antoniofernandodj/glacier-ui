@@ -6,6 +6,13 @@ O crate está em **0.x**: pela convenção do Cargo, um bump de *minor* (`0.40` 
 `0.41`) **pode quebrar API**, e é o que este projeto usa para mudanças
 incompatíveis. Toda quebra vem listada em **Quebras** com o que fazer para migrar.
 
+## glacier-ui 0.197.1 — 2026-12-27
+
+### Adicionado
+- **Android: `glacier_ui::android::diretorio_externo()`.** A pasta do app no armazenamento
+  compartilhado (`getExternalFilesDir`), para arquivos grandes como vídeos e downloads. Não pede
+  permissão; o Android a apaga ao desinstalar o app. `diretorio_de_dados()` segue sendo a privada.
+
 ## glacier-cli 0.45.0, extensão glacier-view 0.45.0 — 2026-12-27
 
 ### Adicionado

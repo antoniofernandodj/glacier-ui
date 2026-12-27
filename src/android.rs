@@ -16,17 +16,31 @@ pub use iced_winit::android::AndroidApp;
 use std::path::PathBuf;
 use std::sync::OnceLock;
 
-/// `filesDir` do app (`/data/data/<pacote>/files`): o único lugar onde ele pode gravar.
-/// O diretório de trabalho do processo é `/`, somente leitura, então o caminho relativo
-/// que o desktop usa (`~/.local/share/<id>`) não serve — o `storage`, a sessão e o
-/// `__data_dir` do Luau ficavam sem onde gravar.
+/// `filesDir` do app (`/data/data/<pacote>/files`), privado dele. O diretório de
+/// trabalho do processo é `/`, somente leitura, então o caminho relativo que o desktop
+/// usa (`~/.local/share/<id>`) não serve — o `storage`, a sessão e o `__data_dir` do
+/// Luau ficavam sem onde gravar.
 static DADOS: OnceLock<PathBuf> = OnceLock::new();
+/// `getExternalFilesDir(null)`. Ver [`diretorio_externo`].
+static EXTERNO: OnceLock<PathBuf> = OnceLock::new();
 /// O `AndroidApp` para ler `content_rect()`/janela na hora de avaliar `safearea`.
 static APP: OnceLock<AndroidApp> = OnceLock::new();
 
 /// O diretório de dados do app, se o `AndroidApp` já foi registrado.
 pub fn diretorio_de_dados() -> Option<PathBuf> {
     DADOS.get().cloned()
+}
+
+/// A pasta do app no armazenamento compartilhado
+/// (`/storage/emulated/0/Android/data/<pacote>/files`), para arquivos grandes: vídeos,
+/// downloads. Não pede permissão, e o Android a apaga ao desinstalar o app.
+///
+/// `None` se o `AndroidApp` ainda não foi registrado ou se o armazenamento não estava
+/// montado quando o app abriu. O valor é o da abertura: um cartão removido depois não o
+/// muda, então quem grava trata o erro. Não guarde segredos aqui: em Androids antigos,
+/// outros apps podem ler. Para isso há o [`diretorio_de_dados`].
+pub fn diretorio_externo() -> Option<PathBuf> {
+    EXTERNO.get().cloned()
 }
 
 /// Registra o `AndroidApp` no `iced_winit` e liga o logger do `logcat`.
@@ -45,6 +59,13 @@ pub fn init(app: AndroidApp, tag: &str) {
             let _ = DADOS.set(dir);
         }
         None => log::warn!("sem internal_data_path: o app não terá onde gravar arquivos"),
+    }
+    match app.external_data_path() {
+        Some(dir) => {
+            log::info!("diretório externo: {}", dir.display());
+            let _ = EXTERNO.set(dir);
+        }
+        None => log::warn!("sem external_data_path: armazenamento externo indisponível"),
     }
     let _ = APP.set(app.clone());
     iced_winit::android::set_android_app(app);
