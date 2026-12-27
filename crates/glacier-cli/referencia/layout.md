@@ -80,7 +80,7 @@ scrollable {
 | `end_margin` | `600` | a quantos pixels do fim |
 | `has_more` | `true` | se ainda há o que carregar; falso cala o `on_end` |
 
-**Carregar mais ao rolar:** ponha esqueletos do tamanho do item na própria lista enquanto a página
+**Carregar mais ao rolar** (glacier-ui 0.197): ponha esqueletos do tamanho do item na própria lista enquanto a página
 nova não vem. Ela entra no lugar deles, e a rolagem não pula.
 
 ```gv

@@ -6,6 +6,13 @@ O crate está em **0.x**: pela convenção do Cargo, um bump de *minor* (`0.40` 
 `0.41`) **pode quebrar API**, e é o que este projeto usa para mudanças
 incompatíveis. Toda quebra vem listada em **Quebras** com o que fazer para migrar.
 
+## glacier-cli 0.45.0, extensão glacier-view 0.45.0 — 2026-12-27
+
+### Adicionado
+- `glacier docs layout` explica o "Carregar mais ao rolar", com `on_end`, `end_margin` e `has_more`
+  do `scrollable` (glacier-ui 0.197).
+- A extensão reconhece `on_end` como ação: link e F12 até a função que ela chama.
+
 ## glacier-ui 0.197.0 — 2026-12-27
 
 ### Quebras
