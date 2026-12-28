@@ -24,7 +24,8 @@ Fora do Android os insets são zero, então a tag é **inofensiva** — o mesmo 
 serve as três plataformas, e o `glacier test --layout` não vê diferença. No `.gss`
 os mesmos valores aparecem como `--safe-top`, `--safe-right`, `--safe-bottom`,
 `--safe-left`, já resolvidos (`padding: var(--safe-top)` sem declarar nada); uma
-declaração sua no `:root` sobrepõe.
+declaração sua no `:root` sobrepõe. Os dois acompanham o sistema com o app aberto: a
+tela é reavaliada ao girar o aparelho e ao abrir o teclado.
 
 **`grid(columns = "…")`** — grade real: a largura de uma coluna é medida em
 **todas** as células dela, não só na primeira linha.

@@ -183,29 +183,71 @@ fn portrait_e_plataforma_sao_media() {
     }
 }
 
+/// Um teste só: os insets são do processo inteiro, e os testes rodam em paralelo.
 #[test]
-fn safearea_zero_fora_do_android_e_injetada_vira_padding() {
-    glacier_ui::safearea::set(glacier_ui::safearea::Insets::ZERO);
-    let xml = r#"<safearea top="true" bottom="true"><text>a</text></safearea>"#;
-    let n = UiNode::parse_xml(xml).unwrap();
-    assert!(matches!(n.kind, NodeType::Container));
-    assert!(
-        n.padding
-            .as_deref()
-            .is_none_or(|p| p.split_whitespace().all(|v| v == "0"))
-    );
-
-    glacier_ui::safearea::set(glacier_ui::safearea::Insets {
+fn safearea_segue_os_insets_do_momento() {
+    use glacier_ui::safearea::{Insets, set};
+    let barras = Insets {
         top: 24.0,
         bottom: 48.0,
         left: 0.0,
         right: 12.0,
-    });
-    let xml =
+    };
+    let todos =
         r#"<safearea top="true" right="true" bottom="true" left="true"><text>a</text></safearea>"#;
-    let n = UiNode::parse_xml(xml).unwrap();
+
+    set(Insets::ZERO);
+    let n = avalia(todos, "", None);
+    assert!(matches!(n.kind, NodeType::Container));
+    assert_eq!(n.padding.as_deref(), Some("0 0 0 0"));
+
+    // O template é lido uma vez, antes de a janela do Android existir: o valor é da avaliação.
+    let lido = UiNode::parse_xml(todos).unwrap();
+    set(barras);
+    let n = eval::evaluate_node(
+        &lido,
+        &glacier_ui::ContextMap::default(),
+        &HashMap::default(),
+        &styles(&[], None),
+        None,
+    )
+    .unwrap();
     assert_eq!(n.padding.as_deref(), Some("24 12 48 0"));
-    glacier_ui::safearea::set(glacier_ui::safearea::Insets::ZERO);
+    let n = avalia(
+        r#"<safearea top="true"><text>a</text></safearea>"#,
+        "",
+        None,
+    );
+    assert_eq!(
+        n.padding.as_deref(),
+        Some("24 0 0 0"),
+        "só os lados pedidos"
+    );
+
+    // Num app aberto, sem nenhuma chave mudar: o teclado subiu, o aparelho girou.
+    set(Insets::ZERO);
+    let arquivo = std::env::temp_dir().join(format!("glacier-safearea-{}.gv", std::process::id()));
+    std::fs::write(
+        &arquivo,
+        r#"component { safearea(top = true, right = true, bottom = true, left = true) { text("a") } }"#,
+    )
+    .unwrap();
+    let mut ui = glacier_ui::GlacierUI::new();
+    ui.register_component("tela", arquivo.to_str().unwrap())
+        .unwrap();
+    ui.navigate_to("tela");
+    assert_eq!(
+        ui.evaluated("tela").unwrap().padding.as_deref(),
+        Some("0 0 0 0")
+    );
+    set(barras);
+    ui.set_viewport(1280.0, 800.0);
+    assert_eq!(
+        ui.evaluated("tela").unwrap().padding.as_deref(),
+        Some("24 12 48 0")
+    );
+    set(Insets::ZERO);
+    let _ = std::fs::remove_file(&arquivo);
 }
 
 #[test]

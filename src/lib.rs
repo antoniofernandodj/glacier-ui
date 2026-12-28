@@ -149,6 +149,7 @@ mod surface;
 pub mod textarea;
 mod timer;
 pub mod toasts;
+mod toque;
 mod transition;
 pub mod tray;
 mod viewmodel;
@@ -5966,6 +5967,7 @@ impl GlacierUI {
         if let Some(atual) = self.current_screen.clone() {
             self.ensure_app_screen(&atual);
         }
+        self.inputs.sync_insets();
         self.sync_eval_cache();
 
         let names: Vec<String> = self

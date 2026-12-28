@@ -60,6 +60,8 @@ pub struct RenderInputs {
     regras_em_dia: std::cell::Cell<bool>,
     /// Viewport atual, em px lógicos (avalia as `@media`).
     viewport: (f32, f32),
+    /// As barras do sistema e o teclado, no Android (`safearea`, `var(--safe-top)`).
+    insets: crate::safearea::Insets,
     /// Contador de mudanças. Qualquer mutação daqui o incrementa; o cache de
     /// avaliação se invalida quando percebe que avançou.
     epoch: u64,
@@ -76,6 +78,7 @@ impl Default for RenderInputs {
             regras_de_container: Default::default(),
             regras_em_dia: Default::default(),
             viewport: (1280.0, 800.0),
+            insets: crate::safearea::current(),
             epoch: 0,
         }
     }
@@ -307,15 +310,30 @@ impl RenderInputs {
     /// Só avança a época se o viewport realmente mudou — um resize de um pixel
     /// que não cruza `@media` nenhuma não pode custar um cache inteiro. Devolve
     /// `true` quando a mudança pode ter afetado o estilo (cruzou breakpoint).
+    ///
+    /// Relê também os insets: no Android, o fork do `iced_winit` avisa que a área útil mudou
+    /// com um `Resized` do mesmo tamanho.
     pub fn set_viewport(&mut self, new: (f32, f32)) -> bool {
+        let insets = self.sync_insets();
         if new == self.viewport {
-            return false;
+            return insets;
         }
         let crossed = self.media_set_changes(self.viewport, new);
         self.viewport = new;
         if crossed {
             self.touch();
         }
-        crossed
+        crossed || insets
+    }
+
+    /// Relê a área segura do sistema. `true` se ela mudou, e aí a época avança.
+    pub fn sync_insets(&mut self) -> bool {
+        let agora = crate::safearea::current();
+        if agora == self.insets {
+            return false;
+        }
+        self.insets = agora;
+        self.touch();
+        true
     }
 }

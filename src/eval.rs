@@ -3465,6 +3465,7 @@ pub fn evaluate_template(
     let insets = crate::safearea::current();
     if cache.insets != Some(insets) {
         cache.insets = Some(insets);
+        cache.entries.clear();
         cache.estilos.clear();
         cache.estaticas.clear();
     }
@@ -6030,7 +6031,10 @@ fn eval_no(
 
     let width_eval = resolve(node.width.as_deref(), &style.width);
     let height_eval = resolve(node.height.as_deref(), &style.height);
-    let padding_eval = resolve(node.padding.as_deref(), &style.padding);
+    let padding_eval = match node.area_segura {
+        Some(lados) => Some(crate::safearea::current().padding(lados)),
+        None => resolve(node.padding.as_deref(), &style.padding),
+    };
     let align_x_eval = resolve(node.align_x(), &style.align_x);
     let align_y_eval = resolve(node.align_y(), &style.align_y);
     // No modo CSS, o fundo de `button`/`select`/`comboedit`/`menu` é pintado
@@ -6265,6 +6269,7 @@ fn eval_no(
         // `drag_handle` is a static marker (no template to resolve); carried
         // through unevaluated so a reorderable item's handle survives eval.
         drag_handle: node.drag_handle,
+        area_segura: node.area_segura,
         look: crate::parser::caixa(crate::parser::Look {
             align_x: align_x_eval,
             align_y: align_y_eval,

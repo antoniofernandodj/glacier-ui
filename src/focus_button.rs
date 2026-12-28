@@ -183,6 +183,7 @@ impl<'a, Message: Clone + 'a> Widget<Message, iced::Theme, iced::Renderer>
                 _ => {}
             }
         }
+        let livre = !shell.is_event_captured();
         self.botao.as_widget_mut().update(
             &mut tree.children[0],
             event,
@@ -193,6 +194,16 @@ impl<'a, Message: Clone + 'a> Widget<Message, iced::Theme, iced::Renderer>
             shell,
             viewport,
         );
+        // O botão capturou o dedo só para esperar o soltar.
+        if livre
+            && shell.is_event_captured()
+            && matches!(
+                event,
+                Event::Touch(iced::touch::Event::FingerPressed { .. })
+            )
+        {
+            crate::toque::cede_a_rolagem();
+        }
     }
 
     fn mouse_interaction(

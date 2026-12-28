@@ -45,8 +45,9 @@ name = "android.permission.INTERNET"
 label = "{{titulo}}"
 
 [package.metadata.android.application.activity]
-# Sem isto, girar o aparelho recria a activity e o app reinicia do zero.
-config_changes = "orientation|keyboardHidden|screenSize"
+# Sem isto, girar o aparelho ou mudar a fonte do sistema recria a activity, e o app
+# trava: o `NativeActivity` espera o fim do `android_main`, que o winit não encerra.
+config_changes = "orientation|screenSize|smallestScreenSize|screenLayout|keyboardHidden|density|uiMode|colorMode|fontScale|keyboard|layoutDirection|locale|mcc|mnc|navigation|touchscreen"
 
 # Chave só para testar `make release`: a senha está aqui, no repositório, de
 # propósito — NÃO é uma chave de publicação. `release.keystore` está no
@@ -64,4 +65,4 @@ key_password = "{{nome_crate}}"
 # atrás de `cfg(target_os = "android")`: fora do Android ele é idêntico ao
 # original. Ver o README do repositório.
 [patch.crates-io]
-iced_winit = { git = "https://github.com/antoniofernandodj/iced_winit", tag = "0.14.1-android2" }
+iced_winit = { git = "https://github.com/antoniofernandodj/iced_winit", tag = "0.14.1-android3" }

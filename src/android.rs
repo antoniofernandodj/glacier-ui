@@ -72,12 +72,16 @@ pub fn init(app: AndroidApp, tag: &str) {
 }
 
 /// Insets reais em px lógicos, lidos do `NativeActivity` na hora da avaliação.
-/// `content_rect()` muda em rotação e com o teclado; o próximo `safearea`
-/// avaliado vê o novo valor.
+/// `content_rect()` muda em rotação e com o teclado, e o fork do `iced_winit` avisa com um
+/// `Resized`. `None` enquanto o sistema não informou a área: ela começa vazia, e contada como
+/// está daria um recuo do tamanho da janela.
 pub fn insets_reais() -> Option<crate::safearea::Insets> {
     let app = APP.get()?;
     let janela = app.native_window()?;
     let rect = app.content_rect();
+    if rect.right <= rect.left || rect.bottom <= rect.top {
+        return None;
+    }
     let densidade = app.config().density().unwrap_or(160).max(1) as f32 / 160.0;
     let f = |v: i32| v.max(0) as f32 / densidade;
     let w = janela.width().max(0) as f32;

@@ -11,9 +11,8 @@ emulador. Isto foi **medido**, não suposto:
 
 - [x] **Abria e fechava na hora** (`RawWindowHandle(Unavailable)` no logcat). O
       `iced_winit` criava a janela antes de o Android entregar a janela nativa.
-      Corrigido no fork, tag `0.14.1-android2`: **use essa tag** no `[patch]`
-      (o preset já usa). Quem gerou o app antes troca `0.14.1-android` por
-      `0.14.1-android2` e roda `cargo update -p iced_winit`.
+      Corrigido no fork: use a tag `0.14.1-android3` no `[patch]` (o preset já
+      usa). Quem gerou o app antes troca a tag e roda `cargo update -p iced_winit`.
 - [x] **O APK de `make release` precisa ter sempre a MESMA assinatura.** O
       `make keystore` cria uma chave nova se não houver `release.keystore`; em
       CI (checkout limpo) isso acontece a cada build, e o Android recusa
@@ -26,14 +25,15 @@ emulador. Isto foi **medido**, não suposto:
       mostra o erro exato (`INSTALL_FAILED_…`) se falhar.
 - [x] **As barras do sistema cobrem o app.** O app é desenhado por trás da
       barra de status (em cima) e da de navegação (embaixo: os 3 botões de
-      janelas, home e voltar, ou a linha de gesto). Sem cuidado, o logo fica
-      colado no topo e o último botão fica **sob** a navegação. O motor ainda
-      não lê os insets reais, então este preset traz `components/safe-area.gv`
-      (padding fixo em `.safe_area`, ~40 em cima e ~56 embaixo): **toda tela
-      entra dentro de um `SafeArea { … }`**. Ajuste os valores ao seu público.
-- [ ] **Falta no motor** (ver o `TODO.md` do glacier-ui): o `.gss` identificar a plataforma
-      (`desktop`/`web`/`android`) e um componente `safearea` nativo que leia os insets
-      reais do sistema — o `components/safe-area.gv` deste preset é o paliativo.
+      janelas, home e voltar, ou a linha de gesto). Ponha a tela dentro de uma
+      `safearea(top = true, right = true, bottom = true, left = true) { … }`: ela
+      lê os insets do sistema e os acompanha ao girar e com o teclado aberto
+      (glacier-ui 0.198).
+- [x] **A tela ficava preta ao voltar do segundo plano.** O Android destrói a
+      janela nativa ao minimizar, e o `iced_winit` seguia desenhando nela.
+      Corrigido no fork, tag `0.14.1-android3`.
+- [x] **Arrastar uma lista abria o item em vez de rolar.** Com o dedo, `on_press`
+      e botão agem ao soltar, e arrastar rola (glacier-ui 0.198).
 - [ ] **Teclado: só o campo de senha recebe texto** (observado num Samsung, com
       o teclado padrão e o `NativeActivity`). O `NativeActivity` não recebe o
       texto composto do teclado virtual (`InputConnection`); só eventos de

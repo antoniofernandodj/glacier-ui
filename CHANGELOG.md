@@ -6,6 +6,34 @@ O crate está em **0.x**: pela convenção do Cargo, um bump de *minor* (`0.40` 
 `0.41`) **pode quebrar API**, e é o que este projeto usa para mudanças
 incompatíveis. Toda quebra vem listada em **Quebras** com o que fazer para migrar.
 
+## glacier-ui 0.198.0, glacier-cli 0.46.0 — 2026-12-28
+
+O app no celular: tocar, rolar, minimizar e as barras do sistema.
+
+### Quebras
+- **Com o dedo, `on_press` e `on_double_click` agem ao soltar**, e só se ele não arrastou. Com o
+  mouse nada muda, e `window:drag` e as alças de arrasto seguem no aperto.
+- **No Android, a tag do fork do `iced_winit` agora é `0.14.1-android3`.** Troque-a no `[patch]` e
+  rode `cargo update -p iced_winit`. Sem ela, minimizar deixa a tela preta.
+- Em Rust, `UiNode` ganhou o campo `area_segura`.
+
+### Adicionado
+- **O dedo rola qualquer lista, e soltar em movimento dá embalo.** Encostar para o embalo sem tocar
+  no que está embaixo.
+- `tableview`, `treeview` e `columnview`, com altura própria, também rolam pelo dedo, e com a roda
+  suave do `scrollable`.
+
+### Corrigido
+- **Arrastar uma lista de botões ou de cartões com `on_press` abria o item em vez de rolar.** O
+  `scrollable` agora retém o toque até saber se é um toque ou uma rolagem. Um `slider` dentro da
+  lista fica com o arrasto no sentido dele, e uma alça de arrasto, depois de segurar.
+- **No Android, a tela ficava preta ao voltar do segundo plano**, até fechar o app. O sistema
+  destrói a janela nativa ao minimizar, e o fork do `iced_winit` agora refaz a superfície.
+- **O app do preset `android` travava ao mudar a fonte ou o idioma do sistema.** O
+  `config_changes` só cobria a rotação. Quem já gerou o app copia a linha nova do preset.
+- **A `safearea` ficava em zero no Android.** O valor era lido junto com o template, antes de a
+  janela existir. Agora é da avaliação, e muda com o app aberto: ao girar e com o teclado.
+
 ## glacier-ui 0.197.1 — 2026-12-27
 
 ### Adicionado

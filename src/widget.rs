@@ -3752,11 +3752,13 @@ fn render_tableview<'a>(
     // e o que ela cobre numa tabela é justamente a última coluna. Declarar o
     // vão (mesmo zero) faz o `scrollable` medir o filho contra a largura
     // descontada, e a coluna da direita volta a caber.
-    scrollable(grade)
-        .spacing(0)
-        .height(altura)
-        .width(Length::Fill)
-        .into()
+    crate::smooth_scroll::smooth_scroll(
+        scrollable(grade)
+            .spacing(0)
+            .height(altura)
+            .width(Length::Fill),
+    )
+    .into()
 }
 
 /// As chaves de um `tableview` decorado, juntas para a assinatura de
@@ -4126,11 +4128,13 @@ fn render_tabela_decorada<'a>(
         return grade;
     }
     // Ver a nota do `.spacing(0)` em `render_tableview`.
-    scrollable(grade)
-        .spacing(0)
-        .height(altura)
-        .width(Length::Fill)
-        .into()
+    crate::smooth_scroll::smooth_scroll(
+        scrollable(grade)
+            .spacing(0)
+            .height(altura)
+            .width(Length::Fill),
+    )
+    .into()
 }
 
 /// Um nó de árvore já achatado para desenho: o caminho, o rótulo, a
@@ -4274,7 +4278,8 @@ fn render_treeview<'a>(
     if altura == Length::Shrink {
         col.into()
     } else {
-        scrollable(col).height(altura).width(Length::Fill).into()
+        crate::smooth_scroll::smooth_scroll(scrollable(col).height(altura).width(Length::Fill))
+            .into()
     }
 }
 
@@ -4380,11 +4385,13 @@ fn render_columnview<'a>(
         }
         let altura = parse_length(&node.height);
         linha = linha.push(
-            container(scrollable(col).height(if altura == Length::Shrink {
-                Length::Fixed(220.0)
-            } else {
-                altura
-            }))
+            container(crate::smooth_scroll::smooth_scroll(scrollable(col).height(
+                if altura == Length::Shrink {
+                    Length::Fixed(220.0)
+                } else {
+                    altura
+                },
+            )))
             .style(|theme: &iced::Theme| container::Style {
                 border: Border {
                     color: theme.extended_palette().background.strong.color,
@@ -5580,6 +5587,7 @@ pub fn render_node<'a>(
                 s.width(parse_length(&node.width))
                     .height(parse_length(&node.height)),
             )
+            .no_sentido(dir)
             .ao_fim(fim)
             .into()
         }
@@ -7915,7 +7923,7 @@ pub fn render_node<'a>(
 
     // A node with `on_press`, `on_double_click` and/or `cursor` is wrapped in a
     // `mouse_area`: `on_press` fires on mouse-button-down (not release like a
-    // `Button`) — needed for window drag/resize (`onPress="window:drag"`);
+    // `Button`; a finger is the exception, see `crate::toque`) — needed for window drag/resize (`onPress="window:drag"`);
     // `on_double_click` covers e.g. titlebar double-click to maximize; and
     // `cursor` sets the hover pointer (resize arrows on edge handles). Applied
     // last so the whole styled element is the interactive surface.
@@ -7926,6 +7934,21 @@ pub fn render_node<'a>(
         || node.hover_key().is_some()
         || node.active_key().is_some()
     {
+        // Quem age com o dedo ainda na tela fica no `mouse_area`: mover a janela e a alça de
+        // arrasto. O resto dos `on_press` é do `Toque`, que com o dedo espera o soltar.
+        let ao_tocar = node
+            .on_press()
+            .filter(|a| !a.starts_with("window:") && !node.drag_handle);
+        if let Some(action) = ao_tocar {
+            element = crate::toque::Toque {
+                content: element,
+                ao_apertar: EngineMessage::UiClick(action.to_string()),
+                ao_apertar_duas_vezes: node
+                    .on_double_click()
+                    .map(|a| EngineMessage::UiClick(a.to_string())),
+            }
+            .into();
+        }
         let mut ma = mouse_area(element);
         // `:hover` num ancestral (Frente 5): entrar e sair gravam o estado, e a
         // reavaliação recolore os descendentes pelo `.gss`.
@@ -7960,10 +7983,10 @@ pub fn render_node<'a>(
         if !saida.is_empty() {
             ma = ma.on_exit(EngineMessage::ContextPatch(saida));
         }
-        if let Some(action) = node.on_press() {
+        if let Some(action) = node.on_press().filter(|_| ao_tocar.is_none()) {
             ma = ma.on_press(EngineMessage::UiClick(action.to_string()));
         }
-        if let Some(action) = node.on_double_click() {
+        if let Some(action) = node.on_double_click().filter(|_| ao_tocar.is_none()) {
             ma = ma.on_double_click(EngineMessage::UiClick(action.to_string()));
         }
         if let Some(interaction) = node.cursor().and_then(cursor_interaction) {

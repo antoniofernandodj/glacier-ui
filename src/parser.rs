@@ -4361,6 +4361,9 @@ pub struct UiNode {
     /// Marks a descendant of a reorderable item as the "grab handle": only it
     /// starts a drag on mouse-press. Doesn't interpolate; a plain marker.
     pub drag_handle: bool,
+    /// Os lados (cima, direita, baixo, esquerda) que uma `safearea` reserva. Vira `padding` a
+    /// cada avaliação, com os insets daquele momento.
+    pub area_segura: Option<[bool; 4]>,
     /// Diretivas de fluxo (`if`/`else-if`/`for-each`) — presentes em
     /// Alocado só quando algum dos campos de [`Cond`] é usado.
     pub cond: Option<Box<Cond>>,
@@ -5252,7 +5255,7 @@ impl UiNode {
         // Parse standard layout/style attributes
         let width = Self::get_attr(&node, &["width", "w"]);
         let height = Self::get_attr(&node, &["height", "h"]);
-        let mut padding = Self::get_attr(&node, &["padding"]);
+        let padding = Self::get_attr(&node, &["padding"]);
         let align_x = Self::get_attr(&node, &["align_x"]);
         let align_y = Self::get_attr(&node, &["align_y"]);
         let mut numeric_templates: Vec<(NumAttr, String)> = Vec::new();
@@ -5405,6 +5408,7 @@ impl UiNode {
         let reorder_key = Self::get_attr(&node, &["reorder_key"]);
         let drag_handle = Self::get_attr_bool(&node, &["drag_handle"]);
 
+        let mut area_segura = None;
         let kind = match tag {
             "container" => NodeType::Container,
             "safearea" => {
@@ -5414,9 +5418,8 @@ impl UiNode {
                     Self::get_attr_bool(&node, &["bottom"]),
                     Self::get_attr_bool(&node, &["left"]),
                 ];
-                if sides.iter().any(|s| *s) {
-                    padding = Some(crate::safearea::current().padding(sides));
-                }
+                // O valor é do `eval`: aqui a janela do Android ainda nem existe.
+                area_segura = sides.iter().any(|s| *s).then_some(sides);
                 NodeType::Container
             }
             "column" => NodeType::Column,
@@ -6847,6 +6850,7 @@ impl UiNode {
             if_not_empty,
             is_else,
             drag_handle,
+            area_segura,
             look: caixa(Look {
                 align_x,
                 align_y,
@@ -8272,6 +8276,7 @@ pub(crate) fn empty_node(kind: NodeType, children: Vec<UiNode>) -> UiNode {
         if_not_empty: false,
         is_else: false,
         drag_handle: false,
+        area_segura: None,
         look: None,
         interact: None,
         pseudo: None,
