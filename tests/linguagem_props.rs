@@ -142,3 +142,41 @@ fn tela_tipada_carrega_escolhe_e_fecha() {
         ["parado", "fila", "parado", "painel", "parado", vazio]
     );
 }
+
+/// `spec: { … } = {}` é o objeto vazio, e não um buraco sem expressão.
+#[test]
+fn prop_com_padrao_de_objeto_vazio() {
+    let d = std::env::temp_dir().join("glacier_linguagem_props_objeto_vazio");
+    std::fs::create_dir_all(&d).unwrap();
+    let ficha = r#"component {
+  props {
+    spec: { [string]: any } = {}
+  }
+  column {
+    text("{json(@spec)}")
+    text("vazio", if = @spec is empty)
+    text("nome @spec.nome", if = !(@spec is empty))
+  }
+}
+"#;
+    let pai = r#"component {
+  resources {
+    link(rel = import, href = "ficha.component.gv", as = Ficha)
+  }
+  column {
+    Ficha
+    Ficha(spec = @cheio)
+  }
+}
+"#;
+    std::fs::write(d.join("ficha.component.gv"), ficha).unwrap();
+    std::fs::write(d.join("pai.gv"), pai).unwrap();
+    let mut m = GlacierUI::new();
+    m.define_value("cheio", serde_json::json!({ "nome": "api" }));
+    m.register_component("pai", d.join("pai.gv").to_str().unwrap())
+        .unwrap();
+    assert_eq!(
+        textos(m.evaluated("pai").unwrap()),
+        ["[{}]", "vazio", r#"[{"nome":"api"}]"#, "nome api"]
+    );
+}

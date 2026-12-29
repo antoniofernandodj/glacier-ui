@@ -104,6 +104,7 @@ pub fn textos() -> Vec<String> {
             out.push(f.replace('K', k));
         }
     }
+    out.extend(["{}", " {} ", "a {} b"].map(String::from));
     out.sort();
     out.dedup();
     out

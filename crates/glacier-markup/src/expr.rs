@@ -372,6 +372,14 @@ pub fn chaves_lidas(e: &Expr, out: &mut Vec<String>) {
     }
 }
 
+/// Lê o conteúdo de um buraco. O `{}` é o objeto vazio, como em `spec: {…} = {}`.
+pub fn parse_do_buraco(src: &str) -> Result<Expr, ErroExpr> {
+    if src.is_empty() {
+        return Ok(Expr::Lit(Valor::Objeto("{}".into())));
+    }
+    parse(src)
+}
+
 /// Lê uma expressão inteira (sobrar texto é erro).
 pub fn parse(src: &str) -> Result<Expr, ErroExpr> {
     let mut p = Leitor::novo(src);
@@ -422,7 +430,7 @@ pub fn parse_cached(src: &str) -> Result<Rc<Expr>, ErroExpr> {
         if let Some(r) = c.borrow().get(src) {
             return r.clone();
         }
-        let r = parse(src).map(Rc::new);
+        let r = parse_do_buraco(src).map(Rc::new);
         c.borrow_mut().insert(src.into(), r.clone());
         r
     })
