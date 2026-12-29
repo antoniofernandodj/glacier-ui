@@ -1571,7 +1571,12 @@ impl LuauComponent {
             self.solta_ocupados(ctx);
 
             if thread.status() != ThreadStatus::Resumable {
-                return Ok(()); // corrotina terminou
+                // Corrotina terminou. O `return false` só significa algo para o `on_back`; o
+                // motor ignora a marca nos outros handlers.
+                if matches!(yielded.front(), Some(Value::Boolean(false))) {
+                    ctx.back_unhandled();
+                }
+                return Ok(());
             }
 
             let Some(Value::Table(req)) = yielded.into_iter().next() else {
@@ -2357,6 +2362,8 @@ impl Component for LuauComponent {
             }
         } else if let Some(inner) = &self.inner {
             inner.borrow_mut().on_back(ctx);
+        } else {
+            ctx.back_unhandled();
         }
     }
 

@@ -104,10 +104,10 @@ Hoje `open_window` abre **uma janela do SO** (um `GlacierUI` por janela,
 
 - [ ] No Android, `open_window(...)` deve **empilhar** uma tela: a nova entra
       no topo, a anterior fica viva por baixo (estado, scroll, foco).
-- [ ] `close_window()` — e o **botão Voltar** do sistema — **desempilham**,
-      voltando para a tela anterior; só a última da pilha encerra a activity.
-- [ ] O botão Voltar chega como `Key::Named(NamedKey::GoBack)` no winit 0.30:
-      mapear para "fechar a janela do topo".
+- [ ] `close_window()` — e o **botão Voltar** do sistema — **desempilham** a
+      janela do topo. O Voltar já fecha menu, diálogo e tela da pilha, chama o
+      `on_back()` e, sem nada para fechar, leva o app ao segundo plano
+      (glacier-ui 0.199).
 - [ ] Decidir o que as chamadas que **assumem janelas separadas** viram:
       `broadcast` (todas as telas da pilha? só as vivas?), trazer uma janela
       para o foco, `close_window(id)` de uma tela que não é a do topo.

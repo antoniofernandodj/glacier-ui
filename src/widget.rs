@@ -808,6 +808,10 @@ pub enum EngineMessage {
     /// que um campo de texto consumiu; quem recusa o resto (diálogo aberto,
     /// atalhos desligados) é o `dispatch`.
     BackKey,
+    /// O botão Voltar do Android (e a tecla "voltar" de alguns teclados): fecha o que estiver
+    /// por cima, um de cada vez — menu, diálogo, tela. Sem nada para fechar, o app vai para o
+    /// segundo plano no Android. Ver [`crate::component::Context::back_unhandled`].
+    SystemBack,
     /// Um `shortcutinput` foi clicado: arma (ou desarma) a captura.
     ShortcutArm {
         value_var: String,
@@ -1106,6 +1110,7 @@ impl EngineMessage {
             Self::HoldTick => "HoldTick",
             Self::ShortcutKey { .. } => "ShortcutKey",
             Self::BackKey { .. } => "BackKey",
+            Self::SystemBack => "SystemBack",
             Self::ShortcutArm { .. } => "ShortcutArm",
             Self::UiEditorAction { .. } => "UiEditorAction",
             Self::UiComboInput { .. } => "UiComboInput",

@@ -1023,7 +1023,8 @@ impl GlacierUI {
 
     /// Liga ou desliga os atalhos de "voltar uma tela" (Backspace, `Alt+←` e o
     /// botão "voltar" do mouse). Ligados por padrão; um app em que o Backspace
-    /// não deve navegar (um wizard, por exemplo) os desliga.
+    /// não deve navegar (um wizard, por exemplo) os desliga. O botão Voltar do Android, então,
+    /// só fecha menu e diálogo, e fora deles leva o app ao segundo plano.
     pub fn back_shortcuts(&mut self, enabled: bool) {
         self.back_shortcuts = enabled;
     }
@@ -2715,21 +2716,20 @@ impl GlacierUI {
             // do `navigate_back` do markup (ganchos `on_leave`/`on_enter`).
             // Com um diálogo modal aberto não navegamos por baixo dele.
             EngineMessage::BackKey => {
-                if !self.back_shortcuts || self.dialog.is_some() {
+                if self.dialog.is_some() {
                     return iced::Task::none();
                 }
-                // Sem histórico o motor não tem para onde voltar: quem sabe é
-                // a tela (`on_back`), nos apps que guardam o caminho em chaves.
-                if self.history.is_empty() {
-                    let Some(owner) = self.current_screen.clone() else {
-                        return iced::Task::none();
-                    };
-                    let task = self.run_on_owner(&owner, false, |comp, ctx| comp.on_back(ctx));
-                    let _ = self.reevaluate_all();
-                    return task;
+                return self.volta().0;
+            }
+            EngineMessage::SystemBack => {
+                if self.active_menu.is_some() || self.dialog.is_some() {
+                    let alvo = self.alvo_do_escape();
+                    return self.dispatch_interno(&alvo);
                 }
-                let task = self.navigate_with_hooks(component::Nav::Back);
-                let _ = self.reevaluate_all();
+                let (task, voltou) = self.volta();
+                if !voltou && cfg!(target_os = "android") {
+                    self.pending_minimize_self = Some(component::MinimizeRequest::Minimize);
+                }
                 return task;
             }
             EngineMessage::FileChanged(_) => {
@@ -3480,6 +3480,32 @@ impl GlacierUI {
     /// Roda em todo fechamento (botão, dismiss, `dialog:close`, `close_dialog`)
     /// e **depois** de a resposta ter sido lida, nunca antes: quem lê é o
     /// `DialogButton`, e ele lê da chave que esta função apaga.
+    /// Volta uma tela, ou entrega o pedido ao `on_back` da atual. Devolve `false` se não havia
+    /// para onde voltar.
+    fn volta(&mut self) -> (iced::Task<EngineMessage>, bool) {
+        if !self.back_shortcuts {
+            return (iced::Task::none(), false);
+        }
+        // Sem histórico o motor não tem para onde voltar: quem sabe é a tela (`on_back`), nos
+        // apps que guardam o caminho em chaves.
+        let (task, voltou) = if self.history.is_empty() {
+            let Some(owner) = self.current_screen.clone() else {
+                return (iced::Task::none(), false);
+            };
+            // Uma tela sem componente nem roda a closure: também não há o que fechar.
+            let mut voltou = false;
+            let task = self.run_on_owner(&owner, false, |comp, ctx| {
+                comp.on_back(ctx);
+                voltou = !ctx.sem_volta;
+            });
+            (task, voltou)
+        } else {
+            (self.navigate_with_hooks(component::Nav::Back), true)
+        };
+        let _ = self.reevaluate_all();
+        (task, voltou)
+    }
+
     /// O que o Escape faz agora: um menu aberto fecha primeiro (pode ser o de
     /// um campo dentro do diálogo); sem menu, o diálogo aberto desiste pelo
     /// seu botão neutro (Cancelar/Não), como o clique nele; sem botão neutro,
@@ -7361,7 +7387,8 @@ fn shortcut_from_event(
     })
 }
 
-/// Backspace, `Alt+←` e o botão "voltar" do mouse → [`EngineMessage::BackKey`].
+/// Backspace, `Alt+←` e o botão "voltar" do mouse → [`EngineMessage::BackKey`]; o Voltar do
+/// Android → [`EngineMessage::SystemBack`].
 ///
 /// O Backspace só vale quando **nenhum widget o consumiu**: num `textinput`
 /// focado ele apaga um caractere e o `iced` entrega `Status::Captured`. `Alt+←`
@@ -7387,6 +7414,12 @@ fn back_key_from_event(
         }) if modifiers == iced::keyboard::Modifiers::ALT => Some(EngineMessage::BackKey),
         iced::Event::Mouse(iced::mouse::Event::ButtonPressed(iced::mouse::Button::Back)) => {
             Some(EngineMessage::BackKey)
+        }
+        // Um `popover` aberto consome a tecla e se fecha sozinho.
+        iced::Event::Keyboard(Kbd::KeyPressed { key, repeat, .. })
+            if !repeat && status == iced::event::Status::Ignored && keys::e_voltar(&key) =>
+        {
+            Some(EngineMessage::SystemBack)
         }
         _ => None,
     }
@@ -8926,6 +8959,82 @@ mod dialog_style_tests {
         assert!(m.dialog().is_some(), "o diálogo ficou");
         let _ = m.dispatch(&EngineMessage::Escape);
         assert!(m.dialog().is_none(), "o segundo Escape desiste do diálogo");
+    }
+
+    fn tecla_voltar(repeat: bool, status: iced::event::Status) -> Option<EngineMessage> {
+        use iced::keyboard::{Event as Kbd, Key, Location, Modifiers, key};
+        let tecla = iced::Event::Keyboard(Kbd::KeyPressed {
+            key: Key::Named(key::Named::BrowserBack),
+            modified_key: Key::Named(key::Named::BrowserBack),
+            physical_key: key::Physical::Unidentified(key::NativeCode::Unidentified),
+            location: Location::Standard,
+            modifiers: Modifiers::default(),
+            text: None,
+            repeat,
+        });
+        back_key_from_event(tecla, status, iced::window::Id::unique())
+    }
+
+    #[test]
+    fn o_voltar_do_android_vira_system_back_uma_vez() {
+        use iced::event::Status;
+        assert!(matches!(
+            tecla_voltar(false, Status::Ignored),
+            Some(EngineMessage::SystemBack)
+        ));
+        assert!(tecla_voltar(true, Status::Ignored).is_none(), "segurar");
+        assert!(
+            tecla_voltar(false, Status::Captured).is_none(),
+            "um popover já se fechou com ela"
+        );
+    }
+
+    #[test]
+    fn o_voltar_do_android_fecha_menu_e_dialogo_antes_da_tela() {
+        let mut m = com_confirm();
+        m.active_menu = Some(menu::ActiveMenuState {
+            tree: std::sync::Arc::new(Vec::new()),
+            anchor: iced::Point::ORIGIN,
+            open_path: Vec::new(),
+            style: menu::MenuStyle::from_palette(iced::Theme::Dark.extended_palette()),
+            input_target: None,
+        });
+        let _ = m.dispatch(&EngineMessage::SystemBack);
+        assert!(m.active_menu.is_none() && m.dialog().is_some());
+        let _ = m.dispatch(&EngineMessage::SystemBack);
+        assert!(m.dialog().is_none());
+        assert!(m.take_minimize_requested().is_none(), "havia o que fechar");
+    }
+
+    fn tela_com(script: &str) -> GlacierUI {
+        let mut m = GlacierUI::new();
+        let comp = crate::luau::LuauComponent::from_source(script, "t.gv", "t").unwrap();
+        m.components.insert("t".to_string(), Box::new(comp));
+        m.current_screen = Some("t".to_string());
+        m
+    }
+
+    #[test]
+    fn on_back_diz_se_havia_o_que_fechar() {
+        let mut m = tela_com(
+            "function on_back() if ctx.painel == 'x' then ctx.painel = '' return true end \
+             return false end",
+        );
+        m.context_data.insert("painel".into(), "x".into());
+        assert!(m.volta().1, "fechou o painel");
+        assert_eq!(m.context_data.get("painel").map(String::as_str), Some(""));
+        assert!(!m.volta().1, "nada mais a fechar");
+        // Os `on_back` de antes não devolviam nada: seguem contando como tratados.
+        assert!(tela_com("function on_back() end").volta().1);
+        assert!(!tela_com("function outra() end").volta().1, "sem gancho");
+    }
+
+    #[test]
+    fn com_os_atalhos_desligados_o_voltar_nao_chama_a_tela() {
+        let mut m = tela_com("function on_back() ctx.chamou = 'sim' end");
+        m.back_shortcuts(false);
+        assert!(!m.volta().1);
+        assert!(m.context_data.get("chamou").is_none());
     }
 
     #[test]

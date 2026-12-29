@@ -765,6 +765,8 @@ pub struct Context<'a> {
     pub(crate) close_self: bool,
     /// Pedido de minimizar ou restaurar a **própria** janela; o último vence.
     pub(crate) minimize_self: Option<MinimizeRequest>,
+    /// O gancho `on_back` não tinha nada para fechar ([`Context::back_unhandled`]).
+    pub(crate) sem_volta: bool,
     /// Appends incrementais a `textarea`s pedidos via [`Context::append_textarea`]
     /// (`(binding, text)`); o motor os aplica ao `text_editor::Content` após o
     /// `update`, sem recriar o buffer. Ver `append_textarea` no prelúdio Lua.
@@ -903,6 +905,7 @@ impl<'a> Context<'a> {
             clipboard_writes: Vec::new(),
             close_self: false,
             minimize_self: None,
+            sem_volta: false,
             editor_appends: Vec::new(),
             style: None,
             viewport: (0.0, 0.0),
@@ -1210,6 +1213,13 @@ impl<'a> Context<'a> {
         self.minimize_self = Some(request);
     }
 
+    /// Dentro de [`Component::on_back`]: a tela não tinha nada para fechar. Com o botão Voltar
+    /// do Android, o app vai então para o segundo plano; no desktop, nada acontece. Em Luau, é
+    /// o `on_back()` devolver `false`. Fora do `on_back`, não tem efeito.
+    pub fn back_unhandled(&mut self) {
+        self.sem_volta = true;
+    }
+
     /// Anexa `text` ao fim do buffer do `textarea` ligado a `binding` (ver
     /// `append_textarea` no prelúdio Lua). O motor faz o insert incremental no
     /// [`iced::widget::text_editor::Content`] após o `update` e sincroniza
@@ -1477,14 +1487,19 @@ pub trait Component {
     /// chamado direto pelo app Rust não passa por aqui.
     fn on_leave(&mut self, _ctx: &mut Context) {}
 
-    /// Chamado quando o usuário pede para **voltar** (Backspace, `Alt+←` ou o
-    /// botão "voltar" do mouse) e a pilha de navegação do motor está **vazia**.
+    /// Chamado quando o usuário pede para **voltar** (Backspace, `Alt+←`, o botão "voltar" do
+    /// mouse ou o do Android) e a pilha de navegação do motor está **vazia**.
     /// É o gancho dos apps de tela única, que guardam o próprio caminho (a
     /// visão, o item selecionado, a aba) em chaves do contexto: o motor não sabe
     /// para onde voltar, a tela sabe. A [`crate::luau::LuauComponent`] chama a
     /// função Lua global `on_back()`. Com histórico, o motor volta a tela por
     /// conta própria (rodando `on_leave`/`on_enter`) e este gancho **não** roda.
-    fn on_back(&mut self, _ctx: &mut Context) {}
+    ///
+    /// Se não havia nada para fechar, chame [`Context::back_unhandled`] (em Luau, devolva
+    /// `false`): é o que deixa o Voltar do Android sair do app. O padrão já o faz.
+    fn on_back(&mut self, ctx: &mut Context) {
+        ctx.back_unhandled();
+    }
 
     /// Fontes contínuas de eventos externos (sockets, timers, watchers) que
     /// alimentam o contexto. Mapeie cada stream para

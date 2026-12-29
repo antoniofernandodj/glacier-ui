@@ -94,6 +94,34 @@ pub fn insets_reais() -> Option<crate::safearea::Insets> {
     })
 }
 
+/// Leva o app ao segundo plano, como o botão Início: `Activity.moveTaskToBack(true)`. A tela e o
+/// processo ficam, então ele volta onde estava.
+pub fn para_o_segundo_plano() {
+    let Some(app) = APP.get().cloned() else {
+        return;
+    };
+    app.clone().run_on_java_main_thread(Box::new(move || {
+        // SAFETY: o ponteiro é o da VM deste processo.
+        let vm = unsafe { jni::JavaVM::from_raw(app.vm_as_ptr().cast()) };
+        let pedido = vm.attach_current_thread(|env| -> jni::errors::Result<()> {
+            let bruta = app.activity_as_ptr() as jni::sys::jobject;
+            // SAFETY: a referência global é do `AndroidApp`, vivo aqui; o cast não a libera.
+            let activity =
+                unsafe { env.as_cast_raw::<jni::refs::Global<jni::objects::JObject>>(&bruta)? };
+            env.call_method(
+                activity.as_ref(),
+                jni::jni_str!("moveTaskToBack"),
+                jni::jni_sig!("(Z)Z"),
+                &[jni::JValue::Bool(true)],
+            )?;
+            Ok(())
+        });
+        if let Err(e) = pedido {
+            log::error!("não foi possível ir para o segundo plano: {e}");
+        }
+    }));
+}
+
 /// O `run()` do app terminou com erro: no Android não há terminal, então o
 /// único lugar onde ele aparece é o `logcat`.
 pub fn reportar_erro(erro: &dyn std::fmt::Display) {

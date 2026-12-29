@@ -106,6 +106,12 @@ pub fn combinacao(key: &Key, modifiers: Modifiers) -> Option<String> {
     Some(monta(mods, &tecla))
 }
 
+/// O botão Voltar do Android, que o winit entrega como `BrowserBack`, e a tecla equivalente de
+/// alguns teclados.
+pub(crate) fn e_voltar(tecla: &Key) -> bool {
+    matches!(tecla, Key::Named(Named::BrowserBack | Named::GoBack))
+}
+
 /// O nome de uma tecla nomeada na grafia do markup. `None` para as que são só
 /// modificador — elas nunca formam uma combinação sozinhas.
 fn nome_de(n: Named) -> Option<&'static str> {

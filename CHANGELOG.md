@@ -6,6 +6,19 @@ O crate está em **0.x**: pela convenção do Cargo, um bump de *minor* (`0.40` 
 `0.41`) **pode quebrar API**, e é o que este projeto usa para mudanças
 incompatíveis. Toda quebra vem listada em **Quebras** com o que fazer para migrar.
 
+## glacier-ui 0.199.0, glacier-cli 0.47.0 — 2026-12-28
+
+### Adicionado
+- **O botão Voltar do Android.** Fecha o que estiver por cima, um de cada vez: menu ou `popover`,
+  diálogo, tela da pilha. Sem pilha, chama o `on_back()` da tela; sem nada para fechar, leva o app
+  ao segundo plano. Antes, não fazia nada.
+- `on_back()` pode devolver `false` para dizer que não havia nada a fechar. Quem não devolve nada
+  segue como antes. Em Rust, é `Context::back_unhandled()`.
+- No Android, `minimize_window()` e `window:minimize` levam o app ao segundo plano.
+
+### Quebras
+- Em Rust, `EngineMessage` ganhou a variante `SystemBack`: um `match` exaustivo precisa dela.
+
 ## glacier-ui 0.198.0, glacier-cli 0.46.0 — 2026-12-28
 
 O app no celular: tocar, rolar, minimizar e as barras do sistema.

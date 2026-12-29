@@ -561,6 +561,10 @@ where
                 key: keyboard::Key::Named(keyboard::key::Named::Escape),
                 ..
             }) => true,
+            // O botão Voltar do Android fecha o painel antes de qualquer tela.
+            Event::Keyboard(keyboard::Event::KeyPressed { key, repeat, .. }) => {
+                !repeat && crate::keys::e_voltar(key)
+            }
             _ => false,
         };
 

@@ -1512,6 +1512,13 @@ impl Runtime {
 
     /// Minimiza, restaura ou alterna a janela `id`.
     fn minimize(&mut self, id: window::Id, request: MinimizeRequest) -> Task<DaemonMessage> {
+        // No Android não há janela a minimizar: é o app que vai para o segundo plano, e quem o
+        // traz de volta é o sistema.
+        #[cfg(all(target_os = "android", feature = "android"))]
+        if request != MinimizeRequest::Restore {
+            crate::android::para_o_segundo_plano();
+            return Task::none();
+        }
         match request {
             MinimizeRequest::Minimize => {
                 self.minimized.insert(id);

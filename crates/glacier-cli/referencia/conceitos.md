@@ -199,6 +199,23 @@ mouse desempilham uma tela, pelos mesmos ganchos (`on_leave`/`on_enter`) do
 Backspace de um campo de texto focado só apaga caractere. Um app em que isso não
 cabe (um wizard) desliga com `app.back_shortcuts(false)` no Rust.
 
+**O botão Voltar do Android** fecha o que estiver por cima, um de cada vez: o
+menu ou `popover` aberto, o diálogo, a tela da pilha. Sem pilha ele chama o
+`on_back()`, e sem nada para fechar leva o app ao segundo plano, sem encerrá-lo.
+Um app de tela única diz que não havia nada devolvendo `false`:
+
+```lua
+function on_back()
+    if ctx.painel ~= "" then
+        ctx.painel = ""
+        return true
+    end
+    return false
+end
+```
+
+`minimize_window()` também leva o app ao segundo plano.
+
 Muitos apps de uma janela só nem navegam: guardam a tela numa chave e trocam o
 ramo com um condicional — é o que o preset `completo` faz:
 
