@@ -1,8 +1,8 @@
 //! O tipo de cada `@caminho` de um `.gv`, para o `glacier check`.
 //!
 //! O tipo vem de quatro lugares: o `type` do arquivo, o módulo Luau que ele importa, a
-//! anotação de `props` e `state`, e o `state` do ViewModel (a anotação ou, na falta, o
-//! valor inicial). O que não tem tipo não é conferido, e na dúvida nada é acusado: um
+//! anotação de `props` e `state`, e o `state` do ViewModel e os `app_store` que ele usa (a
+//! anotação ou, na falta, o valor inicial). O que não tem tipo não é conferido, e na dúvida nada é acusado: um
 //! falso positivo aqui faria todo mundo desligar a conferência.
 
 use super::{Anotado, Casos, NULO, Node, OrigemDoTipo, Parser, TipoDoArquivo, attr_de};
@@ -55,7 +55,16 @@ struct Tela {
 #[derive(Default)]
 struct Contratos {
     raiz: Vec<Campo>,
-    por_nome: HashMap<String, Vec<Campo>>,
+    /// Em ordem: o `ctx.d.luau` e os achados têm de sair iguais a cada rodada.
+    por_nome: BTreeMap<String, Vec<Campo>>,
+}
+
+/// O que um módulo Luau diz sobre stores: o que ele carrega, e as anotações dos campos de
+/// cada `app_store("nome", { … })` que declara.
+struct ModuloDeStores {
+    fonte: String,
+    requires: Vec<PathBuf>,
+    stores: HashMap<String, HashMap<String, String>>,
 }
 
 /// Uma função de script chamável por uma ação.
@@ -79,6 +88,7 @@ pub(crate) struct Conferente {
     /// Componentes que valem no app inteiro: nome → arquivo.
     globais: HashMap<String, PathBuf>,
     scripts: Vec<DeScript>,
+    stores: HashMap<PathBuf, Rc<ModuloDeStores>>,
     pub problemas: Vec<Problema>,
 }
 
@@ -128,6 +138,7 @@ impl Conferente {
             contratos: HashMap::new(),
             globais: HashMap::new(),
             scripts: Vec::new(),
+            stores: HashMap::new(),
             problemas: Vec::new(),
         };
         for p in gvs {
@@ -410,10 +421,14 @@ impl Conferente {
         self.modulo(&vm.arquivo, &arquivo, &vm.fonte);
         let mut out = HashMap::new();
         let anotacoes = anotacoes_do_estado(&vm.fonte);
+        let mut dos_stores = self.anotados_nos_stores(vm, &arquivo);
         for c in vm.estado.iter().chain(&vm.campos_store) {
-            let anotado = anotacoes.get(&c.nome).and_then(|a| ler_solto(a));
+            let anotado = match anotacoes.get(&c.nome).and_then(|a| ler_solto(a)) {
+                Some(tipo) => Some(self.qualifica(tipo, &vm.arquivo, &arquivo, &vm.fonte).0),
+                None => dos_stores.remove(&c.nome),
+            };
             let tipo = match anotado {
-                Some(tipo) => self.qualifica(tipo, &vm.arquivo, &arquivo, &vm.fonte).0,
+                Some(tipo) => tipo,
                 None => match c.tipo.as_str() {
                     "bool" => Tipo::Bool,
                     "number" => Tipo::Numero,
@@ -438,6 +453,67 @@ impl Conferente {
             out.insert(q.nome.clone(), Tipo::Objeto(campos.to_vec()));
         }
         out
+    }
+
+    /// O tipo dos campos de store que o ViewModel mostra e que o módulo do store anota:
+    /// `app_store("painel", { linhas = json.array({}) :: { Linha } })`.
+    fn anotados_nos_stores(&mut self, vm: &Declaracao, arquivo: &Path) -> HashMap<String, Tipo> {
+        let mut out = HashMap::new();
+        // `store.<nome>.<campo>` → o que falta achar.
+        let mut faltam: Vec<(&str, &str)> = vm
+            .chaves
+            .iter()
+            .filter_map(|(campo, chave)| {
+                let store = chave.strip_prefix("store.")?.strip_suffix(campo.as_str())?;
+                Some((campo.as_str(), store.strip_suffix('.')?))
+            })
+            .collect();
+        // Do módulo mais perto para o mais longe: o ViewModel pode carregar um que só repassa.
+        let mut fila: std::collections::VecDeque<PathBuf> = requires_de(&vm.fonte, arquivo).into();
+        let mut vistos: HashSet<PathBuf> = fila.iter().cloned().collect();
+        while !faltam.is_empty()
+            && let Some(p) = fila.pop_front()
+        {
+            let m = self.modulo_de_stores(&p);
+            let mut daqui = Vec::new();
+            faltam.retain(|(campo, store)| {
+                let Some(anotados) = m.stores.get(*store) else {
+                    return true;
+                };
+                if let Some(tipo) = anotados.get(*campo).and_then(|a| ler_solto(a)) {
+                    daqui.push((campo.to_string(), tipo));
+                }
+                false
+            });
+            if !daqui.is_empty() {
+                let nome = chave(&p);
+                self.modulo(&nome, &p, &m.fonte);
+                for (campo, tipo) in daqui {
+                    let tipo = self.qualifica(tipo, &nome, &p, &m.fonte).0;
+                    out.insert(campo, tipo);
+                }
+            }
+            for r in &m.requires {
+                if vistos.insert(r.clone()) {
+                    fila.push_back(r.clone());
+                }
+            }
+        }
+        out
+    }
+
+    fn modulo_de_stores(&mut self, p: &Path) -> Rc<ModuloDeStores> {
+        if let Some(m) = self.stores.get(p) {
+            return Rc::clone(m);
+        }
+        let fonte = std::fs::read_to_string(p).unwrap_or_default();
+        let m = Rc::new(ModuloDeStores {
+            requires: requires_de(&fonte, p),
+            stores: anotacoes_dos_stores(&fonte),
+            fonte,
+        });
+        self.stores.insert(p.to_path_buf(), Rc::clone(&m));
+        m
     }
 
     /// O tipo do `data` de cada consulta: o retorno anotado do `run`
@@ -1298,13 +1374,61 @@ fn requires(fonte: &str) -> HashMap<String, String> {
     .collect()
 }
 
+/// Os arquivos que um módulo carrega, na ordem dos caminhos.
+fn requires_de(fonte: &str, arquivo: &Path) -> Vec<PathBuf> {
+    let mut out: Vec<PathBuf> = requires(fonte)
+        .values()
+        .filter_map(|r| crate::luau::arquivo_do_require(arquivo, r))
+        .collect();
+    out.sort();
+    out.dedup();
+    out
+}
+
 /// `state = { itens = json.array({}) :: { Servico } }`: campo → a anotação.
 fn anotacoes_do_estado(fonte: &str) -> HashMap<String, String> {
     let cs: Vec<char> = fonte.chars().collect();
-    let Some(corpo) = tabela_do_modulo(&cs, "state") else {
-        return HashMap::new();
-    };
-    split_top(&corpo, ',')
+    tabela_do_modulo(&cs, "state")
+        .map(|corpo| anotacoes_da_tabela(&corpo))
+        .unwrap_or_default()
+}
+
+/// `app_store("painel", { linhas = json.array({}) :: { Linha } })`: store → campo → a
+/// anotação.
+fn anotacoes_dos_stores(fonte: &str) -> HashMap<String, HashMap<String, String>> {
+    let mut out = HashMap::new();
+    if !fonte.contains("app_store") {
+        return out;
+    }
+    let cs: Vec<char> = fonte.chars().collect();
+    let abre =
+        regex::Regex::new(r#"^app_store\s*\(\s*["']([^"']+)["']\s*,\s*\{"#).expect("regex fixa");
+    let mut i = 0;
+    while i < cs.len() {
+        if let Some(fim) = pula_texto(&cs, i) {
+            i = fim;
+            continue;
+        }
+        let palavra = i == 0 || !(cs[i - 1].is_alphanumeric() || matches!(cs[i - 1], '_' | '.'));
+        if palavra && cs[i] == 'a' {
+            let trecho: String = cs[i..].iter().take(200).collect();
+            if let Some(c) = abre.captures(&trecho) {
+                let depois = i + c[0].chars().count();
+                if let Some(corpo) = miolo(&cs, depois) {
+                    out.insert(c[1].to_string(), anotacoes_da_tabela(&corpo));
+                }
+                i = depois;
+                continue;
+            }
+        }
+        i += 1;
+    }
+    out
+}
+
+/// O miolo de uma tabela: campo → o tipo depois do `::`.
+fn anotacoes_da_tabela(corpo: &str) -> HashMap<String, String> {
+    split_top(corpo, ',')
         .iter()
         .flat_map(|c| split_top(c, ';'))
         .filter_map(|c| {
@@ -1350,60 +1474,43 @@ fn retornos_das_consultas(fonte: &str) -> HashMap<String, Tipo> {
 
 /// O miolo de `<nome> = { … }` do módulo (`state`, `queries`), sem comentários.
 fn tabela_do_modulo(cs: &[char], nome: &str) -> Option<String> {
+    let nome: Vec<char> = nome.chars().collect();
+    let espaco = |mut j: usize| {
+        while cs.get(j).is_some_and(|c| c.is_whitespace()) {
+            j += 1;
+        }
+        j
+    };
     let mut i = 0;
-    let mut abre = None;
+    while i < cs.len() {
+        if let Some(fim) = pula_texto(cs, i) {
+            i = fim;
+            continue;
+        }
+        let palavra = cs[i..].starts_with(&nome)
+            && (i == 0 || !(cs[i - 1].is_alphanumeric() || matches!(cs[i - 1], '_' | '.')));
+        if palavra {
+            let igual = espaco(i + nome.len());
+            let abre = espaco(igual + 1);
+            if cs.get(igual) == Some(&'=') && cs.get(abre) == Some(&'{') {
+                return miolo(cs, abre + 1);
+            }
+        }
+        i += 1;
+    }
+    None
+}
+
+/// De `i`, logo depois de um `{`, até o `}` que o fecha, sem comentários.
+fn miolo(cs: &[char], mut i: usize) -> Option<String> {
     let mut prof = 0i32;
     let mut out = String::new();
     while i < cs.len() {
-        let resto = |s: &str| {
-            s.chars()
-                .enumerate()
-                .all(|(j, c)| cs.get(i + j) == Some(&c))
-        };
-        if resto("--") {
-            let fim = if resto("--[[") { "]]" } else { "\n" };
-            while i < cs.len()
-                && !fim
-                    .chars()
-                    .enumerate()
-                    .all(|(j, c)| cs.get(i + j) == Some(&c))
-            {
-                i += 1;
+        if let Some(fim) = pula_texto(cs, i) {
+            if cs[i] != '-' {
+                out.extend(&cs[i..fim]);
             }
-            i += if fim == "\n" { 0 } else { 2 };
-            continue;
-        }
-        if let q @ ('"' | '\'' | '`') = cs[i] {
-            let ini = i;
-            i += 1;
-            while i < cs.len() && cs[i] != q {
-                i += if cs[i] == '\\' { 2 } else { 1 };
-            }
-            i = (i + 1).min(cs.len());
-            if abre.is_some() {
-                out.extend(&cs[ini..i]);
-            }
-            continue;
-        }
-        if abre.is_none() {
-            let palavra = resto(nome)
-                && (i == 0 || !(cs[i - 1].is_alphanumeric() || matches!(cs[i - 1], '_' | '.')));
-            if palavra {
-                let mut j = i + nome.chars().count();
-                let espaco = |mut j: usize| {
-                    while cs.get(j).is_some_and(|c| c.is_whitespace()) {
-                        j += 1;
-                    }
-                    j
-                };
-                j = espaco(j);
-                if cs.get(j) == Some(&'=') && cs.get(espaco(j + 1)) == Some(&'{') {
-                    abre = Some(());
-                    i = espaco(j + 1) + 1;
-                    continue;
-                }
-            }
-            i += 1;
+            i = fim;
             continue;
         }
         match cs[i] {
@@ -1416,6 +1523,31 @@ fn tabela_do_modulo(cs: &[char], nome: &str) -> Option<String> {
         i += 1;
     }
     None
+}
+
+/// Se em `i` começa um comentário ou um texto entre aspas, onde ele acaba.
+fn pula_texto(cs: &[char], mut i: usize) -> Option<usize> {
+    if cs[i..].starts_with(&['-', '-']) {
+        let bloco = cs[i..].starts_with(&['-', '-', '[', '[']);
+        while i < cs.len() {
+            if bloco && cs[i..].starts_with(&[']', ']']) {
+                return Some(i + 2);
+            }
+            if !bloco && cs[i] == '\n' {
+                break;
+            }
+            i += 1;
+        }
+        return Some(i);
+    }
+    let q @ ('"' | '\'' | '`') = cs[i] else {
+        return None;
+    };
+    i += 1;
+    while i < cs.len() && cs[i] != q {
+        i += if cs[i] == '\\' { 2 } else { 1 };
+    }
+    Some((i + 1).min(cs.len()))
 }
 
 #[cfg(test)]
@@ -1880,6 +2012,77 @@ mod testes {
             "argumento-incompativel",
             "number",
         );
+    }
+
+    const STORES: &str = r#"--!strict
+local S = require("./s")
+-- app_store("painel", { itens = 1 :: { S.Outro } }) num comentário não conta.
+export type Linha = { cor: string }
+local M = {}
+M.painel = app_store("painel", {
+    itens = json.array({}) :: { S.Servico }, -- { a lista }
+    linhas = json.array {} :: { Linha },
+    solta = json.array({}),
+    ativo = false,
+})
+M.outro = app_store("outro", { itens = json.array({}) :: { Linha } })
+return M
+"#;
+
+    #[test]
+    fn a_lista_de_um_store_tem_o_tipo_anotado_no_modulo_dele() {
+        let tela = |corpo: &str| {
+            format!(
+                "component {{\n  viewmodel {{\n    local Lojas = require(\"models/ponte\")\n    return {{ store = Lojas.painel }}\n  }}\n  column {{\n    {corpo}\n  }}\n}}\n"
+            )
+        };
+        let com = |nome: &str, corpo: &str| {
+            acha_em(
+                nome,
+                &[
+                    ("t.component.gv", &tela(corpo)),
+                    // O ViewModel carrega um módulo que só repassa o dos stores.
+                    (
+                        "models/ponte.luau",
+                        "local L = require(\"./lojas\")\nreturn L\n",
+                    ),
+                    ("models/lojas.luau", STORES),
+                    ("models/s.luau", MODELO),
+                ],
+            )
+            .into_iter()
+            .map(|(_, l, c, m)| (l, c, m))
+            .collect::<Vec<_>>()
+        };
+        let certo = "each @itens as i { text(@i.nome) }\n    each @linhas as l { text(@l.cor) }\n    each @solta as x { text(@x.qualquer) }";
+        let achados = com("store_certo", certo);
+        assert!(achados.is_empty(), "{achados:?}");
+        uma(
+            com("store_importado", "each @itens as i { text(@i.nmoe) }"),
+            7,
+            "campo-inexistente",
+            "nome",
+        );
+        uma(
+            com("store_local", "each @linhas as l { text(@l.nome) }"),
+            7,
+            "campo-inexistente",
+            "Linha",
+        );
+    }
+
+    /// Dois componentes no mesmo arquivo: a ordem não pode depender do hash do mapa.
+    #[test]
+    fn as_props_exportadas_saem_sempre_na_mesma_ordem() {
+        let src = "component(name = Relacao) {\n  props { de: string, para: string }\n  text(@de)\n}\ncomponent(name = Cartao) {\n  props { titulo: string, icone: string }\n  text(@titulo)\n}\ncomponent {\n  props { raiz: string }\n  Relacao(de = a, para = b)\n}\n";
+        let dir = pasta("ordem", &[("t.component.gv", src)]);
+        let gv = dir.join("t.component.gv");
+        for _ in 0..20 {
+            let campos = exportar(&dir, std::slice::from_ref(&gv)).campos;
+            let nomes: Vec<&str> = campos[&gv].iter().map(|(n, ..)| n.as_str()).collect();
+            assert_eq!(nomes, ["raiz", "titulo", "icone", "de", "para"]);
+        }
+        let _ = std::fs::remove_dir_all(&dir);
     }
 
     #[test]

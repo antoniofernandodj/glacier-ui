@@ -8,7 +8,19 @@ incompatíveis. Toda quebra vem listada em **Quebras** com o que fazer para migr
 
 ## Não publicado
 
+### Adicionado
+- **O `glacier check` lê o tipo dos campos de um `app_store`.** Anote a lista onde o store é
+  declarado, `linhas = json.array({}) :: { Linha }`, e o `each` das telas que o mostram passa a ser
+  conferido, como já era com o `state` do ViewModel.
+
 ### Corrigido
+- **`row_height` (ou `virtualize`) num `tableview` era ignorado.** Agora é a altura de toda linha do
+  corpo e, com `height`, só as linhas visíveis são montadas. Quem já o escrevia vê a linha mudar
+  para a altura declarada.
+- **Filtrar uma lista com `virtualize` já rolada podia mostrar só os três últimos itens**, com o
+  resto em branco, quando os que sobravam cabiam todos na tela.
+- O `ctx.d.luau` podia sair com as `props` em outra ordem a cada geração, quando o arquivo tinha mais
+  de um componente, e o `glacier check --tipos-check` falhava sem nada ter mudado.
 - O `glacier check` não acusa mais `on_back`, `on_enter`, `on_leave`, `on_destroy` e
   `on_app_event` de handler sem uso: quem os chama é o motor.
 

@@ -156,6 +156,17 @@ pub struct Grid<'a, Message> {
     /// A primeira linha (o cabeçalho) fica presa no topo da janela de rolagem
     /// enquanto o resto passa por baixo.
     fixa: bool,
+    /// Ver [`Grid::linhas_de`].
+    linhas_fixas: Option<LinhasFixas>,
+}
+
+/// A altura declarada das linhas do corpo, e quantas não foram montadas acima e abaixo das
+/// que estão na grade.
+#[derive(Debug, Clone, Copy, PartialEq)]
+struct LinhasFixas {
+    altura: f32,
+    antes: usize,
+    depois: usize,
 }
 
 /// A pintura de uma linha **inteira** da grade — fundo, fundo sob o mouse e o
@@ -176,6 +187,9 @@ pub struct Faixa {
 #[derive(Debug, Default)]
 struct Estado {
     sob_o_mouse: Option<usize>,
+    /// Quantas linhas faltavam acima, e com quantas colunas, no `diff` anterior.
+    antes: usize,
+    colunas: usize,
 }
 
 /// Uma grade com as trilhas dadas. Uma lista de trilhas vazia vira uma coluna
@@ -201,6 +215,7 @@ pub fn grid<'a, Message>(
         faixas: Vec::new(),
         cliques: Vec::new(),
         fixa: false,
+        linhas_fixas: None,
     }
 }
 
@@ -246,6 +261,17 @@ impl<Message> Grid<'_, Message> {
     /// Prende a primeira linha no topo quando a grade rola. Ver `Self::fixa`.
     pub fn primeira_fixa(mut self, sim: bool) -> Self {
         self.fixa = sim;
+        self
+    }
+
+    /// Toda linha depois da primeira tem `altura`, e as que a grade recebeu são só uma
+    /// fatia: faltam `antes` acima dela e `depois` abaixo, que contam na altura total.
+    pub fn linhas_de(mut self, altura: f32, antes: usize, depois: usize) -> Self {
+        self.linhas_fixas = Some(LinhasFixas {
+            altura,
+            antes,
+            depois,
+        });
         self
     }
 
@@ -349,6 +375,38 @@ fn retangulos(layout: Layout<'_>, colunas: usize) -> Vec<Rectangle> {
 }
 
 impl<Message> Grid<'_, Message> {
+    /// O retângulo de cada linha montada. Com altura declarada ele sai da conta, e não das
+    /// células, que podem ser mais baixas que a linha.
+    fn faixas_das_linhas(&self, layout: Layout<'_>) -> Vec<Rectangle> {
+        let mut linhas = retangulos(layout, self.colunas());
+        if let Some(f) = self.linhas_fixas
+            && let Some(primeira) = linhas.first().copied()
+        {
+            let topo = primeira.y + primeira.height + self.spacing_y;
+            let passo = f.altura + self.spacing_y;
+            for (i, r) in linhas.iter_mut().skip(1).enumerate() {
+                r.y = topo + (f.antes + i) as f32 * passo;
+                r.height = f.altura;
+            }
+        }
+        linhas
+    }
+
+    /// A área em que a célula `i` pode desenhar: com altura declarada, só a linha dela, para
+    /// um texto que quebre não cair sobre a linha de baixo. `None` = fora da tela.
+    fn area_da_celula(
+        &self,
+        i: usize,
+        linhas: &[Rectangle],
+        viewport: &Rectangle,
+    ) -> Option<Rectangle> {
+        let linha = i / self.colunas();
+        match self.linhas_fixas {
+            Some(_) if linha > 0 => linhas.get(linha)?.intersection(viewport),
+            _ => Some(*viewport),
+        }
+    }
+
     /// Quanto a primeira linha desce para ficar presa no topo de `viewport` —
     /// sem passar do fim da grade. `0` quando ela não é fixa ou não rolou.
     fn deslocamento_fixo(
@@ -450,7 +508,11 @@ impl<Message: Clone> Widget<Message, iced::Theme, iced::Renderer> for Grid<'_, M
     }
 
     fn state(&self) -> tree::State {
-        tree::State::new(Estado::default())
+        tree::State::new(Estado {
+            antes: self.linhas_fixas.map_or(0, |f| f.antes),
+            colunas: self.colunas(),
+            ..Estado::default()
+        })
     }
 
     fn children(&self) -> Vec<Tree> {
@@ -458,6 +520,23 @@ impl<Message: Clone> Widget<Message, iced::Theme, iced::Renderer> for Grid<'_, M
     }
 
     fn diff(&self, tree: &mut Tree) {
+        let colunas = self.colunas();
+        let antes = self.linhas_fixas.map_or(0, |f| f.antes);
+        let estado = tree.state.downcast_mut::<Estado>();
+        let velho = std::mem::replace(&mut estado.antes, antes);
+        let mesmas = std::mem::replace(&mut estado.colunas, colunas) == colunas;
+        // A rolagem trocou a fatia montada: o estado (foco, texto) anda com a linha dele.
+        if mesmas && tree.children.len() > colunas && self.children.len() > colunas {
+            let corpo = colunas..tree.children.len();
+            if antes > velho {
+                let sairam = ((antes - velho) * colunas).min(corpo.len());
+                tree.children.drain(colunas..colunas + sairam);
+            } else if antes < velho {
+                let entraram = ((velho - antes) * colunas).min(self.children.len() - colunas);
+                let novos = self.children[colunas..colunas + entraram].iter();
+                tree.children.splice(colunas..colunas, novos.map(Tree::new));
+            }
+        }
         tree.diff_children(&self.children);
     }
 
@@ -489,6 +568,11 @@ impl<Message: Clone> Widget<Message, iced::Theme, iced::Renderer> for Grid<'_, M
         // Limites frouxos: queremos o tamanho NATURAL, não o esticado. É a
         // medida que responde "de que largura esta coluna precisa?".
         let frouxo = limites.loose();
+        // Uma linha de altura declarada mede as células contra ela.
+        let teto = |i: usize| match self.linhas_fixas {
+            Some(f) if i >= colunas => f.altura,
+            _ => limites.max().height,
+        };
         let mut naturais = vec![0.0f32; colunas];
         let mut flexivel = vec![false; colunas];
         let mut medidas: Vec<Size> = Vec::with_capacity(self.children.len());
@@ -508,9 +592,11 @@ impl<Message: Clone> Widget<Message, iced::Theme, iced::Renderer> for Grid<'_, M
                 medidas.push(Size::ZERO);
                 continue;
             }
-            let no = filho
-                .as_widget_mut()
-                .layout(&mut tree.children[i], renderer, &frouxo);
+            let no = filho.as_widget_mut().layout(
+                &mut tree.children[i],
+                renderer,
+                &frouxo.max_height(teto(i)),
+            );
             let tamanho = no.size();
             naturais[coluna] = naturais[coluna].max(tamanho.width);
             medidas.push(tamanho);
@@ -533,10 +619,7 @@ impl<Message: Clone> Widget<Message, iced::Theme, iced::Renderer> for Grid<'_, M
         let mut alturas = vec![0.0f32; linhas];
         for (i, filho) in self.children.iter_mut().enumerate() {
             let coluna = i % colunas;
-            let celula = layout::Limits::new(
-                Size::ZERO,
-                Size::new(larguras[coluna], limites.max().height),
-            );
+            let celula = layout::Limits::new(Size::ZERO, Size::new(larguras[coluna], teto(i)));
             let no = filho
                 .as_widget_mut()
                 .layout(&mut tree.children[i], renderer, &celula);
@@ -550,6 +633,13 @@ impl<Message: Clone> Widget<Message, iced::Theme, iced::Renderer> for Grid<'_, M
                 alturas[i / colunas] = alturas[i / colunas].max(h);
             }
             nos.push(no);
+        }
+        // As linhas que não foram montadas ocupam o lugar delas.
+        let (mut vao_antes, mut vao_depois) = (0.0, 0.0);
+        if let Some(f) = self.linhas_fixas {
+            alturas.iter_mut().skip(1).for_each(|a| *a = f.altura);
+            vao_antes = f.antes as f32 * (f.altura + self.spacing_y);
+            vao_depois = f.depois as f32 * (f.altura + self.spacing_y);
         }
 
         // ── Posicionar ───────────────────────────────────────────────────
@@ -578,6 +668,9 @@ impl<Message: Clone> Widget<Message, iced::Theme, iced::Renderer> for Grid<'_, M
                 *no = velho.move_to(ponto);
             }
             y += altura_linha + self.spacing_y;
+            if linha == 0 {
+                y += vao_antes;
+            }
         }
 
         let total = Size::new(
@@ -586,6 +679,8 @@ impl<Message: Clone> Widget<Message, iced::Theme, iced::Renderer> for Grid<'_, M
                 + self.padding.left
                 + self.padding.right,
             alturas.iter().sum::<f32>()
+                + vao_antes
+                + vao_depois
                 + self.spacing_y * linhas.saturating_sub(1) as f32
                 + self.padding.top
                 + self.padding.bottom,
@@ -641,7 +736,7 @@ impl<Message: Clone> Widget<Message, iced::Theme, iced::Renderer> for Grid<'_, M
             return;
         }
 
-        let linhas = retangulos(layout, colunas);
+        let linhas = self.faixas_das_linhas(layout);
         let dy = self.deslocamento_fixo(layout, &linhas, viewport);
         let cabeca = linhas.first().map(|c| *c + Vector::new(0.0, dy));
         let cursores: Vec<mouse::Cursor> = (0..self.children.len())
@@ -691,7 +786,7 @@ impl<Message: Clone> Widget<Message, iced::Theme, iced::Renderer> for Grid<'_, M
         renderer: &iced::Renderer,
     ) -> mouse::Interaction {
         let colunas = self.colunas();
-        let linhas = retangulos(layout, colunas);
+        let linhas = self.faixas_das_linhas(layout);
         let dy = self.deslocamento_fixo(layout, &linhas, viewport);
         let cabeca = linhas.first().map(|c| *c + Vector::new(0.0, dy));
         let dos_filhos = self
@@ -739,23 +834,31 @@ impl<Message: Clone> Widget<Message, iced::Theme, iced::Renderer> for Grid<'_, M
             // faz: numa tabela longa dentro de um `scrollable` isso já poupa
             // o desenho das linhas fora da tela (medir, não — para isso é o
             // `virtualize`).
-            for ((filho, estado), layout) in self
+            let linhas = match self.linhas_fixas {
+                Some(_) => self.faixas_das_linhas(layout),
+                None => Vec::new(),
+            };
+            for (i, ((filho, estado), layout)) in self
                 .children
                 .iter()
                 .zip(&tree.children)
                 .zip(layout.children())
-                .filter(|(_, layout)| layout.bounds().intersects(viewport))
+                .enumerate()
+                .filter(|(_, (_, layout))| layout.bounds().intersects(viewport))
             {
+                let Some(area) = self.area_da_celula(i, &linhas, viewport) else {
+                    continue;
+                };
                 filho
                     .as_widget()
-                    .draw(estado, renderer, theme, style, layout, cursor, viewport);
+                    .draw(estado, renderer, theme, style, layout, cursor, &area);
             }
             return;
         }
 
         use iced::advanced::Renderer as _;
         let colunas = self.colunas();
-        let linhas = retangulos(layout, colunas);
+        let linhas = self.faixas_das_linhas(layout);
         let dy = self.deslocamento_fixo(layout, &linhas, viewport);
         let cabeca = linhas.first().map(|c| *c + Vector::new(0.0, dy));
         let sob = self.linha_sob(&linhas, cursor, dy);
@@ -779,15 +882,13 @@ impl<Message: Clone> Widget<Message, iced::Theme, iced::Renderer> for Grid<'_, M
             if !ret.intersects(viewport) {
                 continue;
             }
+            let Some(area) = self.area_da_celula(r * colunas, &linhas, viewport) else {
+                continue;
+            };
             if let Some(faixa) = self.faixas.get(r) {
                 self.pinta(renderer, faixa, *ret, sob == Some(r), None);
             }
-            desenha_linha(
-                renderer,
-                r,
-                self.cursor_para(r, cursor, cabeca, dy),
-                viewport,
-            );
+            desenha_linha(renderer, r, self.cursor_para(r, cursor, cabeca, dy), &area);
         }
 
         // O cabeçalho fixo por último, numa camada própria: no `iced` o texto
@@ -950,5 +1051,29 @@ mod testes {
         );
         assert!(w.iter().all(|x| x.is_finite()), "{:?}", w);
         assert_eq!(w, vec![70.0, 30.0]);
+    }
+
+    /// Rolar troca as linhas montadas: o foco de um campo continua na linha dele.
+    #[test]
+    fn o_estado_da_celula_segue_a_linha() {
+        use iced::widget::text_input;
+        type Campo =
+            text_input::State<<iced::Renderer as iced::advanced::text::Renderer>::Paragraph>;
+        let grade = |antes: usize| {
+            let celulas = (0..6).map(|_| text_input("", "").into()).collect();
+            grid::<()>(celulas, vec![Trilha::Auto]).linhas_de(30.0, antes, 100 - antes)
+        };
+        let mut tree = Tree::new(Element::from(grade(10)));
+        // O filho 0 é o cabeçalho; o 3 é a linha 12.
+        tree.children[3].state.downcast_mut::<Campo>().focus();
+        let focado = |t: &Tree| {
+            let em = |c: &Tree| c.state.downcast_ref::<Campo>().is_focused();
+            t.children.iter().position(em)
+        };
+        for (antes, filho) in [(11, Some(2)), (9, Some(4)), (12, Some(1)), (13, None)] {
+            tree.diff(Element::from(grade(antes)));
+            assert_eq!(focado(&tree), filho, "com {antes} linhas acima");
+            assert_eq!(tree.children.len(), 6);
+        }
     }
 }

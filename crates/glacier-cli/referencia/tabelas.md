@@ -41,8 +41,8 @@ quando os cabeçalhos não importam.
 | `mode="multi"` | seleção múltipla, guardada como conjunto separado por vírgula |
 | `sort` | nome de chave onde a ordenação é gravada; sem ela o cabeçalho não ordena |
 | `widths` | nome de chave onde as larguras arrastadas são gravadas |
-| `row_height` | `0` (automático) |
-| `virtualize` | ver "Listas longas" |
+| `row_height` | `0` (automático). A altura de **toda** linha do corpo; com `height`, só as visíveis são montadas (abaixo) |
+| `virtualize` | o mesmo que `row_height` |
 | `on_select` | — |
 | `var` | `row` — o nome da linha no corpo de um `tablecolumn` (abaixo) |
 | `row_key` | o campo que identifica a linha para `value`/`on_select`. Vazio = `id`, ou a primeira coluna, ou o índice |
@@ -94,6 +94,10 @@ tableview(::items = @linhas, var = c, ::sort = @ordem, ::value = @sel, row_key =
 Com `height` e alguma decoração (`tablecolumn` ou uma das classes), o
 **cabeçalho fica preso no topo** enquanto o corpo rola. Um `tableview` sem
 `tablecolumn` e sem as classes desenha exatamente como antes.
+
+**Tabela longa:** `tableview(row_height = 44, height = fill)` monta só as linhas que aparecem, mais
+três de cada lado. A altura vale para a linha inteira, com o `padding` da `row_class`; um texto que
+não caiba nela é cortado. Sem `height` quem rola é o pai, e todas as linhas são montadas.
 
 **`tableheader(columns = "…", widths = cols)`** — o mesmo cabeçalho **sem** o
 corpo, para quem monta as linhas à mão com um `each`. Compartilhar a chave

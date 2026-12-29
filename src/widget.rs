@@ -1636,14 +1636,17 @@ fn janela_visivel(
         return None;
     }
     let bruto = (deslocamento.max(0.0) / passo).floor();
-    // Um deslocamento absurdo (lista encolheu, `f32` sujo) não pode virar um
-    // `primeiro` maior que a lista — daí o `min` antes de qualquer subtração.
+    let cabem = (altura / passo).ceil() as usize + 1 + margem * 2;
+    // A última janela é a do fim da lista. Um deslocamento além dela é de antes de a lista
+    // encolher, e o `scrollable` não avisa o novo quando tudo passa a caber: sem este teto
+    // ficariam montados só os últimos itens, com o resto em branco.
     let primeiro = if bruto.is_finite() && bruto >= 0.0 {
-        (bruto as usize).min(total).saturating_sub(margem)
+        (bruto as usize)
+            .saturating_sub(margem)
+            .min(total.saturating_sub(cabem))
     } else {
         0
     };
-    let cabem = (altura / passo).ceil() as usize + 1 + margem * 2;
     let quantos = cabem.min(total - primeiro);
     (primeiro > 0 || quantos < total).then_some((primeiro, quantos))
 }
@@ -3635,6 +3638,91 @@ fn celulas_cabecalho(
         .collect()
 }
 
+/// As linhas do corpo de um `tableview` que vão ser montadas. Com `row_height` e uma `height`
+/// própria, só as visíveis e a margem; sem um dos dois, todas.
+struct FatiaDaTabela {
+    /// `0` = altura medida.
+    altura_linha: f32,
+    antes: usize,
+    quantas: usize,
+    depois: usize,
+}
+
+impl FatiaDaTabela {
+    fn nova(node: &UiNode, view: RenderView<'_>, total: usize, row_height: f32) -> Self {
+        let altura_linha = if row_height.is_finite() {
+            row_height.max(0.0)
+        } else {
+            0.0
+        };
+        let area = match parse_length(&node.height) {
+            Length::Shrink => 0.0,
+            Length::Fixed(h) => h.min(view.altura_janela),
+            _ => view.altura_janela,
+        };
+        // A tabela é o próprio `scrollable`: a rolagem dela é guardada pelo nó dela.
+        let rolado = view.scroll.get(&node.node_id).copied().unwrap_or(0.0);
+        let (antes, quantas) =
+            janela_visivel(total, altura_linha, rolado, area, MARGEM_VIRTUAL).unwrap_or((0, total));
+        Self {
+            altura_linha,
+            antes,
+            quantas,
+            depois: total - antes - quantas,
+        }
+    }
+
+    /// As linhas da fatia, com o índice que têm na tabela inteira.
+    fn de<'l>(
+        &self,
+        linhas: &'l [serde_json::Value],
+    ) -> impl Iterator<Item = (usize, &'l serde_json::Value)> + use<'l> {
+        linhas
+            .iter()
+            .enumerate()
+            .skip(self.antes)
+            .take(self.quantas)
+    }
+
+    fn na_grade<'a>(
+        &self,
+        grade: crate::grid::Grid<'a, EngineMessage>,
+    ) -> crate::grid::Grid<'a, EngineMessage> {
+        if self.altura_linha > 0.0 {
+            grade.linhas_de(self.altura_linha, self.antes, self.depois)
+        } else {
+            grade
+        }
+    }
+}
+
+/// O `scrollable` de um `tableview` com `height`.
+fn rolagem_da_tabela<'a>(
+    grade: Element<'a, EngineMessage>,
+    node: &UiNode,
+    altura: Length,
+    fatia: &FatiaDaTabela,
+) -> Element<'a, EngineMessage> {
+    // `.spacing(0)` não é enfeite: sem um `spacing` declarado, a barra de
+    // rolagem do `iced` **flutua sobre** o conteúdo em vez de reservar espaço —
+    // e o que ela cobre numa tabela é justamente a última coluna. Declarar o
+    // vão (mesmo zero) faz o `scrollable` medir o filho contra a largura
+    // descontada, e a coluna da direita volta a caber.
+    let mut s = scrollable(grade)
+        .spacing(0)
+        .height(altura)
+        .width(Length::Fill);
+    // Como no `Scrollable`: só avisa a rolagem quem precisa dela para montar.
+    if fatia.altura_linha > 0.0 {
+        let key = node.node_id;
+        s = s.on_scroll(move |vp| EngineMessage::Scrolled {
+            key,
+            offset: vp.absolute_offset().y,
+        });
+    }
+    crate::smooth_scroll::smooth_scroll(s).into()
+}
+
 /// `tableview` / `tableheader` — ver [`NodeType::TableView`].
 #[allow(clippy::too_many_arguments)]
 fn render_tableview<'a>(
@@ -3650,6 +3738,7 @@ fn render_tableview<'a>(
     row_height: f32,
     on_select: &'a str,
     on_sort: &'a str,
+    view: RenderView<'a>,
 ) -> Element<'a, EngineMessage> {
     let mut colunas = colunas_de(context, columns_var);
     aplica_larguras(&mut colunas, context, widths_var);
@@ -3674,8 +3763,9 @@ fn render_tableview<'a>(
         ordena(linhas.to_mut(), &ordem.campo, ordem.desc);
     }
 
+    let fatia = FatiaDaTabela::nova(node, view, linhas.len(), row_height);
     let selecao = context.get(value_var).cloned().unwrap_or_default();
-    for (i, linha) in linhas.iter().enumerate() {
+    for (i, linha) in fatia.de(&linhas) {
         let id = identidade_linha(linha, &colunas, i);
         let marcada = if multi {
             selecao
@@ -3701,10 +3791,16 @@ fn render_tableview<'a>(
             }
         });
         for col in &colunas {
-            let conteudo = text(celula_texto(linha, &col.campo))
+            let mut conteudo = text(celula_texto(linha, &col.campo))
                 .size(13)
                 .width(Length::Fill)
                 .align_x(col.align);
+            // Com altura declarada, a célula enche a linha e o texto fica no meio dela.
+            if row_height > 0.0 {
+                conteudo = conteudo
+                    .height(Length::Fill)
+                    .align_y(iced::alignment::Vertical::Center);
+            }
             let celula: Element<'a, EngineMessage> = match &msg {
                 // A linha inteira é clicável, célula a célula: um botão por
                 // célula é o que mantém o realce alinhado à grade sem um
@@ -3735,14 +3831,13 @@ fn render_tableview<'a>(
     }
 
     let trilhas: Vec<crate::grid::Trilha> = colunas.iter().map(|c| c.trilha).collect();
-    let grade =
-        crate::grid::grid(celulas, trilhas)
-            .spacing(0.0, 0.0)
-            .width(if node.width.is_some() {
-                parse_length(&node.width)
-            } else {
-                Length::Fill
-            });
+    let grade = fatia.na_grade(crate::grid::grid(celulas, trilhas).spacing(0.0, 0.0).width(
+        if node.width.is_some() {
+            parse_length(&node.width)
+        } else {
+            Length::Fill
+        },
+    ));
 
     // `height` num `tableview` é a altura da JANELA de rolagem, não a da
     // grade: uma tabela de mil linhas dentro de um nó de 320px é o caso comum,
@@ -3751,19 +3846,7 @@ fn render_tableview<'a>(
     if header_only || altura == Length::Shrink {
         return grade.into();
     }
-    let _ = row_height;
-    // `.spacing(0)` não é enfeite: sem um `spacing` declarado, a barra de
-    // rolagem do `iced` **flutua sobre** o conteúdo em vez de reservar espaço —
-    // e o que ela cobre numa tabela é justamente a última coluna. Declarar o
-    // vão (mesmo zero) faz o `scrollable` medir o filho contra a largura
-    // descontada, e a coluna da direita volta a caber.
-    crate::smooth_scroll::smooth_scroll(
-        scrollable(grade)
-            .spacing(0)
-            .height(altura)
-            .width(Length::Fill),
-    )
-    .into()
+    rolagem_da_tabela(grade.into(), node, altura, &fatia)
 }
 
 /// As chaves de um `tableview` decorado, juntas para a assinatura de
@@ -3779,6 +3862,7 @@ struct TabelaChaves<'a> {
     on_select: &'a str,
     on_sort: &'a str,
     row_key: &'a str,
+    row_height: f32,
 }
 
 /// A [`crate::grid::Faixa`] de uma classe resolvida: `background`, o
@@ -4019,8 +4103,9 @@ fn render_tabela_decorada<'a>(
     let mut faixas = vec![faixa_cab];
     let mut cliques: Vec<Option<EngineMessage>> = vec![None];
 
+    let fatia = FatiaDaTabela::nova(node, view, linhas.len(), k.row_height);
     let selecao = context.get(k.value_var).cloned().unwrap_or_default();
-    for (i, linha) in linhas.iter().enumerate() {
+    for (i, linha) in fatia.de(&linhas) {
         let id = if k.row_key.is_empty() {
             identidade_linha(linha, &colunas, i)
         } else {
@@ -4122,6 +4207,7 @@ fn render_tabela_decorada<'a>(
         } else {
             Length::Fill
         });
+    let grade = fatia.na_grade(grade);
     let grade: Element<'a, EngineMessage> = if vazio.is_empty() {
         grade.into()
     } else {
@@ -4132,14 +4218,7 @@ fn render_tabela_decorada<'a>(
     if !rola {
         return grade;
     }
-    // Ver a nota do `.spacing(0)` em `render_tableview`.
-    crate::smooth_scroll::smooth_scroll(
-        scrollable(grade)
-            .spacing(0)
-            .height(altura)
-            .width(Length::Fill),
-    )
-    .into()
+    rolagem_da_tabela(grade, node, altura, &fatia)
 }
 
 /// Um nó de árvore já achatado para desenho: o caminho, o rótulo, a
@@ -6942,6 +7021,7 @@ pub fn render_node<'a>(
             sort_var,
             widths_var,
             header_only,
+            row_height,
             on_select,
             on_sort,
             row_key,
@@ -6971,6 +7051,7 @@ pub fn render_node<'a>(
                     on_select,
                     on_sort,
                     row_key,
+                    row_height: *row_height,
                 },
                 look.as_deref(),
             )
@@ -7000,6 +7081,7 @@ pub fn render_node<'a>(
             *row_height,
             on_select,
             on_sort,
+            view,
         ),
         // Só tem sentido dentro de um `tableview`, que o consome sem
         // renderizá-lo (ver `render_tabela_decorada`). Solto, não desenha nada.
@@ -8382,9 +8464,11 @@ mod length_tests {
     /// filtrar uma lista rolada até o fim.
     #[test]
     fn janela_com_deslocamento_alem_do_fim() {
-        let (pular, quantos) = janela_visivel(10, 50.0, 99_999.0, 500.0, 3).unwrap();
-        assert!(pular <= 10, "pular={pular} não pode passar do total");
-        assert!(pular + quantos <= 10, "{pular}+{quantos} passou de 10");
+        // A lista toda cabe: nenhum item fica de fora.
+        assert_eq!(janela_visivel(10, 50.0, 99_999.0, 500.0, 3), None);
+        // Não cabe: a última janela inteira, e não só os últimos itens.
+        let fim = janela_visivel(30, 50.0, 99_999.0, 500.0, 3);
+        assert_eq!(fim, Some((13, 17)));
     }
 
     /// Uma lista que já cabe inteira na tela não vira janela: ali a

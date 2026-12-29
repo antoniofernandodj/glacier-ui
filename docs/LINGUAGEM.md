@@ -188,6 +188,7 @@ component {
   sai vazio. No Luau é `nil`, e `ctx.escolhido = nil` volta a deixá-lo sem valor.
 - Num ViewModel, um campo do `state` tem o tipo do valor inicial. Uma lista vazia não diz o que
   guarda: anote (`servicos = json.array({}) :: { Servico }`).
+  Num campo de `app_store`, a anotação vai no módulo que declara o store.
 - Os tipos não mudam a execução; quem os usa é o `glacier check` e o editor.
 
 O que o `check` acusa, com o `codigo` do `--json`:
