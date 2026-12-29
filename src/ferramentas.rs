@@ -1796,6 +1796,11 @@ fn panorama(raiz: &Path) -> std::io::Result<Panorama> {
         // `.gv` por natureza — avisar deles é ruído.
         const CICLO_DE_VIDA: &[&str] = &[
             "init",
+            "on_enter",
+            "on_leave",
+            "on_back",
+            "on_destroy",
+            "on_app_event",
             "on_error",
             "on_broadcast",
             "on_close",
@@ -6951,6 +6956,26 @@ mod tipagem_tests {
             nome_do_tipo_vm("x/painel.component.gv#viewmodel-1234"),
             "XPainelVm"
         );
+    }
+
+    #[test]
+    fn gancho_do_motor_nao_e_handler_sem_uso() {
+        let d = std::env::temp_dir().join(format!("glacier_ganchos_{}", std::process::id()));
+        std::fs::create_dir_all(d.join("handlers")).unwrap();
+        std::fs::write(
+            d.join("handlers/nav.luau"),
+            "function on_back() end\nfunction on_enter() end\nfunction on_leave() end\n\
+             function on_destroy() end\nfunction on_app_event() end\nfunction solto() end\n",
+        )
+        .unwrap();
+        let p = panorama(&d).unwrap();
+        let nomes: Vec<&str> = p
+            .nunca_chamados
+            .iter()
+            .map(|(_, n, _)| n.as_str())
+            .collect();
+        assert_eq!(nomes, ["solto"]);
+        std::fs::remove_dir_all(&d).ok();
     }
 
     #[test]

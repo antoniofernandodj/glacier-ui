@@ -6,6 +6,12 @@ O crate está em **0.x**: pela convenção do Cargo, um bump de *minor* (`0.40` 
 `0.41`) **pode quebrar API**, e é o que este projeto usa para mudanças
 incompatíveis. Toda quebra vem listada em **Quebras** com o que fazer para migrar.
 
+## Não publicado
+
+### Corrigido
+- O `glacier check` não acusa mais `on_back`, `on_enter`, `on_leave`, `on_destroy` e
+  `on_app_event` de handler sem uso: quem os chama é o motor.
+
 ## glacier-ui 0.199.0, glacier-cli 0.47.0 — 2026-12-28
 
 ### Adicionado
