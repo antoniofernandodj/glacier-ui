@@ -69,6 +69,8 @@ medir melhor. O protótipo (§3) mostra que o software dá conta de 1080p com fo
 Avaliar a tela 24 a 60 vezes por segundo para trocar uma textura seria o erro mais caro deste plano.
 
 - O `video` pede só o **redesenho** (`shell.request_redraw_at`), sem mensagem: a `view` não roda.
+- O pedido mira a hora prevista do próximo quadro. Olhar a cada 4 ms se ele chegou custa um redesenho por
+  olhada: no exemplo da F0 eram 68 por segundo para um vídeo de 24, e mirando são 28.
 - O estado (posição, buffer) vai para a tela até **4 vezes por segundo**, e só o que mudou.
 - Parado, pausado ou minimizado: nenhum redesenho.
 
@@ -85,7 +87,7 @@ URL. Um vídeo é dado, e sem isso não há streaming. A proposta:
 - outro endereço exige `network = true` no nó. Sem ele, é erro visível;
 - protocolos numa lista fechada: `file`, `http`, `https`, `tcp`, `tls`, e o interno `glacier`.
 
-**Decisão do dono** (§7).
+Aceito pelo dono em 2026-12-30 (§7).
 
 ---
 
@@ -413,7 +415,9 @@ Cada uma deixa algo que funciona. As de F0 a F4 já substituem o player externo.
 
 ### F0: medir na máquina do dono (o portão)
 
-- [ ] O protótipo do §3 refeito como exemplo, com relatório: quadros por segundo, tempo do quadro, envio, CPU.
+- [x] O protótipo do §3 refeito como exemplo, com relatório: quadros perdidos, tempo do quadro, envio, CPU.
+  Está no popcorn-time-rs, em `examples/prova_video`: é ele que tem o `wgpu-hal` corrigido, e sem a correção
+  a HD 2500 desenha na CPU e o `iced` ignora o shader.
 - [ ] Rodar na HD 2500 com 720p e 1080p, em janela e em tela cheia, com e sem decodificação pela placa.
 
 **Passa se** 1080p H.264 a 24 quadros por segundo tocar em tela cheia sem perder mais de 1% dos quadros.
@@ -502,9 +506,11 @@ Em cada fase que chega à tela, o de sempre: `docs/VIDEO.md`, `crates/glacier-cl
 
 ---
 
-## 7. O que o dono precisa decidir
+## 7. As decisões do dono
 
-| | Recomendação | Se for o contrário |
+Aceitas em 2026-12-30:
+
+| | Decidido | Se for o contrário |
 |---|---|---|
 | **Vídeo por URL** (§1.5) | aceitar com `network = true` | só arquivo e `127.0.0.1`; cada app que quiser rede escreve uma `Fonte` |
 | **Licença da libmpv no Windows** | embutir uma compilação LGPL | com uma compilação GPL, o pacote do app inteiro precisa ser compatível com a GPL |
