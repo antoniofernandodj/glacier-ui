@@ -3,7 +3,9 @@
 //! A saída é uma expressão Rust (`&'static [Texto]`) que chama `glacier_ui::aot`. O que o
 //! compilador não traduz fica de fora da tabela, e o interpretador avalia.
 
-use crate::expr::{Expr, Op, Parte, Pedaco, Valor, buraco_unico, eh_caminho, parse, pedacos};
+use crate::expr::{
+    Expr, Op, Parte, Pedaco, Valor, buraco_unico, eh_caminho, parse_do_buraco, pedacos,
+};
 use std::collections::BTreeSet;
 use std::fmt::Write;
 
@@ -166,7 +168,9 @@ fn le(k: &str) -> Result<Buraco, String> {
     if eh_caminho(k) {
         return Ok(Buraco::Chave(k.strip_prefix('@').unwrap_or(k).to_string()));
     }
-    parse(k).map(Buraco::Expr).map_err(|e| e.to_string())
+    parse_do_buraco(k)
+        .map(Buraco::Expr)
+        .map_err(|e| e.to_string())
 }
 
 /// Um bloco `match`/`if` seguido de `.metodo()` precisa de parênteses.

@@ -53,6 +53,8 @@ incompatíveis. Toda quebra vem listada em **Quebras** com o que fazer para migr
 - O `make luau` dos presets continuava conferindo o ViewModel de um `.gv` já apagado.
 - Os tipos do `init`, `computed` e `validate` de um `viewmodel` recusavam o `vm` anotado com o tipo
   gerado.
+- **Uma prop com padrão `{}` recebia um texto vazio**, com o aviso "expressão vazia" no build e no
+  terminal. Agora recebe o objeto vazio.
 
 ## glacier-ui 0.199.1, glacier-cli 0.47.1 — 2026-12-29
 
