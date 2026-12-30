@@ -181,7 +181,7 @@ FLAC; feature `audio`, `rodio`) com player (botão, barra de posição com *seek
 **Medido** numa janela real com o dispositivo de áudio da máquina: a barra anda (0:03 / 0:08
 após 3 s), o clique na barra faz seek, o fim volta o ícone a ▶ e dispara `on_ended`, tocar de
 novo recomeça. **`video` INCOMPLETO: não foi feito** (pedido para ficar de fora desta
-rodada; continua sem saída pronta, ver acima). Também em aberto: ler o `src` do `AssetSource`
+rodada; o plano dele é o [`PLANO_PLAYER_VIDEO.md`](PLANO_PLAYER_VIDEO.md)). Também em aberto: ler o `src` do `AssetSource`
 (`embed_assets!`) em vez do disco; macOS/Windows não rodados. Ver `docs/AUDIO.md`.
 
 ### Fase 7 — i18n
