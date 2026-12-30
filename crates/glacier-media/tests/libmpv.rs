@@ -593,6 +593,123 @@ fn servidor_local() {
     ate("sem imagem", || tem_imagem(&s));
 }
 
+/// Um servidor de torrent: do meio em diante até os três quartos, as peças nunca chegam. Devolve o endereço e
+/// quantos pedidos já vieram.
+#[cfg(target_os = "linux")]
+fn servidor_que_trava(dados: Vec<u8>) -> (String, Arc<AtomicUsize>) {
+    use std::io::Write;
+    let ouvinte = TcpListener::bind("127.0.0.1:0").unwrap();
+    let url = format!("http://{}/filme", ouvinte.local_addr().unwrap());
+    let pedidos = Arc::new(AtomicUsize::new(0));
+    let conta = pedidos.clone();
+    std::thread::spawn(move || {
+        for fluxo in ouvinte.incoming() {
+            conta.fetch_add(1, SeqCst);
+            let (mut fluxo, dados) = (fluxo.unwrap(), dados.clone());
+            std::thread::spawn(move || {
+                let mut pedido = [0; 4096];
+                let n = fluxo.read(&mut pedido).unwrap_or(0);
+                let pedido = String::from_utf8_lossy(&pedido[..n]).to_ascii_lowercase();
+                let total = dados.len();
+                let mut de = pedido
+                    .split("bytes=")
+                    .nth(1)
+                    .and_then(|r| r.split('-').next()?.parse().ok())
+                    .unwrap_or(0);
+                let _ = write!(
+                    fluxo,
+                    "HTTP/1.1 206 Partial Content\r\nContent-Length: {}\r\nContent-Range: bytes {de}-{}/{total}\r\n\r\n",
+                    total - de,
+                    total - 1,
+                );
+                while de < total {
+                    let ate = (de + 16384).min(total);
+                    if ate > total / 2 && de < total / 4 * 3 {
+                        std::thread::sleep(PRAZO * 4);
+                    }
+                    if fluxo.write_all(&dados[de..ate]).is_err() {
+                        return;
+                    }
+                    de = ate;
+                }
+            });
+        }
+    });
+    (url, pedidos)
+}
+
+/// Quem pulou para onde o torrent não chegou, e mudou de ideia, não espera as peças do primeiro pulo. O
+/// app não percebe a reabertura: nem o estado de quem abre, nem as faixas e legendas perdidas.
+#[cfg(target_os = "linux")]
+#[test]
+fn um_pulo_larga_a_leitura_presa() {
+    if !pronto() {
+        return;
+    }
+    let pasta = Pasta::nova("preso");
+    let longo = [
+        "-filter_complex",
+        "[0:v]loop=-1:50,setpts=N/25/TB,trim=duration=40[v];\
+         [1:a]aloop=-1:88200,atrim=duration=40,asplit[a][b]",
+        "-map",
+        "[v]",
+        "-map",
+        "[a]",
+        "-map",
+        "[b]",
+        "-c:v",
+        "mjpeg",
+        "-c:a",
+        "pcm_s16le",
+    ];
+    let filme = pasta.gerar("longo.mkv", &longo).unwrap();
+    let (url, pedidos) = servidor_que_trava(std::fs::read(filme).unwrap());
+    let legenda = pasta.escrever("a.pt.srt", srt("olá"));
+    let (s, _) = sessao(Midia::endereco(url).legenda(&legenda));
+    esperar(&s, "abrir", |e| {
+        e.status == Status::Tocando && e.posicao > 0.1
+    });
+    s.comando(Comando::Velocidade(1.5));
+
+    // A leitura adiantada já parou no buraco. O que está na memória continua a um pulo, sem reabrir.
+    std::thread::sleep(Duration::from_millis(1500));
+    let antes = pedidos.load(SeqCst);
+    s.comando(Comando::IrPara(8.0));
+    esperar(&s, "pular no que já veio", |e| {
+        e.status == Status::Tocando && e.posicao > 8.1
+    });
+    assert_eq!(pedidos.load(SeqCst), antes);
+
+    let audio = s.faixas().de(TipoDeFaixa::Audio).nth(1).unwrap().id;
+    s.comando(Comando::Selecionar(TipoDeFaixa::Audio, Some(audio)));
+    esperar(&s, "trocar o áudio", |e| {
+        assert_ne!(e.status, Status::Abrindo);
+        e.status == Status::Tocando && e.posicao > 8.8
+    });
+    std::thread::sleep(Duration::from_millis(1500));
+    s.comando(Comando::IrPara(31.0));
+    esperar(&s, "o primeiro pulo", |e| {
+        e.status == Status::Tocando && e.posicao > 31.1
+    });
+
+    s.comando(Comando::IrPara(24.0));
+    esperar(&s, "dizer que espera", |e| e.status == Status::Esperando);
+    std::thread::sleep(Duration::from_millis(1200));
+    s.comando(Comando::IrPara(34.0));
+    let e = esperar(&s, "o segundo pulo", |e| {
+        assert_ne!(e.status, Status::Abrindo);
+        e.status == Status::Tocando && e.posicao > 34.1
+    });
+    assert!(e.pode_avancar);
+    assert_eq!((e.velocidade, e.duracao.map(f64::round)), (1.5, Some(40.0)));
+    let faixas = s.faixas();
+    assert_eq!(
+        faixas.selecionada(TipoDeFaixa::Audio).map(|f| f.id),
+        Some(audio)
+    );
+    assert_eq!(ligada(&s).and_then(|f| f.arquivo), Some(legenda));
+}
+
 // ── Legendas ─────────────────────────────────────────────────────────────────
 
 impl Pasta {

@@ -7,6 +7,7 @@ use std::ffi::{CStr, CString, c_int, c_void};
 use std::path::{Path, PathBuf};
 use std::ptr::null_mut;
 use std::sync::Arc;
+use std::time::{Duration, Instant};
 
 use ffi::{Alca, Api, Param, evento, formato, param};
 
@@ -90,7 +91,7 @@ const DESEJADAS: [(&CStr, &CStr); 22] = [
     (c"demuxer-max-back-bytes", c"32MiB"),
 ];
 
-#[derive(Clone, Copy)]
+#[derive(Clone, Copy, PartialEq)]
 enum Observada {
     Posicao,
     Duracao,
@@ -98,17 +99,19 @@ enum Observada {
     PodeAvancar,
     Pausada,
     Esperando,
+    Pulando,
     Fim,
     Faixas,
 }
 
-const OBSERVADAS: [(&CStr, c_int, Observada); 9] = [
+const OBSERVADAS: [(&CStr, c_int, Observada); 10] = [
     (c"time-pos", formato::REAL, Observada::Posicao),
     (c"duration", formato::REAL, Observada::Duracao),
     (c"demuxer-cache-time", formato::REAL, Observada::Carregado),
     (c"seekable", formato::LOGICO, Observada::PodeAvancar),
     (c"pause", formato::LOGICO, Observada::Pausada),
     (c"paused-for-cache", formato::LOGICO, Observada::Esperando),
+    (c"seeking", formato::LOGICO, Observada::Pulando),
     (c"eof-reached", formato::LOGICO, Observada::Fim),
     // Sem valor: só avisa, e a lista é lida campo a campo.
     (c"track-list", formato::NENHUM, Observada::Faixas),
@@ -338,6 +341,12 @@ fn criar(opcoes: &Opcoes, sinais: Sinais) -> Result<Metades, Erro> {
         estilo: EstiloDaLegenda::default(),
         recuo: 0.0,
         numero_da_fonte: 0,
+        na_rede: false,
+        pulo: None,
+        espera: None,
+        chegou: None,
+        pulando: false,
+        reabrindo: None,
     };
     Ok((Box::new(motor), Box::new(pintor)))
 }
@@ -364,6 +373,27 @@ struct MotorMpv {
     estilo: EstiloDaLegenda,
     recuo: f64,
     numero_da_fonte: u64,
+    /// O que está aberto vem por HTTP.
+    na_rede: bool,
+    /// Desde quando um pulo não chega, e desde quando a leitura está sem dados.
+    pulo: Option<Instant>,
+    espera: Option<Instant>,
+    /// Quando vieram os últimos dados.
+    chegou: Option<Instant>,
+    pulando: bool,
+    /// O que devolver quando a mesma mídia voltar a abrir.
+    reabrindo: Option<Reabertura>,
+}
+
+/// Uma leitura presa há mais que isto não segura um pulo.
+const PRESA: Duration = Duration::from_secs(1);
+
+struct Reabertura {
+    /// O áudio e a legenda ligados, quando são do próprio arquivo.
+    audio: Option<i64>,
+    legenda: Option<i64>,
+    /// Com o título, o idioma e se estava ligada.
+    legendas: Vec<(Externa, Faixa)>,
 }
 
 /// Uma legenda que veio de um arquivo: a libmpv só conhece o endereço que demos a ela.
@@ -400,6 +430,70 @@ impl<'a> Pedido<'a> {
 }
 
 impl MotorMpv {
+    /// A libmpv só atende a um pulo quando a leitura em curso volta, e a de um torrent pode esperar
+    /// minutos por uma peça. Presa, a leitura é largada: o mesmo endereço é aberto de novo, já no ponto
+    /// pedido. Fora daqui, isso é só um pulo.
+    fn pular(&mut self, para: f64) -> Result<(), Erro> {
+        if self.na_rede
+            && self.presa()
+            && !self.ja_lido(para)
+            && let Some(endereco) = self.nucleo.ler("path")
+        {
+            return self.reabrir(&endereco, para);
+        }
+        self.pulo.get_or_insert_with(Instant::now);
+        self.nucleo
+            .comando(&[c"seek", &texto(para.to_string())?, c"absolute"])
+    }
+
+    fn presa(&self) -> bool {
+        let ha_muito = |desde: Option<Instant>| desde.is_some_and(|d| d.elapsed() >= PRESA);
+        // Tocando, a leitura adiantada para do mesmo jeito, e ninguém vê: ela não está de folga, e nada
+        // chega.
+        let adiantada = || self.nucleo.ler("demuxer-cache-idle").as_deref() == Some("no");
+        ha_muito(self.pulo) || ha_muito(self.espera) || (ha_muito(self.chegou) && adiantada())
+    }
+
+    /// Está na memória: o pulo é atendido na hora, mesmo com a leitura presa.
+    fn ja_lido(&self, para: f64) -> bool {
+        let estado = self.nucleo.ler("demuxer-cache-state").unwrap_or_default();
+        trechos(&estado)
+            .iter()
+            .any(|(de, ate)| (*de..*ate).contains(&para))
+    }
+
+    fn reabrir(&mut self, endereco: &str, inicio: f64) -> Result<(), Erro> {
+        let n = self.nucleo.clone();
+        // Presa outra vez antes de abrir: as legendas a devolver são as mesmas.
+        if self.reabrindo.is_none() {
+            let faixas = n.faixas();
+            let mut legendas = vec![];
+            for e in std::mem::take(&mut self.externas) {
+                let dela = |f: &&Faixa| f.arquivo.as_deref() == Some(Path::new(&e.endereco));
+                if let Some(f) = faixas.de(TipoDeFaixa::Legenda).find(dela) {
+                    legendas.push((e, f.clone()));
+                }
+            }
+            let ligada = |tipo| {
+                let f = faixas.selecionada(tipo).filter(|f| !f.externa);
+                f.map(|f| f.id)
+            };
+            self.reabrindo = Some(Reabertura {
+                audio: ligada(TipoDeFaixa::Audio),
+                legenda: ligada(TipoDeFaixa::Legenda),
+                legendas,
+            });
+        }
+        let alvo = texto(endereco)?;
+        n.mudar(c"start", &inicio.to_string())?;
+        self.pulo = Some(Instant::now());
+        self.espera = None;
+        self.chegou = None;
+        self.carga = Some(alvo.clone());
+        self.atual = false;
+        n.comando(&[c"loadfile", &alvo, c"replace"])
+    }
+
     /// O `on_load` para a libmpv antes de abrir qualquer coisa. Uma playlist, com qualquer extensão, faz
     /// ela pedir outro arquivo: é aqui que isso é barrado.
     fn conferir_carga(&mut self) -> Result<(), Erro> {
@@ -426,6 +520,34 @@ impl MotorMpv {
     }
 
     fn abriu(&mut self, para: &mut Vec<Evento>) {
+        // Para o app, a mídia nunca fechou.
+        if let Some(r) = self.reabrindo.take() {
+            // Só agora: ao fechar o arquivo anterior, a libmpv esquece as escolhas.
+            for (nome, tipo, id) in [
+                (c"aid", TipoDeFaixa::Audio, r.audio),
+                (c"sid", TipoDeFaixa::Legenda, r.legenda),
+            ] {
+                let agora = self.nucleo.faixas().selecionada(tipo).map(|f| f.id);
+                if agora != id {
+                    let _ = self
+                        .nucleo
+                        .mudar(nome, &id.map_or("no".into(), |i| i.to_string()));
+                }
+            }
+            for (e, f) in r.legendas {
+                let _ = self.somar(&Pedido {
+                    arquivo: &e.arquivo,
+                    entrada: e.entrada.as_deref(),
+                    titulo: f.titulo.as_deref(),
+                    idioma: f.idioma.as_deref(),
+                    codificacao: e.codificacao,
+                    selecionar: f.selecionada,
+                });
+            }
+            para.push(Evento::Faixas(self.faixas()));
+            para.push(self.esperando());
+            return;
+        }
         let mut escolhida = false;
         for arquivo in std::mem::take(&mut self.legendas) {
             let pedido = Pedido {
@@ -694,8 +816,14 @@ impl MotorMpv {
         self.nucleo.mudar_uma(&[c"sub-pos"], &posicao.to_string());
     }
 
+    /// Um pulo para onde não há dados também é espera, e a libmpv não o conta como tal. Num arquivo ele
+    /// é imediato, e o aviso só piscaria.
+    fn esperando(&self) -> Evento {
+        Evento::Esperando(self.espera.is_some() || (self.na_rede && self.pulando))
+    }
+
     fn propriedade(
-        &self,
+        &mut self,
         qual: Observada,
         p: &ffi::Propriedade,
         vistas: &mut bool,
@@ -709,13 +837,23 @@ impl MotorMpv {
                 _ => (None, None),
             }
         };
+        match qual {
+            Observada::Esperando => self.espera = logico.unwrap_or(false).then(Instant::now),
+            Observada::Pulando => self.pulando = logico.unwrap_or(false),
+            Observada::Carregado => self.chegou = Some(Instant::now()),
+            _ => {}
+        }
+        // Entre fechar e abrir de novo, a libmpv diz que não há duração nem como avançar.
+        if self.reabrindo.is_some() && qual != Observada::Pausada {
+            return;
+        }
         para.extend(match qual {
             Observada::Posicao => real.map(|p| Evento::Posicao(p.max(0.0))),
             Observada::Duracao => Some(Evento::Duracao(real)),
             Observada::Carregado => real.map(Evento::Carregado),
             Observada::PodeAvancar => logico.map(Evento::PodeAvancar),
             Observada::Pausada => logico.map(Evento::Pausada),
-            Observada::Esperando => logico.map(Evento::Esperando),
+            Observada::Esperando | Observada::Pulando => Some(self.esperando()),
             Observada::Fim => Some(Evento::Fim(logico.unwrap_or(false))),
             // As duas listas mudam juntas, e são lidas uma vez.
             Observada::Faixas => {
@@ -731,6 +869,24 @@ fn protocolos(lista: &str) -> String {
     format!("protocol_whitelist=%{}%{lista}", lista.len())
 }
 
+/// Os `seekable-ranges` do JSON do `demuxer-cache-state`: `{"start":1.5,"end":9.0}`, em qualquer ordem.
+fn trechos(estado: &str) -> Vec<(f64, f64)> {
+    let Some((_, lista)) = estado.split_once("\"seekable-ranges\":[") else {
+        return vec![];
+    };
+    let lista = lista.split(']').next().unwrap_or_default();
+    lista
+        .split('}')
+        .filter_map(|trecho| {
+            let campo = |nome: &str| {
+                let (_, resto) = trecho.split_once(nome)?;
+                resto.split(',').next()?.trim().parse().ok()
+            };
+            Some((campo("\"start\":")?, campo("\"end\":")?))
+        })
+        .collect()
+}
+
 fn sim_ou_nao(b: bool) -> &'static str {
     if b { "yes" } else { "no" }
 }
@@ -742,6 +898,9 @@ impl Motor for MotorMpv {
             Origem::Endereco(e) => Some(endereco::conferir(e, midia.rede)?),
             Origem::Fonte(_) => None,
         };
+        self.na_rede = matches!(destino, Some(Destino::Http { .. }));
+        (self.pulo, self.espera, self.chegou) = (None, None, None);
+        self.reabrindo = None;
         let mut legendas = vec![];
         for l in &midia.legendas {
             legendas.push(endereco::legenda(l, midia.rede)?);
@@ -826,8 +985,11 @@ impl Motor for MotorMpv {
                 self.carga = None;
                 n.comando(&[c"stop"])
             }
-            Comando::IrPara(p) => n.comando(&[c"seek", &texto(p.to_string())?, c"absolute"]),
-            Comando::Avancar(s) => n.comando(&[c"seek", &texto(s.to_string())?, c"relative"]),
+            Comando::IrPara(p) => self.pular(*p),
+            Comando::Avancar(s) => match n.numero::<f64>("time-pos") {
+                Some(agora) if self.na_rede => self.pular((agora + s).max(0.0)),
+                _ => n.comando(&[c"seek", &texto(s.to_string())?, c"relative"]),
+            },
             Comando::Velocidade(v) => n.mudar(c"speed", &v.to_string()),
             Comando::Volume(v) => n.mudar(c"volume", &(v * 100.0).to_string()),
             Comando::Mudo(m) => n.mudar(c"mute", sim_ou_nao(*m)),
@@ -844,7 +1006,14 @@ impl Motor for MotorMpv {
                 {
                     return Err(Erro::new(TipoDeErro::Comando, format!("não há faixa {id}")));
                 }
-                n.mudar(nome, &id.map_or("no".into(), |i| i.to_string()))
+                // Ligar uma faixa do arquivo relê o que já estava na memória, e isso também espera.
+                let externa = n.faixas().de(*tipo).any(|f| Some(f.id) == *id && f.externa);
+                let presa = id.is_some() && !externa && self.na_rede && self.presa();
+                n.mudar(nome, &id.map_or("no".into(), |i| i.to_string()))?;
+                match (n.ler("path"), n.numero("time-pos")) {
+                    (Some(endereco), Some(agora)) if presa => self.reabrir(&endereco, agora),
+                    _ => Ok(()),
+                }
             }
             Comando::AdicionarLegenda {
                 arquivo,
@@ -903,7 +1072,10 @@ impl Motor for MotorMpv {
                 }
                 evento::ABRIU if self.atual => self.abriu(para),
                 // O `start` valeu. Se ficasse, a repetição voltaria para ele, e não para o começo.
-                evento::RECOMECOU => drop(nucleo.mudar(c"start", "none")),
+                evento::RECOMECOU => {
+                    self.pulo = None;
+                    let _ = nucleo.mudar(c"start", "none");
+                }
                 evento::FIM_DO_ARQUIVO if self.atual => {
                     let fim = unsafe { &*(e.dado as *const ffi::FimDoArquivo) };
                     // Uma playlist termina e a próxima carga vem por aí: quem conta é o gancho.
@@ -1014,5 +1186,18 @@ impl Drop for PintorMpv {
     fn drop(&mut self) {
         // SAFETY: antes da instância, que o `Arc` ainda segura. Depois disto o callback não roda mais.
         unsafe { (self.nucleo.api.render_largar)(self.render) }
+    }
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    #[test]
+    fn le_os_trechos_na_memoria() {
+        let estado = r#"{"cache-end":9.5,"seekable-ranges":[{"start":0.0,"end":9.5},{"end":31,"start":30.25}],"eof":false}"#;
+        assert_eq!(trechos(estado), [(0.0, 9.5), (30.25, 31.0)]);
+        assert_eq!(trechos(r#"{"seekable-ranges":[],"eof":true}"#), []);
+        assert_eq!(trechos(""), []);
     }
 }

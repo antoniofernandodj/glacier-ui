@@ -69,6 +69,9 @@ Um arquivo e um endereço de `127.0.0.1` tocam sempre. Um endereço da internet 
 o erro diz o que falta. Vale também para o que um arquivo aponta: uma lista não abre outro endereço por conta
 própria.
 
+Um servidor local pode demorar a responder: o prazo dele é de 5 minutos. Enquanto a leitura espera, o estado é
+`buffering`, e avançar para outro ponto a abandona.
+
 ## Legendas
 
 A que está dentro do vídeo e a que está **ao lado** dele com o mesmo nome (`filme.srt`, `filme.pt-BR.srt`) aparecem em
