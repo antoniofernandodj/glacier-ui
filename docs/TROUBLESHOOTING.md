@@ -334,3 +334,39 @@ porque a primeira tentativa deixa a API em OpenGL ES.
 **Cuidado:** com a GPU ligada, uma janela X11 aberta com `WAYLAND_DISPLAY` vazio e um compositor
 Wayland alcançável pelo `XDG_RUNTIME_DIR` terminou em pânico (`Surface::configure: Invalid surface`)
 no nosso teste. Num X11 sem compositor Wayland por perto, funcionou.
+
+## Avisos de Vulkan e VDPAU no terminal ao abrir um vídeo
+
+### Sintoma
+
+O vídeo toca, mas cada um que abre escreve no terminal, mesmo com `WGPU_BACKEND=gl`:
+
+```
+MESA-INTEL: warning: Ivy Bridge Vulkan support is incomplete
+Failed to open VDPAU backend libvdpau_nvidia.so: cannot open shared object file: No such file or directory
+```
+
+### Causa
+
+Não é erro, e não falta instalar nada. A libmpv testa os decodificadores da máquina em ordem (Vulkan, NVDEC, VA-API,
+VDPAU), e quem escreve são os drivers. O `WGPU_BACKEND` não muda isso: ele só vale para a interface.
+
+O segundo aviso aparece quando a VA-API também não serviu, e o vídeo foi para a CPU. Numa HD 2500 é o caso do HEVC
+(x265) e do H.264 de 10 bits; o H.264 de 8 bits vai pela placa.
+
+### Correção
+
+**Só nesta máquina** (a do Antonio: Intel HD 2500, Ivy Bridge, sem NVIDIA), instale e rode os apps com:
+
+```bash
+export GLACIER_HWDEC=vaapi-copy
+```
+
+Ponha no `~/.zshrc`, ao lado do `WGPU_BACKEND=gl`. Para os apps abertos pelo ícone, ponha `GLACIER_HWDEC=vaapi-copy`,
+sem o `export`, num arquivo de `~/.config/environment.d/` (as camadas estão na primeira seção), e entre de novo na sessão.
+
+A placa continua decodificando o H.264 de 8 bits, e o resto continua na CPU. O que muda é que a mpv não testa mais o
+Vulkan e a VDPAU.
+
+**Não leve isto para o app nem para outras máquinas.** O padrão, `auto-copy-safe`, serve também a quem só tem Vulkan
+Video, NVDEC ou VDPAU; com `vaapi-copy`, essas máquinas decodificariam na CPU.

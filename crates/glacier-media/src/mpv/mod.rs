@@ -263,6 +263,18 @@ impl Nucleo {
     }
 }
 
+/// A forma `copy` traz o quadro para a memória, que é onde ele é preciso.
+const HWDEC_PADRAO: &CStr = c"auto-copy-safe";
+
+/// O `hwdec` da mpv: o que a pessoa pôs em `GLACIER_HWDEC`, ou o padrão se ela não pôs nada.
+fn decodificadores(pedido: Option<String>) -> CString {
+    pedido
+        .map(|p| p.trim().to_owned())
+        .filter(|p| !p.is_empty())
+        .and_then(|p| CString::new(p).ok())
+        .unwrap_or_else(|| HWDEC_PADRAO.to_owned())
+}
+
 fn criar(opcoes: &Opcoes, sinais: Sinais) -> Result<Metades, Erro> {
     let api = ffi::carregar()?;
     let ruim = |m: String| Erro::new(TipoDeErro::Biblioteca, m);
@@ -287,8 +299,10 @@ fn criar(opcoes: &Opcoes, sinais: Sinais) -> Result<Metades, Erro> {
         let _ = nucleo.opcao(nome, valor);
     }
     if opcoes.placa {
-        // A forma `copy` traz o quadro para a memória, que é onde ele é preciso.
-        let _ = nucleo.opcao(c"hwdec", c"auto-copy-safe");
+        let pedido = decodificadores(std::env::var("GLACIER_HWDEC").ok());
+        if nucleo.opcao(c"hwdec", &pedido).is_err() {
+            let _ = nucleo.opcao(c"hwdec", HWDEC_PADRAO);
+        }
     }
     if !opcoes.som {
         nucleo.opcao(c"ao", c"null").map_err(|e| ruim(e.mensagem))?;
@@ -1220,5 +1234,14 @@ mod tests {
         assert_eq!(trechos(estado), [(0.0, 9.5), (30.25, 31.0)]);
         assert_eq!(trechos(r#"{"seekable-ranges":[],"eof":true}"#), []);
         assert_eq!(trechos(""), []);
+    }
+
+    #[test]
+    fn o_hwdec_da_pessoa_vence_o_padrao() {
+        let de = |p: Option<&str>| decodificadores(p.map(str::to_owned));
+        assert_eq!(de(None).as_c_str(), HWDEC_PADRAO);
+        assert_eq!(de(Some("  ")).as_c_str(), HWDEC_PADRAO);
+        assert_eq!(de(Some(" vaapi-copy ")).as_c_str(), c"vaapi-copy");
+        assert_eq!(de(Some("no")).as_c_str(), c"no");
     }
 }

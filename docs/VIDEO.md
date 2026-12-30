@@ -378,6 +378,11 @@ O quadro é decodificado, pintado na memória no tamanho em que aparece e enviad
 H.265 de 10 bits em 1080p24 usou 87% de um núcleo em janela e 94% em tela cheia, sem perder quadros (medido na
 F0 do plano).
 
+Quem escolhe o decodificador é a mpv (`hwdec=auto-copy-safe`): ela testa os da máquina e, se nenhum serve, usa a CPU.
+`GLACIER_HWDEC` troca essa escolha para **uma máquina**, sem mudar o app: `vaapi-copy` vai direto na VA-API, `no`
+decodifica na CPU (serve para saber se um defeito na imagem vem da placa). Use as formas `-copy`. Um caso em que ela
+ajuda está no [`TROUBLESHOOTING.md`](TROUBLESHOOTING.md#avisos-de-vulkan-e-vdpau-no-terminal-ao-abrir-um-vídeo).
+
 O vídeo é decodificado até meio segundo adiantado, cada quadro é pintado até 50 ms antes da hora e só aparece nela,
 e é ele que faz a janela redesenhar. `GLACIER_PERF=1` escreve a cada 2 s, no terminal, como isso está indo:
 

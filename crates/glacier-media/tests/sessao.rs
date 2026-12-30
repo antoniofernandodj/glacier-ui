@@ -256,7 +256,12 @@ fn o_atraso_da_legenda_soma_e_recomeca_a_cada_midia() {
     }
     // Três vezes `0.1` em ponto flutuante não dá `0.3`.
     esperar(&s, |e| e.atraso_da_legenda == 0.8);
-    assert!(falso.comandos().contains(&Comando::AtrasoDaLegenda(0.8)));
+    // O estado muda um instante antes de o motor receber o comando.
+    let fim = std::time::Instant::now() + Duration::from_secs(5);
+    while !falso.comandos().contains(&Comando::AtrasoDaLegenda(0.8)) {
+        assert!(std::time::Instant::now() < fim, "{:?}", falso.comandos());
+        std::thread::sleep(Duration::from_millis(2));
+    }
     s.abrir(Midia::endereco("b.mkv"));
     assert_eq!(s.estado().atraso_da_legenda, 0.0);
 }
