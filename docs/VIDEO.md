@@ -378,6 +378,11 @@ O quadro é decodificado, pintado na memória no tamanho em que aparece e enviad
 H.265 de 10 bits em 1080p24 usou 87% de um núcleo em janela e 94% em tela cheia, sem perder quadros (medido na
 F0 do plano).
 
+Quem escolhe o decodificador é a mpv (`hwdec=auto-copy-safe`): ela testa os da máquina e, se nenhum serve, usa a CPU.
+`GLACIER_HWDEC` troca essa escolha para **uma máquina**, sem mudar o app: `vaapi-copy` vai direto na VA-API, `no`
+decodifica na CPU (serve para saber se um defeito na imagem vem da placa). Use as formas `-copy`. Um caso em que ela
+ajuda está no [`TROUBLESHOOTING.md`](TROUBLESHOOTING.md#avisos-de-vulkan-e-vdpau-no-terminal-ao-abrir-um-vídeo).
+
 Sem placa utilizável, a interface é desenhada pelo processador (`tiny-skia`), que não aceita textura própria. O
 quadro então passa por uma imagem comum, com no máximo 480 linhas.
 

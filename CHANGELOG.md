@@ -60,6 +60,8 @@ incompatíveis. Toda quebra vem listada em **Quebras** com o que fazer para migr
 - **Um pulo larga a leitura presa**: num endereço HTTP que parou de mandar dados (um torrent à espera de uma peça), avançar
   ou trocar de faixa abre outra leitura, já no ponto pedido, em vez de esperar a primeira. Um pulo para onde ainda não há
   dados aparece como `buffering`.
+- **`GLACIER_HWDEC`**, a variável de ambiente que escolhe o decodificador da placa (o `hwdec` da mpv) numa máquina. Sem
+  ela, continua `auto-copy-safe`. Ver `docs/TROUBLESHOOTING.md`.
 - **`glacier-media`**, um crate sem interface que toca vídeo e áudio pela libmpv, carregada em execução:
   sessões, comandos, estado, faixas, legenda externa e o quadro em memória. Uma `Fonte` toca do que o app
   souber ler, e o motor falso deixa testar sem vídeo. É a F1 do `docs/PLANO_PLAYER_VIDEO.md`.
