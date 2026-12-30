@@ -256,8 +256,8 @@ pede uma libmpv mais nova.
 
 ### O que não foi provado
 
-1. **A Intel HD 2500 do dono.** É a máquina mais fraca que o player precisa atender, e nenhuma medida acima
-   vale para ela. A grade do popcorn-time-rs roda ali a 60 quadros por segundo com a placa ativa
+1. **A Intel HD 2500 do dono** (medida depois, na F0: passou). É a máquina mais fraca que o player precisa
+   atender, e nenhuma medida acima vale para ela. A grade do popcorn-time-rs roda ali a 60 quadros por segundo com a placa ativa
    (`docs/ROLAGEM.md` de lá), o que é bom sinal. É o portão da F0.
 2. **Decodificação pela placa.** O contêiner não tem uma.
 3. **Som de verdade.** A saída foi nula; a sincronia com um dispositivo real não foi vista.
@@ -418,7 +418,21 @@ Cada uma deixa algo que funciona. As de F0 a F4 já substituem o player externo.
 - [x] O protótipo do §3 refeito como exemplo, com relatório: quadros perdidos, tempo do quadro, envio, CPU.
   Está no popcorn-time-rs, em `examples/prova_video`: é ele que tem o `wgpu-hal` corrigido, e sem a correção
   a HD 2500 desenha na CPU e o `iced` ignora o shader.
-- [ ] Rodar na HD 2500 com 720p e 1080p, em janela e em tela cheia, com e sem decodificação pela placa.
+- [x] Rodar na HD 2500, em janela e em tela cheia.
+- [ ] Conferir de ouvido a sincronia do som (`--ver`).
+- [ ] Decodificar pela placa: falta um H.264. A HD 2500 não decodifica H.265.
+
+**Medido na HD 2500 em 2026-12-30**, com um filme em 1080p H.265 de 10 bits a 23,976 quadros por segundo,
+libmpv 0.41, tela de 1600×900, tudo decodificado pela CPU:
+
+| | Quadro | Perdeu | Desenho (média/p95) | Envio (média/p95) | CPU |
+|---|---|---|---|---|---|
+| Janela | 1280×720 | 0,0% | 3,8/6,1 ms | 0,7/0,9 ms | 87% de um núcleo |
+| Tela cheia | 1600×900 | 0,0% | 5,2/7,1 ms | 1,0/1,3 ms | 94% |
+| Tela cheia, 720 linhas | 1280×720 | 0,3% | 3,7/6,0 ms | 0,7/0,8 ms | 83% |
+
+Passou com um vídeo mais pesado que o do critério. A tela tem 900 linhas, então o quadro de 1080 não foi
+medido ali.
 
 **Passa se** 1080p H.264 a 24 quadros por segundo tocar em tela cheia sem perder mais de 1% dos quadros.
 **Se não passar:** baixar o quadro para 720 linhas e medir de novo; depois, mandar YUV e converter no shader;
