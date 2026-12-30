@@ -34,6 +34,21 @@ pub enum Comando {
     },
     /// Em segundos; positivo atrasa a legenda.
     AtrasoDaLegenda(f64),
+    Encaixar(Encaixe),
+}
+
+/// Como o vídeo ocupa um quadro de outra proporção.
+#[derive(Debug, Clone, Copy, PartialEq, Eq, Default)]
+pub enum Encaixe {
+    /// Inteiro, com faixas pretas.
+    #[default]
+    Caber,
+    /// Enche o quadro, e o que sobra é cortado.
+    Cobrir,
+    /// Enche o quadro e perde a proporção.
+    Esticar,
+    /// No tamanho do arquivo, sem escalar.
+    Original,
 }
 
 /// O que o motor conta. O que é ordem do app (volume, velocidade) não volta por aqui.

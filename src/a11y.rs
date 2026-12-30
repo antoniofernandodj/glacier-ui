@@ -258,6 +258,10 @@ pub fn descreve(no: &UiNode, ler: &dyn Fn(&str) -> Option<String>) -> Descricao 
             d.papel = Some("group");
             d.nome = Some(format!("áudio {name}"));
         }
+        N::Video(v) => {
+            d.papel = Some("group");
+            d.nome = Some(format!("vídeo {}", v.name));
+        }
         N::TableView { .. } => d.papel = Some("table"),
         N::TreeView { .. } => d.papel = Some("tree"),
         N::Menu { .. } | N::MenuBar => d.papel = Some("menu"),

@@ -888,6 +888,7 @@ pub const EMBUTIDAS: &[&str] = &[
     "textarea_top",
     "whatsthis",
     "audio",
+    "video",
     "app",
     "rules",
     "form",
@@ -954,6 +955,9 @@ pub const ASSINATURAS_EMBUTIDAS: &[Embutida] = &[
     m("window", "minimize", 0),
     m("window", "maximize", 0),
     m("window", "toggle_maximize", 0),
+    m("window", "fullscreen", 0),
+    m("window", "exit_fullscreen", 0),
+    m("window", "toggle_fullscreen", 0),
     m("window", "close", 0),
     m("window", "drag", 0),
     Embutida {
@@ -971,6 +975,19 @@ pub const ASSINATURAS_EMBUTIDAS: &[Embutida] = &[
     m("audio", "stop", 1),
     m("audio", "seek", 1),
     m("audio", "volume", 1),
+    m("video", "toggle", 1),
+    m("video", "play", 1),
+    m("video", "pause", 1),
+    m("video", "stop", 1),
+    m("video", "toggle_mute", 1),
+    m("video", "skip", 2),
+    // Com um argumento só, o valor é o do widget que disparou (`slider(on_change = …)`).
+    m("video", "seek", 1),
+    m("video", "seek", 2),
+    m("video", "volume", 1),
+    m("video", "volume", 2),
+    m("video", "speed", 1),
+    m("video", "speed", 2),
     a("field"),
     a("clipboard"),
     a("open"),
@@ -1000,14 +1017,21 @@ pub fn conferir_embutida(acao: &Acao) -> Option<String> {
     if do_prefixo.is_empty() {
         return None;
     }
-    let Some(e) = do_prefixo.iter().find(|e| e.metodo == metodo) else {
-        let conhecidos: Vec<String> = do_prefixo
+    // Um método pode ter duas formas (`video.seek("x")` e `video.seek("x", 30)`): a do número de
+    // argumentos escrito, ou a primeira.
+    let formas = || do_prefixo.iter().filter(|e| e.metodo == metodo);
+    let Some(e) = formas()
+        .find(|e| e.args == acao.args.len())
+        .or_else(|| formas().next())
+    else {
+        let mut conhecidos: Vec<String> = do_prefixo
             .iter()
             .map(|e| match e.metodo {
                 Some(m) => format!("`{prefixo}.{m}()`"),
                 None => format!("`{prefixo}(…)`"),
             })
             .collect();
+        conhecidos.dedup();
         return Some(format!(
             "`{}` não é um embutido — os de `{prefixo}` são {}",
             acao.handler,

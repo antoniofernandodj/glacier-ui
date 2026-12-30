@@ -2020,6 +2020,9 @@ pub enum NodeType {
         on_ended: Option<String>,
         on_error: Option<String>,
     },
+    /// `video(name = …, src = …)`: um vídeo na janela. A sessão é de [`crate::video`], por `name`,
+    /// e quem a abre é o widget. Num `Box` porque são muitos campos para um nó raro.
+    Video(Box<crate::video::VideoNode>),
     /// `Reveal`/`Collapse`: um corpo que **abre e fecha animado** — a
     /// altura do filho interpolada de 0 até a natural (e de volta), com o que
     /// transborda recortado. Ver [`crate::reveal`].
@@ -3809,6 +3812,7 @@ impl NodeType {
             NodeType::Space => "space",
             NodeType::Spinner { .. } => "spinner",
             NodeType::Audio { .. } => "audio",
+            NodeType::Video(_) => "video",
             NodeType::Reveal { .. } => "reveal",
             NodeType::Form { .. } => "form",
             NodeType::MenuBar => "menubar",
@@ -6310,6 +6314,34 @@ impl UiNode {
                     on_ended: Self::get_attr(&node, &["on_ended"]),
                     on_error: Self::get_attr(&node, &["on_error"]),
                 }
+            }
+            "video" => {
+                let a = |nomes: &[&str]| Self::get_attr(&node, nomes).unwrap_or_default();
+                let src = a(&["src", "source", "file"]);
+                NodeType::Video(Box::new(crate::video::VideoNode {
+                    // Sem `name`, o próprio endereço identifica a sessão.
+                    name: Self::get_attr(&node, &["name", "id"]).unwrap_or_else(|| src.clone()),
+                    src,
+                    start: a(&["start"]),
+                    autoplay: a(&["autoplay"]),
+                    looping: a(&["loop"]),
+                    muted: a(&["muted"]),
+                    volume: a(&["volume"]),
+                    speed: a(&["speed"]),
+                    subtitle: a(&["subtitle"]),
+                    subtitle_lang: a(&["subtitle_lang"]),
+                    audio_lang: a(&["audio_lang"]),
+                    network: a(&["network"]),
+                    fit: a(&["fit"]),
+                    max_render_height: a(&["max_render_height"]),
+                    poster: a(&["poster"]),
+                    state: a(&["state"]),
+                    tracks: a(&["tracks"]),
+                    on_ready: a(&["on_ready"]),
+                    on_ended: a(&["on_ended"]),
+                    on_error: a(&["on_error"]),
+                    on_tracks: a(&["on_tracks"]),
+                }))
             }
             "reveal" | "collapse" => {
                 // `open` e `duration` ficam CRUS (`Option<String>`): os dois

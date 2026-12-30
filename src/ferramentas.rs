@@ -4340,7 +4340,9 @@ fn acao_de_chamada(nome: &str) -> Option<String> {
     };
     // Os de argumento (`field:nome`, `clipboard:k`): o que vem depois do `:` é o
     // argumento, não um método.
-    if *pre == "field" || (*pre != "audio" && crate::gv::ACOES_EMBUTIDAS_COM_PREFIXO.contains(pre))
+    if *pre == "field"
+        || (!matches!(*pre, "audio" | "video")
+            && crate::gv::ACOES_EMBUTIDAS_COM_PREFIXO.contains(pre))
     {
         return Some(format!("{pre}({})", aspas(resto)));
     }

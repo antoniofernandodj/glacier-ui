@@ -289,6 +289,7 @@ mod testes {
             "form",
             "Badge",
             "fetch",
+            "video",
             "confirm",
             "app_store",
             "app_reset",

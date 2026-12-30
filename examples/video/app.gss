@@ -1,0 +1,17 @@
+:root {
+  --fraco: #8B949E;
+  --destaque: #2EA043;
+}
+
+.player { width: fill; height: fill; }
+.barra { width: fill; spacing: 8; }
+.arquivo { width: fill; size: 13; color: var(--fraco); }
+.controles { width: fill; spacing: 8; padding: 10; }
+.principal { width: 90; }
+.tempo { width: 130; size: 13; }
+.folga { width: fill; }
+.volume { width: 120; }
+.opcao { size: 12; padding: 4 8; }
+.opcao--ativa { background: var(--destaque); }
+.nota { size: 12; color: var(--fraco); }
+.outra { padding: 24; spacing: 12; }

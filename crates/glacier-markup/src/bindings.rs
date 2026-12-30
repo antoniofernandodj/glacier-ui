@@ -94,6 +94,7 @@ pub const TABELA: &[Linha] = &[
         &["select", "dropdown", "comboedit", "editablecombo"],
         &["value", "selected", "items", "options", "source"],
     ),
+    (&["video"], &["state", "tracks"]),
     (&["menuitem"], &["checked"]),
     (&["menu", "contextmenu"], &["items", "options"]),
     (&["otpinput"], &["value"]),

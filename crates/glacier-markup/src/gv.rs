@@ -36,6 +36,7 @@ pub const ACOES_EMBUTIDAS_COM_PREFIXO: &[&str] = &[
     "clipboard",
     "open",
     "audio",
+    "video",
     "whatsthis",
 ];
 
@@ -51,6 +52,7 @@ pub const ACOES_DO_MOTOR: &[&str] = &[
     "tray",
     "notifications",
     "audio",
+    "video",
     "field",
     "whatsthis",
     "textarea_end",
@@ -3654,19 +3656,42 @@ fn chave_sem_marca(tag: &str, nome: &str) -> bool {
         && crate::bindings::leva_chave(tag, nome)
 }
 
+/// A variável que um nó de laço (`each`, nas duas formas) põe no escopo.
+fn variavel_do_laco(n: &Node) -> Option<String> {
+    (n.tag == "foreach" || attr_de(n, ":for_each").is_some())
+        .then(|| attr_de(n, "var"))
+        .flatten()
+        .map(str::to_string)
+}
+
 pub fn reescreve_vinculos(n: &mut Node, estado: &[(String, Option<String>)]) {
     if n.tag == "component" {
         return;
     }
+    // Dentro do laço, a variável do `each` esconde o campo do estado de mesmo nome.
+    let sem_a_variavel: Vec<(String, Option<String>)>;
+    let estado = match variavel_do_laco(n) {
+        Some(var) if estado.iter().any(|(e, _)| *e == var) => {
+            sem_a_variavel = estado.iter().filter(|(e, _)| *e != var).cloned().collect();
+            &sem_a_variavel
+        }
+        _ => estado,
+    };
     let tag = n.tag.clone();
     for a in &mut n.attrs {
+        // `@filme` ou `@filme.volume`: o estado é a raiz do caminho.
+        let (raiz, resto) = match a.value.split_once('.') {
+            Some((raiz, _)) => (raiz, &a.value[raiz.len()..]),
+            None => (a.value.as_str(), ""),
+        };
         if ((a.name.starts_with(':') && a.name != ":for_each" && !a.name.starts_with(":class"))
             || chave_sem_marca(&tag, &a.name))
-            && let Some((_, chave)) = estado.iter().find(|(n, _)| *n == a.value)
+            && let Some((_, chave)) = estado.iter().find(|(n, _)| *n == raiz)
         {
-            a.value = chave
-                .clone()
-                .unwrap_or_else(|| format!("{PREFIXO_ESTADO}{{__inst}}.{}", a.value));
+            a.value = match chave {
+                Some(chave) => format!("{chave}{resto}"),
+                None => format!("{PREFIXO_ESTADO}{{__inst}}.{raiz}{resto}"),
+            };
         }
     }
     for c in &mut n.children {
@@ -3746,17 +3771,26 @@ pub fn vincular_ao_pai(n: &mut Node, proprias: &[String]) {
     if n.tag == "component" {
         return;
     }
+    let com_a_variavel: Vec<String>;
+    let proprias = match variavel_do_laco(n) {
+        Some(var) => {
+            com_a_variavel = proprias.iter().cloned().chain([var]).collect();
+            &com_a_variavel
+        }
+        None => proprias,
+    };
     let tag = n.tag.clone();
     for a in &mut n.attrs {
-        let simples =
-            !a.value.is_empty() && a.value.chars().all(|c| c.is_alphanumeric() || c == '_');
+        // A raiz é um nome simples; o resto do caminho pode ter um `{…}`.
+        let raiz = a.value.split('.').next().unwrap_or_default().to_string();
+        let simples = !raiz.is_empty() && raiz.chars().all(|c| c.is_alphanumeric() || c == '_');
         if (a.name.starts_with(':') || chave_sem_marca(&tag, &a.name))
             && a.name != ":for_each"
             && !a.name.starts_with(":class")
             && simples
-            && !proprias.contains(&a.value)
+            && !proprias.contains(&raiz)
         {
-            a.value = format!("{{__bind_{0}|{0}}}", a.value);
+            a.value = format!("{{__bind_{raiz}|{raiz}}}{}", &a.value[raiz.len()..]);
         }
     }
     for c in &mut n.children {
@@ -4459,6 +4493,32 @@ mod tests {
         assert!(x.contains(r#":checked="__estado.{__inst}.aberto""#), "{x}");
         // Chave que não é do estado continua global.
         assert!(x.contains(r#":value="nome""#), "{x}");
+    }
+
+    #[test]
+    fn vinculo_a_um_campo_do_estado_leva_o_caminho() {
+        let x = d(r#"component(name = Cartao) {
+  state { filme = null, linha = null }
+  column {
+    slider(::value = @filme.volume)
+    each @linhas as linha (key = id) { textinput(::value = @linha.nome) }
+  }
+}"#);
+        assert!(
+            x.contains(r#":value="__estado.{__inst}.filme.volume""#),
+            "{x}"
+        );
+        // A variável do `each` esconde o campo do estado de mesmo nome.
+        assert!(x.contains(r#":value="linha.nome""#), "{x}");
+        let x = d(r#"component(name = Peca, scope = parent) {
+  props { largo: bool = false }
+  column {
+    slider(::value = @filme.volume)
+    each @linhas as linha (key = id) { textinput(::value = @linha.nome) }
+  }
+}"#);
+        assert!(x.contains(r#":value="{__bind_filme|filme}.volume""#), "{x}");
+        assert!(x.contains(r#":value="linha.nome""#), "{x}");
     }
 
     #[test]

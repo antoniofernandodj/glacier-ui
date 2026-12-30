@@ -1894,6 +1894,7 @@ dependencies = [
  "fontdb",
  "futures",
  "glacier-markup",
+ "glacier-media",
  "gtk",
  "http-body-util",
  "hyper",

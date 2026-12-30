@@ -246,6 +246,79 @@ declare audio: {
     available: () -> boolean,
 }
 
+-- O que o `::state` de um `video` recebe. Uma transmissão ao vivo tem `duration = 0`.
+export type VideoState = {
+    status: "idle" | "loading" | "playing" | "paused" | "buffering" | "ended" | "error",
+    -- Segundos. `buffered` é até onde já baixou.
+    position: number,
+    duration: number,
+    buffered: number,
+    seekable: boolean,
+    -- 1 é o normal; vai até 2.
+    volume: number,
+    muted: boolean,
+    speed: number,
+    error: string,
+}
+export type VideoTrack = {
+    id: number,
+    title: string,
+    lang: string,
+    codec: string,
+    selected: boolean,
+    default: boolean,
+    forced: boolean,
+    -- Um arquivo posto por `add_subtitle` ou `subtitle =`.
+    external: boolean,
+    -- A capa de um arquivo de áudio, que o formato guarda como vídeo.
+    cover: boolean,
+    width: number,
+    height: number,
+    fps: number,
+}
+export type VideoChapter = { start: number, title: string }
+-- O que o `::tracks` de um `video` recebe.
+export type VideoTracks = {
+    audio: { VideoTrack },
+    subtitles: { VideoTrack },
+    video: { VideoTrack },
+    chapters: { VideoChapter },
+}
+
+-- `video(name = "…")`: controla o player pelo nome. Precisa da feature `video` do glacier-ui.
+declare video: {
+    play: (name: string) -> (),
+    pause: (name: string) -> (),
+    toggle: (name: string) -> (),
+    stop: (name: string) -> (),
+    -- Segundos; com `relative`, a partir de onde está.
+    seek: (name: string, segundos: number, opts: { relative: boolean? }?) -> (),
+    set: (
+        name: string,
+        campos: {
+            volume: number?,
+            muted: boolean?,
+            speed: number?,
+            loop: boolean?,
+            -- Segundos; positivo atrasa a legenda.
+            subtitle_delay: number?,
+        }
+    ) -> (),
+    -- `id` de uma faixa; `nil` desliga.
+    select: (name: string, tipo: "audio" | "subtitles" | "video", id: number?) -> (),
+    -- `select = false` só acrescenta à lista.
+    add_subtitle: (
+        name: string,
+        arquivo: string,
+        opts: { title: string?, lang: string?, select: boolean? }?
+    ) -> (),
+    -- Um player que ainda não abriu devolve o estado `idle`: serve de valor inicial no `state`.
+    state: (name: string) -> VideoState,
+    tracks: (name: string) -> VideoTracks,
+    -- `false` e o que falta: a feature, ou a libmpv na máquina.
+    available: () -> (boolean, string?),
+}
+
 -- `contents` é gravado como BYTES (0.168+): a string Luau pode ser binária.
 declare function write_file(path: string, contents: string): (boolean, string?)
 -- Lê o arquivo inteiro, em bytes crus, sem suspender (0.168+). Devolve o
@@ -332,6 +405,9 @@ declare function close_window(): ()
 declare function minimize_window(): ()
 declare function restore_window(): ()
 declare function toggle_minimize_window(): ()
+-- `true` entra em tela cheia, `false` sai, sem argumento alterna. A tela lê
+-- `@glacier_window_fullscreen`.
+declare function fullscreen_window(on: boolean?): ()
 
 declare function append_textarea(binding: string, text: string): ()
 

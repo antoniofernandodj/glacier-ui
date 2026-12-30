@@ -64,6 +64,7 @@ const NATIVE_TAGS = {
   Prose: ["prose"],
   Markdown: ["markdown", "md"],
   Audio: ["audio"],
+  Video: ["video"],
   Button: ["button"],
   TextInput: ["textinput", "input"],
   TextArea: ["textarea", "texteditor", "editor"],
@@ -477,6 +478,8 @@ const BUILTIN_ACTIONS = {
   "textarea_top:": "key",
   "window:": "engine",
   "style:": "engine",
+  "audio:": "engine",
+  "video:": "engine",
 };
 
 // As ações que o **runner** (`Daemon::on_tray`, não o `dispatch` do motor)
@@ -504,7 +507,7 @@ function callHead(value) {
   if (arg !== undefined && ["textarea_end", "textarea_top", "clipboard", "open", "audio", "whatsthis"].includes(m[1])) {
     return `${m[1]}:${arg}`;
   }
-  return m[1].replace(/^(window|style)\./, "$1:");
+  return m[1].replace(/^(window|style|audio|video)\./, "$1:");
 }
 
 function builtinAction(value) {

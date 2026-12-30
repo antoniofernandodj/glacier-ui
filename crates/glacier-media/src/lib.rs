@@ -13,8 +13,8 @@ mod sessoes;
 pub use erro::{Erro, TipoDeErro};
 pub use midia::{Cancelador, Fonte, Midia, Origem};
 pub use motor::{
-    Capitulo, Comando, Evento, Fabrica, Faixa, Faixas, Metades, Motor, Pintor, Recursos, Sinais,
-    TipoDeFaixa,
+    Capitulo, Comando, Encaixe, Evento, Fabrica, Faixa, Faixas, Metades, Motor, Pintor, Recursos,
+    Sinais, TipoDeFaixa,
 };
 pub use quadro::{Quadro, Tamanho, Tela};
 pub use sessao::{Aviso, Estado, Sessao, Status};

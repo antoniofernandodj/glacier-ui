@@ -140,6 +140,14 @@ pub enum MinimizeRequest {
     Toggle,
 }
 
+/// O pedido de tela cheia de uma janela para si mesma ([`Context::fullscreen_window`]).
+#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+pub enum FullscreenRequest {
+    Enter,
+    Exit,
+    Toggle,
+}
+
 /// Qual lado da transferência um [`Progress`] mede.
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]
 pub enum ProgressPhase {
@@ -765,6 +773,8 @@ pub struct Context<'a> {
     pub(crate) close_self: bool,
     /// Pedido de minimizar ou restaurar a **própria** janela; o último vence.
     pub(crate) minimize_self: Option<MinimizeRequest>,
+    /// Pedido de tela cheia para a **própria** janela; o último vence.
+    pub(crate) fullscreen_self: Option<FullscreenRequest>,
     /// O gancho `on_back` não tinha nada para fechar ([`Context::back_unhandled`]).
     pub(crate) sem_volta: bool,
     /// Appends incrementais a `textarea`s pedidos via [`Context::append_textarea`]
@@ -905,6 +915,7 @@ impl<'a> Context<'a> {
             clipboard_writes: Vec::new(),
             close_self: false,
             minimize_self: None,
+            fullscreen_self: None,
             sem_volta: false,
             editor_appends: Vec::new(),
             style: None,
@@ -1211,6 +1222,12 @@ impl<'a> Context<'a> {
     /// `update`. Quem o faz é o daemon, como em [`Context::close_window`].
     pub fn minimize_window(&mut self, request: MinimizeRequest) {
         self.minimize_self = Some(request);
+    }
+
+    /// Pede para a **própria** janela entrar na tela cheia, sair dela ou alternar, após o
+    /// `update`. O estado fica em [`crate::daemon::WINDOW_FULLSCREEN_KEY`].
+    pub fn fullscreen_window(&mut self, request: FullscreenRequest) {
+        self.fullscreen_self = Some(request);
     }
 
     /// Dentro de [`Component::on_back`]: a tela não tinha nada para fechar. Com o botão Voltar

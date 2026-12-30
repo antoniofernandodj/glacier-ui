@@ -12,8 +12,8 @@ use ffi::{Alca, Api, Param, evento, formato, param};
 
 use crate::endereco::{self, Destino};
 use crate::motor::{
-    Capitulo, Comando, Evento, Fabrica, Faixa, Faixas, Metades, Motor, Pintor, Recursos, Sinais,
-    TipoDeFaixa,
+    Capitulo, Comando, Encaixe, Evento, Fabrica, Faixa, Faixas, Metades, Motor, Pintor, Recursos,
+    Sinais, TipoDeFaixa,
 };
 use crate::quadro::trancar;
 use crate::{Erro, Midia, Origem, Tamanho, TipoDeErro};
@@ -481,6 +481,7 @@ impl Motor for MotorMpv {
         self.comando(&Comando::Velocidade(midia.velocidade))?;
         self.comando(&Comando::Volume(midia.volume))?;
         self.comando(&Comando::Mudo(midia.mudo))?;
+        self.comando(&Comando::Encaixar(midia.encaixe))?;
 
         self.legendas = legendas;
         self.carga = Some(alvo.clone());
@@ -528,6 +529,11 @@ impl Motor for MotorMpv {
                 self.legenda(&arquivo, titulo.as_deref(), idioma.as_deref(), *selecionar)
             }
             Comando::AtrasoDaLegenda(s) => n.mudar(c"sub-delay", &s.to_string()),
+            Comando::Encaixar(e) => {
+                n.mudar(c"keepaspect", sim_ou_nao(*e != Encaixe::Esticar))?;
+                n.mudar(c"panscan", if *e == Encaixe::Cobrir { "1" } else { "0" })?;
+                n.mudar(c"video-unscaled", sim_ou_nao(*e == Encaixe::Original))
+            }
         }
     }
 

@@ -1,6 +1,6 @@
 # Áudio (`audio`)
 
-Fase 6 do `PLANO_SUBSTITUIBILIDADE.md`, **só o áudio**: o `video` não foi feito (ver o fim).
+Fase 6 do `PLANO_SUBSTITUIBILIDADE.md`. O vídeo está no [`VIDEO.md`](VIDEO.md).
 Exemplo: `examples/audio` — `cargo run --example audio --features audio`.
 
 ## Ligar
@@ -85,9 +85,6 @@ fim recomeça do zero; pausar segura a posição. Tanto com o MP3 quanto com o W
 
 ## O que NÃO está feito
 
-- **`video` não foi feito.** A fase pedia `audio` primeiro; decodificar vídeo é outro
-  projeto (decodificador, sincronia com áudio, textura por quadro) e a `webview` que servia de
-  saída foi removida. Fica pendente no plano.
 - **Só arquivo no disco.** Não lê de `embed_assets!` nem do `AssetSource`; o `src` é um
   caminho do sistema de arquivos. (O `rodio` decodifica de memória; falta ligar isso ao
   `AssetSource`.)

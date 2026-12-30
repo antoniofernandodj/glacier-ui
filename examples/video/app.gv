@@ -1,0 +1,19 @@
+// A primitiva `video`: a imagem, o estado publicado, as ações e a tela cheia.
+app(id = video, size = [1100, 720]) {
+  resources {
+    link(rel = import, href = "examples/video/player.component.gv", as = Player)
+    link(rel = stylesheet, href = "examples/video/app.gss")
+  }
+
+  screen(name = filme, initial = true, title = "Vídeo") {
+    Player()
+  }
+
+  // Sair da tela do vídeo fecha a sessão: o som para.
+  screen(name = outra, title = "Outra tela") {
+    column(class = outra) {
+      text("O vídeo parou: ele vive enquanto está na tela.")
+      button("Voltar", navigate_to = filme)
+    }
+  }
+}

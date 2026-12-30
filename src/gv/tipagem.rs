@@ -16,6 +16,38 @@ use std::path::{Path, PathBuf};
 use std::rc::Rc;
 use std::sync::Arc;
 
+/// Os tipos que o motor já traz: valem em qualquer arquivo, sem `type`, e são os mesmos do
+/// `glacier.d.luau`. Um `type` do app com o mesmo nome vence.
+const TIPOS_DO_MOTOR: &str = "
+export type VideoState = {
+    status: \"idle\" | \"loading\" | \"playing\" | \"paused\" | \"buffering\" | \"ended\" | \"error\",
+    position: number, duration: number, buffered: number, seekable: boolean,
+    volume: number, muted: boolean, speed: number, error: string,
+}
+export type VideoTrack = {
+    id: number, title: string, lang: string, codec: string,
+    selected: boolean, default: boolean, forced: boolean, external: boolean, cover: boolean,
+    width: number, height: number, fps: number,
+}
+export type VideoChapter = { start: number, title: string }
+export type VideoTracks = {
+    audio: { VideoTrack }, subtitles: { VideoTrack }, video: { VideoTrack },
+    chapters: { VideoChapter },
+}
+";
+
+/// O `arquivo` do nome qualificado de um tipo do motor.
+const DO_MOTOR: &str = "glacier";
+
+/// O nome qualificado de `nome`, se é um tipo do motor.
+fn do_motor(nome: &str) -> Option<String> {
+    matches!(
+        nome,
+        "VideoState" | "VideoTrack" | "VideoChapter" | "VideoTracks"
+    )
+    .then(|| format!("{DO_MOTOR}#{nome}"))
+}
+
 /// Um achado: a linha, o código e a mensagem.
 #[derive(Debug, Clone, PartialEq)]
 pub(crate) struct Problema {
@@ -143,6 +175,11 @@ impl Conferente {
             stores: HashMap::new(),
             problemas: Vec::new(),
         };
+        for t in do_luau(TIPOS_DO_MOTOR) {
+            let mut tipo = t.tipo;
+            tipo.renomeia(&|n| format!("{DO_MOTOR}#{n}"));
+            c.tabela.0.insert(format!("{DO_MOTOR}#{}", t.nome), tipo);
+        }
         for p in gvs {
             if let Some(t) = c.tela(p) {
                 c.registra_tipos(&t);
@@ -186,7 +223,7 @@ impl Conferente {
             let tipo = match &d.origem {
                 OrigemDoTipo::Aqui(tipo) => {
                     let mut tipo = tipo.clone();
-                    tipo.renomeia(&|n| format!("{base}#{n}"));
+                    tipo.renomeia(&|n| nome_na_tela(t, &base, n));
                     tipo
                 }
                 OrigemDoTipo::Modulo(src) => {
@@ -305,7 +342,7 @@ impl Conferente {
                         .then(|| format!("{outro}#{nome}"))
                 }),
             };
-            match achado {
+            match achado.or_else(|| do_motor(&n)) {
                 Some(q) => {
                     novo.insert(n, q);
                 }
@@ -319,6 +356,7 @@ impl Conferente {
     /// Os nomes que não existem, e o mesmo nome nos dois lados.
     fn confere_tipos(&mut self, t: &Tela, luaus: &[PathBuf]) {
         let conhecidos: Vec<&str> = t.tipos.iter().map(|d| d.nome.as_str()).collect();
+        let existe = |n: &str| conhecidos.contains(&n) || do_motor(n).is_some();
         let aqui = t.tipos.iter().filter_map(|d| match &d.origem {
             OrigemDoTipo::Aqui(tipo) => Some((d.linha, tipo)),
             OrigemDoTipo::Modulo(_) => None,
@@ -327,7 +365,7 @@ impl Conferente {
             let mut citados = Vec::new();
             tipo.nomes(&mut citados);
             for n in citados {
-                if !conhecidos.contains(&n.as_str()) {
+                if !existe(&n) {
                     let dica = sugestao(&n, conhecidos.iter().copied());
                     self.acusa(
                         &t.caminho,
@@ -1327,8 +1365,16 @@ fn campo(p: &Node, t: &Tela, do_vm: Option<&HashMap<String, Tipo>>) -> Option<Ca
 fn qualificado(tipo: &Tipo, t: &Tela) -> Tipo {
     let base = chave(&t.caminho);
     let mut tipo = tipo.clone();
-    tipo.renomeia(&|n| format!("{base}#{n}"));
+    tipo.renomeia(&|n| nome_na_tela(t, &base, n));
     tipo
+}
+
+/// O nome qualificado de um tipo que a tela cita: o do arquivo, ou o do motor.
+fn nome_na_tela(t: &Tela, base: &str, nome: &str) -> String {
+    let do_arquivo = t.tipos.iter().any(|d| d.nome == nome);
+    do_motor(nome)
+        .filter(|_| !do_arquivo)
+        .unwrap_or_else(|| format!("{base}#{nome}"))
 }
 
 /// A chave de um arquivo na tabela: a mesma por qualquer caminho que chegue a ele.
@@ -1624,6 +1670,42 @@ mod testes {
         let (l, c, m) = &achados[0];
         assert_eq!((*l, *c), (linha, codigo), "{m}");
         assert!(m.contains(trecho), "{m}");
+    }
+
+    #[test]
+    fn os_tipos_do_video_ja_vem_no_motor() {
+        let tela = |corpo: &str| {
+            format!(
+                "component {{\n  state {{\n    filme: VideoState? = null\n    faixas: VideoTracks? = null\n  }}\n  column {{\n{corpo}\n  }}\n}}\n"
+            )
+        };
+        let certa = tela(
+            "    video(name = f, ::state = @filme, ::tracks = @faixas)\n    if @filme.status == \"playing\" { text(@filme.position) }\n    each @faixas.audio as a (key = id) { text(@a.lang) }",
+        );
+        let achados = acha_em("video_certa", &[("t.component.gv", &certa)]);
+        assert!(achados.is_empty(), "{achados:?}");
+        for (nome, corpo, trecho) in [
+            ("video_campo", "    text(@filme.posicao)", "posicao"),
+            (
+                "video_status",
+                "    if @filme.status == \"tocando\" { text(\"x\") }",
+                "tocando",
+            ),
+            (
+                "video_faixa",
+                "    each @faixas.audio as a (key = id) { text(@a.idioma) }",
+                "idioma",
+            ),
+        ] {
+            let achados = acha_em(nome, &[("t.component.gv", &tela(corpo))]);
+            assert_eq!(achados.len(), 1, "{achados:?}");
+            assert!(achados[0].3.contains(trecho), "{achados:?}");
+        }
+        // No ViewModel, e um tipo do app com o mesmo nome.
+        let vm = "component {\n  viewmodel {\n    return { state = { filme = {} :: VideoState } }\n  }\n  text(@filme.posicao)\n}\n";
+        assert_eq!(acha_em("video_vm", &[("t.component.gv", vm)]).len(), 1);
+        let meu = "type VideoState = { posicao: number }\ncomponent {\n  props { filme: VideoState }\n  text(@filme.posicao)\n}\n";
+        assert!(acha_em("video_meu", &[("t.component.gv", meu)]).is_empty());
     }
 
     #[test]

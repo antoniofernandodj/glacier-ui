@@ -31,7 +31,7 @@ use iced::window;
 use iced::{Element, Font, Point, Size, Subscription, Task};
 
 use crate::asset_source::{AssetSource, DiskAssets};
-use crate::component::{MinimizeRequest, WindowSource, WindowSpec};
+use crate::component::{FullscreenRequest, MinimizeRequest, WindowSource, WindowSpec};
 use crate::parser::{TrayItemDecl, TrayItemKind};
 use crate::tray::{TrayActions, TrayConfig, TrayHandle, TrayItem, TrayMsg, TrayRequest};
 use crate::{EngineMessage, GlacierUI};
@@ -1103,6 +1103,9 @@ pub enum DaemonMessage {
     /// [`WINDOW_MAXIMIZED_KEY`] — só quando muda, para um arrasto no canto não
     /// custar um re-eval por pixel.
     Maximized(window::Id, bool),
+    /// A resposta de `window::mode`, consultada junto com a de cima e publicada sob
+    /// [`WINDOW_FULLSCREEN_KEY`].
+    Fullscreen(window::Id, bool),
     /// Uma janela ganhou o foco: ela não está minimizada, e é ela quem pode
     /// trazer outra para a frente no Wayland.
     Focused(window::Id),
@@ -1255,8 +1258,8 @@ impl Runtime {
                         .map(move |m| DaemonMessage::Ui { id, msg: m })
                 });
                 match init {
-                    Some(t) => Task::batch([query_maximized(id), t]),
-                    None => query_maximized(id),
+                    Some(t) => Task::batch([query_state(id), t]),
+                    None => query_state(id),
                 }
             }
             DaemonMessage::Resized(id) => {
@@ -1264,24 +1267,13 @@ impl Runtime {
                 // estado `glacier_window_maximized` se mantém em dia — inclusive
                 // quando quem maximizou foi a WM (Super+↑, snap, duplo-clique
                 // na barra nativa), não o `window:maximize` do markup.
-                query_maximized(id)
+                query_state(id)
             }
             DaemonMessage::Maximized(id, maximized) => {
-                let value = maximized.to_string();
-                let unchanged = self.windows.get(&id).is_some_and(|e| {
-                    e.context().get(WINDOW_MAXIMIZED_KEY).map(String::as_str) == Some(&*value)
-                });
-                if unchanged || !self.windows.contains_key(&id) {
-                    return Task::none();
-                }
-                self.route(
-                    id,
-                    EngineMessage::ContextPatchTyped(vec![(
-                        WINDOW_MAXIMIZED_KEY.to_string(),
-                        value,
-                        Some(crate::widget::InputKind::Bool),
-                    )]),
-                )
+                self.publish_window_state(id, WINDOW_MAXIMIZED_KEY, maximized)
+            }
+            DaemonMessage::Fullscreen(id, cheia) => {
+                self.publish_window_state(id, WINDOW_FULLSCREEN_KEY, cheia)
             }
             DaemonMessage::Focused(id) => {
                 self.forget_minimized(id);
@@ -1348,8 +1340,15 @@ impl Runtime {
                 // tamanho/posição em vez do valor do boot. (Posição é `None` no
                 // Wayland — lá só o tamanho é lembrado.)
                 // Fechada MINIMIZADA (Windows: posição -32000, tamanho ~0), a geometria não vale
-                // nada: não a lembra nem a grava, senão a janela reabre fora da tela.
-                if id == self.main_id && plausible_size(size) {
+                // nada: não a lembra nem a grava, senão a janela reabre fora da tela. Em tela
+                // cheia também não: o tamanho é o do monitor, e não o da janela.
+                let cheia = self.windows.get(&id).is_some_and(|e| {
+                    e.context_data
+                        .get(WINDOW_FULLSCREEN_KEY)
+                        .map(String::as_str)
+                        == Some("true")
+                });
+                if id == self.main_id && plausible_size(size) && !cheia {
                     let position = position.filter(|p| plausible_position(*p));
                     self.main_settings.size = size;
                     if let Some(p) = position {
@@ -1580,6 +1579,31 @@ impl Runtime {
         self.on_close.is_some() || self.geometry_dir.is_some()
     }
 
+    /// Publica um estado da janela no motor dela, só quando muda.
+    fn publish_window_state(
+        &mut self,
+        id: window::Id,
+        key: &str,
+        value: bool,
+    ) -> Task<DaemonMessage> {
+        let value = value.to_string();
+        let changed = self
+            .windows
+            .get(&id)
+            .is_some_and(|e| e.context().get(key) != Some(&value));
+        if !changed {
+            return Task::none();
+        }
+        self.route(
+            id,
+            EngineMessage::ContextPatchTyped(vec![(
+                key.to_string(),
+                value,
+                Some(crate::widget::InputKind::Bool),
+            )]),
+        )
+    }
+
     /// Despacha `msg` ao motor da janela `id` e, em seguida, abre quaisquer
     /// janelas que aquele motor tenha pedido durante o `dispatch`.
     fn route(&mut self, id: window::Id, msg: EngineMessage) -> Task<DaemonMessage> {
@@ -1670,12 +1694,17 @@ impl Runtime {
         };
         let close = engine.take_close_requested();
         let minimize = engine.take_minimize_requested();
+        let cheia = engine.take_fullscreen_requested();
         if close {
             return self.close(id);
         }
-        match minimize {
+        let minimize = match minimize {
             Some(request) => self.minimize(id, request),
             None => Task::none(),
+        };
+        match cheia {
+            Some(request) => Task::batch([minimize, fullscreen(id, request)]),
+            None => minimize,
         }
     }
 
@@ -1993,6 +2022,14 @@ impl Runtime {
                     .map(|_| DaemonMessage::TickAll(EngineMessage::AudioTick)),
             );
         }
+
+        // O que acontece nas sessões do `video`. Fica sempre ligado: parado, não custa nada.
+        #[cfg(all(feature = "video", not(target_arch = "wasm32")))]
+        subs.push(
+            Subscription::run(crate::video::avisos).map(|(nome, aviso)| {
+                DaemonMessage::TickAll(EngineMessage::VideoAviso { nome, aviso })
+            }),
+        );
 
         // O relógio do `delaybutton` (Onda 9), e só enquanto um estiver
         // apertado — a mesma economia condicional do cursor logo acima. 30ms dá
@@ -2431,10 +2468,44 @@ fn file_stem(path: &str) -> String {
 /// `if @glacier_window_maximized { … "❐" } else { … "▢" }`.
 pub const WINDOW_MAXIMIZED_KEY: &str = "glacier_window_maximized";
 
-/// Pergunta ao SO se a janela `id` está maximizada; a resposta volta como
-/// [`DaemonMessage::Maximized`].
-fn query_maximized(id: window::Id) -> Task<DaemonMessage> {
-    window::is_maximized(id).map(move |m| DaemonMessage::Maximized(id, m))
+/// Chave de contexto com o estado de tela cheia da janela (`true`/`false`), mantida pelo daemon
+/// em cada motor: `if !@glacier_window_fullscreen { … }` esconde a titlebar e a barra lateral.
+pub const WINDOW_FULLSCREEN_KEY: &str = "glacier_window_fullscreen";
+
+/// Pergunta ao SO se a janela `id` está maximizada ou em tela cheia; as respostas voltam como
+/// [`DaemonMessage::Maximized`] e [`DaemonMessage::Fullscreen`].
+fn query_state(id: window::Id) -> Task<DaemonMessage> {
+    Task::batch([
+        window::is_maximized(id).map(move |m| DaemonMessage::Maximized(id, m)),
+        query_fullscreen(id),
+    ])
+}
+
+fn query_fullscreen(id: window::Id) -> Task<DaemonMessage> {
+    window::mode(id)
+        .map(move |m| DaemonMessage::Fullscreen(id, matches!(m, window::Mode::Fullscreen)))
+}
+
+/// Entra na tela cheia, sai dela ou alterna, e relê o estado.
+fn fullscreen(id: window::Id, request: FullscreenRequest) -> Task<DaemonMessage> {
+    let set = move |on| {
+        window::set_mode(
+            id,
+            if on {
+                window::Mode::Fullscreen
+            } else {
+                window::Mode::Windowed
+            },
+        )
+    };
+    let task = match request {
+        FullscreenRequest::Enter => set(true),
+        FullscreenRequest::Exit => set(false),
+        FullscreenRequest::Toggle => {
+            window::mode(id).then(move |m| set(!matches!(m, window::Mode::Fullscreen)))
+        }
+    };
+    task.chain(query_fullscreen(id))
 }
 
 /// Traduz uma ação `window:<cmd>` da titlebar custom na `Task` do iced
@@ -2450,6 +2521,9 @@ fn window_control(id: window::Id, cmd: &str) -> Task<DaemonMessage> {
     match cmd {
         "maximize" | "toggle_maximize" => window::toggle_maximize(id),
         "drag" => window::drag(id),
+        "fullscreen" => fullscreen(id, FullscreenRequest::Enter),
+        "exit_fullscreen" => fullscreen(id, FullscreenRequest::Exit),
+        "toggle_fullscreen" => fullscreen(id, FullscreenRequest::Toggle),
         _ => Task::none(),
     }
 }

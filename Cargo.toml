@@ -76,6 +76,11 @@ name = "consulta"
 path = "examples/consulta/main.rs"
 
 [[example]]
+name = "video"
+path = "examples/video/main.rs"
+required-features = ["video"]
+
+[[example]]
 name = "derivados"
 path = "examples/derivados/main.rs"
 
@@ -314,6 +319,7 @@ iced = { version = "0.14", default-features = false, features = ["wgpu", "thread
 # achar o nó que ficou com largura ou altura zero. Já vinham pelo `iced`.
 iced_tiny_skia = "0.14"
 iced_runtime = "0.14"
+glacier-media = { version = "0.1.0", path = "crates/glacier-media", optional = true }
 mlua = { version = "0.11.6", features = ["luau", "vendored", "serialize"] }
 hyper = { version = "1.10.1", features = ["client", "http1"] }
 hyper-util = { version = "0.1.20", features = ["client", "client-legacy", "http1", "tokio"] }
@@ -477,6 +483,11 @@ tray = ["dep:tray-icon", "dep:gtk", "dep:libc"]
 # por padrão (precisa de `libasound2-dev` para compilar no Linux). Sem ela, o `audio`
 # avisa no log e mostra o erro no player. Ver `src/audio.rs` e `docs/AUDIO.md`.
 audio = ["dep:rodio"]
+
+# Liga o `video`: o vídeo dentro da janela, pela libmpv. Ela é carregada em tempo de
+# execução, então não é preciso tê-la para compilar, e um app sem ela na máquina abre e
+# mostra o erro. Ver `src/video/mod.rs` e `docs/VIDEO.md`.
+video = ["dep:glacier-media"]
 
 # Liga a ponte de acessibilidade (AT-SPI, só Linux): a árvore da tela avaliada vai ao Orca
 # & cia. pelo `accesskit_unix`, sem passar pelo `winit` (que o `iced` não expõe). Desligada

@@ -3507,11 +3507,13 @@ pub fn evaluate_template(
 /// dentro de um `component` com `script` virava `Comp::dialog:x`, e aí o
 /// `strip_prefix("dialog:")` do dispatch não casava e o modal não abria. É o
 /// caso de um componente que **encapsula o próprio `dialog`**.
-const BUILTIN_ACTION_PREFIXES: [&str; 5] = [
+const BUILTIN_ACTION_PREFIXES: [&str; 7] = [
     "clipboard:",
     "open:",
     "window:",
     "style:",
+    "audio:",
+    "video:",
     DIALOG_ACTION_PREFIX,
 ];
 
@@ -5836,6 +5838,14 @@ fn eval_no(
                 on_ended,
                 on_error,
             }
+        }
+        NodeType::Video(v) => {
+            use crate::video::Campo;
+            NodeType::Video(Box::new(v.mapear(|campo, s| match campo {
+                Campo::Texto => process_tpl(s, context),
+                Campo::Chave => context.chave_de_vinculo(process_tpl(s, context)),
+                Campo::Acao => namespace_action(process_tpl(s, context), owner),
+            })))
         }
         NodeType::Reveal {
             open,

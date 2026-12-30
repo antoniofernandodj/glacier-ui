@@ -74,8 +74,9 @@ use std::sync::Arc;
 
 use crate::asset_source::{AssetSource, DiskAssets};
 use crate::component::{
-    Component, Context, DialogOutcome, FetchResult, MinimizeRequest, PendingFetch, PendingTimer,
-    StreamCommand, StreamCommandKind, StreamEventKind, StreamKind, StreamRequest, Template,
+    Component, Context, DialogOutcome, FetchResult, FullscreenRequest, MinimizeRequest,
+    PendingFetch, PendingTimer, StreamCommand, StreamCommandKind, StreamEventKind, StreamKind,
+    StreamRequest, Template,
 };
 use crate::ctx_types::{Tag, numero_para_texto, texto_para_numero};
 use crate::error::{GlacierError, Result};
@@ -417,6 +418,8 @@ impl LuauComponent {
         .map_err(|e| format!("Erro ao instalar `storage` Luau: {}", e))?;
         // `audio`: o controle de `audio` pelo script (ver `crate::audio`).
         install_audio(&luau).map_err(|e| format!("Erro ao instalar `audio` Luau: {}", e))?;
+        // `video`: o mesmo, de um `video` (ver `crate::video`).
+        install_video(&luau).map_err(|e| format!("Erro ao instalar `video` Luau: {}", e))?;
         // `i18n`: as funções cruas que o prelúdio embrulha (`i18n.t`, `i18n.load`…).
         install_i18n(&luau).map_err(|e| format!("Erro ao instalar `i18n` Luau: {}", e))?;
         // `abort_controller()` e `clear_cookies()`: o cancelamento e o jar do `fetch`.
@@ -1807,6 +1810,16 @@ impl LuauComponent {
                 continue;
             }
 
+            if let Ok(Some(request)) = req.get::<Option<String>>("__glacier_window_fullscreen") {
+                ctx.fullscreen_window(match request.as_str() {
+                    "enter" => FullscreenRequest::Enter,
+                    "exit" => FullscreenRequest::Exit,
+                    _ => FullscreenRequest::Toggle,
+                });
+                args = MultiValue::new();
+                continue;
+            }
+
             if req.get::<bool>("__glacier_editor_append").unwrap_or(false) {
                 let binding: String = req.get("binding")?;
                 let text: String = req.get("text")?;
@@ -2873,6 +2886,119 @@ fn install_audio(luau: &Lua) -> mlua::Result<()> {
         luau.create_function(|_, ()| Ok(crate::audio::compilado()))?,
     )?;
     luau.globals().set("audio", t)?;
+    Ok(())
+}
+
+/// O global `video`: controla um `video` pelo `name` (ver [`crate::video`]).
+fn install_video(luau: &Lua) -> mlua::Result<()> {
+    use crate::video;
+    let t = luau.create_table()?;
+    for (nome, f) in [
+        ("play", video::play as fn(&str)),
+        ("pause", video::pause),
+        ("toggle", video::toggle),
+        ("stop", video::stop),
+    ] {
+        t.set(
+            nome,
+            luau.create_function(move |_, n: String| {
+                f(&n);
+                Ok(())
+            })?,
+        )?;
+    }
+    t.set(
+        "seek",
+        luau.create_function(|_, (n, s, opts): (String, f64, Option<Table>)| {
+            let relativo = opts.map_or(Ok(None), |o| o.get::<Option<bool>>("relative"))?;
+            if relativo == Some(true) {
+                video::skip(&n, s);
+            } else {
+                video::seek(&n, s);
+            }
+            Ok(())
+        })?,
+    )?;
+    // Uma lista fechada: um nome errado é erro, e não um campo que não faz nada.
+    t.set(
+        "set",
+        luau.create_function(|_, (n, campos): (String, Table)| {
+            for par in campos.pairs::<String, Value>() {
+                let (campo, v) = par?;
+                let numero = || {
+                    // O `mlua` entrega `2` como inteiro, que o `as_f64` não lê.
+                    let inteiro = v.as_i64().map(|i| i as f64);
+                    v.as_f64().or(inteiro).ok_or_else(|| {
+                        mlua::Error::runtime(format!("video.set: {campo} é um número"))
+                    })
+                };
+                let booleano = || {
+                    v.as_boolean().ok_or_else(|| {
+                        mlua::Error::runtime(format!("video.set: {campo} é true ou false"))
+                    })
+                };
+                match campo.as_str() {
+                    "volume" => video::set_volume(&n, numero()?),
+                    "speed" => video::set_speed(&n, numero()?),
+                    "subtitle_delay" => video::set_subtitle_delay(&n, numero()?),
+                    "muted" => video::set_muted(&n, booleano()?),
+                    "loop" => video::set_loop(&n, booleano()?),
+                    _ => {
+                        return Err(mlua::Error::runtime(format!(
+                            "video.set não conhece {campo:?}; os aceitos: volume, muted, speed, loop, subtitle_delay"
+                        )));
+                    }
+                }
+            }
+            Ok(())
+        })?,
+    )?;
+    t.set(
+        "select",
+        luau.create_function(|luau, (n, tipo, id): (String, String, Value)| {
+            // `legenda(null)` no markup entrega o nulo do JSON, e não um `nil`.
+            let id: Option<i64> = match id {
+                Value::LightUserData(p) if p.0.is_null() => None,
+                id => luau.unpack(id)?,
+            };
+            video::select(&n, &tipo, id).map_err(mlua::Error::runtime)
+        })?,
+    )?;
+    t.set(
+        "add_subtitle",
+        luau.create_function(|_, (n, arquivo, opts): (String, String, Option<Table>)| {
+            let (mut titulo, mut idioma, mut ligar) = (None, None, true);
+            if let Some(o) = opts {
+                titulo = o.get("title")?;
+                idioma = o.get("lang")?;
+                ligar = o.get::<Option<bool>>("select")?.unwrap_or(true);
+            }
+            video::add_subtitle(&n, &arquivo, titulo, idioma, ligar);
+            Ok(())
+        })?,
+    )?;
+    t.set(
+        "state",
+        luau.create_function(|luau, n: String| {
+            let e = video::retrato(&n).map(|r| r.estado);
+            luau.to_value(&e.unwrap_or_else(|| video::estado_ocioso("")))
+        })?,
+    )?;
+    t.set(
+        "tracks",
+        luau.create_function(|luau, n: String| luau.to_value(&video::tracks(&n)))?,
+    )?;
+    // `true`, ou `false` e o que falta.
+    t.set(
+        "available",
+        luau.create_function(|_, ()| {
+            Ok(match video::available() {
+                Ok(()) => (true, None),
+                Err(e) => (false, Some(e)),
+            })
+        })?,
+    )?;
+    luau.globals().set("video", t)?;
     Ok(())
 }
 

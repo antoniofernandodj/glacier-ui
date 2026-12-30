@@ -139,7 +139,34 @@ vale o `src`), `controls="false"` (só a fonte, sem player), `autoplay`, `loop`,
 `on_click="audio:play:musica"` (também `pause`, `toggle`, `stop`) ou o global Luau `audio`
 (ver "Áudio" nas funções Luau). Registrar é idempotente: reavaliar a tela não reabre o
 arquivo. No `.gv`: `audio(name = musica, src = "sons/tema.mp3", on_ended = proxima)`.
-**Não existe `video`.** Ver `docs/AUDIO.md` do repositório do glacier-ui.
+Ver `docs/AUDIO.md` do repositório do glacier-ui.
+
+**`video(name = filme, src = @caminho)`** — a imagem de um vídeo, com som, legenda e faixas; os
+botões são seus. **Precisa da feature `video`** (`features = ["video"]`) e da libmpv na máquina
+de quem roda; sem uma delas o app abre, e a área mostra o erro. Enche o espaço que tem.
+Atributos: `src` (arquivo, ou endereço), `autoplay`, `start` (segundos), `loop`, `volume`
+(1 é o normal, até 2), `muted`, `speed`, `subtitle` (um arquivo), `subtitle_lang` e `audio_lang`
+(`"pt-BR, pt"`), `fit` (`contain`, `cover`, `fill`, `none`), `poster`, `max_render_height`
+(padrão 1080), `network = true` (para tocar da internet; arquivo e `127.0.0.1` tocam sempre),
+`on_ready`, `on_ended`, `on_error`, `on_tracks`, e os vínculos `::state` e `::tracks`:
+
+```gv
+video(name = filme, src = @caminho, autoplay = true, ::state = @tocando, ::tracks = @faixas, on_error = falhou())
+button(@tocando.status == "playing" ? "Pausar" : "Tocar", on_click = video.toggle("filme"))
+slider(::value = @tocando.volume, min = 0, max = 1.5, step = 0.05, on_change = video.volume("filme"))
+each @faixas.subtitles as l (key = id) { button(@l.lang, on_click = legenda(@l.id)) }
+```
+
+`@tocando` é um `VideoState` (`status`, `position`, `duration`, `buffered`, `seekable`, `volume`,
+`muted`, `speed`, `error`) e `@faixas` um `VideoTracks` (`audio`, `subtitles`, `video`,
+`chapters`): o `check` conhece os dois sem `type`. No ViewModel, comece com
+`tocando = video.state("filme")`. O `status` é `idle`, `loading`, `playing`, `paused`,
+`buffering`, `ended` ou `error`.
+
+Ações: `video.toggle`, `play`, `pause`, `stop`, `toggle_mute`, `skip("filme", -10)`, `seek`,
+`volume` e `speed` (estes três sem o segundo argumento usam o valor do widget). A sessão fecha
+quando o `video` sai da tela. Tela cheia: `window.toggle_fullscreen()`. Ver o global `video`
+nas funções Luau e `docs/VIDEO.md` do repositório do glacier-ui.
 
 **`image(source = "foto.png")`** — bitmap. `clip="circle"` recorta em círculo
 (qualquer outro valor não recorta). Combine com `width`/`height` fixos: sem eles

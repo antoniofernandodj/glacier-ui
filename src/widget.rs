@@ -953,6 +953,14 @@ pub enum EngineMessage {
     /// Tick de 100 ms enquanto um `audio` toca (ver [`crate::audio::ativo`]): pede o
     /// próximo quadro (a barra de posição anda) e entrega os eventos `on_ended`/`on_error`.
     AudioTick,
+    /// Um `video` apareceu nesta janela, ou os atributos dele mudaram. Ver [`crate::video`].
+    VideoMontado(std::sync::Arc<crate::video::Montagem>),
+    /// Uma sessão de vídeo tem novidade. O daemon a entrega a todas as janelas, e só a que tem um
+    /// `video` com esse nome a trata.
+    VideoAviso {
+        nome: String,
+        aviso: crate::video::Acontecimento,
+    },
     /// Tab / Shift+Tab pressed (global keyboard subscription): move focus to the
     /// next / previous focusable widget. iced's text inputs don't advance focus
     /// on Tab on their own, so the engine drives it (see `tab_focus_from_event`).
@@ -1130,6 +1138,8 @@ impl EngineMessage {
             Self::ToastDismiss { .. } => "ToastDismiss",
             Self::ToastTick { .. } => "ToastTick",
             Self::AudioTick { .. } => "AudioTick",
+            Self::VideoMontado { .. } => "VideoMontado",
+            Self::VideoAviso { .. } => "VideoAviso",
             Self::LocaleChanged { .. } => "LocaleChanged",
             Self::FocusNext { .. } => "FocusNext",
             Self::FocusPrev { .. } => "FocusPrev",
@@ -7153,8 +7163,9 @@ pub fn render_node<'a>(
             // `disabled` funcionar sem o iced ter um `Status::Disabled` — sem
             // ninguém escrever na chave, o cursor não sai do lugar por mais que
             // se arraste.
-            let atual = context
-                .get(value_var)
+            // Pelo caminho, e não só pela chave: `@tocando.volume` é um campo do estado de um
+            // `video`, e quem o escreve é a ação.
+            let atual = crate::ctx_path::get(context, value_var)
                 .and_then(|s| s.trim().parse::<f32>().ok())
                 .unwrap_or(*min)
                 .clamp(*min, *max);
@@ -7329,6 +7340,23 @@ pub fn render_node<'a>(
             .spacing(node.spacing.unwrap_or(10.0))
             .align_y(iced::Alignment::Center)
             .width(largura)
+            .into()
+        }
+        NodeType::Video(v) => {
+            // Enche o espaço que tem: um filme não tem tamanho próprio antes de abrir.
+            let medida = |m: &Option<String>| match m {
+                Some(_) => parse_length(m),
+                None => Length::Fill,
+            };
+            let teto = v.max_render_height.trim().parse().unwrap_or(1080);
+            crate::video::widget::Video {
+                montagem: std::sync::Arc::new(crate::video::Montagem::from(&**v)),
+                poster: (!v.poster.trim().is_empty())
+                    .then(|| cached_image_handle(v.poster.trim(), assets)),
+                teto,
+                largura: medida(&node.width),
+                altura: medida(&node.height),
+            }
             .into()
         }
         NodeType::Reveal {
@@ -7904,7 +7932,10 @@ pub fn render_node<'a>(
     if node.kind != NodeType::Container
         && !matches!(
             &node.kind,
-            NodeType::ProgressBar { .. } | NodeType::Slider { .. } | NodeType::Reveal { .. }
+            NodeType::ProgressBar { .. }
+                | NodeType::Slider { .. }
+                | NodeType::Reveal { .. }
+                | NodeType::Video(_)
         )
     {
         // Um campo de texto pinta fundo e borda no próprio widget (ver

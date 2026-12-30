@@ -225,6 +225,26 @@ audio.available()                  -- false se a feature `audio` está desligada
 O estado vem de uma thread própria do áudio, então `audio.position` é um retrato de até
 ~50 ms atrás. `on_ended`/`on_error` do `audio` chegam como ações comuns. Ver `docs/AUDIO.md`.
 
+### Vídeo
+
+O global `video` controla um `video(name = "…")` pelo nome (precisa da feature `video`):
+
+```lua
+video.play("filme")   video.pause("filme")   video.toggle("filme")   video.stop("filme")
+video.seek("filme", 90)                          -- segundos
+video.seek("filme", -5, { relative = true })     -- a partir de onde está
+video.set("filme", { volume = 0.8, speed = 1.5, muted = false, loop = true, subtitle_delay = 0.3 })
+video.select("filme", "subtitles", faixa.id)     -- "audio" | "subtitles" | "video"; nil desliga
+video.add_subtitle("filme", caminho, { title = "Português", lang = "pt" })
+video.state("filme")                             -- VideoState; "idle" se ainda não abriu
+video.tracks("filme")                            -- VideoTracks
+local ok, motivo = video.available()             -- false e o que falta (a feature ou a libmpv)
+```
+
+Um campo que o `video.set` não conhece é erro. Comando para um nome que não está na tela não faz
+nada, e avisa uma vez no terminal. Para guardar onde parou, leia `vm.tocando.position` e devolva
+no `start` da próxima vez.
+
 ### Navegação e janelas
 
 ```lua
@@ -242,6 +262,7 @@ app.emit("fechar_painel", { id = "42" })                  -- para ESTA janela
 close_window()                                            -- fecha a própria
 minimize_window()   restore_window()                      -- a própria janela
 toggle_minimize_window()                                  -- minimiza ou restaura a própria
+fullscreen_window(true)                                   -- tela cheia; false sai, sem nada alterna
 ```
 
 O `data` de `open_window` semeia a janela nova **antes** de ela montar. Cada janela tem os seus
@@ -256,6 +277,10 @@ dentro do app), mande um `broadcast` e chame a função no `on_broadcast` dela. 
 Wayland o sistema não diz se a janela está minimizada: vale o que o app pediu, e
 depois de minimizada por fora o primeiro `toggle_minimize_window()` não faz efeito
 visível. No Android, minimizar leva o app ao segundo plano.
+
+A `fullscreen_window()` também é da própria janela, e a tela lê `@glacier_window_fullscreen` para
+esconder as barras. Dê sempre uma tecla de saída: `shortcut(key = escape, on_press =
+window.exit_fullscreen())`.
 
 ```lua
 local ok, message = import_component("Relatorio")  -- carrega um `lazy_import` (suspende)

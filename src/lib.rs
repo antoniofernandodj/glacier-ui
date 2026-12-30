@@ -152,6 +152,7 @@ pub mod toasts;
 mod toque;
 mod transition;
 pub mod tray;
+pub mod video;
 mod viewmodel;
 #[cfg(target_os = "linux")]
 mod wayland_activation;
@@ -567,6 +568,10 @@ pub struct GlacierUI {
     pending_close_self: bool,
     /// Pedido de minimizar ou restaurar a própria janela, consumido pelo daemon.
     pending_minimize_self: Option<component::MinimizeRequest>,
+    /// Pedido de entrar ou sair da tela cheia, consumido pelo daemon.
+    pending_fullscreen_self: Option<component::FullscreenRequest>,
+    /// Os `video` desta janela, por nome (ver [`video`]).
+    videos: HashMap<String, video::Ligado>,
     /// Dentro de `on_enter`/`on_leave`: pedidos de navegação são ignorados.
     in_lifecycle: bool,
     /// Coalescência de reavaliação para eventos de stream de alta frequência
@@ -900,6 +905,8 @@ impl GlacierUI {
             pending_app_events: Vec::new(),
             pending_close_self: false,
             pending_minimize_self: None,
+            pending_fullscreen_self: None,
+            videos: HashMap::new(),
             in_lifecycle: false,
             pending_reeval: false,
             last_stream_reeval: None,
@@ -2148,6 +2155,11 @@ impl GlacierUI {
                 audio::aplica_acao(a, None);
                 return iced::Task::none();
             }
+            // Built-in: `video:<verbo>:<nome>[:<arg>]` controla um `video`.
+            if a.starts_with("video:") {
+                video::aplica_acao(a, None);
+                return iced::Task::none();
+            }
             if let Some(key) = a.strip_prefix("clipboard:") {
                 let value = self.context_data.get(key).cloned().unwrap_or_default();
                 return iced::clipboard::write(value);
@@ -2247,6 +2259,15 @@ impl GlacierUI {
                     }
                     "close" => window::latest().and_then(window::close),
                     "drag" => window::latest().and_then(window::drag),
+                    // Um atalho de teclado chega aqui, e não ao daemon: ele recolhe o pedido.
+                    "fullscreen" | "exit_fullscreen" | "toggle_fullscreen" => {
+                        self.pending_fullscreen_self = Some(match action {
+                            "fullscreen" => component::FullscreenRequest::Enter,
+                            "exit_fullscreen" => component::FullscreenRequest::Exit,
+                            _ => component::FullscreenRequest::Toggle,
+                        });
+                        iced::Task::none()
+                    }
                     _ => iced::Task::none(),
                 };
             }
@@ -2527,6 +2548,10 @@ impl GlacierUI {
                     .collect();
                 return iced::Task::batch(tarefas);
             }
+            EngineMessage::VideoMontado(m) => return self.video_montado(m),
+            EngineMessage::VideoAviso { nome, aviso } => {
+                return self.video_avisou(nome, aviso);
+            }
             EngineMessage::ToastTick => {
                 self.prune_expired_toasts();
                 // Escoa o resíduo da coalescência de stream (ver `pending_reeval`):
@@ -2672,6 +2697,10 @@ impl GlacierUI {
                 // áudio, não de um componente: o valor é a posição em segundos.
                 if action.starts_with("audio:") {
                     audio::aplica_acao(action, Some(value));
+                    return iced::Task::none();
+                }
+                if action.starts_with("video:") {
+                    video::aplica_acao(action, Some(value));
                     return iced::Task::none();
                 }
                 // O mesmo que `UiInputChanged`, mais a dica de tipo para a escrita.
@@ -3776,6 +3805,7 @@ impl GlacierUI {
             clipboard_writes,
             close_self,
             minimize_self,
+            fullscreen_self,
             editor_appends,
             style_req,
             imports,
@@ -3800,6 +3830,7 @@ impl GlacierUI {
                 ctx.clipboard_writes,
                 ctx.close_self,
                 ctx.minimize_self,
+                ctx.fullscreen_self,
                 ctx.editor_appends,
                 ctx.style,
                 ctx.imports,
@@ -3829,6 +3860,7 @@ impl GlacierUI {
         }
         self.pending_close_self |= close_self;
         self.pending_minimize_self = minimize_self.or(self.pending_minimize_self.take());
+        self.pending_fullscreen_self = fullscreen_self.or(self.pending_fullscreen_self.take());
 
         // Notificações nativas do SO (ver Context::notify): entregues fora da
         // thread de UI — o backend é síncrono/bloqueante. São eventos raros e
@@ -4148,6 +4180,12 @@ impl GlacierUI {
     /// `dispatch`.
     pub fn take_minimize_requested(&mut self) -> Option<component::MinimizeRequest> {
         self.pending_minimize_self.take()
+    }
+
+    /// Retira e devolve o pedido de tela cheia da própria janela (ver
+    /// [`component::Context::fullscreen_window`]). O runner o consome após cada `dispatch`.
+    pub fn take_fullscreen_requested(&mut self) -> Option<component::FullscreenRequest> {
+        self.pending_fullscreen_self.take()
     }
 
     /// Entrega um broadcast (`event`, `payload`) ao componente da tela atual
@@ -5586,6 +5624,93 @@ impl GlacierUI {
             .or_insert_with(|| crate::textarea::Content::with_text(&seed));
         content.perform(action);
         content.text()
+    }
+
+    /// O widget de um `video` apareceu nesta janela, ou os atributos dele mudaram.
+    fn video_montado(&mut self, m: &Arc<video::Montagem>) -> iced::Task<EngineMessage> {
+        let avisada = self.videos.get(&m.nome).map_or(0, |v| v.avisada);
+        self.videos.insert(
+            m.nome.clone(),
+            video::Ligado {
+                montagem: m.clone(),
+                avisada,
+            },
+        );
+        let tarefas: Vec<_> = video::montar(m)
+            .iter()
+            .map(|a| self.video_avisou(&m.nome, a))
+            .collect();
+        iced::Task::batch(tarefas)
+    }
+
+    /// Algo aconteceu num `video`: grava o `::state` e o `::tracks`, e depois dispara as ações —
+    /// nesta ordem, para o handler já ler o estado novo. Um `video` de outra janela é ignorado.
+    fn video_avisou(
+        &mut self,
+        nome: &str,
+        aviso: &video::Acontecimento,
+    ) -> iced::Task<EngineMessage> {
+        use video::Acontecimento as A;
+        let Some(ligado) = self.videos.get(nome) else {
+            return iced::Task::none();
+        };
+        let m = ligado.montagem.clone();
+        if *aviso == A::Quadro {
+            return iced::Task::none();
+        }
+        if *aviso == A::Fechou {
+            self.videos.remove(nome);
+        } else {
+            video::conferir_quem_olha(nome);
+        }
+        let retrato = video::retrato(nome);
+        let mut gravar = vec![];
+        if !m.estado.is_empty() {
+            let estado = retrato
+                .as_ref()
+                .map_or_else(|| video::estado_ocioso(""), |r| r.estado.clone());
+            gravar.push((&m.estado, estado));
+        }
+        if !m.faixas.is_empty() && matches!(aviso, A::Faixas | A::Fechou) {
+            gravar.push((&m.faixas, video::tracks(nome)));
+        }
+        let mut mudou = false;
+        for (chave, valor) in gravar {
+            // A tela que saiu levou o estado dela: não o recria.
+            if *aviso == A::Fechou && !self.context_data.contains_key(chave) {
+                continue;
+            }
+            let texto = valor.to_string();
+            if self.context_data.get(chave) != Some(&texto) {
+                self.context_data
+                    .insert_tagged(chave.clone(), texto, Some(ctx_types::Tag::Json));
+                mudou = true;
+            }
+        }
+        if mudou {
+            let _ = self.reevaluate_all();
+        }
+        let mut acoes = vec![];
+        if let Some(r) = retrato
+            && r.aberta
+            && let Some(l) = self.videos.get_mut(nome)
+            && l.avisada != r.abertura
+        {
+            l.avisada = r.abertura;
+            acoes.push(&m.ao_abrir);
+        }
+        match aviso {
+            A::Terminou => acoes.push(&m.ao_terminar),
+            A::Falhou => acoes.push(&m.ao_errar),
+            A::Faixas => acoes.push(&m.ao_mudar_faixas),
+            _ => {}
+        }
+        let tarefas: Vec<_> = acoes
+            .into_iter()
+            .filter(|a| !a.is_empty())
+            .map(|a| self.dispatch_interno(&EngineMessage::UiClick(a.clone())))
+            .collect();
+        iced::Task::batch(tarefas)
     }
 
     /// Grava o valor de um widget ligado: no campo do item da lista quando o

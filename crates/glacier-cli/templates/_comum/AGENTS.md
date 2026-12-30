@@ -63,6 +63,8 @@ Só diga que uma tela está pronta depois de `make telas`, dos testes e de abrir
 - Função global no script da tela só para o que o MOTOR chama pelo nome: `init`, `on_back`,
   `on_broadcast`, `on_focus`… O que um botão faz é um comando.
 - `component(scope = parent)` é um pedaço sem estado que chama os comandos de quem o usa.
+- Vídeo na janela é o `video` (feature `video` do glacier-ui; `glacier docs video`): o estado chega
+  por `::state = @tocando`, e o valor inicial é `tocando = video.state("nome")`.
 - `views/` é lido em tempo de execução no debug: `.gv` e `.gss` recarregam sozinhos; `.luau` pede
   reinício. No release as telas são compiladas (`build.rs`): daí o `glacier test --aot`.
 

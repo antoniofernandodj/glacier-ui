@@ -184,6 +184,15 @@ button("❐", if = @glacier_window_maximized, on_click = "window:maximize")
 button("▢", else, on_click = "window:maximize")
 ```
 
+A tela cheia tem o mesmo par: `window.fullscreen()`, `window.exit_fullscreen()` e
+`window.toggle_fullscreen()`, com o estado em **`glacier_window_fullscreen`**. Sem uma tecla de
+saída a pessoa fica presa:
+
+```gv
+shortcut(key = escape, on_press = window.exit_fullscreen())
+if !@glacier_window_fullscreen { Barra() }
+```
+
 E um que é o oposto — `app:` **desmarca** a ação de quem a repassou:
 
 ```gv

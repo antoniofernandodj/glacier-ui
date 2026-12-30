@@ -12,7 +12,7 @@ use std::time::{Duration, Instant};
 
 use glacier_media::mpv::{Opcoes, disponivel, motor_com};
 use glacier_media::{
-    Aviso, Cancelador, Comando, Estado, Fonte, Midia, Sessao, Status, Tamanho, TipoDeErro,
+    Aviso, Cancelador, Comando, Encaixe, Estado, Fonte, Midia, Sessao, Status, Tamanho, TipoDeErro,
     TipoDeFaixa,
 };
 
@@ -308,6 +308,20 @@ fn controles_faixas_e_legenda() {
     ate("não avisou do quadro", || {
         avisos.try_iter().any(|a| a == Aviso::Quadro)
     });
+
+    // 352×288 em 320×100: sobra dos lados, até o filme cobrir ou esticar. Repinta parado.
+    let na_borda = || s.tela().atual().pixels[(50 * 320 + 4) * 4..][..3] != [0, 0, 0];
+    assert!(!na_borda());
+    for (encaixe, cheio) in [
+        (Encaixe::Cobrir, true),
+        (Encaixe::Caber, false),
+        (Encaixe::Esticar, true),
+        (Encaixe::Caber, false),
+        (Encaixe::Original, true),
+    ] {
+        s.comando(Comando::Encaixar(encaixe));
+        ate("não mudou o encaixe", || na_borda() == cheio);
+    }
 
     s.comando(Comando::Selecionar(TipoDeFaixa::Legenda, None));
     ate("a legenda não saiu", || {

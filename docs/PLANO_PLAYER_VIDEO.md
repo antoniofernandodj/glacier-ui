@@ -398,7 +398,7 @@ Lido no código da 0.200. São capacidades de uso geral, e entram por conta pró
 
 | Falta | Hoje | O que fazer |
 |---|---|---|
-| Tela cheia | não existe | `window.fullscreen()`, `window.toggle_fullscreen()`, `@window.fullscreen`; o `iced` tem `set_mode` |
+| Tela cheia | não existe | `window.fullscreen()`, `window.toggle_fullscreen()`, `@glacier_window_fullscreen`; o `iced` tem `set_mode` |
 | Sempre no topo em execução | só ao abrir | `window.always_on_top(…)`; o `iced` tem `set_level`. O Wayland não permite |
 | Soltar arquivo do sistema | não existe | `on_file_drop` numa caixa; o `iced` entrega `FileDropped` |
 | Esconder o cursor | sem valor no `cursor` | `cursor = none` |
@@ -471,13 +471,21 @@ seguido, porque o FFmpeg não separa os dois casos.
 
 ### F2: a primitiva `video` e a tela cheia
 
-- [ ] A feature `video`, o nó nas três paradas (`parser`, `eval`, `widget`), o shader e a reserva em `image`.
-- [ ] `::state`, `::tracks`, os eventos, as ações e o global Luau.
-- [ ] Tela cheia no motor; `poster`; `fit`.
-- [ ] A sessão acompanha o nó: sair da tela fecha, e trocar de tela não toca em segundo plano.
+- [x] A feature `video`, o nó nas três paradas (`parser`, `eval`, `widget`), o shader e a reserva em `image`.
+- [x] `::state`, `::tracks`, os eventos, as ações e o global Luau.
+- [x] Tela cheia no motor; `poster`; `fit`.
+- [x] A sessão acompanha o nó: sair da tela fecha, e trocar de tela não toca em segundo plano.
 
 **Pronto quando** `examples/video` toca um arquivo em janela e em tela cheia, `GLACIER_PERF=1` mostra que a
 `view` não roda por quadro, e um app sem a biblioteca abre e mostra o erro.
+
+Feito em 2026-12-30, conferido numa janela no Xvfb (placa, `tiny-skia`, sem a libmpv, dentro de um
+`scrollable`, fechando enquanto toca); **falta o dono olhar a janela**. O que mudou em relação ao desenho:
+
+- A chave da tela cheia é `@glacier_window_fullscreen`, como a da janela maximizada.
+- `VideoState` e `VideoTracks` são tipos que o `glacier check` já conhece, e `video.state("x")` serve de valor
+  inicial no ViewModel.
+- Quem abre a sessão é o widget, e não a avaliação: `check`, prévia e testes não tocam som.
 
 ### F3: o `videoplayer`
 

@@ -1,0 +1,123 @@
+component {
+  viewmodel {
+    --!strict
+
+    --- `1:02:03`, ou `2:03` antes de uma hora.
+    local function relogio(segundos: number): string
+      local s = math.floor(segundos)
+      local h, m = s // 3600, (s // 60) % 60
+      if h > 0 then
+        return string.format("%d:%02d:%02d", h, m, s % 60)
+      end
+      return string.format("%d:%02d", m, s % 60)
+    end
+
+    return {
+      state = {
+        -- Os dois vêm da linha de comando (`main.rs`).
+        src = ARQUIVO or "",
+        rede = REDE == true,
+        filme = video.state("filme"),
+        faixas = video.tracks("filme"),
+        aviso = "",
+        velocidades = json.array({ 0.5, 1, 1.5, 2 }) :: { number },
+      },
+      computed = {
+        tempo = function(vm: ViewModel): string
+          local f = vm.filme
+          return `{relogio(f.position)} / {relogio(f.duration)}`
+        end,
+      },
+      commands = {
+        escolher = function(vm: ViewModel)
+          local caminho = open_file({ title = "Escolha um vídeo" })
+          if caminho then
+            vm.src = caminho
+          end
+        end,
+        pular = function(_vm: ViewModel, segundos: number)
+          video.seek("filme", segundos, { relative = true })
+        end,
+        velocidade = function(_vm: ViewModel, valor: number)
+          video.set("filme", { speed = valor })
+        end,
+        legenda = function(_vm: ViewModel, id: number?)
+          video.select("filme", "subtitles", id)
+        end,
+        trilha = function(_vm: ViewModel, id: number)
+          video.select("filme", "audio", id)
+        end,
+        abriu = function(vm: ViewModel)
+          vm.aviso = ""
+        end,
+        acabou = function(vm: ViewModel)
+          vm.aviso = "Fim."
+        end,
+        falhou = function(vm: ViewModel)
+          vm.aviso = vm.filme.error
+        end,
+      },
+    }
+  }
+
+  column(class = player) {
+    shortcut(key = space, on_press = video.toggle("filme"))
+    shortcut(key = left, on_press = video.skip("filme", -10))
+    shortcut(key = right, on_press = video.skip("filme", 10))
+    shortcut(key = m, on_press = video.toggle_mute("filme"))
+    shortcut(key = f, on_press = window.toggle_fullscreen())
+    shortcut(key = escape, on_press = window.exit_fullscreen())
+
+    if !@glacier_window_fullscreen {
+      row(class = barra, align_y = center) {
+        button("Abrir…", on_click = escolher())
+        text(@src ?? "nenhum arquivo", class = arquivo)
+        button("Outra tela", navigate_to = outra)
+      }
+    }
+
+    video(
+      name = filme,
+      src = @src,
+      autoplay = true,
+      network = @rede,
+      ::state = @filme,
+      ::tracks = @faixas,
+      on_double_click = window.toggle_fullscreen(),
+      on_ready = abriu(),
+      on_ended = acabou(),
+      on_error = falhou()
+    )
+
+    if !@glacier_window_fullscreen {
+      column(class = controles) {
+        row(class = barra, align_y = center) {
+          button(@filme.status == "playing" ? "Pausar" : "Tocar", on_click = video.toggle("filme"), class = principal)
+          button("−10 s", on_click = pular(-10))
+          button("+10 s", on_click = pular(10))
+          text(@tempo, class = tempo)
+          text(@filme.status ?? "idle", class = nota)
+          space(class = folga)
+          button(@filme.muted ? "Com som" : "Mudo", on_click = video.toggle_mute("filme"))
+          slider(::value = @filme.volume, min = 0, max = 1.5, step = 0.05, on_change = video.volume("filme"), class = volume, aria_label = "Volume")
+          button("Tela cheia", on_click = window.fullscreen())
+        }
+        flow(class = barra) {
+          each @velocidades as v {
+            button("{@v}×", on_click = velocidade(@v), class = opcao, :class.opcao--ativa = @filme.speed == @v)
+          }
+          each @faixas.audio as a (key = id) {
+            button("áudio {@a.id} {@a.lang}", on_click = trilha(@a.id), class = opcao, :class.opcao--ativa = @a.selected)
+          }
+          if @faixas.subtitles is not empty {
+            button("sem legenda", on_click = legenda(null), class = opcao)
+          }
+          each @faixas.subtitles as l (key = id) {
+            button("legenda {@l.id} {@l.lang}", on_click = legenda(@l.id), class = opcao, :class.opcao--ativa = @l.selected)
+          }
+        }
+        text(@aviso, class = nota)
+      }
+    }
+  }
+}

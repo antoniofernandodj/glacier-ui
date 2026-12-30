@@ -190,6 +190,7 @@ pode nem listar `iced` como dependência direta. Requer Rust **edition 2024**
 | Feature | O que liga | Custo |
 |---|---|---|
 | `audio` | o `audio` (MP3/WAV/OGG/FLAC pelo `rodio`) — [`docs/AUDIO.md`](docs/AUDIO.md) | `libasound2-dev` para compilar no Linux |
+| `video` | o `video`, com som, legenda e faixas, pela libmpv — [`docs/VIDEO.md`](docs/VIDEO.md) | nada para compilar; a libmpv na máquina de quem roda |
 | `a11y` | a árvore de acessibilidade no AT-SPI (Orca & cia.), só Linux — [`docs/ACESSIBILIDADE.md`](docs/ACESSIBILIDADE.md) | o `accesskit_unix` |
 | `tray` | ícone de bandeja | GTK/`libappindicator` no Linux |
 | `system_fonts` | lista as fontes instaladas no SO em `__fonts` | `fontdb` |
@@ -369,7 +370,8 @@ Todas as tags e atributos se escrevem em `snake_case`, em minúsculas.
 | `button` | — | `text`, `on_click`, `navigate_to`, `navigate_back`, `color` |
 | `textinput` | `input` | `placeholder`, `value`, `on_change`, `secure`/`password` (mascara), `readonly` (seleciona e copia, não edita — o valor que se mostra para copiar), `autofocus` (o campo de uma linha pega o foco **ao aparecer**, uma vez por instância, com o texto selecionado — para a edição no lugar), `form_control` (liga a um `FormControl`) |
 | `textarea` | `texteditor`, `editor` | `placeholder`, `value`, `on_change` (editor multilinha) |
-| `audio` | — | `src`, `name`, `controls`, `autoplay`, `loop`, `volume`, `on_ended`, `on_error` — player de áudio **local** (feature `audio`); ver [`docs/AUDIO.md`](docs/AUDIO.md). **Não há `video`** |
+| `audio` | — | `src`, `name`, `controls`, `autoplay`, `loop`, `volume`, `on_ended`, `on_error` — player de áudio **local** (feature `audio`); ver [`docs/AUDIO.md`](docs/AUDIO.md) |
+| `video` | — | `src`, `name`, `::state`, `::tracks`, `autoplay`, `start`, `loop`, `volume`, `muted`, `speed`, `subtitle`, `subtitle_lang`, `audio_lang`, `fit`, `poster`, `max_render_height`, `network`, `on_ready`, `on_ended`, `on_error`, `on_tracks` — vídeo na janela, pela libmpv (feature `video`); ver [`docs/VIDEO.md`](docs/VIDEO.md) |
 | `prose` | — | blocos de leitura (`p`, `h1`–`h6`, `blockquote`, `ul`/`ol`, `figure`, `pre`) com estilo inline (`b`, `i`, `code`, `u`, `s`, `span`, `a`); `syntax`+`content` lê o texto de uma chave — [`docs/TEXTO.md`](docs/TEXTO.md) |
 | `markdown` | `markdown`, `md` | CommonMark (tabelas, imagens locais), `content`, `size` — [`docs/TEXTO.md`](docs/TEXTO.md) |
 | `form` | — | `on_submit`, `name` — renderiza como `column` |
@@ -2486,6 +2488,8 @@ componente:
 | `window:drag` | inicia o arraste — use em `on_press` de uma região da barra de título |
 | `window:resize:dir` | inicia o redimensionamento — `dir` ∈ `n,s,e,w,ne,nw,se,sw` |
 | `audio:toggle:nome` | toca/pausa o `audio(name = "nome")` (também `audio:play:`, `audio:pause:`, `audio:stop:`) |
+| `video.toggle("nome")` | toca/pausa o `video(name = nome)` (também `play`, `pause`, `stop`, `toggle_mute`, `skip`, `seek`, `volume`, `speed`) |
+| `window.toggle_fullscreen()` | entra e sai da tela cheia (também `window.fullscreen()` e `window.exit_fullscreen()`); o estado fica em `@glacier_window_fullscreen` |
 
 Permitem montar uma barra de título customizada para uma janela sem decorações
 (`decorations: false` nas `window::Settings`):
@@ -2672,6 +2676,8 @@ pub enum EngineMessage {
 | `json.encode/decode/array` | (de)serialização JSON | não |
 | `i18n.t/num/date/set_locale/locale/available/load` | traduz, formata e troca a locale ativa (`__locale`) — [`docs/I18N.md`](docs/I18N.md) | não |
 | `audio.play/pause/toggle/stop/seek/volume/position/duration/playing/error` | controla um `audio(name = "…")` (feature `audio`) | não |
+| `video.play/pause/toggle/stop/seek/set/select/add_subtitle/state/tracks/available` | controla um `video(name = "…")` (feature `video`) | não |
+| `fullscreen_window(on?)` | tela cheia da própria janela: `true` entra, `false` sai, sem argumento alterna | não |
 | `require(mod)` | importa uma biblioteca `.luau` | não |
 | `on_error(msg)` | hook opcional de erro de script | — |
 
@@ -2757,6 +2763,7 @@ Todos em [`examples/`](examples), rodáveis com `cargo run --example nome`.
 | `linguagem_ocupado` | `app(busy_buttons = true)`: o botão desabilita sozinho durante um diálogo e um `fetch`; `busy = false` num nó. |
 | `tela_tipada` | `type`, `nome: T` em `props` e `state`, `T? = null` e um tipo que vem do Luau. |
 | `consulta` | `queries` no ViewModel: carregando, erro, recarga e descarte da resposta velha, contra um servidor local. |
+| `video` | um vídeo na janela, com faixas, legenda, volume e tela cheia (`--features video`, pede a libmpv). |
 | `derivados` | `each … (key = id)` com `state` por item, `match` e `computed`. |
 | `linguagem_frentes` | a linguagem da 0.170: `:`/`::` (uma via e vínculo), ação sempre chamada, `state` por instância num componente importado, slot com reserva, botão ocupado com `submit` e `busy_release = toast`, contexto tipado. |
 | `linguagem_gss` | GSS da 0.169: aninhamento com `&`, `:not()`/`:is()`, `font_weight`, `line_height`, `box_shadow`, `@theme` e `gss_strict`. |

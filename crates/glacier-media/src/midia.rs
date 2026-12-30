@@ -3,6 +3,8 @@ use std::io;
 use std::path::PathBuf;
 use std::sync::Arc;
 
+use crate::Encaixe;
+
 /// Desbloqueia uma [`Fonte`] parada numa leitura. Chamado de outra thread.
 pub type Cancelador = Box<dyn Fn() + Send + Sync>;
 
@@ -57,6 +59,7 @@ pub struct Midia {
     pub volume: f64,
     pub mudo: bool,
     pub velocidade: f64,
+    pub encaixe: Encaixe,
     /// Arquivos de legenda. O primeiro já entra ligado.
     pub legendas: Vec<PathBuf>,
     /// Por ordem de preferência: `["pt-BR", "pt", "en"]`.
@@ -75,6 +78,7 @@ impl Midia {
             volume: 1.0,
             mudo: false,
             velocidade: 1.0,
+            encaixe: Encaixe::Caber,
             legendas: vec![],
             idiomas_de_audio: vec![],
             idiomas_de_legenda: vec![],

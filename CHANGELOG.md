@@ -6,13 +6,33 @@ O crate está em **0.x**: pela convenção do Cargo, um bump de *minor* (`0.40` 
 `0.41`) **pode quebrar API**, e é o que este projeto usa para mudanças
 incompatíveis. Toda quebra vem listada em **Quebras** com o que fazer para migrar.
 
+## glacier-ui, glacier-cli, glacier-markup — não publicado
+
+### Quebras
+- **`video(…)` é uma ação do motor**, como `audio(…)`: um comando do app com esse nome precisa de outro.
+
+### Adicionado
+- **`video`**, a primitiva que toca vídeo dentro da janela pela libmpv (feature `video`): legenda, faixas,
+  velocidade, `fit`, `poster`, `::state` e `::tracks` com tipo, ações `video.toggle("x")` e o global Luau
+  `video`. Sem a feature ou sem a biblioteca, o app abre e mostra o erro. Ver `docs/VIDEO.md` e
+  `examples/video`.
+- **Tela cheia**: `window.fullscreen()`, `window.exit_fullscreen()`, `window.toggle_fullscreen()`, a função
+  `fullscreen_window()` no Luau e a chave `@glacier_window_fullscreen`.
+- O `glacier check` conhece `VideoState`, `VideoTracks`, `VideoTrack` e `VideoChapter` sem `type`. Um `type` do
+  app com o mesmo nome vence.
+
+### Corrigido
+- **`::value = @objeto.campo` num componente com `state` ou ViewModel** lia e gravava uma chave global, e o
+  widget ficava parado. Agora é o campo do estado da instância; o mesmo num `component(scope = parent)`.
+- **`slider` ligado a um campo de um objeto** (`@filme.volume`) ficava no mínimo.
+- **`audio.toggle("x")` dentro de um componente com script** não fazia nada: a ação ia para o componente.
+
 ## glacier-media 0.1.0 — não publicado
 
 ### Adicionado
 - **`glacier-media`**, um crate sem interface que toca vídeo e áudio pela libmpv, carregada em execução:
   sessões, comandos, estado, faixas, legenda externa e o quadro em memória. Uma `Fonte` toca do que o app
-  souber ler, e o motor falso deixa testar sem vídeo. É a F1 do `docs/PLANO_PLAYER_VIDEO.md`; o glacier-ui
-  ainda não o usa.
+  souber ler, e o motor falso deixa testar sem vídeo. É a F1 do `docs/PLANO_PLAYER_VIDEO.md`.
 
 ## glacier-ui 0.200.0, glacier-cli 0.48.0, glacier-markup 0.1.1 — 2026-12-29
 

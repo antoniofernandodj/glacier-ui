@@ -93,6 +93,7 @@ gravado apenas em `.gz`, servido com `gzip_static always` + `gunzip on`. O
 | Diálogo de arquivo | responde "cancelado" e avisa no console | Sem `rfd`. |
 | Bandeja, instância única | desligados | Cada aba é a própria instância. |
 | `audio` (feature `audio`) | erro no player | O `rodio`/`cpal` é dependência só do nativo; o módulo existe sem a feature, mas ligá-la no alvo `wasm32` não é suportado (nem foi compilado aqui). |
+| `video` (feature `video`) | mostra o erro no lugar da imagem | A libmpv é nativa. A feature ligada no alvo web não muda nada: o módulo compila na forma sem ela. |
 | Acessibilidade (feature `a11y`) | desligada | A ponte é o `accesskit_unix` (AT-SPI), só Linux. Os atributos `role`/`aria_label` são lidos e ignorados. |
 | i18n | deve funcionar com `locale_json(include_str!(…))` — **não foi compilado para wasm** | O catálogo e o `{t(…)}` são Rust puro (sem `fs` nem `env` no alvo web); `locales_dir` (lê o disco) não existe, e a locale do sistema não é lida (comece em `__locale`). |
 | Hot-reload | não há | Os assets são embutidos. |

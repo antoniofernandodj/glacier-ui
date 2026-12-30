@@ -198,5 +198,7 @@ GlacierDaemon::new()
 
 `ctx.set("__locale", "en".into())` troca o idioma num `Component`. Áudio: a API pública é
 `glacier_ui::audio::{play, pause, toggle, stop, seek, set_volume, status}`; as features do
-`Cargo.toml` do app são `audio` (o `audio`) e `a11y` (a árvore no AT-SPI, só Linux):
-`glacier-ui = { version = "…", features = ["audio", "a11y"] }`.
+`Cargo.toml` do app são `audio` (o `audio`), `video` (o `video`, pela libmpv) e `a11y` (a árvore
+no AT-SPI, só Linux): `glacier-ui = { version = "…", features = ["audio", "video", "a11y"] }`.
+Vídeo: `glacier_ui::video::{play, pause, toggle, stop, seek, skip, set_volume, set_speed, select,
+add_subtitle, retrato, tracks, available}`.

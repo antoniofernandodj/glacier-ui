@@ -240,7 +240,17 @@ ou arrastar faz *seek*) e `m:ss / m:ss`. Precisa da feature `audio` do `glacier-
 `src` (caminho), `name` (identifica a fonte; sem ele vale o `src`), `controls="false"` (só a
 fonte, sem player), `autoplay`, `loop`, `volume` (0 a 1), `on_ended`, `on_error`. Controle de
 fora: `on_click="audio:play:NOME"` (`pause`, `toggle`, `stop`) ou o global Luau `audio`.
-`video` não existe. Ver `docs/AUDIO.md`.
+Ver `docs/AUDIO.md`.
+
+### `video`
+A imagem de um vídeo, com som, legenda e faixas; os botões são do app. Precisa da feature `video` do
+`glacier-ui` e da libmpv na máquina. Atributos: `src` (arquivo ou endereço), `name`, `autoplay`, `start`
+(segundos), `loop`, `volume` (1 é o normal), `muted`, `speed`, `subtitle`, `subtitle_lang`, `audio_lang`,
+`fit` (`contain`, `cover`, `fill`, `none`), `poster`, `max_render_height`, `network`, `on_ready`, `on_ended`,
+`on_error`, `on_tracks`. Vínculos: `::state` (um `VideoState`: `status`, `position`, `duration`, `buffered`,
+`seekable`, `volume`, `muted`, `speed`, `error`) e `::tracks` (um `VideoTracks`: `audio`, `subtitles`, `video`,
+`chapters`). Controle: `video.toggle("NOME")`, `play`, `pause`, `stop`, `toggle_mute`, `skip`, `seek`, `volume`,
+`speed`, ou o global Luau `video`. Ver `docs/VIDEO.md`.
 
 ### `markdown` (`md`)
 CommonMark: títulos, ênfase, listas, citação, código, links, imagens **locais** e tabelas.
@@ -1211,6 +1221,8 @@ primeiras, e um comando nas demais.
 | `textarea_end:<binding>` | rola o `textarea` de `binding` até o fim (e leva o cursor pro fim) |
 | `textarea_top:<binding>` | o par do anterior: rola até o topo |
 | `window:minimize` / `window:maximize` / `window:close` | controles da janela (`window:toggle_maximize` é alias de `maximize`); o estado fica em `@glacier_window_maximized` |
+| `window.fullscreen()` / `window.exit_fullscreen()` / `window.toggle_fullscreen()` | tela cheia; o estado fica em `@glacier_window_fullscreen` |
+| `audio.toggle("nome")` / `video.toggle("nome")` | controlam o `audio` ou o `video` de nome `nome` (também `play`, `pause`, `stop`, `seek`, `volume`; no vídeo, `skip`, `speed` e `toggle_mute`) |
 | `window:drag` | inicia o arraste — use no `on_press` de uma região da barra de título |
 | `window:resize:<dir>` | inicia o redimensionamento; `dir` ∈ `n,s,e,w,ne,nw,se,sw` |
 | `style:<nome>` | troca o estilo builtin ativo (ver `src/style.rs`); `style:set` é reservado para a forma `Select(onChange = "style:set")` |

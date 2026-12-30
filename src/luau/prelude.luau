@@ -501,6 +501,16 @@ function toggle_minimize_window()
     return coroutine.yield({ __glacier_window_minimize = "toggle" })
 end
 
+-- Tela cheia da PRÓPRIA janela: `true` entra, `false` sai, sem argumento alterna. NÃO suspende.
+-- O estado fica na chave `glacier_window_fullscreen`.
+function fullscreen_window(on: boolean?)
+    local pedido = "toggle"
+    if on ~= nil then
+        pedido = if on then "enter" else "exit"
+    end
+    return coroutine.yield({ __glacier_window_fullscreen = pedido })
+end
+
 -- Anexa `text` ao FIM do textarea ligado a `binding` (a chave usada no seu
 -- `value`), de forma INCREMENTAL: o motor faz um insert no fim do buffer do
 -- text_editor em vez de recriá-lo, então o scroll é preservado e o custo é
