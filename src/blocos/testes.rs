@@ -838,6 +838,29 @@ fn o_painel_de_estilo_grava_o_registro_inteiro() {
     });
 }
 
+/// O que o app põe no menu das legendas vale dentro dele, com a ação da tela.
+#[test]
+fn o_app_entra_no_menu_das_legendas() {
+    com_pilha(|| {
+        let mut b = player(
+            "slot_legendas",
+            r#"videoplayer(name = f, src = "a.mkv") {
+                column(slot = subtitles) {
+                    each @achadas as a { button(@a.nome, on_click = baixar(@a.id)) }
+                }
+            }"#,
+            "{}",
+        );
+        b.motor
+            .define_value("achadas", serde_json::json!([{ "id": 7, "nome": "pt-BR" }]));
+        b.motor.reevaluate_all().unwrap();
+        let acoes = acoes_dos_botoes(&mut b);
+        let i = |nome: &str| acoes.iter().position(|a| a.contains(nome));
+        assert!(i("open_subtitle") < i("baixar"), "{acoes:?}");
+        assert!(i("baixar").is_some(), "{acoes:?}");
+    });
+}
+
 #[test]
 fn as_legendas_no_videoplayer() {
     com_pilha(|| {

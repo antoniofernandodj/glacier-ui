@@ -17,7 +17,8 @@ incompatíveis. Toda quebra vem listada em **Quebras** com o que fazer para migr
   `video`. Sem a feature ou sem a biblioteca, o app abre e mostra o erro. Ver `docs/VIDEO.md` e
   `examples/video`.
 - **`videoplayer`**, o player pronto: barra, tempo, volume, velocidade, faixas de áudio e legenda, atalhos, tela
-  cheia, avisos rápidos e controles que somem. Cores pelos `--player-*`, pedaços pelos `slot`s.
+  cheia, avisos rápidos e controles que somem. Cores pelos `--player-*`, pedaços pelos `slot`s. O slot `subtitles` põe itens do app
+  no menu das legendas.
 - **As peças de um player**, para montar outros: `seekbar`, `idlearea`, `flash`, o `gestures` do `video`, os ícones
   `glacier:play` (e mais 19) no `svg`, e as funções `duration(@s)` e `percent(@v)` nas expressões. O
   `examples/players` tem quatro players feitos com elas.

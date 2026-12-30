@@ -183,8 +183,8 @@ Ações: `video.open_subtitle("filme")` (o diálogo de arquivo), `add_subtitle("
 tempo, volume, velocidade, áudio, legenda, atalhos, tela cheia, e controles que somem. Aceita os atributos do
 `video`, e `features = [play, volume, time, speed, audio, subtitles, settings, fullscreen]` (o que aparece), `shortcuts =
 false`, `hide_after = 2500`. Cores pelos tokens `--player-accent`, `--player-surface`, `--player-text`,
-`--player-radius`… no `:root`. Slots: `top`, `start`, `end`, `controls` (troca a barra inteira) e o sem nome,
-entre o vídeo e os controles. Um `shortcut` seu escrito antes vence o dele. Um arquivo de legenda solto na janela
+`--player-radius`… no `:root`. Slots: `top`, `start`, `end`, `subtitles` (no menu das
+legendas), `controls` (troca a barra inteira) e o sem nome, entre o vídeo e os controles. Um `shortcut` seu escrito antes vence o dele. Um arquivo de legenda solto na janela
 entra no filme, e o botão de ajustes abre o painel de estilo: guarde-o com `::subtitle_style = @legenda` e
 `on_subtitle_style = guardar()`.
 

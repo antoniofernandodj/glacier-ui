@@ -16,7 +16,7 @@
 /// - **Cores e medidas**: os `--player-*` no `:root` do app (`accent`, `text`, `muted`,
 ///   `surface`, `hover`, `rail`, `buffered`, `radius`), ou as classes `.player-*`.
 /// - **O que aparece**: `features`, a lista dos controles.
-/// - **Pedaços**: os slots `top`, `start`, `end` e `controls` (a barra inteira), e o anônimo,
+/// - **Pedaços**: os slots `top`, `start`, `end`, `subtitles` (no menu das legendas) e `controls` (a barra inteira), e o anônimo,
 ///   que fica entre o vídeo e os controles.
 /// - **Teclas**: um `shortcut` do app escrito antes vence; `shortcuts = false` tira todos.
 /// - **Frases**: a chave `glacier.player.*` no catálogo do app.
@@ -133,6 +133,7 @@ container(class = player-list, width = fill) {
   }
 }
 button(t("glacier.player.open_file"), class = player-item, on_click = video.open_subtitle(@name))
+slot(name = subtitles)
 if @filme.subtitle_delay != 0 || @faixas.subtitles is not empty {
   row(class = player-line, width = fill, align_y = center) {
     text(t("glacier.player.delay"), class = player-item-text)

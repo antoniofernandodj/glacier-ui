@@ -269,8 +269,8 @@ volume; `M` silencia; `F` é a tela cheia e `Esc` sai dela; `J` `K` `L` são mai
 Os outros: `--player-text`, `--player-muted`, `--player-hover`, `--player-rail`, `--player-buffered`,
 `--player-menu` e `--player-tip`. Para ir além, as classes `.player-*` aceitam regra na folha do app.
 
-**Pedaços seus** entram pelos `slot`s: `top` (ao lado do título), `start` e `end` (na barra) e `controls`, que
-troca a barra inteira. Um filho sem `slot` fica entre o vídeo e os controles.
+**Pedaços seus** entram pelos `slot`s: `top` (ao lado do título), `start` e `end` (na barra), `subtitles` (no menu das legendas,
+depois de "Abrir arquivo") e `controls`, que troca a barra inteira. Um filho sem `slot` fica entre o vídeo e os controles.
 
 ```gv
 videoplayer(name = filme, src = @url) {
