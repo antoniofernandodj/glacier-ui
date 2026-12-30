@@ -6,7 +6,7 @@ O crate está em **0.x**: pela convenção do Cargo, um bump de *minor* (`0.40` 
 `0.41`) **pode quebrar API**, e é o que este projeto usa para mudanças
 incompatíveis. Toda quebra vem listada em **Quebras** com o que fazer para migrar.
 
-## glacier-ui, glacier-cli, glacier-markup — não publicado
+## glacier-ui 0.201.0, glacier-cli 0.49.0, glacier-markup 0.1.2 — 2026-12-30
 
 ### Quebras
 - **`video(…)` é uma ação do motor**, como `audio(…)`: um comando do app com esse nome precisa de outro.
@@ -54,7 +54,7 @@ incompatíveis. Toda quebra vem listada em **Quebras** com o que fazer para migr
 - **`slider` ligado a um campo de um objeto** (`@filme.volume`) ficava no mínimo.
 - **`audio.toggle("x")` dentro de um componente com script** não fazia nada: a ação ia para o componente.
 
-## glacier-media 0.1.0 — não publicado
+## glacier-media 0.1.0 — 2026-12-30
 
 ### Adicionado
 - **Um pulo larga a leitura presa**: num endereço HTTP que parou de mandar dados (um torrent à espera de uma peça), avançar

@@ -2188,8 +2188,8 @@ Veja [`examples/pseudo_estados`](examples/pseudo_estados).
 ```
 
 - **Propriedades novas:** `box_shadow`, `font_weight`, `font_style`,
-  `line_height` (fator ou `px`) e `display: none` (no lugar do `hidden`,
-  depreciado). `bold`/`font_weight` mudam só o peso, mantendo a família; `font:
+  `line_height` (fator ou `px`), `display: none` (no lugar do `hidden`,
+  depreciado) e `visibility: hidden` (some, mas guarda o lugar e o estado). `bold`/`font_weight` mudam só o peso, mantendo a família; `font:
   mono` usa a `app(mono_font = "…")`.
 - **`@theme`** tira a paleta do tema do próprio `.gss` e vence um
   `link(rel = theme)`.

@@ -22,7 +22,7 @@ format used by `glacier-ui`.
   - `@media (min-width: 600) and (max-width: 900) { … }` responsive blocks, and
     `@container (max-width: 480) { … }` for the space of the component.
   - Known properties are highlighted as such (including `box_shadow`,
-    `font_weight`, `font_style`, `line_height` and `display`); typos (unknown
+    `font_weight`, `font_style`, `line_height`, `display` and `visibility`); typos (unknown
     properties) are marked so they stand out. The engine skips them with a
     `file:line` warning and a suggestion, and with `app(gss_strict = true)` (or
     `glacier check --strict`) they are an error.

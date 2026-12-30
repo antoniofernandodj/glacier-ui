@@ -31,8 +31,8 @@ Os pontos em aberto moram nos planos; aqui fica só a referência.
 
 - **[`docs/PLANO_PLAYER_VIDEO.md`](docs/PLANO_PLAYER_VIDEO.md)**: vídeo dentro da
   janela. A primitiva `video`, o `videoplayer` pronto e o motor de mídia num crate
-  próprio (`glacier-media`), sobre a libmpv carregada em execução. Proposta; a F0
-  (medir na HD 2500) vem antes de qualquer código.
+  próprio (`glacier-media`), sobre a libmpv carregada em execução. F0 a F4 entregues
+  na 0.201; faltam F5 a F10 (a seguinte é a F7, empacotar).
 
 As **Frentes 1–11** citadas no código e nas docs ("Frente 4 do `TODO.md`") são as do
 plano concluído, arquivado com a história inteira em

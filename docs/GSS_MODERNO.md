@@ -112,6 +112,8 @@ Do `PLANO_LINGUAGEM_GV_GSS.md` (a referência completa está em `docs/LINGUAGEM.
   a paleta do tema tirada dos tokens do próprio `.gss`.
 - **`letter_spacing`** é erro com motivo: o iced 0.14 não o desenha.
 - **`display: none`** é a forma; `hidden: true` está depreciado.
+- **`visibility: hidden`** (0.201) não pinta nem recebe eventos, e guarda o lugar e o estado do nó (a rolagem, o
+  texto de um campo). `display: none` tira o nó da árvore.
 - **Modo estrito** (`app(gss_strict = true)`): propriedade desconhecida é erro.
 - **Cor CSS** (o padrão desde a 0.171; `app(gss_color = legacy)` volta ao antigo): `background` é fundo e `color` é conteúdo em
   todo widget, inclusive `button`/`select`/`comboedit`/`menu`.

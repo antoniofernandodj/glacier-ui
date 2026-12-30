@@ -59,6 +59,7 @@ expr := cond ? a : b            (sem o ": b", falso dá "")
       | item in lista | x is empty | x is not empty
       | @chave | "texto" | 'texto' | 12 | true | false | null | [a, b] | (expr)
       | t(…) num(…) date(…) len(…) lower(…) upper(…) trim(…) json(…)
+      | duration(…) percent(…) value_of(…)
 ```
 
 - **Verdade vem do tipo**: falso é o bool `false`, o número `0`, `null`/ausente, a lista ou o objeto vazio e o texto `""`. Todo outro texto é verdadeiro, inclusive `"0"` e `"false"`.

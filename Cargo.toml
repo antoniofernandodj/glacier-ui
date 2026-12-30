@@ -1,6 +1,6 @@
 [package]
 name = "glacier-ui"
-version = "0.200.0"
+version = "0.201.0"
 edition = "2024"
 description = "Declarative UI engine for Rust: render UI from XML to iced, with hot-reload, data binding, components and .gss stylesheets."
 license = "MIT OR Apache-2.0"
@@ -279,7 +279,7 @@ include_dir = "0.7"
 image = "0.25"
 serde = "1.0"
 # A linguagem `.gv` (parser e expressões), que o `build.rs` de um app também usa.
-glacier-markup = { version = "0.1.1", path = "crates/glacier-markup" }
+glacier-markup = { version = "0.1.2", path = "crates/glacier-markup" }
 serde_json = "1.0"
 regex = "1"
 futures = "0.3"

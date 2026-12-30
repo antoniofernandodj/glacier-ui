@@ -1,7 +1,7 @@
 # Plano: player de vídeo no glacier-ui
 
-**Estado:** proposta. Nada implementado; a peça central foi provada num protótipo (§3).
-Escrito em 2026-12-30, sobre a glacier-ui 0.200.0.
+**Estado:** em andamento. F0 a F4 entregues na glacier-ui 0.201.0 e na `glacier-media` 0.1.0; faltam F5 a F10
+(áudio e imagem, empacotar, quadro pela GPU, Android, transmitir). Escrito em 2026-12-30, sobre a glacier-ui 0.200.0.
 **Origem:** o popcorn-time-rs só toca chamando o VLC ou o mpv de fora. O pedido é um player dentro da
 janela, com o que o cliente antigo do Popcorn Time tinha e o que um VLC tem, e que sirva a qualquer app.
 Fecha também o `video`, que a Fase 6 do [`PLANO_SUBSTITUIBILIDADE.md`](PLANO_SUBSTITUIBILIDADE.md)
