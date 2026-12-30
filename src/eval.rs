@@ -6305,6 +6305,7 @@ fn eval_no(
         max_width: max_width_eval,
         max_height: max_height_eval,
         hidden: hidden_eval,
+        invisivel: style.visibility_hidden == Some(true),
         disabled: disabled_eval,
         direction_inline: false,
         columns_inline: false,

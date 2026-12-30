@@ -3558,9 +3558,103 @@ fn como_literal(v: &str) -> String {
     }
 }
 
+/// As bordas de um comentário guardado que ainda conta como espaço em branco, e as do que não.
+const GUARDADO: char = '\u{205F}';
+const OPACO: char = '\u{E000}';
+
+/// Os trechos de comentário de um `.gv` (`// …` até o fim da linha e `/* … */`), em bytes, fora
+/// das strings.
+fn comentarios(src: &str) -> Vec<std::ops::Range<usize>> {
+    let b = src.as_bytes();
+    let mut out = Vec::new();
+    let mut i = 0;
+    while i < b.len() {
+        if b[i..].starts_with(b"\"\"\"") {
+            i = src[i + 3..].find("\"\"\"").map_or(b.len(), |k| i + k + 6);
+        } else if b[i] == b'"' {
+            i += 1;
+            while i < b.len() && b[i] != b'"' {
+                i += if b[i] == b'\\' { 2 } else { 1 };
+            }
+            i += 1;
+        } else if b[i..].starts_with(b"//") {
+            let fim = src[i..].find('\n').map_or(b.len(), |k| i + k);
+            out.push(i..fim);
+            i = fim;
+        } else if b[i..].starts_with(b"/*") {
+            let fim = src[i + 2..].find("*/").map_or(b.len(), |k| i + k + 4);
+            out.push(i..fim);
+            i = fim;
+        } else {
+            i += 1;
+        }
+    }
+    out
+}
+
+/// Roda `f` com os comentários fora do caminho, e os devolve como estavam. Para `f`, cada um é
+/// espaço em branco: uma troca passa por cima dele, e o que ele diz não é reescrito. Um que `f`
+/// apague (o que estava entre dois atributos que viraram um) é posto de volta e a troca é
+/// refeita com ele à vista, o que a impede ali.
+fn guardando_comentarios(src: &str, f: impl Fn(&str) -> (String, usize)) -> (String, usize) {
+    let trechos = comentarios(src);
+    if trechos.is_empty() {
+        return f(src);
+    }
+    let mut opacos = vec![false; trechos.len()];
+    loop {
+        let marcas: Vec<String> = (0..trechos.len())
+            .map(|k| {
+                let (borda, zero) = if opacos[k] {
+                    (OPACO, '\u{E010}')
+                } else {
+                    (GUARDADO, '\u{2000}')
+                };
+                let digitos = k.to_string();
+                let digitos = digitos
+                    .bytes()
+                    .filter_map(|d| char::from_u32(zero as u32 + u32::from(d - b'0')));
+                std::iter::once(borda)
+                    .chain(digitos)
+                    .chain(std::iter::once(borda))
+                    .collect()
+            })
+            .collect();
+        let mut mascarado = String::with_capacity(src.len());
+        let mut de = 0;
+        for (t, m) in trechos.iter().zip(&marcas) {
+            mascarado.push_str(&src[de..t.start]);
+            mascarado.push_str(m);
+            de = t.end;
+        }
+        mascarado.push_str(&src[de..]);
+        let (novo, n) = f(&mascarado);
+        let perdidos: Vec<usize> = (0..trechos.len())
+            .filter(|&k| novo.matches(&marcas[k]).count() != 1)
+            .collect();
+        if perdidos.is_empty() {
+            let mut out = novo;
+            for (t, m) in trechos.iter().zip(&marcas) {
+                out = out.replacen(m, &src[t.clone()], 1);
+            }
+            return (out, n);
+        }
+        if perdidos.iter().all(|&k| opacos[k]) {
+            return (src.to_string(), 0);
+        }
+        for k in perdidos {
+            opacos[k] = true;
+        }
+    }
+}
+
 /// Reescreve as formas depreciadas de um `.gv`. Devolve o texto novo e quantas
-/// trocas fez.
+/// trocas fez. O que está num comentário fica como está.
 pub fn migrar_gv(src: &str) -> (String, usize) {
+    guardando_comentarios(src, migrar_gv_nu)
+}
+
+fn migrar_gv_nu(src: &str) -> (String, usize) {
     let mut s = src.to_string();
     let mut n = 0usize;
     let valor = r#"("[^"]*"|@[\w.]+|[^\s,)"]+)"#;
@@ -3752,7 +3846,14 @@ pub fn migrar_gv_com(
     src: &str,
     bools: Option<&std::collections::HashSet<String>>,
 ) -> (String, usize) {
-    let (mut s, mut n) = migrar_gv(src);
+    guardando_comentarios(src, |s| migrar_gv_com_nu(s, bools))
+}
+
+fn migrar_gv_com_nu(
+    src: &str,
+    bools: Option<&std::collections::HashSet<String>>,
+) -> (String, usize) {
+    let (mut s, mut n) = migrar_gv_nu(src);
 
     // 7. Frente 6: ação é sempre chamada. `on_x = nome` → `nome()`; os embutidos
     //    vão à forma de chamada deles (`window:minimize` → `window.minimize()`,
@@ -3977,6 +4078,10 @@ type Edicao = (Vec<usize>, Vec<(usize, String)>);
 /// aplica `f` à lista de atributos dela. As edições são por intervalo de texto:
 /// o que a função não toca sai como estava, inclusive a quebra de linha.
 fn editar_chamadas(src: &str, f: impl Fn(&str, &[AttrDeChamada]) -> Edicao) -> (String, usize) {
+    guardando_comentarios(src, |s| editar_chamadas_nu(s, &f))
+}
+
+fn editar_chamadas_nu(src: &str, f: impl Fn(&str, &[AttrDeChamada]) -> Edicao) -> (String, usize) {
     let cs: Vec<char> = src.chars().collect();
     // (início, fim) em índices de char; trocadas no fim, de trás para a frente.
     let mut trocas: Vec<(usize, usize, String)> = Vec::new();
@@ -4004,12 +4109,6 @@ fn editar_chamadas(src: &str, f: impl Fn(&str, &[AttrDeChamada]) -> Edicao) -> (
             }
             continue;
         }
-        if c == '/' && cs.get(i + 1) == Some(&'/') {
-            while i < cs.len() && cs[i] != '\n' {
-                i += 1;
-            }
-            continue;
-        }
         match c {
             '(' | '[' | '{' => pilha.push((if c == '(' { i } else { usize::MAX }, Vec::new())),
             ')' | ']' | '}' => {
@@ -4029,7 +4128,8 @@ fn editar_chamadas(src: &str, f: impl Fn(&str, &[AttrDeChamada]) -> Edicao) -> (
                         let fim = (a..b).rev().find(|&k| !cs[k].is_whitespace()).unwrap() + 1;
                         let texto: String = cs[ini..fim].iter().collect();
                         let (nome, valor) = match texto.split_once('=') {
-                            Some((n, v)) if !v.starts_with('=') => {
+                            // Com um comentário no meio, o atributo fica como está.
+                            Some((n, v)) if !v.starts_with('=') && !texto.contains(OPACO) => {
                                 (n.trim().to_string(), v.trim().to_string())
                             }
                             _ => (String::new(), texto.clone()),
@@ -4073,6 +4173,13 @@ fn editar_chamadas(src: &str, f: impl Fn(&str, &[AttrDeChamada]) -> Edicao) -> (
                                 }
                             }
                         };
+                        // O comentário do vizinho não vai junto.
+                        let ini = if cs[ini..a.ini].contains(&GUARDADO) {
+                            a.ini
+                        } else {
+                            ini
+                        };
+                        let fim = (a.fim..fim).find(|&j| cs[j] == GUARDADO).unwrap_or(fim);
                         trocas.push((ini, fim, String::new()));
                     }
                 }
@@ -6416,6 +6523,64 @@ text("b", if = @resposta == "true")"#;
     fn quebra_nao_abre_funcao_de_expressao() {
         let l = format!("        t(\"{}\", a = b, c = d),", "x".repeat(90));
         assert_eq!(quebrar_linhas_longas(&l), l);
+    }
+
+    /// Um `//` entre os atributos virava parte do atributo seguinte (`:// …`), e o que ele
+    /// dizia era reescrito junto.
+    #[test]
+    fn o_migrate_nao_toca_em_comentario() {
+        let antes = r#"component {
+  text(
+    "oi",
+    // o rótulo: class = "a b", on_click = salvar, @x == "true"
+    class = "a b", // no fim (com um parêntese aberto
+    /* bloco: on_click = nada */
+    :value = nome,
+    // antes do último
+    on_click = salvar // sem vírgula
+  )
+  field(
+    ::value = @email,
+    // fica: diz o que o campo é
+    on_change = field("email"),
+    // e este também
+    label = "E-mail",
+  )
+  text(
+    "x",
+    if = @n,
+    // entre os dois que virariam um
+    equals = 1,
+  )
+}
+"#;
+        let depois = r#"component {
+  text(
+    "oi",
+    // o rótulo: class = "a b", on_click = salvar, @x == "true"
+    class = [a, b], // no fim (com um parêntese aberto
+    /* bloco: on_click = nada */
+    value = nome,
+    // antes do último
+    on_click = salvar() // sem vírgula
+  )
+  field(
+    ::value = @email,
+    // fica: diz o que o campo é
+    // e este também
+    label = "E-mail",
+  )
+  text(
+    "x",
+    if = @n,
+    // entre os dois que virariam um
+    equals = 1,
+  )
+}
+"#;
+        let (novo, _) = super::migrar_gv_com(antes, None);
+        assert_eq!(novo, depois);
+        assert_eq!(super::migrar_gv_com(&novo, None), (novo.clone(), 0));
     }
 
     #[test]

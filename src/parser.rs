@@ -4364,6 +4364,9 @@ pub struct UiNode {
     /// remove o elemento do layout sem ocupar espaço nem `spacing`. Uso típico:
     /// `@media` esconder cromo em janelas estreitas (ver [`crate::stylesheet::StyleRule::hidden`]).
     pub hidden: Option<bool>,
+    /// `visibility: hidden` da folha: continua na árvore e no lugar, sem ser pintado nem receber
+    /// eventos (ver [`crate::stylesheet::StyleRule::visibility_hidden`]).
+    pub invisivel: bool,
     /// `disabled`/`desabilitado` — desativa a interação (Button/TextInput/
     /// Checkbox/Toggle deixam de anexar seus handlers `on_press`/`on_input`/
     /// `on_toggle`, então o `Status::Disabled` nativo do iced entra em vigor
@@ -6953,6 +6956,7 @@ impl UiNode {
             max_width,
             max_height,
             hidden,
+            invisivel: false,
             disabled,
             direction_inline,
             columns_inline,
@@ -8379,6 +8383,7 @@ pub(crate) fn empty_node(kind: NodeType, children: Vec<UiNode>) -> UiNode {
         max_width: None,
         max_height: None,
         hidden: None,
+        invisivel: false,
         disabled: None,
         direction_inline: false,
         columns_inline: false,

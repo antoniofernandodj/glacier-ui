@@ -132,6 +132,9 @@ pub struct StyleRule {
     /// (busca, status, cards) em janelas estreitas, evitando que Rows estourem
     /// e sobreponham botões/textos (o motor não reflui Row↔Column).
     pub hidden: Option<bool>,
+    /// `visibility: hidden`: o nó guarda o lugar e o estado (a rolagem, o texto de um campo),
+    /// sem ser pintado nem receber eventos. `visible` o traz de volta como estava.
+    pub visibility_hidden: Option<bool>,
     /// `opacity: 0.5` (ou `50%`): multiplica o alfa das cores do **próprio** nó —
     /// fundo, borda e texto. Não afeta os filhos (o `iced` não compõe grupo com
     /// opacidade), e é por isso que num `button`, `text` ou `container` com
@@ -235,6 +238,9 @@ impl StyleRule {
         }
         if other.hidden.is_some() {
             self.hidden = other.hidden;
+        }
+        if other.visibility_hidden.is_some() {
+            self.visibility_hidden = other.visibility_hidden;
         }
         if other.opacity.is_some() {
             self.opacity = other.opacity;
@@ -2755,6 +2761,22 @@ fn parse_rule_body(
                     }
                 });
             }
+            "visibility" => {
+                rule.visibility_hidden = Some(match value.as_str() {
+                    "hidden" => true,
+                    "visible" => false,
+                    _ => {
+                        return Err(ctx.err(
+                            Diagnostic::new(
+                                line,
+                                col,
+                                format!("'visibility' em '{selector}': '{value}' não vale"),
+                            )
+                            .with_hint("`visibility: hidden` ou `visibility: visible`"),
+                        ));
+                    }
+                });
+            }
             // `hidden: true|false` ou `display: none|flex|block` (só `none`
             // esconde; qualquer outro valor de `display` = visível).
             "opacity" => {
@@ -2984,6 +3006,7 @@ const KNOWN_PROPERTIES: &[&str] = &[
     "max_height",
     "hidden",
     "display",
+    "visibility",
     "opacity",
     "transition",
     "font_weight",
@@ -3188,6 +3211,7 @@ mod diagnostic_tests {
                 "opacity" => "0.5",
                 "bold" | "hidden" | "container" => "true",
                 "display" => "none",
+                "visibility" => "hidden",
                 "align_x" | "align_y" | "text_align" => "center",
                 "cursor" => "pointer",
                 "transition" => "all 150ms ease",

@@ -91,6 +91,7 @@ pub mod daemon;
 #[cfg(not(target_arch = "wasm32"))]
 pub mod desktop_entry;
 pub mod dialogs;
+mod escondido;
 pub mod eval;
 pub mod expr;
 pub mod external;
@@ -6671,13 +6672,9 @@ impl GlacierUI {
                 }
             })?;
 
-        let evaluated_ast = match &self.no_palco {
-            Some(no) if self.current_screen.as_deref() == Some(component_name) => no,
-            _ => evaluated_ast,
-        };
-        let montar = || {
+        let desenha = |no| {
             render_node(
-                evaluated_ast,
+                no,
                 &self.context_data,
                 &self.editors,
                 &self.combos,
@@ -6688,6 +6685,24 @@ impl GlacierUI {
                     janela: None,
                 },
             )
+        };
+        // Em tela cheia a tela fica por baixo, escondida: ao sair, ela está onde estava.
+        let montar = || {
+            let palco = match &self.no_palco {
+                Some(no) if self.current_screen.as_deref() == Some(component_name) => Some(no),
+                _ => None,
+            };
+            let mut pilha = iced::widget::Stack::new();
+            let tela = desenha(evaluated_ast);
+            match palco {
+                Some(no) => {
+                    pilha = pilha
+                        .push(escondido::Escondido::new(tela))
+                        .push(desenha(no));
+                }
+                None => pilha = pilha.push(tela),
+            }
+            pilha.into()
         };
         // Com `GLACIER_PERF` ligada, cronometra o que é do motor e deixa o
         // resto do quadro sair por diferença — ver `crate::perf`. Desligada,
@@ -7282,8 +7297,13 @@ fn collect_tree_bindings(node: &UiNode, out: &mut TreeBindings, input_context_me
         }
         _ => {}
     }
+    let atalhos = out.atalhos.len();
     for child in &node.children {
         collect_tree_bindings(child, out, input_context_menu);
+    }
+    // O que está em `visibility: hidden` não ouve o teclado.
+    if node.invisivel {
+        out.atalhos.truncate(atalhos);
     }
 }
 

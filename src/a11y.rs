@@ -371,7 +371,7 @@ fn percorre_no<'a>(
     caminho: &mut Vec<usize>,
     ler: &dyn Fn(&str) -> Option<String>,
 ) -> Vec<NoSemantico<'a>> {
-    if no.hidden == Some(true) {
+    if no.hidden == Some(true) || no.invisivel {
         return Vec::new();
     }
     let descricao = descreve(no, ler);

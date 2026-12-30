@@ -127,6 +127,7 @@ novas, é o mesmo campo com o nome do domínio.
 | `opacity` | — | `0`–`1` ou `%` |
 | `transition` | — | `background 400ms ease-out` — ver `docs/GSS_MODERNO.md` |
 | `display` | — | `none` esconde; qualquer outro valor mostra (`hidden: true` é a forma depreciada) |
+| `visibility` | — | `hidden` não pinta nem recebe o mouse, e guarda o lugar e o estado (a rolagem, o texto de um campo); `visible` traz de volta |
 | `cursor` | `cursor_icon` | ver a tabela de `cursor` acima |
 | `max_width` | `max_width` | número |
 | `max_height` | `max_height` | número |

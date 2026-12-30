@@ -31,6 +31,8 @@ incompatíveis. Toda quebra vem listada em **Quebras** com o que fazer para migr
 - **`filedrop`**: um arquivo arrastado de fora do app para a janela. No Linux, só no X11.
 - **`value_of(@qual, "campo")`** nas expressões: o valor da chave cujo nome está num dado.
 - `Context::run_action`: um componente em Rust dispara a ação que recebeu numa prop.
+- **`visibility: hidden`** no `.gss`: o nó guarda o lugar e o estado (a rolagem, o texto de um campo), sem ser pintado
+  nem receber eventos. Serve à tela que fica embaixo de outra.
 - `video.volume_by`, `video.speed_by`, `video.next_audio`, `video.toggle_subtitles` e `video.select` como ação.
 - **A tela não apaga durante o filme**; `keep_awake = false` desliga.
 - O motor tem textos próprios em português e inglês (`glacier.player.*`), que o catálogo do app pode trocar.
@@ -40,6 +42,9 @@ incompatíveis. Toda quebra vem listada em **Quebras** com o que fazer para migr
   app com o mesmo nome vence.
 
 ### Corrigido
+- **`glacier fmt --migrate` estragava um comentário escrito entre os atributos de uma tag**: o `//` virava parte do
+  atributo seguinte (`:// …`), e o que ele dizia era reescrito. Um comentário agora sai como entrou.
+- **Sair da tela cheia de um nó só** devolvia a tela com a rolagem no começo.
 - **`var(--a, var(--b, #fff))`** no `.gss`: o `var()` dentro do valor reserva quebrava, e a cor sumia.
 - **`glacier test`**: uma lista ou um objeto no `state` de um ViewModel não aparecia na árvore até um comando
   gravá-lo.

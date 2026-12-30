@@ -428,6 +428,72 @@ fn a_tela_cheia_pode_ser_de_um_no_so() {
     assert_eq!(b.pinta_em(300, 50), azul);
 }
 
+/// Uma lista que rola, com uma peça ao lado: a lista some por `visibility: hidden` ou por outra
+/// coisa ir à tela cheia.
+const LISTA: &str = r#"
+  stack(width = fill, height = fill) {
+    style { .fora { visibility: hidden; } }
+    column(width = fill, height = fill, :class.fora = @filme != "") {
+      shortcut(key = q, on_press = video.pause("x"))
+      scrollable(width = fill, height = fill) {
+        column(width = fill) {
+          button("a", width = fill, height = 300, on_click = video.play("a"))
+          button("b", width = fill, height = 900, on_click = video.play("b"))
+        }
+      }
+    }
+    container(id = palco, width = 10, height = 10, background = #FF0000) { }
+  }"#;
+
+impl Banco {
+    fn clica(&mut self) -> Vec<String> {
+        self.acoes.clear();
+        self.move_para(200.0, 100.0);
+        self.aperta();
+        self.solta();
+        std::mem::take(&mut self.acoes)
+    }
+
+    fn rola(&mut self) {
+        self.move_para(200.0, 100.0);
+        self.evento(Event::Mouse(mouse::Event::WheelScrolled {
+            delta: mouse::ScrollDelta::Pixels { x: 0.0, y: -400.0 },
+        }));
+        (0..20).for_each(|_| self.passa(50));
+    }
+}
+
+#[test]
+fn o_escondido_volta_com_a_rolagem() {
+    let mut b = Banco::novo("escondido", LISTA).com("filme", "");
+    assert_eq!(b.clica(), ["video:play:a"]);
+    b.rola();
+    assert_eq!(b.clica(), ["video:play:b"]);
+
+    let vista = b.pinta_em(200, 100);
+    b.dado("filme", "x");
+    assert_ne!(b.pinta_em(200, 100), vista);
+    assert!(b.clica().is_empty(), "o escondido não recebe o clique");
+    b.rola();
+    assert_eq!(b.motor.atalho_para("q"), None);
+
+    b.dado("filme", "");
+    assert_eq!(b.pinta_em(200, 100), vista);
+    assert_eq!(b.clica(), ["video:play:b"]);
+}
+
+#[test]
+fn a_tela_cheia_de_um_no_devolve_a_tela_como_estava() {
+    let mut b = Banco::novo("palco_rolagem", LISTA).com("filme", "");
+    b.rola();
+    b.motor.mira_a_tela_cheia("palco");
+    b.dado(crate::daemon::WINDOW_FULLSCREEN_KEY, "true");
+    assert_eq!(b.pinta_em(200, 100), [255, 0, 0, 255]);
+    assert!(b.clica().is_empty());
+    b.dado(crate::daemon::WINDOW_FULLSCREEN_KEY, "false");
+    assert_eq!(b.clica(), ["video:play:b"]);
+}
+
 #[test]
 fn todo_icone_e_um_svg() {
     for nome in super::icones::NOMES {

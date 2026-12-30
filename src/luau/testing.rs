@@ -1785,7 +1785,7 @@ fn nome_do_no(n: &crate::parser::UiNode) -> &'static str {
 }
 
 fn escondido(n: &crate::parser::UiNode) -> bool {
-    n.hidden == Some(true)
+    n.hidden == Some(true) || n.invisivel
 }
 
 fn set_some<V: mlua::IntoLua>(t: &mlua::Table, k: &str, v: Option<V>) -> mlua::Result<()> {

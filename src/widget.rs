@@ -8295,6 +8295,9 @@ pub fn render_node<'a>(
         element = crate::medida::Medidor::new(element, node.node_id).into();
     }
 
+    if node.invisivel {
+        return crate::escondido::Escondido::new(element).into();
+    }
     element
 }
 

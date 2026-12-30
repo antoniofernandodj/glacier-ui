@@ -185,7 +185,7 @@
       "patterns": [
         { "include": "#comments" },
         {
-          "match": "\\b(width|height|padding|spacing|align_x|align_y|background|border_radius|border_width|border_color|stroke|stroke_width|fill|color|size|bold|font|font_family|gradient|text_align|cursor|text_color|max_width|max_height|opacity|transition|hidden|display|font_weight|font_style|line_height|box_shadow|direction|columns|container)\\b(?=\\s*:)",
+          "match": "\\b(width|height|padding|spacing|align_x|align_y|background|border_radius|border_width|border_color|stroke|stroke_width|fill|color|size|bold|font|font_family|gradient|text_align|cursor|text_color|max_width|max_height|opacity|transition|hidden|display|visibility|font_weight|font_style|line_height|box_shadow|direction|columns|container)\\b(?=\\s*:)",
           "name": "support.type.property-name.gss"
         },
         {

@@ -218,7 +218,22 @@ if @media.is("mobile") {
 instância de widget — atravessa a troca de ramo, a reordenação de um `each` e o hot-
 reload. Para o resto (scroll, aba, foco) não existe chave: se aquilo precisa persistir,
 a saída é **não** separar em ramos e rearranjar pelo `.gss` (`direction`, `columns`,
-`display: none`), que mantém a mesma árvore e os mesmos widgets vivos.
+`visibility: hidden`), que mantém a mesma árvore e os mesmos widgets vivos. `display: none` não serve:
+tira o nó do lugar, e o estado dele se perde.
+
+O caso mais comum é uma tela que cobre a outra (um filme, uma ficha). Esconda a de baixo em vez de a pôr num
+`else`, e ela volta com a rolagem onde estava, sem ser pintada enquanto isso:
+
+```gv
+stack(class = tela) {
+  column(class = tela, :class.escondida = @filme != "") { Grade() }
+  Filme(if = @filme != "")
+}
+```
+
+```gss
+.escondida { visibility: hidden; }
+```
 
 O `glacier check` acusa o campo de texto sem vínculo dentro de um ramo de `@media`,
 com arquivo e linha. Uma etiqueta que aparece nos dois ramos com o mesmo nome e precisa
