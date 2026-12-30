@@ -1,4 +1,4 @@
-use std::sync::atomic::{AtomicU64, Ordering::Relaxed};
+use std::sync::atomic::{AtomicBool, AtomicU64, Ordering::Relaxed};
 use std::sync::mpsc::{Receiver, RecvTimeoutError, Sender, channel};
 use std::sync::{Arc, Condvar, Mutex};
 use std::thread::JoinHandle;
@@ -9,6 +9,13 @@ use crate::quadro::{Estudio, Tamanho, Tela, trancar};
 use crate::{Erro, Midia, TipoDeErro};
 
 /// A posição muda a cada quadro, e vira aviso no máximo quatro vezes por segundo.
+static MEDIR: AtomicBool = AtomicBool::new(false);
+
+/// Liga [`Sessao::tecnicos`] em todas as sessões. Cada leitura interrompe a mpv por um instante.
+pub fn medir(sim: bool) {
+    MEDIR.store(sim, Relaxed);
+}
+
 const ENTRE_POSICOES: Duration = Duration::from_millis(250);
 
 #[derive(Debug, Clone, Copy, PartialEq, Eq, Default)]
@@ -63,14 +70,17 @@ impl Default for Estado {
 pub enum Aviso {
     /// [`Sessao::estado`] mudou.
     Estado,
+    /// Do [`Sessao::estado`], só a posição e o carregado andaram, com o vídeo tocando. No máximo
+    /// quatro por segundo.
+    Posicao,
     /// [`Sessao::faixas`] mudou.
     Faixas,
     Terminou,
     Falhou(Erro),
     /// A mídia segue como estava.
     ComandoRecusado(Erro),
-    /// Há um quadro novo com o vídeo **parado**: depois de abrir, avançar ou mudar o tamanho. Tocando,
-    /// não há aviso por quadro: quem mostra olha a [`Tela`] no ritmo do vídeo.
+    /// Há um quadro novo na [`Tela`], e é a hora de mostrá-lo. Vem a cada quadro: quem ouve só pede
+    /// para redesenhar.
     Quadro,
 }
 
@@ -89,6 +99,7 @@ struct Publico {
     situacao: Situacao,
     faixas: Faixas,
     recursos: Recursos,
+    tecnicos: String,
     /// Sobe a cada mídia. Um evento da anterior não mexe no estado da nova.
     geracao: u64,
 }
@@ -284,6 +295,11 @@ impl Sessao {
 
     pub fn faixas(&self) -> Faixas {
         trancar(&self.comum.publico).faixas.clone()
+    }
+
+    /// O decodificador, o vídeo e os quadros perdidos, numa linha. Vazio sem [`medir`].
+    pub fn tecnicos(&self) -> String {
+        trancar(&self.comum.publico).tecnicos.clone()
     }
 
     /// Tudo falso até a primeira mídia abrir.
@@ -554,8 +570,19 @@ impl Comandante {
 
     fn avisar_posicao(&mut self) {
         self.avisada = Some(Instant::now());
+        if MEDIR.load(Relaxed)
+            && let Some(m) = &self.motor
+        {
+            let texto = m.tecnicos();
+            trancar(&self.comum.publico).tecnicos = texto;
+        }
         self.devendo = false;
-        (self.comum.avisar)(Aviso::Estado);
+        let tocando = trancar(&self.comum.publico).estado.status == Status::Tocando;
+        (self.comum.avisar)(if tocando {
+            Aviso::Posicao
+        } else {
+            Aviso::Estado
+        });
     }
 }
 
@@ -592,8 +619,6 @@ fn pintar(mut pintor: Box<dyn Pintor>, sinais: &Receiver<Sinal>, comum: &Comum) 
             (comum.avisar)(Aviso::ComandoRecusado(e));
             continue;
         }
-        if trancar(&comum.publico).estado.status != Status::Tocando {
-            (comum.avisar)(Aviso::Quadro);
-        }
+        (comum.avisar)(Aviso::Quadro);
     }
 }

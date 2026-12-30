@@ -185,13 +185,17 @@ pub trait Motor: Send {
     fn comando(&mut self, comando: &Comando) -> Result<(), Erro>;
     fn eventos(&mut self, para: &mut Vec<Evento>);
     fn recursos(&self) -> Recursos;
+    /// O decodificador, o vídeo e os quadros perdidos, numa linha, para quem mede.
+    fn tecnicos(&self) -> String {
+        String::new()
+    }
 }
 
 /// A metade que desenha, em outra thread: a libmpv trava se as duas dividirem uma.
 pub trait Pintor: Send {
     /// Há um quadro que ainda não foi pintado nem pulado?
     fn tem_novo(&mut self) -> bool;
-    /// Escreve o quadro atual em RGBX. `destino` tem `passo * altura` bytes.
+    /// Escreve o quadro atual em RGBX, e volta na hora de mostrá-lo. `destino` tem `passo * altura` bytes.
     fn pintar(&mut self, tamanho: Tamanho, passo: usize, destino: &mut [u8]) -> Result<(), Erro>;
     /// Dá o quadro por visto, sem o custo de pintar.
     fn pular(&mut self);

@@ -16,6 +16,8 @@ incompatíveis. Toda quebra vem listada em **Quebras** com o que fazer para migr
   velocidade, `fit`, `poster`, `::state` e `::tracks` com tipo, ações `video.toggle("x")` e o global Luau
   `video`. Sem a feature ou sem a biblioteca, o app abre e mostra o erro. Ver `docs/VIDEO.md` e
   `examples/video`.
+- **O ritmo do `video`**: decodifica adiantado, mostra cada quadro na hora dele e, com `GLACIER_PERF=1`, conta os
+  quadros fora do ritmo e os perdidos.
 - **`videoplayer`**, o player pronto: barra, tempo, volume, velocidade, faixas de áudio e legenda, atalhos, tela
   cheia, avisos rápidos e controles que somem. Cores pelos `--player-*`, pedaços pelos `slot`s. O slot `subtitles` põe itens do app
   no menu das legendas, e o `buffered` mostra os trechos que o app já baixou.

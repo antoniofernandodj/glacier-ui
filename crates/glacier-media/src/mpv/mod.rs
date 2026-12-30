@@ -62,7 +62,7 @@ const EXIGIDAS: [(&CStr, &CStr); 4] = [
 ];
 
 /// Uma versão sem alguma destas não tem o recurso que ela desliga.
-const DESEJADAS: [(&CStr, &CStr); 22] = [
+const DESEJADAS: [(&CStr, &CStr); 25] = [
     (c"load-scripts", c"no"),
     (c"ytdl", c"no"),
     (c"osc", c"no"),
@@ -84,8 +84,14 @@ const DESEJADAS: [(&CStr, &CStr); 22] = [
     (c"keep-open", c"always"),
     (c"keep-open-pause", c"no"),
     (c"volume-max", c"200"),
-    // Quem espera a hora do quadro é a própria mpv, antes de avisar.
-    (c"video-timing-offset", c"0"),
+    // O quadro vem este tanto antes da hora, e o `pintar` só volta na hora: um quadro caro de
+    // decodificar ou de pintar não atrasa.
+    (c"video-timing-offset", c"0.05"),
+    // Decodifica adiantado, em outra thread: num arquivo de muitos bits por segundo, um quadro caro
+    // não segura os outros. O teto é de memória, porque um quadro em 4K tem 24 MB.
+    (c"vd-queue-enable", c"yes"),
+    (c"vd-queue-max-bytes", c"96MiB"),
+    (c"vd-queue-max-secs", c"0.5"),
     // O teto da memória com vídeo já lido, para a frente e para trás.
     (c"demuxer-max-bytes", c"100MiB"),
     (c"demuxer-max-back-bytes", c"32MiB"),
@@ -1114,6 +1120,21 @@ impl Motor for MotorMpv {
             gravar: tem("stream-record"),
         }
     }
+
+    fn tecnicos(&self) -> String {
+        let ler = |nome: &str| self.nucleo.ler(nome).unwrap_or_else(|| "?".into());
+        format!(
+            "{} {}x{} {} | placa: {} | bits/s {} | perdidos: mpv {}, decodificador {}",
+            ler("video-format"),
+            ler("video-params/w"),
+            ler("video-params/h"),
+            ler("video-params/pixelformat"),
+            ler("hwdec-current"),
+            ler("video-bitrate"),
+            ler("frame-drop-count"),
+            ler("decoder-frame-drop-count"),
+        )
+    }
 }
 
 const REDIRECIONOU: c_int = 5;
@@ -1165,7 +1186,7 @@ impl Pintor for PintorMpv {
             Param::new(param::FORMATO, c"rgb0".as_ptr()),
             Param::new(param::PASSO, &raw const passo),
             Param::new(param::DESTINO, destino.as_mut_ptr()),
-            Param::new(param::ESPERAR_A_HORA, &raw const NAO),
+            Param::new(param::ESPERAR_A_HORA, &raw const SIM),
             Param::FIM,
         ])
     }

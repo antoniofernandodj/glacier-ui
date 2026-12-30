@@ -21,5 +21,5 @@ pub use motor::{
     Sinais, TipoDeFaixa,
 };
 pub use quadro::{Quadro, Tamanho, Tela};
-pub use sessao::{Aviso, Estado, Sessao, Status};
+pub use sessao::{Aviso, Estado, Sessao, Status, medir};
 pub use sessoes::Sessoes;

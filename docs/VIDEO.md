@@ -305,8 +305,8 @@ state = { tocando = video.state("filme"), faixas = video.tracks("filme") }
 `VideoTracks` tem `audio`, `subtitles` e `video` (listas de `{ id, title, lang, codec, selected, default, forced,
 external, cover, width, height, fps, file, encoding }`) e `chapters` (`{ start, title }`).
 
-A posição é publicada cerca de 4 vezes por segundo, e só quem a lê é reavaliado. O quadro não passa pela tela: a
-`view` não roda a cada um (confira com `GLACIER_PERF=1`).
+A posição é publicada cerca de 4 vezes por segundo, logo depois de um quadro, e só quem a lê é reavaliado. O quadro não
+passa pela tela: a `view` não roda a cada um (confira com `GLACIER_PERF=1`).
 
 ## Controle
 
@@ -377,6 +377,18 @@ Escondido, minimizado ou rolado para fora, ele continua tocando, mas para de pin
 O quadro é decodificado, pintado na memória no tamanho em que aparece e enviado à placa. Num Intel HD 2500, um
 H.265 de 10 bits em 1080p24 usou 87% de um núcleo em janela e 94% em tela cheia, sem perder quadros (medido na
 F0 do plano).
+
+O vídeo é decodificado até meio segundo adiantado, cada quadro é pintado até 50 ms antes da hora e só aparece nela,
+e é ele que faz a janela redesenhar. `GLACIER_PERF=1` escreve a cada 2 s, no terminal, como isso está indo:
+
+```text
+[glacier video] filme: 24.0/s (de 24.0) | atraso 1.7 méd 5.0 p95 6.0 máx ms | fora do ritmo 0 | pulados 0 | repetidos 12
+                h264 1920x1080 yuv420p | placa: no | bits/s 39829934 | perdidos: mpv 0, decodificador 0
+```
+
+**Fora do ritmo** é o quadro que veio meio ciclo de tela (8 ms) antes ou depois do que devia: é o que se vê como
+arrasto. **Perdidos** pela mpv ou pelo decodificador dizem que a máquina não dá conta do arquivo. **placa: no** diz que
+a decodificação é toda do processador.
 
 Sem placa utilizável, a interface é desenhada pelo processador (`tiny-skia`), que não aceita textura própria. O
 quadro então passa por uma imagem comum, com no máximo 480 linhas.

@@ -29,6 +29,9 @@ pub fn tracks(_: &str) -> serde_json::Value {
     faixas_vazias()
 }
 pub(crate) fn conferir_quem_olha(_: &str) {}
+pub(crate) fn no_ritmo<M>() -> iced::Task<M> {
+    iced::Task::none()
+}
 
 pub fn play(_: &str) {}
 pub fn pause(_: &str) {}

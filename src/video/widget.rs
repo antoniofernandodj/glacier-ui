@@ -118,7 +118,9 @@ impl Widget<EngineMessage, iced::Theme, iced::Renderer> for Video {
             && let Some(v) = super::servico::vista(&self.montagem.nome)
             && v.tocando
         {
-            shell.request_redraw_at(quando_voltar(*_agora, v.tela.atual().pronto, v.periodo));
+            // Quem pede cada quadro é o próprio quadro (`no_ritmo`). Isto é a reserva, para uma janela
+            // sem quem a acorde.
+            shell.request_redraw_at(*_agora + v.periodo * 2 + Duration::from_millis(250));
         }
     }
 
@@ -387,6 +389,7 @@ impl Video {
                     opaco(&quadro),
                 );
                 *copia = Some((chave, h.clone()));
+                super::quadros::soltar_posicao(&self.montagem.nome);
                 h
             }
         };
@@ -419,26 +422,6 @@ fn opaco(q: &glacier_media::Quadro) -> Vec<u8> {
     }
     v.as_chunks_mut::<4>().0.iter_mut().for_each(|p| p[3] = 255);
     v
-}
-
-/// Cada pedido redesenha a janela inteira: mira logo depois da hora em que o próximo quadro deve
-/// chegar, em vez de olhar toda hora. Se ele não veio (o arquivo só tem som, ou a máquina
-/// engasgou), olha com calma.
-#[cfg(all(feature = "video", not(target_arch = "wasm32")))]
-fn quando_voltar(
-    agora: iced::time::Instant,
-    pronto: Option<std::time::Instant>,
-    periodo: Duration,
-) -> iced::time::Instant {
-    let cedo = agora + Duration::from_millis(4);
-    let previsto = match pronto {
-        Some(p) => p + periodo + Duration::from_millis(2),
-        None => return agora + Duration::from_millis(30),
-    };
-    if previsto + Duration::from_millis(250) < agora {
-        return agora + Duration::from_millis(100);
-    }
-    previsto.max(cedo)
 }
 
 impl<'a> From<Video> for Element<'a, EngineMessage> {

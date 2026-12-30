@@ -170,7 +170,7 @@ fn o_quadro_so_e_pintado_para_quem_olha() {
     s.comando(Comando::IrPara(100.0));
     ate(&avisos, |a| *a == Aviso::Quadro);
     assert_eq!(s.tela().atual().pixels[0], 255);
-    // Tocando, nenhum aviso por quadro, e a posição avisa no máximo quatro vezes por segundo.
+    // Tocando, um aviso por quadro, e a posição avisa no máximo quatro vezes por segundo.
     s.comando(Comando::IrPara(0.0));
     s.comando(Comando::Tocar);
     esperar(&s, |e| e.status == Status::Tocando);
@@ -183,9 +183,12 @@ fn o_quadro_so_e_pintado_para_quem_olha() {
     esperar(&s, |e| e.posicao > 4.9);
     std::thread::sleep(Duration::from_millis(300));
     let vistos: Vec<_> = avisos.try_iter().collect();
-    assert!(!vistos.contains(&Aviso::Quadro), "{vistos:?}");
-    let estados = vistos.iter().filter(|a| **a == Aviso::Estado).count();
-    assert!((1..=5).contains(&estados), "{estados} avisos de estado");
+    let quantos = |qual| vistos.iter().filter(|a| **a == qual).count();
+    let quadros = quantos(Aviso::Quadro);
+    assert!((25..=50).contains(&quadros), "{quadros} quadros");
+    assert_eq!(quantos(Aviso::Estado), 0, "{vistos:?}");
+    let posicoes = quantos(Aviso::Posicao);
+    assert!((1..=5).contains(&posicoes), "{posicoes} avisos de posição");
 }
 
 #[test]
