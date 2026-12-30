@@ -1,6 +1,6 @@
 [package]
 name = "glacier-markup"
-version = "0.1.0"
+version = "0.1.1"
 edition = "2024"
 description = "A linguagem .gv do glacier-ui: parser, expressões e o compilador das telas. Sem iced nem Luau. Usado pelo motor e pelo glacier-build."
 license = "MIT OR Apache-2.0"

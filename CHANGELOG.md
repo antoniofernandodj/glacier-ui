@@ -6,7 +6,7 @@ O crate está em **0.x**: pela convenção do Cargo, um bump de *minor* (`0.40` 
 `0.41`) **pode quebrar API**, e é o que este projeto usa para mudanças
 incompatíveis. Toda quebra vem listada em **Quebras** com o que fazer para migrar.
 
-## Não lançado
+## glacier-ui 0.200.0, glacier-cli 0.48.0, glacier-markup 0.1.1 — 2026-12-29
 
 ### Quebras
 - **`open_dialog` devolve dois valores**: a escolha e uma tabela com os campos do diálogo. Quem o
