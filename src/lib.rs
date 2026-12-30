@@ -6193,10 +6193,14 @@ impl GlacierUI {
     /// Diz qual nó da tela, pelo `id`, ocupa a janela quando ela está em tela cheia; vazio é a
     /// tela toda. É o alvo de `window.fullscreen("palco")`.
     pub fn mira_a_tela_cheia(&mut self, id: &str) {
-        // Sair não tem alvo, e não muda o que se vê antes de a janela mudar.
-        if !self.em_tela_cheia() {
-            self.palco = (!id.is_empty()).then(|| id.to_string());
+        // Sair não tem alvo, e não muda o que se vê antes de a janela mudar. Um alvo novo com a
+        // janela já cheia troca o nó: é o próximo vídeo de uma lista.
+        if !id.is_empty() {
+            self.palco = Some(id.to_string());
+        } else if !self.em_tela_cheia() {
+            self.palco = None;
         }
+        self.monta_o_palco();
     }
 
     fn em_tela_cheia(&self) -> bool {

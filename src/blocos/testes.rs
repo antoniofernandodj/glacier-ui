@@ -437,6 +437,7 @@ fn a_tela_cheia_pode_ser_de_um_no_so() {
   column(width = fill, height = fill) {
     container(width = fill, height = 100, background = #0000FF) { }
     container(id = palco, width = 100, height = 50, background = #FF0000) { }
+    container(id = outro, width = 100, height = 50, background = #00FF00) { }
   }"#,
     );
     let azul = [0, 0, 255, 255];
@@ -446,6 +447,10 @@ fn a_tela_cheia_pode_ser_de_um_no_so() {
     assert_eq!(b.pinta_em(300, 50), azul, "a janela ainda não mudou");
     b.dado(crate::daemon::WINDOW_FULLSCREEN_KEY, "true");
     assert_eq!(b.pinta_em(300, 50), vermelho);
+    // Já cheia, um alvo novo troca o nó, e sair não muda nada até a janela mudar.
+    b.motor.mira_a_tela_cheia("outro");
+    b.motor.mira_a_tela_cheia("");
+    assert_eq!(b.pinta_em(300, 50), [0, 255, 0, 255]);
     b.dado(crate::daemon::WINDOW_FULLSCREEN_KEY, "false");
     assert_eq!(b.pinta_em(300, 50), azul);
     // Sem alvo, é a tela inteira.

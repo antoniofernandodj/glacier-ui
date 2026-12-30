@@ -355,8 +355,7 @@ component {
             column(width = fill, height = fill) {
               if !@parado && (@title || @slot_top) {
                 row(class = player-top, width = fill, align_y = center) {
-                  text(@title, class = player-title, if = @title)
-                  space(width = fill)
+                  container(width = fill) { text(@title, class = player-title, if = @title) }
                   slot(name = top)
                 }
               }
