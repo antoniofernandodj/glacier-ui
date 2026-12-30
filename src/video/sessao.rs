@@ -24,6 +24,10 @@ struct Registro {
     periodo: Duration,
     desenhado: Instant,
     olhando: bool,
+    /// O último volume pedido por degrau: a roda pede vários antes de o primeiro ser confirmado.
+    volume: Option<(f64, Instant)>,
+    /// A legenda que o `toggle_subtitles` desligou.
+    legenda: Option<i64>,
 }
 
 struct Servico {
@@ -175,6 +179,8 @@ pub(crate) fn montar(m: &Montagem) -> Vec<Acontecimento> {
                 periodo: Duration::from_millis(33),
                 desenhado: Instant::now(),
                 olhando: false,
+                volume: None,
+                legenda: None,
             };
             s.registros.insert(nome.to_string(), registro);
         }
@@ -230,6 +236,7 @@ pub(super) fn fechar(nome: &str) {
     let mut s = servico();
     s.registros.remove(nome);
     s.sessoes.fechar(nome);
+    super::acordado::manter(nome, false);
 }
 
 /// O que se vê da sessão `nome`. `None` se não há um `video` com esse nome na tela.
@@ -375,6 +382,10 @@ pub(crate) fn conferir_quem_olha(nome: &str) {
     let Some(r) = s.registros.get_mut(nome) else {
         return;
     };
+    super::acordado::manter(
+        nome,
+        r.montagem.acordado && r.olhando && matches!(status, Status::Tocando | Status::Esperando),
+    );
     let fps = fps.filter(|f| (1.0..=240.0).contains(f)).unwrap_or(30.0);
     r.periodo = Duration::from_secs_f64(1.0 / fps);
     if status == Status::Tocando && r.olhando && r.desenhado.elapsed() > SEM_OLHAR {
@@ -429,6 +440,78 @@ pub fn set_volume(nome: &str, volume: f64) {
 /// De `0.25` a `4.0`, sem mudar o tom.
 pub fn set_speed(nome: &str, velocidade: f64) {
     servico().comando(nome, Comando::Velocidade(velocidade));
+}
+
+/// Soma `quanto` ao volume. Aumentar também tira o mudo.
+pub fn volume_by(nome: &str, quanto: f64) {
+    let mut s = servico();
+    let Some(e) = s.sessoes.obter(nome).map(|s| s.estado()) else {
+        return s.comando(nome, Comando::Volume(1.0));
+    };
+    let pedido = s.registros.get(nome).and_then(|r| r.volume);
+    let atual = pedido
+        .filter(|(_, quando)| quando.elapsed() < Duration::from_millis(400))
+        .map_or(e.volume, |(v, _)| v);
+    let novo = (((atual + quanto) * 100.0).round() / 100.0).clamp(0.0, 2.0);
+    if let Some(r) = s.registros.get_mut(nome) {
+        r.volume = Some((novo, Instant::now()));
+    }
+    s.comando(nome, Comando::Volume(novo));
+    if quanto > 0.0 && e.mudo {
+        s.comando(nome, Comando::Mudo(false));
+    }
+}
+
+/// Anda `passos` nos degraus de [`super::VELOCIDADES`]; negativo desacelera.
+pub fn speed_by(nome: &str, passos: i32) {
+    let mut s = servico();
+    let atual = s.sessoes.obter(nome).map_or(1.0, |s| s.estado().velocidade);
+    s.comando(nome, Comando::Velocidade(super::degrau(atual, passos)));
+}
+
+/// Passa à próxima faixa de áudio; depois da última, volta à primeira.
+pub fn next_audio(nome: &str) {
+    let mut s = servico();
+    let Some(faixas) = s.sessoes.obter(nome).map(|s| s.faixas()) else {
+        return;
+    };
+    let ids: Vec<(i64, bool)> = faixas
+        .de(TipoDeFaixa::Audio)
+        .map(|f| (f.id, f.selecionada))
+        .collect();
+    let atual = ids.iter().position(|(_, s)| *s);
+    if ids.len() > 1 {
+        let (id, _) = ids[atual.map_or(0, |i| (i + 1) % ids.len())];
+        s.comando(nome, Comando::Selecionar(TipoDeFaixa::Audio, Some(id)));
+    }
+}
+
+/// Desliga a legenda, ou liga de novo a que estava; sem nenhuma antes, a primeira.
+pub fn toggle_subtitles(nome: &str) {
+    let mut s = servico();
+    let Some(faixas) = s.sessoes.obter(nome).map(|s| s.faixas()) else {
+        return;
+    };
+    let mut de = faixas.de(TipoDeFaixa::Legenda);
+    let ligada = faixas.selecionada(TipoDeFaixa::Legenda).map(|f| f.id);
+    let guardada = s.registros.get(nome).and_then(|r| r.legenda);
+    let alvo = match ligada {
+        Some(_) => None,
+        None => {
+            let ids: Vec<i64> = de.by_ref().map(|f| f.id).collect();
+            let Some(id) = guardada
+                .filter(|g| ids.contains(g))
+                .or_else(|| ids.first().copied())
+            else {
+                return;
+            };
+            Some(id)
+        }
+    };
+    if let (Some(id), Some(r)) = (ligada, s.registros.get_mut(nome)) {
+        r.legenda = Some(id);
+    }
+    s.comando(nome, Comando::Selecionar(TipoDeFaixa::Legenda, alvo));
 }
 
 pub fn set_muted(nome: &str, mudo: bool) {

@@ -502,13 +502,13 @@ function toggle_minimize_window()
 end
 
 -- Tela cheia da PRÓPRIA janela: `true` entra, `false` sai, sem argumento alterna. NÃO suspende.
--- O estado fica na chave `glacier_window_fullscreen`.
-function fullscreen_window(on: boolean?)
+-- O estado fica na chave `glacier_window_fullscreen`. Com `id`, só o nó com esse `id` ocupa a janela.
+function fullscreen_window(on: boolean?, id: string?)
     local pedido = "toggle"
     if on ~= nil then
         pedido = if on then "enter" else "exit"
     end
-    return coroutine.yield({ __glacier_window_fullscreen = pedido })
+    return coroutine.yield({ __glacier_window_fullscreen = pedido, alvo = id })
 end
 
 -- Anexa `text` ao FIM do textarea ligado a `binding` (a chave usada no seu

@@ -243,8 +243,19 @@ fn gvs(dir: &Path, out: &mut Vec<PathBuf>) {
     }
 }
 
+/// Em debug, cada nível da árvore gasta uns 180 KB de pilha: a thread de um teste (2 MB) não chega
+/// para as telas mais fundas. A principal de um app tem 8 MB no Linux.
 #[test]
 fn toda_tela_do_repositorio_da_a_mesma_arvore() {
+    std::thread::Builder::new()
+        .stack_size(8 << 20)
+        .spawn(toda_tela)
+        .unwrap()
+        .join()
+        .unwrap();
+}
+
+fn toda_tela() {
     let _g = um_por_vez();
     let raiz = raiz();
     let mut arquivos = Vec::new();

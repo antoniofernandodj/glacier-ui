@@ -1,0 +1,20 @@
+{
+  "player": {
+    "play": "Reproduzir",
+    "pause": "Pausar",
+    "replay": "Ver de novo",
+    "retry": "Tentar de novo",
+    "mute": "Silenciar",
+    "unmute": "Ativar o som",
+    "volume": "Volume",
+    "position": "Posição",
+    "speed": "Velocidade",
+    "audio": "Faixa de áudio",
+    "subtitles": "Legendas",
+    "no_subtitles": "Sem legenda",
+    "track": "Faixa {n}",
+    "fullscreen": "Tela cheia",
+    "exit_fullscreen": "Sair da tela cheia",
+    "muted": "Sem som"
+  }
+}

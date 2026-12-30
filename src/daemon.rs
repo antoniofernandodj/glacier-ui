@@ -1619,7 +1619,16 @@ impl Runtime {
             return match cmd {
                 "close" => self.close(id),
                 "minimize" => self.minimize(id, MinimizeRequest::Minimize),
-                _ => window_control(id, cmd),
+                _ => {
+                    let (verbo, alvo) = cmd.split_once(':').unwrap_or((cmd, ""));
+                    if verbo.ends_with("fullscreen") {
+                        if let Some(engine) = self.windows.get_mut(&id) {
+                            engine.mira_a_tela_cheia(alvo);
+                        }
+                        return window_control(id, verbo);
+                    }
+                    window_control(id, cmd)
+                }
             };
         }
 

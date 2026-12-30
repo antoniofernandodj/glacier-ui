@@ -81,6 +81,11 @@ path = "examples/video/main.rs"
 required-features = ["video"]
 
 [[example]]
+name = "players"
+path = "examples/players/main.rs"
+required-features = ["video"]
+
+[[example]]
 name = "derivados"
 path = "examples/derivados/main.rs"
 
@@ -311,6 +316,9 @@ wayland-backend = { version = "0.3", features = ["client_system", "dlopen"] }
 wayland-protocols = { version = "0.32", features = ["client", "staging"] }
 accesskit = { version = "0.25", optional = true }
 accesskit_unix = { version = "0.24", optional = true }
+# O pedido de não apagar a tela durante um `video` (`src/video/acordado.rs`). Já vinha pelo
+# `notify-rust`; o `async-io` é o executor que ele também pede.
+zbus = { version = "5", default-features = false, features = ["async-io", "blocking-api"], optional = true }
 
 [target.'cfg(not(target_arch = "wasm32"))'.dependencies]
 iced = { version = "0.14", default-features = false, features = ["wgpu", "thread-pool", "linux-theme-detection", "x11", "wayland"] }
@@ -434,7 +442,7 @@ optional = true
 
 [target.'cfg(target_os = "windows")'.dependencies.windows-sys]
 version = "0.59"
-features = ["Win32_UI_WindowsAndMessaging", "Win32_Foundation", "Win32_System_Threading", "Win32_Security"]
+features = ["Win32_UI_WindowsAndMessaging", "Win32_Foundation", "Win32_System_Threading", "Win32_System_Power", "Win32_Security"]
 
 # ── Enumeração de fontes do SO — opcional, atrás da feature `system-fonts` ────
 # O `iced` não lista as fontes do sistema; esta crate faz (varre os diretórios
@@ -487,7 +495,7 @@ audio = ["dep:rodio"]
 # Liga o `video`: o vídeo dentro da janela, pela libmpv. Ela é carregada em tempo de
 # execução, então não é preciso tê-la para compilar, e um app sem ela na máquina abre e
 # mostra o erro. Ver `src/video/mod.rs` e `docs/VIDEO.md`.
-video = ["dep:glacier-media"]
+video = ["dep:glacier-media", "dep:zbus"]
 
 # Liga a ponte de acessibilidade (AT-SPI, só Linux): a árvore da tela avaliada vai ao Orca
 # & cia. pelo `accesskit_unix`, sem passar pelo `winit` (que o `iced` não expõe). Desligada

@@ -958,6 +958,9 @@ pub const ASSINATURAS_EMBUTIDAS: &[Embutida] = &[
     m("window", "fullscreen", 0),
     m("window", "exit_fullscreen", 0),
     m("window", "toggle_fullscreen", 0),
+    // O `id` do nó que ocupa a janela inteira.
+    m("window", "fullscreen", 1),
+    m("window", "toggle_fullscreen", 1),
     m("window", "close", 0),
     m("window", "drag", 0),
     Embutida {
@@ -988,6 +991,12 @@ pub const ASSINATURAS_EMBUTIDAS: &[Embutida] = &[
     m("video", "volume", 2),
     m("video", "speed", 1),
     m("video", "speed", 2),
+    m("video", "volume_by", 2),
+    m("video", "speed_by", 2),
+    m("video", "next_audio", 1),
+    m("video", "toggle_subtitles", 1),
+    m("video", "select", 2),
+    m("video", "select", 3),
     a("field"),
     a("clipboard"),
     a("open"),

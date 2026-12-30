@@ -1811,11 +1811,13 @@ impl LuauComponent {
             }
 
             if let Ok(Some(request)) = req.get::<Option<String>>("__glacier_window_fullscreen") {
-                ctx.fullscreen_window(match request.as_str() {
+                let request = match request.as_str() {
                     "enter" => FullscreenRequest::Enter,
                     "exit" => FullscreenRequest::Exit,
                     _ => FullscreenRequest::Toggle,
-                });
+                };
+                let alvo = req.get::<Option<String>>("alvo").ok().flatten();
+                ctx.fullscreen_node(request, &alvo.unwrap_or_default());
                 args = MultiValue::new();
                 continue;
             }
@@ -2898,6 +2900,8 @@ fn install_video(luau: &Lua) -> mlua::Result<()> {
         ("pause", video::pause),
         ("toggle", video::toggle),
         ("stop", video::stop),
+        ("next_audio", video::next_audio),
+        ("toggle_subtitles", video::toggle_subtitles),
     ] {
         t.set(
             nome,
@@ -2916,6 +2920,21 @@ fn install_video(luau: &Lua) -> mlua::Result<()> {
             } else {
                 video::seek(&n, s);
             }
+            Ok(())
+        })?,
+    )?;
+    // Relativos: somam ao que está valendo.
+    t.set(
+        "volume_by",
+        luau.create_function(|_, (n, quanto): (String, f64)| {
+            video::volume_by(&n, quanto);
+            Ok(())
+        })?,
+    )?;
+    t.set(
+        "speed_by",
+        luau.create_function(|_, (n, passos): (String, i32)| {
+            video::speed_by(&n, passos);
             Ok(())
         })?,
     )?;

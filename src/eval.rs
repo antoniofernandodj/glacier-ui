@@ -5847,6 +5847,32 @@ fn eval_no(
                 Campo::Acao => namespace_action(process_tpl(s, context), owner),
             })))
         }
+        NodeType::Seekbar(s) => NodeType::Seekbar(Box::new(crate::blocos::SeekbarNode {
+            position: process_tpl(&s.position, context),
+            duration: process_tpl(&s.duration, context),
+            buffered: process_tpl(&s.buffered, context),
+            hover: context.chave_de_vinculo(process_tpl(&s.hover, context)),
+            live: verdade_tpl(&s.live, context).to_string(),
+            on_seek: namespace_action(process_tpl(&s.on_seek, context), owner),
+            color: s
+                .color
+                .as_ref()
+                .map(|c| process_tpl(c, context))
+                .or_else(|| style.color.clone()),
+        })),
+        NodeType::IdleArea(i) => NodeType::IdleArea(Box::new(crate::blocos::IdleNode {
+            idle: context.chave_de_vinculo(process_tpl(&i.idle, context)),
+            after: process_tpl(&i.after, context),
+            hold: verdade_tpl(&i.hold, context).to_string(),
+            hide_cursor: (i.hide_cursor.is_empty() || verdade_tpl(&i.hide_cursor, context))
+                .to_string(),
+            on_idle: namespace_action(process_tpl(&i.on_idle, context), owner),
+            on_active: namespace_action(process_tpl(&i.on_active, context), owner),
+        })),
+        NodeType::Flash { value, duration } => NodeType::Flash {
+            value: process_tpl(value, context),
+            duration: process_tpl(duration, context),
+        },
         NodeType::Reveal {
             open,
             duration,
@@ -6233,15 +6259,12 @@ fn eval_no(
     }
 
     // Só o runner de testes liga isto (ver `manter_identidade`): reinterpola a
-    // classe e o id para devolvê-los no nó avaliado.
+    // classe para devolvê-la no nó avaliado.
     let identidade = MANTER_IDENTIDADE.with(|m| m.get()).then(|| {
-        (
-            node.class
-                .as_deref()
-                .map(|c| process_tpl(c, context))
-                .unwrap_or_default(),
-            node.id.as_deref().map(|i| process_tpl(i, context)),
-        )
+        node.class
+            .as_deref()
+            .map(|c| process_tpl(c, context))
+            .unwrap_or_default()
     });
     let mut saida = UiNode {
         node_id: node.node_id,
@@ -6264,8 +6287,9 @@ fn eval_no(
         // para `tela:find` poder achar o nó por elas.
         class: identidade
             .as_ref()
-            .and_then(|(c, _)| (!c.trim().is_empty()).then(|| c.clone())),
-        id: identidade.and_then(|(_, i)| i),
+            .and_then(|c| (!c.trim().is_empty()).then(|| c.clone())),
+        // O `id` fica: é por ele que a tela cheia de um nó só o acha.
+        id: node.id.as_deref().map(|i| process_tpl(i, context)),
         max_width: max_width_eval,
         max_height: max_height_eval,
         hidden: hidden_eval,

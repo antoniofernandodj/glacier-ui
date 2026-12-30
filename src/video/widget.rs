@@ -7,13 +7,13 @@ use iced::advanced::layout::{self, Layout};
 use iced::advanced::text::Renderer as _;
 use iced::advanced::widget::{Tree, Widget, tree};
 use iced::advanced::{Clipboard, Renderer as _, Shell, mouse, renderer};
-use iced::{Color, ContentFit, Element, Event, Length, Pixels, Rectangle, Size, window};
+use iced::time::{Duration, Instant};
+use iced::{
+    Color, ContentFit, Element, Event, Length, Pixels, Point, Rectangle, Size, touch, window,
+};
 
-use super::{Encaixe, Montagem, Presenca};
+use super::{Encaixe, Gestos, Montagem, Presenca};
 use crate::widget::EngineMessage;
-
-#[cfg(all(feature = "video", not(target_arch = "wasm32")))]
-use std::time::Duration;
 
 pub(crate) struct Video {
     pub montagem: Arc<Montagem>,
@@ -23,10 +23,21 @@ pub(crate) struct Video {
     pub teto: u32,
     pub largura: Length,
     pub altura: Length,
+    pub gestos: Gestos,
+    /// O `id` que ocupa a janela na tela cheia; vazio é a janela toda.
+    pub palco: String,
 }
+
+/// Quanto se espera por um segundo clique antes de valer como um só.
+const DUPLO: Duration = Duration::from_millis(250);
 
 #[derive(Default)]
 struct State {
+    /// Um clique que ainda pode virar dois.
+    clique: Option<Instant>,
+    dedo: Option<(touch::Finger, Point)>,
+    /// O toque anterior, e em que terço do vídeo foi.
+    toque: Option<(Instant, u8)>,
     presenca: Option<Presenca>,
     /// A última montagem publicada.
     enviada: Option<Arc<Montagem>>,
@@ -80,12 +91,19 @@ impl Widget<EngineMessage, iced::Theme, iced::Renderer> for Video {
         tree: &mut Tree,
         evento: &Event,
         layout: Layout<'_>,
-        _: mouse::Cursor,
+        cursor: mouse::Cursor,
         _: &iced::Renderer,
         _: &mut dyn Clipboard,
         shell: &mut Shell<'_, EngineMessage>,
         viewport: &Rectangle,
     ) {
+        self.gesto(
+            tree.state.downcast_mut(),
+            evento,
+            layout.bounds(),
+            cursor,
+            shell,
+        );
         let Event::Window(window::Event::RedrawRequested(_agora)) = evento else {
             return;
         };
@@ -165,6 +183,105 @@ impl Widget<EngineMessage, iced::Theme, iced::Renderer> for Video {
         }
         if let Some(erro) = erro {
             renderer.with_layer(visivel, |renderer| mensagem(renderer, &erro, area, visivel));
+        }
+    }
+}
+
+impl Video {
+    fn pedir(&self, verbo: &str, arg: &str, shell: &mut Shell<'_, EngineMessage>) {
+        let nome = &self.montagem.nome;
+        shell.publish(EngineMessage::UiClick(if arg.is_empty() {
+            format!("video:{verbo}:{nome}")
+        } else {
+            format!("video:{verbo}:{nome}:{arg}")
+        }));
+    }
+
+    fn gesto(
+        &self,
+        s: &mut State,
+        evento: &Event,
+        area: Rectangle,
+        cursor: mouse::Cursor,
+        shell: &mut Shell<'_, EngineMessage>,
+    ) {
+        let g = self.gestos;
+        match evento {
+            Event::Mouse(mouse::Event::ButtonPressed(mouse::Button::Left))
+                if (g.clique || g.duplo) && cursor.is_over(area) =>
+            {
+                let agora = Instant::now();
+                let segundo = s.clique.take().is_some_and(|c| agora - c < DUPLO);
+                if segundo && g.duplo {
+                    let palco = &self.palco;
+                    shell.publish(EngineMessage::UiClick(if palco.is_empty() {
+                        "window:toggle_fullscreen".into()
+                    } else {
+                        format!("window:toggle_fullscreen:{palco}")
+                    }));
+                } else if g.duplo {
+                    s.clique = Some(agora);
+                    shell.request_redraw_at(agora + DUPLO);
+                } else {
+                    self.pedir("toggle", "", shell);
+                }
+                shell.capture_event();
+            }
+            Event::Mouse(mouse::Event::WheelScrolled { delta })
+                if g.roda && cursor.is_over(area) =>
+            {
+                let linhas = match delta {
+                    mouse::ScrollDelta::Lines { y, .. } => *y,
+                    mouse::ScrollDelta::Pixels { y, .. } => *y / 40.0,
+                };
+                if linhas != 0.0 {
+                    let quanto = (linhas * 0.05).clamp(-0.2, 0.2);
+                    self.pedir("volume_by", &format!("{quanto:.3}"), shell);
+                    shell.capture_event();
+                }
+            }
+            Event::Touch(touch::Event::FingerPressed { id, position })
+                if g.toque && area.contains(*position) && !shell.is_event_captured() =>
+            {
+                s.dedo = Some((*id, *position));
+            }
+            Event::Touch(touch::Event::FingerLifted { id, position }) => {
+                let Some((_, de)) = s.dedo.take_if(|(d, _)| d == id) else {
+                    return;
+                };
+                if de.distance(*position) > crate::toque::FOLGA || shell.is_event_captured() {
+                    return;
+                }
+                let terco = (((position.x - area.x) / area.width.max(1.0)) * 3.0) as u8;
+                let agora = Instant::now();
+                let segundo = s
+                    .toque
+                    .replace((agora, terco))
+                    .is_some_and(|(q, t)| t == terco && agora - q < DUPLO * 2);
+                if segundo {
+                    match terco {
+                        0 => self.pedir("skip", "-10", shell),
+                        1 => {
+                            self.pedir("toggle", "", shell);
+                            s.toque = None;
+                        }
+                        _ => self.pedir("skip", "10", shell),
+                    }
+                }
+            }
+            Event::Window(window::Event::RedrawRequested(agora)) => {
+                if let Some(c) = s.clique {
+                    if *agora >= c + DUPLO {
+                        s.clique = None;
+                        if g.clique {
+                            self.pedir("toggle", "", shell);
+                        }
+                    } else {
+                        shell.request_redraw_at(c + DUPLO);
+                    }
+                }
+            }
+            _ => {}
         }
     }
 }

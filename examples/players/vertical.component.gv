@@ -1,0 +1,57 @@
+// O vídeo curto das redes: em pé, cortado para encher, com os botões empilhados do lado.
+component {
+  props {
+    src: string
+    rede: bool = false
+  }
+  state {
+    filme = {}
+  }
+
+  container(class = vertical-fora, align_x = center) {
+    stack(id = vertical, class = vertical) {
+      video(
+        name = filme,
+        src = @src,
+        network = @rede,
+        autoplay = true,
+        loop = true,
+        fit = cover,
+        gestures = [click, touch],
+        ::state = @filme
+      )
+      container(class = cheio, align_x = center, align_y = center, if = @filme.status == "paused") {
+        svg(source = "glacier:play", class = vertical-play)
+      }
+      column(class = vertical-lado, align_x = end) {
+        space(class = resto)
+        button(
+          class = redondo,
+          on_click = video.toggle_mute("filme"),
+          :aria_label = @filme.muted ? "Ativar o som" : "Silenciar",
+        ) {
+          svg(:source = @filme.muted ? "glacier:muted" : "glacier:volume", class = icone)
+        }
+        button(class = redondo, on_click = video.speed_by("filme", 1), aria_label = "Mais rápido") {
+          svg(source = "glacier:speed", class = icone)
+        }
+        button(class = redondo, on_click = video.seek("filme", 0), aria_label = "Do começo") {
+          svg(source = "glacier:replay", class = icone)
+        }
+        flash(value = @filme.speed) {
+          text("{@filme.speed}×", class = vertical-nota)
+        }
+        seekbar(
+          position = @filme.position,
+          duration = @filme.duration,
+          on_seek = video.seek("filme"),
+          aria_label = "Posição",
+        ) {
+          container(slot = track, class = vertical-trilho)
+          container(slot = played, class = vertical-tocado)
+        }
+      }
+    }
+    shortcut(key = space, on_press = video.toggle("filme"))
+  }
+}

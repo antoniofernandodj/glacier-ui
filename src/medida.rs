@@ -109,7 +109,8 @@ fn anda(
     caminho: &mut Vec<String>,
     out: &mut Vec<Colapso>,
 ) {
-    if no.hidden == Some(true) {
+    // Um `flash` só tem área pelo instante em que aparece.
+    if no.hidden == Some(true) || matches!(no.kind, NodeType::Flash { .. }) {
         return;
     }
     caminho.push(rotulo(no));

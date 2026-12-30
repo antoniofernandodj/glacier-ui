@@ -1,0 +1,20 @@
+{
+  "player": {
+    "play": "Play",
+    "pause": "Pause",
+    "replay": "Watch again",
+    "retry": "Try again",
+    "mute": "Mute",
+    "unmute": "Unmute",
+    "volume": "Volume",
+    "position": "Position",
+    "speed": "Speed",
+    "audio": "Audio track",
+    "subtitles": "Subtitles",
+    "no_subtitles": "No subtitles",
+    "track": "Track {n}",
+    "fullscreen": "Fullscreen",
+    "exit_fullscreen": "Exit fullscreen",
+    "muted": "Muted"
+  }
+}

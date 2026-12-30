@@ -2,7 +2,7 @@
 
 Um vídeo dentro da janela, com legenda, faixas e tela cheia. Quem decodifica é a libmpv, pelo crate
 `glacier-media`. É a F2 do [`PLANO_PLAYER_VIDEO.md`](PLANO_PLAYER_VIDEO.md); o player pronto, com barra e
-atalhos (`videoplayer`), é a F3.
+atalhos, é o [`videoplayer`](#o-player-pronto-videoplayer), e as peças dele servem para montar outros.
 
 Exemplo: `cargo run --release --example video --features video -- filme.mkv`.
 
@@ -53,6 +53,8 @@ aceita `on_press` e `on_double_click` como qualquer nó.
 | `max_render_height` | o teto de linhas do quadro; padrão `1080`. Baixá-lo alivia uma máquina fraca |
 | `network` | `true` deixa tocar um endereço da internet |
 | `::state`, `::tracks` | onde o motor escreve o que acontece |
+| `gestures`, `fullscreen_target` | o que o ponteiro e o dedo fazem em cima da imagem (ver [Montar o seu player](#montar-o-seu-player)) |
+| `keep_awake` | `false` deixa a tela apagar durante o filme; o padrão é impedir enquanto toca |
 | `on_ready` | abriu: já há duração e faixas. Dispara a cada `src` |
 | `on_ended`, `on_error`, `on_tracks` | terminou; falhou; a lista de faixas mudou |
 
@@ -66,6 +68,147 @@ trocando de filme, até o atributo mudar.
 Um arquivo e um endereço de `127.0.0.1` tocam sempre. Um endereço da internet só com `network = true`; sem isso
 o erro diz o que falta. Vale também para o que um arquivo aponta: uma lista não abre outro endereço por conta
 própria.
+
+## Montar o seu player
+
+O motor entrega peças simples, e o player pronto (`videoplayer`, adiante) é só uma montagem delas, sem usar
+nada que um app não possa. Cada peça faz uma coisa, a aparência vem do `.gss`, e o comportamento, das ações
+`video.*`. O `examples/players` tem quatro players do mesmo filme: o pronto e três com outra personalidade.
+
+```sh
+cargo run --release --example players --features video -- filme.mkv
+```
+
+| Peça | O que faz |
+|---|---|
+| `video` | a imagem. Com `gestures = true`, o clique toca e pausa, o duplo clique vai à tela cheia, a roda muda o volume e, no toque, dois toques nas laterais pulam 10 s |
+| `seekbar` | a barra: clicar, arrastar, o trecho baixado e o tempo sob o ponteiro |
+| `idlearea` | sabe quando a pessoa parou de mexer, e esconde o ponteiro |
+| `flash` | mostra o que tem dentro por um instante quando um valor muda: "Volume 80%" |
+| `svg(source = "glacier:play")` | os ícones, na cor do `color` da classe |
+| `duration(@s)`, `percent(@v)` | `3723` vira `1:02:03`; `0.8` vira `80%` |
+| `window.toggle_fullscreen("id")` | a tela cheia só do nó com aquele `id`, com os controles dentro |
+
+Um player inteiro, sem script:
+
+```gv
+component {
+  state {
+    filme = {}
+    parado = false
+    sob = 0
+  }
+
+  container(id = palco, class = palco) {
+    idlearea(::idle = @parado, :hold = @filme.status != "playing") {
+      stack {
+        video(name = filme, src = "filme.mkv", gestures = true, fullscreen_target = palco, ::state = @filme)
+        if !@parado {
+          seekbar(
+            position = @filme.position,
+            duration = @filme.duration,
+            buffered = @filme.buffered,
+            ::hover = @sob,
+            on_seek = video.seek("filme"),
+            aria_label = "Posição"
+          ) {
+            container(slot = track, class = trilho)
+            container(slot = played, class = tocado)
+            container(slot = thumb, class = puxador)
+            text(duration(@sob), slot = tip)
+          }
+        }
+      }
+    }
+  }
+}
+```
+
+### `seekbar`
+
+Os filhos são as partes, e o `slot` diz qual: `track` (o trilho), `buffered` e `played` (crescem com o valor),
+`thumb` (o puxador, centrado no valor) e `tip` (acompanha o ponteiro, só enquanto ele está em cima). A altura e
+a cor de cada uma são as da classe dela. Sem filhos, ela se desenha sozinha, com o `color` e o `background`.
+
+| Atributo | |
+|---|---|
+| `position`, `duration`, `buffered` | os números, na mesma unidade |
+| `on_seek` | recebe o valor, **ao soltar**. Até o filme chegar lá, a barra fica onde a pessoa deixou |
+| `live = true` | recebe também durante o arrasto: é o que um volume pede |
+| `::hover` | o valor sob o ponteiro |
+
+Não é só de vídeo: o volume do `videoplayer` é uma `seekbar` com `duration = 1`.
+
+### `idlearea`
+
+`::idle` fica verdadeiro depois de `after` milissegundos sem movimento (padrão `2500`). Com `hold` verdadeiro
+ela não conta o tempo: use com o filme pausado e com um menu aberto. `hide_cursor = false` deixa o ponteiro;
+`on_idle` e `on_active` são ações. No toque, um toque alterna.
+
+### `flash`
+
+`flash(value = @filme.speed, duration = 800) { text("{@filme.speed}×") }`. O primeiro valor e o vazio não contam.
+Escondido, não ocupa espaço.
+
+### `gestures`
+
+`true` liga todos; uma lista escolhe: `gestures = [click, double_click, wheel, touch]`. Com `click` e
+`double_click` juntos, o clique espera 250 ms para saber se vem outro. O `fullscreen_target` diz o `id` que o
+duplo clique leva à tela cheia; sem ele, vai a janela.
+
+Um controle por cima do `video` que não é botão (o fundo de uma barra) deixa o clique passar. Dê a ele
+`cursor: default` no `.gss` para segurá-lo.
+
+### Ícones
+
+`play`, `pause`, `stop`, `replay`, `previous`, `next`, `rewind`, `forward`, `volume`, `volume-low`, `muted`,
+`fullscreen`, `exit-fullscreen`, `pip`, `subtitles`, `audio`, `speed`, `settings`, `check`, `close`. Servem em
+qualquer tela, com ou sem a feature `video`.
+
+## O player pronto: `videoplayer`
+
+```gv
+videoplayer(name = filme, src = @url, title = @titulo, autoplay = true, on_ended = acabou())
+```
+
+Aceita os atributos do `video` (`src`, `start`, `subtitle_lang`, `network`, `on_*`, `::state`, `::tracks`…) e:
+
+| Atributo | |
+|---|---|
+| `title` | a faixa de cima |
+| `features` | os controles que aparecem. O padrão é `[play, volume, time, speed, audio, subtitles, fullscreen]`; áudio e legenda só aparecem se o filme tiver o que escolher |
+| `shortcuts` | `false` tira todas as teclas |
+| `hide_after` | os milissegundos até os controles sumirem; padrão `2500` |
+
+**Teclas:** Espaço ou `P` tocam e pausam; `←` `→` andam 5 s (com Shift, 1 min; com Ctrl, 10 min); `↑` `↓` são o
+volume; `M` silencia; `F` é a tela cheia e `Esc` sai dela; `J` `K` `L` são mais devagar, normal e mais rápido;
+`A` troca o áudio; `V` liga e desliga a legenda. Para trocar uma só, escreva o seu `shortcut` **antes** do
+`videoplayer`: o primeiro vence.
+
+**Cores e medidas** pelo `:root` do app, sem copiar nada:
+
+```gss
+:root {
+  --player-accent: #E50914;     /* sem ele, o --primary do tema */
+  --player-surface: #000000A6;  /* o fundo das barras */
+  --player-radius: 0;
+}
+```
+
+Os outros: `--player-text`, `--player-muted`, `--player-hover`, `--player-rail`, `--player-buffered`,
+`--player-menu` e `--player-tip`. Para ir além, as classes `.player-*` aceitam regra na folha do app.
+
+**Pedaços seus** entram pelos `slot`s: `top` (ao lado do título), `start` e `end` (na barra) e `controls`, que
+troca a barra inteira. Um filho sem `slot` fica entre o vídeo e os controles.
+
+```gv
+videoplayer(name = filme, src = @url) {
+  button("Próximo", slot = end, on_click = proximo())
+}
+```
+
+**Textos** em português e inglês, pelo idioma do app ou do sistema. Para trocar uma frase, ponha a chave
+`glacier.player.play` (e as outras) no catálogo do app.
 
 ## O estado
 
@@ -99,6 +242,10 @@ A posição é publicada cerca de 4 vezes por segundo, e só quem a lê é reava
 | `video.skip("filme", -10)` | anda 10 s para trás |
 | `video.seek("filme", 90)` | vai para 1:30 |
 | `video.volume("filme", 0.5)`, `video.speed("filme", 1.5)` | |
+| `video.volume_by("filme", 0.05)` | soma ao volume; negativo tira |
+| `video.speed_by("filme", 1)` | um degrau a mais de velocidade; negativo, a menos |
+| `video.next_audio("filme")`, `video.toggle_subtitles("filme")` | a próxima faixa; liga e desliga a legenda |
+| `video.select("filme", "audio", @f.id)` | escolhe a faixa; sem o último, desliga |
 
 Sem o segundo argumento, `seek`, `volume` e `speed` usam o valor do widget: `slider(on_change =
 video.volume("filme"))`.
@@ -128,6 +275,15 @@ if !@glacier_window_fullscreen { Barra() }
 video(name = filme, src = @caminho, on_double_click = window.toggle_fullscreen())
 ```
 
+Com um `id`, só aquele nó ocupa a tela, e não é preciso esconder o resto:
+
+```gv
+container(id = palco) { video(name = filme, src = @caminho) Controles() }
+shortcut(key = f, on_press = window.toggle_fullscreen("palco"))
+```
+
+No Luau, `fullscreen_window(true, "palco")`.
+
 O filme não para: o `video` pode mudar de lugar na árvore e continuar com a mesma sessão.
 
 ## Quando abre e quando fecha
@@ -148,7 +304,6 @@ quadro então passa por uma imagem comum, com no máximo 480 linhas.
 
 ## O que ainda não faz
 
-- Controles prontos, cursor escondido e impedir o descanso de tela: F3.
 - Estilo de legenda, codificação e arrastar o arquivo para a janela: F4.
 - Zoom, rotação, equalizador e sincronia do áudio: F5.
 - Navegador: mostra o erro.

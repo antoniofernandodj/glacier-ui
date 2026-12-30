@@ -69,6 +69,27 @@ struct Catalogo {
     bibliotecas: HashMap<String, Locales>,
 }
 
+/// As frases dos widgets do motor, sob `glacier.`. Ficam fora das que o app oferece: ter um
+/// `videoplayer` não muda o idioma de quem não tem catálogo nenhum.
+fn do_motor() -> &'static Locales {
+    static M: OnceLock<Locales> = OnceLock::new();
+    M.get_or_init(|| {
+        [
+            ("en", include_str!("i18n/en.json")),
+            ("pt-br", include_str!("i18n/pt-BR.json")),
+        ]
+        .into_iter()
+        .map(|(locale, json)| {
+            let mut plano = HashMap::new();
+            if let Ok(v) = serde_json::from_str(json) {
+                achata("glacier", &v, &mut plano);
+            }
+            (locale.to_string(), plano)
+        })
+        .collect()
+    })
+}
+
 impl Catalogo {
     /// Os nomes das locales que o app oferece, em ordem.
     fn oferecidas(&self) -> Vec<&String> {
@@ -333,6 +354,15 @@ fn acha<'a>(c: &'a Catalogo, locale: &str, chave: &str) -> Option<&'a Msg> {
                 nomes.sort();
                 ls[&reserva(&nomes)?].get(resto)
             })
+        })
+        .or_else(|| {
+            if !chave.starts_with("glacier.") {
+                return None;
+            }
+            let ls = do_motor();
+            // Sem catálogo nenhum, `locale` é só um padrão: vale a do sistema.
+            let sistema = c.oferecidas().is_empty().then(system_locale).flatten();
+            no_idioma(ls, sistema.as_deref().unwrap_or(&l), chave).or_else(|| ls["en"].get(chave))
         })
 }
 

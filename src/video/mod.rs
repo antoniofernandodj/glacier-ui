@@ -22,6 +22,8 @@ use std::sync::{Mutex, MutexGuard, OnceLock};
 use std::time::Duration;
 
 #[cfg(all(feature = "video", not(target_arch = "wasm32")))]
+mod acordado;
+#[cfg(all(feature = "video", not(target_arch = "wasm32")))]
 mod placa;
 #[cfg_attr(
     all(feature = "video", not(target_arch = "wasm32")),
@@ -64,10 +66,19 @@ pub struct VideoNode {
     /// Os NOMES das chaves de `::state` e `::tracks`.
     pub state: String,
     pub tracks: String,
+    /// As mesmas coisas numa segunda chave: um componente que embrulha o `video` lê o estado na
+    /// dele e ainda o entrega a quem o usa.
+    pub mirror_state: String,
+    pub mirror_tracks: String,
     pub on_ready: String,
     pub on_ended: String,
     pub on_error: String,
     pub on_tracks: String,
+    /// Quais gestos o vídeo entende sozinho. Ver [`Gestos`].
+    pub gestures: String,
+    /// O `id` do nó que ocupa a janela quando o duplo clique pede a tela cheia.
+    pub fullscreen_target: String,
+    pub keep_awake: String,
 }
 
 impl VideoNode {
@@ -92,10 +103,15 @@ impl VideoNode {
             poster: f(Texto, &self.poster),
             state: f(Chave, &self.state),
             tracks: f(Chave, &self.tracks),
+            mirror_state: f(Chave, &self.mirror_state),
+            mirror_tracks: f(Chave, &self.mirror_tracks),
             on_ready: f(Acao, &self.on_ready),
             on_ended: f(Acao, &self.on_ended),
             on_error: f(Acao, &self.on_error),
             on_tracks: f(Acao, &self.on_tracks),
+            gestures: f(Texto, &self.gestures),
+            fullscreen_target: f(Texto, &self.fullscreen_target),
+            keep_awake: f(Texto, &self.keep_awake),
         }
     }
 }
@@ -123,12 +139,55 @@ pub struct Montagem {
     pub idiomas_de_audio: Vec<String>,
     pub rede: bool,
     pub encaixe: Encaixe,
-    pub estado: String,
-    pub faixas: String,
+    /// As chaves que recebem o estado, e as que recebem as faixas.
+    pub estado: Vec<String>,
+    pub faixas: Vec<String>,
     pub ao_abrir: String,
     pub ao_terminar: String,
     pub ao_errar: String,
     pub ao_mudar_faixas: String,
+    /// Tocando na tela, o computador não apaga a tela nem dorme.
+    pub acordado: bool,
+}
+
+/// O `gestures`: `true` liga todos; uma lista, só os dela.
+#[derive(Debug, Clone, Copy, PartialEq, Eq, Default)]
+pub(crate) struct Gestos {
+    /// Um clique toca ou pausa.
+    pub clique: bool,
+    /// Dois, e a janela entra ou sai da tela cheia.
+    pub duplo: bool,
+    /// A roda muda o volume.
+    pub roda: bool,
+    /// Dois toques: nas laterais pulam 10 s, no meio tocam ou pausam.
+    pub toque: bool,
+}
+
+impl Gestos {
+    pub fn ler(s: &str) -> Self {
+        let mut g = Self::default();
+        for nome in lista(s) {
+            match nome.as_str() {
+                "true" => {
+                    g = Self {
+                        clique: true,
+                        duplo: true,
+                        roda: true,
+                        toque: true,
+                    }
+                }
+                "false" => {}
+                "click" => g.clique = true,
+                "double_click" => g.duplo = true,
+                "wheel" => g.roda = true,
+                "touch" => g.toque = true,
+                _ => avisar_uma_vez(&format!(
+                    "video(gestures = …) não conhece {nome:?}; os aceitos: true, false, click, double_click, wheel, touch"
+                )),
+            }
+        }
+        g
+    }
 }
 
 /// O `fit`.
@@ -183,14 +242,23 @@ impl From<&VideoNode> for Montagem {
                 ));
                 Encaixe::default()
             }),
-            estado: n.state.clone(),
-            faixas: n.tracks.clone(),
+            estado: chaves([&n.state, &n.mirror_state]),
+            faixas: chaves([&n.tracks, &n.mirror_tracks]),
             ao_abrir: n.on_ready.clone(),
             ao_terminar: n.on_ended.clone(),
             ao_errar: n.on_error.clone(),
             ao_mudar_faixas: n.on_tracks.clone(),
+            acordado: n.keep_awake.is_empty() || sim(&n.keep_awake),
         }
     }
+}
+
+fn chaves(nomes: [&String; 2]) -> Vec<String> {
+    nomes
+        .into_iter()
+        .filter(|c| !c.is_empty())
+        .cloned()
+        .collect()
 }
 
 /// `"pt-BR, pt, en"`, ou a lista JSON que `[a, b]` vira no `.gv`.
@@ -360,9 +428,40 @@ pub fn aplica_acao(acao: &str, valor: Option<&str>) -> bool {
         "skip" => num().into_iter().for_each(|s| skip(nome, s)),
         "volume" => num().into_iter().for_each(|v| set_volume(nome, v)),
         "speed" => num().into_iter().for_each(|v| set_speed(nome, v)),
+        "volume_by" => num().into_iter().for_each(|v| volume_by(nome, v)),
+        "speed_by" => num().into_iter().for_each(|v| speed_by(nome, v as i32)),
+        "next_audio" => next_audio(nome),
+        "toggle_subtitles" => toggle_subtitles(nome),
+        // `select:<nome>:<tipo>:<id>`; sem id, ou com `none`, desliga.
+        "select" => {
+            let (tipo, id) = arg.and_then(|a| a.split_once(':')).unwrap_or_default();
+            if let Err(e) = select(nome, tipo, id.trim().parse().ok()) {
+                avisar_uma_vez(&format!("video.select: {e}"));
+            }
+        }
         _ => return false,
     }
     true
+}
+
+/// As velocidades por onde o `speed_by` anda.
+pub const VELOCIDADES: [f64; 11] = [0.25, 0.5, 0.75, 1.0, 1.25, 1.5, 1.75, 2.0, 2.5, 3.0, 4.0];
+
+/// `passos` degraus adiante (ou atrás) de `atual`, que pode estar entre dois.
+#[cfg_attr(any(not(feature = "video"), target_arch = "wasm32"), allow(dead_code))]
+fn degrau(atual: f64, passos: i32) -> f64 {
+    let v = &VELOCIDADES;
+    let fim = v.len() as i32 - 1;
+    let i = if passos > 0 {
+        v.iter()
+            .rposition(|x| *x <= atual + 0.01)
+            .map_or(-1, |i| i as i32)
+    } else {
+        v.iter()
+            .position(|x| *x >= atual - 0.01)
+            .map_or(fim + 1, |i| i as i32)
+    };
+    v[(i + passos).clamp(0, fim) as usize]
 }
 
 /// Um aviso que se repetiria a cada avaliação sai uma vez só.

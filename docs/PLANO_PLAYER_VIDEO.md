@@ -198,23 +198,24 @@ A primitiva mede `fill` por natureza, então fica fora do embrulho genérico de 
 **O desenho** é um `shader::Program` do `iced`. No renderizador de software (`tiny-skia`) o `iced` **ignora**
 shaders, com um aviso no log; ali o quadro vai por uma `image`, com teto de 480 linhas.
 
-### 2.3 O player pronto: `videoplayer`
+### 2.3 As peças, e o player pronto feito com elas
 
-Um builtin em markup sobre o `video`. Um app o usa inteiro, tira partes ou o copia:
+Decisão do dono em 2026-12-30: como no HTML, o motor entrega **blocos simples** que se combinam por markup,
+estilo e script, para que cada app tenha um player com personalidade própria. O `videoplayer` é uma montagem
+desses blocos, sem usar nada privado; se ele precisar de algo que um app não tem, falta uma peça.
 
-```gv
-videoplayer(name = filme, src = @url, title = @titulo, on_ended = acabou()) {
-  row(slot = top) { … }        // ao lado do título
-  row(slot = controls) { … }   // botões a mais na barra
-  column(slot = overlay) { … } // por cima do vídeo, como "a seguir"
-}
-```
+| Peça | |
+|---|---|
+| `video` com `gestures` | a imagem e o que o ponteiro e o dedo fazem nela |
+| `seekbar` | a barra; as partes são filhos, com a aparência da classe de cada um |
+| `idlearea` | a ociosidade e o ponteiro escondido |
+| `flash` | o aviso rápido |
+| `svg("glacier:…")`, `duration()`, `percent()` | ícones e textos |
+| `window.toggle_fullscreen("id")` | a tela cheia de um nó só |
 
-- **Aparência por tokens** (`--player-fundo`, `--player-destaque`…), com padrão nos quatro temas do motor.
-- **`features = [subtitles, audio, speed, equalizer, …]`** escolhe os menus.
-- **`keymap`** troca ou desliga atalhos.
-- **Textos traduzíveis**, com pt-BR e en no motor.
-- Leitor de tela: `aria_label` em todo botão, e a barra de posição como `slider` com o tempo por extenso.
+O `videoplayer` muda pelos `--player-*`, por `features`, pelos `slot`s (`top`, `start`, `end`, `controls` e o sem
+nome) e pelo catálogo de textos. No lugar do `keymap` do primeiro desenho, um `shortcut` do app escrito antes
+vence, e `shortcuts = false` tira todos. Ver o [`VIDEO.md`](VIDEO.md).
 
 ### 2.4 O Luau
 
@@ -480,7 +481,7 @@ seguido, porque o FFmpeg não separa os dois casos.
 `view` não roda por quadro, e um app sem a biblioteca abre e mostra o erro.
 
 Feito em 2026-12-30, conferido numa janela no Xvfb (placa, `tiny-skia`, sem a libmpv, dentro de um
-`scrollable`, fechando enquanto toca); **falta o dono olhar a janela**. O que mudou em relação ao desenho:
+`scrollable`, fechando enquanto toca) e na máquina do dono, que aprovou no mesmo dia. O que mudou em relação ao desenho:
 
 - A chave da tela cheia é `@glacier_window_fullscreen`, como a da janela maximizada.
 - `VideoState` e `VideoTracks` são tipos que o `glacier check` já conhece, e `video.state("x")` serve de valor
@@ -489,12 +490,19 @@ Feito em 2026-12-30, conferido numa janela no Xvfb (placa, `tiny-skia`, sem a li
 
 ### F3: o `videoplayer`
 
-- [ ] Barra, tempo, volume, velocidade, faixas de áudio, avisos, atalhos, trecho baixado.
-- [ ] Ociosidade, cursor escondido, impedir o descanso de tela.
-- [ ] Tokens nos quatro temas, `slot`s, traduções, leitor de tela.
-- [ ] Tela estreita, com toque: toque duplo nas laterais, arrasto na barra.
+- [x] Barra, tempo, volume, velocidade, faixas de áudio, avisos, atalhos, trecho baixado.
+- [x] Ociosidade, cursor escondido, impedir o descanso de tela.
+- [x] Tokens nos quatro temas, `slot`s, traduções, leitor de tela.
+- [x] Tela estreita, com toque: toque duplo nas laterais, arrasto na barra.
 
 **Pronto quando** o dono olhar a janela e aprovar: teste de árvore não prova desenho.
+
+Feito em 2026-12-30 e conferido numa janela no Xvfb; **falta o dono olhar a janela**. Não conferido em máquina
+de verdade: o descanso de tela (no contêiner não há área de trabalho) e o toque com o dedo (só por teste).
+
+- A árvore do `videoplayer` cabe em 512 KB de pilha em release. Em debug, cada nível gasta uns 180 KB (o
+  `render_node`, desde antes): passa de 1 MB, que é a pilha padrão no Windows. A F7 precisa olhar isso.
+- A legenda fica atrás da barra quando ela aparece. Subi-la é da F4.
 
 ### F4: legendas
 

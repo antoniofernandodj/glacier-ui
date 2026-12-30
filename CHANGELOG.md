@@ -16,12 +16,24 @@ incompatíveis. Toda quebra vem listada em **Quebras** com o que fazer para migr
   velocidade, `fit`, `poster`, `::state` e `::tracks` com tipo, ações `video.toggle("x")` e o global Luau
   `video`. Sem a feature ou sem a biblioteca, o app abre e mostra o erro. Ver `docs/VIDEO.md` e
   `examples/video`.
+- **`videoplayer`**, o player pronto: barra, tempo, volume, velocidade, faixas de áudio e legenda, atalhos, tela
+  cheia, avisos rápidos e controles que somem. Cores pelos `--player-*`, pedaços pelos `slot`s.
+- **As peças de um player**, para montar outros: `seekbar`, `idlearea`, `flash`, o `gestures` do `video`, os ícones
+  `glacier:play` (e mais 19) no `svg`, e as funções `duration(@s)` e `percent(@v)` nas expressões. O
+  `examples/players` tem quatro players feitos com elas.
+- **Tela cheia de um nó só**: `window.toggle_fullscreen("id")` e `fullscreen_window(true, "id")`.
+- `video.volume_by`, `video.speed_by`, `video.next_audio`, `video.toggle_subtitles` e `video.select` como ação.
+- **A tela não apaga durante o filme**; `keep_awake = false` desliga.
+- O motor tem textos próprios em português e inglês (`glacier.player.*`), que o catálogo do app pode trocar.
 - **Tela cheia**: `window.fullscreen()`, `window.exit_fullscreen()`, `window.toggle_fullscreen()`, a função
   `fullscreen_window()` no Luau e a chave `@glacier_window_fullscreen`.
 - O `glacier check` conhece `VideoState`, `VideoTracks`, `VideoTrack` e `VideoChapter` sem `type`. Um `type` do
   app com o mesmo nome vence.
 
 ### Corrigido
+- **`var(--a, var(--b, #fff))`** no `.gss`: o `var()` dentro do valor reserva quebrava, e a cor sumia.
+- **`glacier test`**: uma lista ou um objeto no `state` de um ViewModel não aparecia na árvore até um comando
+  gravá-lo.
 - **`::value = @objeto.campo` num componente com `state` ou ViewModel** lia e gravava uma chave global, e o
   widget ficava parado. Agora é o campo do estado da instância; o mesmo num `component(scope = parent)`.
 - **`slider` ligado a um campo de um objeto** (`@filme.volume`) ficava no mínimo.

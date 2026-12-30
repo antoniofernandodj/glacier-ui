@@ -304,6 +304,11 @@ declare video: {
             subtitle_delay: number?,
         }
     ) -> (),
+    -- Soma ao volume (`0.05`) e anda degraus de velocidade (`1`, `-1`).
+    volume_by: (name: string, quanto: number) -> (),
+    speed_by: (name: string, degraus: number) -> (),
+    next_audio: (name: string) -> (),
+    toggle_subtitles: (name: string) -> (),
     -- `id` de uma faixa; `nil` desliga.
     select: (name: string, tipo: "audio" | "subtitles" | "video", id: number?) -> (),
     -- `select = false` só acrescenta à lista.
@@ -407,7 +412,8 @@ declare function restore_window(): ()
 declare function toggle_minimize_window(): ()
 -- `true` entra em tela cheia, `false` sai, sem argumento alterna. A tela lê
 -- `@glacier_window_fullscreen`.
-declare function fullscreen_window(on: boolean?): ()
+-- Com `id`, só o nó com aquele `id` ocupa a tela.
+declare function fullscreen_window(on: boolean?, id: string?): ()
 
 declare function append_textarea(binding: string, text: string): ()
 

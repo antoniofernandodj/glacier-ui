@@ -1011,7 +1011,9 @@ impl Conferente {
             }
             Expr::Chamada(nome, ..) => match nome.as_str() {
                 "len" | "num" => Some(Tipo::Numero),
-                "t" | "lower" | "upper" | "trim" | "date" => Some(Tipo::Texto),
+                "t" | "lower" | "upper" | "trim" | "date" | "duration" | "percent" => {
+                    Some(Tipo::Texto)
+                }
                 _ => None,
             },
             _ => None,

@@ -775,6 +775,7 @@ pub struct Context<'a> {
     pub(crate) minimize_self: Option<MinimizeRequest>,
     /// Pedido de tela cheia para a **própria** janela; o último vence.
     pub(crate) fullscreen_self: Option<FullscreenRequest>,
+    pub(crate) fullscreen_target: String,
     /// O gancho `on_back` não tinha nada para fechar ([`Context::back_unhandled`]).
     pub(crate) sem_volta: bool,
     /// Appends incrementais a `textarea`s pedidos via [`Context::append_textarea`]
@@ -916,6 +917,7 @@ impl<'a> Context<'a> {
             close_self: false,
             minimize_self: None,
             fullscreen_self: None,
+            fullscreen_target: String::new(),
             sem_volta: false,
             editor_appends: Vec::new(),
             style: None,
@@ -1228,6 +1230,13 @@ impl<'a> Context<'a> {
     /// `update`. O estado fica em [`crate::daemon::WINDOW_FULLSCREEN_KEY`].
     pub fn fullscreen_window(&mut self, request: FullscreenRequest) {
         self.fullscreen_self = Some(request);
+    }
+
+    /// Como [`Context::fullscreen_window`], mas só o nó de `id` ocupa a janela enquanto a tela
+    /// cheia dura: o `requestFullscreen` de um elemento, no HTML.
+    pub fn fullscreen_node(&mut self, request: FullscreenRequest, id: &str) {
+        self.fullscreen_window(request);
+        self.fullscreen_target = id.to_string();
     }
 
     /// Dentro de [`Component::on_back`]: a tela não tinha nada para fechar. Com o botão Voltar

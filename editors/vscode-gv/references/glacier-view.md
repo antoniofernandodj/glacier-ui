@@ -252,6 +252,27 @@ A imagem de um vídeo, com som, legenda e faixas; os botões são do app. Precis
 `chapters`). Controle: `video.toggle("NOME")`, `play`, `pause`, `stop`, `toggle_mute`, `skip`, `seek`, `volume`,
 `speed`, ou o global Luau `video`. Ver `docs/VIDEO.md`.
 
+O `gestures = true` faz a imagem reagir ao ponteiro e ao dedo (ou uma lista: `click`, `double_click`, `wheel`,
+`touch`), e `fullscreen_target` é o `id` que o duplo clique leva à tela cheia. `keep_awake = false` deixa a tela
+apagar. O player pronto, com barra e atalhos, é o `videoplayer`.
+
+### `videoplayer`
+O player pronto sobre o `video`. Aceita os atributos dele e `title`, `features` (a lista dos controles: `play`,
+`volume`, `time`, `speed`, `audio`, `subtitles`, `fullscreen`), `shortcuts = false` e `hide_after` (ms). Cores pelos
+`--player-*` no `:root`. Slots: `top`, `start`, `end`, `controls` e o sem nome.
+
+### `seekbar`
+Uma barra de posição. Atributos: `position`, `duration`, `buffered`, `on_seek` (recebe o valor ao soltar), `live`
+(também durante o arrasto), `::hover` (o valor sob o ponteiro). As partes são os filhos, pelo `slot`: `track`,
+`buffered`, `played`, `thumb`, `tip`. Sem filhos, desenha-se sozinha com `color` e `background`.
+
+### `idlearea`
+Sabe quando a pessoa parou de mexer: `::idle` liga depois de `after` ms (padrão 2500) e desliga ao mexer. Esconde o
+ponteiro (`hide_cursor = false` deixa). `hold` segura. Ações: `on_idle`, `on_active`.
+
+### `flash`
+Mostra os filhos por `duration` ms (padrão 1200) quando o `value` muda. O primeiro valor e o vazio não contam.
+
 ### `markdown` (`md`)
 CommonMark: títulos, ênfase, listas, citação, código, links, imagens **locais** e tabelas.
 O texto é o filho (indentação comum removida) ou `content`. Atributo: `size`.
@@ -1221,8 +1242,8 @@ primeiras, e um comando nas demais.
 | `textarea_end:<binding>` | rola o `textarea` de `binding` até o fim (e leva o cursor pro fim) |
 | `textarea_top:<binding>` | o par do anterior: rola até o topo |
 | `window:minimize` / `window:maximize` / `window:close` | controles da janela (`window:toggle_maximize` é alias de `maximize`); o estado fica em `@glacier_window_maximized` |
-| `window.fullscreen()` / `window.exit_fullscreen()` / `window.toggle_fullscreen()` | tela cheia; o estado fica em `@glacier_window_fullscreen` |
-| `audio.toggle("nome")` / `video.toggle("nome")` | controlam o `audio` ou o `video` de nome `nome` (também `play`, `pause`, `stop`, `seek`, `volume`; no vídeo, `skip`, `speed` e `toggle_mute`) |
+| `window.fullscreen()` / `window.exit_fullscreen()` / `window.toggle_fullscreen()` | tela cheia; com um `id`, só aquele nó; o estado fica em `@glacier_window_fullscreen` |
+| `audio.toggle("nome")` / `video.toggle("nome")` | controlam o `audio` ou o `video` de nome `nome` (também `play`, `pause`, `stop`, `seek`, `volume`; no vídeo, `skip`, `speed`, `toggle_mute`, `volume_by`, `speed_by`, `next_audio`, `toggle_subtitles` e `select`) |
 | `window:drag` | inicia o arraste — use no `on_press` de uma região da barra de título |
 | `window:resize:<dir>` | inicia o redimensionamento; `dir` ∈ `n,s,e,w,ne,nw,se,sw` |
 | `style:<nome>` | troca o estilo builtin ativo (ver `src/style.rs`); `style:set` é reservado para a forma `Select(onChange = "style:set")` |

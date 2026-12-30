@@ -1,0 +1,12 @@
+// Quatro players com o mesmo filme: o pronto e três feitos com as mesmas peças. Trocar de um para
+// outro não interrompe o vídeo, porque a sessão é do nome (`filme`), e não de quem o desenha.
+app(id = players, size = [1100, 720]) {
+  resources {
+    link(rel = import, href = "examples/players/vitrine.component.gv", as = Vitrine)
+    link(rel = stylesheet, href = "examples/players/app.gss")
+  }
+
+  screen(name = vitrine, initial = true, title = "Players") {
+    Vitrine()
+  }
+}

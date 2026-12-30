@@ -1,0 +1,59 @@
+:root {
+  --fraco: #8B90A0;
+  --destaque: #4C9AFF;
+  --claro: #FFFFFF;
+  --ambar: #FFB454;
+}
+
+.vitrine { width: fill; height: fill; }
+.topo { width: fill; padding: 8; spacing: 6; }
+.arquivo { size: 12; color: var(--fraco); }
+.aba { background: #00000000; color: var(--fraco); border_width: 0; padding: 6 12; }
+.aba--ativa { color: var(--destaque); }
+.cheio { width: fill; height: fill; }
+.resto { height: fill; }
+.folga { width: fill; }
+
+/* cinema */
+.palco { width: fill; height: fill; }
+.cinema { width: fill; height: fill; }
+.cinema-tempo { padding: 0 28 10 28; }
+.cinema-relogio { size: 56; color: var(--claro); font_weight: 300; }
+.cinema-trilho { height: 3; background: #FFFFFF33; }
+.cinema-tocado { height: 3; background: #E50914; }
+.cinema-dica { padding: 4 8; background: #000000CC; }
+.cinema-dica-texto { size: 13; color: var(--claro); }
+
+/* mesa */
+.mesa { width: fill; height: fill; }
+.mesa-barra { height: 22; }
+.mesa-trilho { height: 10; background: #2A2D35; }
+.mesa-baixado { height: 10; background: #3D4250; }
+.mesa-tocado { height: 10; background: var(--ambar); }
+.mesa-puxador { width: 6; height: 20; background: var(--claro); }
+.mesa-linha { width: fill; padding: 8 10 10 10; spacing: 14; }
+.mesa-grupo { spacing: 1; }
+.mesa-visor { size: 15; font: mono; color: var(--ambar); }
+.tecla { size: 13; padding: 8 12; border_width: 0; border_radius: 0; background: #2A2D35; color: #D7DAE2; }
+.tecla:hover { background: #3D4250; }
+.tecla--forte { background: var(--ambar); color: #17181C; }
+.tecla--forte:hover { background: #FFC67D; }
+
+/* vertical */
+.vertical-fora { width: fill; height: fill; padding: 0 0 12 0; }
+.vertical { width: 360; height: fill; }
+.vertical-lado { width: fill; height: fill; spacing: 10; }
+.vertical-play { width: 72; height: 72; color: #FFFFFFCC; }
+.vertical-nota { size: 14; color: var(--claro); }
+.vertical-trilho { height: 3; background: #FFFFFF40; }
+.vertical-tocado { height: 3; background: var(--claro); }
+.redondo { padding: 10; border_width: 0; border_radius: 22; background: #00000080; }
+.redondo:hover { background: #000000CC; }
+.icone { width: 24; height: 24; color: var(--claro); }
+
+/* Numa janela estreita a mesa vira três linhas, em vez de cortar os botões. */
+@media (max-width: 760) {
+  .mesa-linha { direction: column; spacing: 8; }
+  .folga { display: none; }
+  .arquivo { display: none; }
+}

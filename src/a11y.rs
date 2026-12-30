@@ -231,6 +231,15 @@ pub fn descreve(no: &UiNode, ler: &dyn Fn(&str) -> Option<String>) -> Descricao 
             d.papel = Some("slider");
             d.valor = ler(value_var);
         }
+        N::Seekbar(s) => {
+            use crate::blocos::{numero, relogio};
+            d.papel = Some("slider");
+            d.valor = Some(format!(
+                "{} / {}",
+                relogio(numero(&s.position)),
+                relogio(numero(&s.duration))
+            ));
+        }
         N::ProgressBar { value_var, .. } => {
             d.papel = Some("progressbar");
             d.valor = ler(value_var);

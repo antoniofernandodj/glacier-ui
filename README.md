@@ -372,6 +372,10 @@ Todas as tags e atributos se escrevem em `snake_case`, em minúsculas.
 | `textarea` | `texteditor`, `editor` | `placeholder`, `value`, `on_change` (editor multilinha) |
 | `audio` | — | `src`, `name`, `controls`, `autoplay`, `loop`, `volume`, `on_ended`, `on_error` — player de áudio **local** (feature `audio`); ver [`docs/AUDIO.md`](docs/AUDIO.md) |
 | `video` | — | `src`, `name`, `::state`, `::tracks`, `autoplay`, `start`, `loop`, `volume`, `muted`, `speed`, `subtitle`, `subtitle_lang`, `audio_lang`, `fit`, `poster`, `max_render_height`, `network`, `on_ready`, `on_ended`, `on_error`, `on_tracks` — vídeo na janela, pela libmpv (feature `video`); ver [`docs/VIDEO.md`](docs/VIDEO.md) |
+| `videoplayer` | — | o player pronto sobre o `video`: `title`, `features`, `shortcuts`, `hide_after` e os atributos do `video`; slots `top`, `start`, `end`, `controls` — [`docs/VIDEO.md`](docs/VIDEO.md) |
+| `seekbar` | — | uma barra de posição: `position`, `duration`, `buffered`, `on_seek` (ao soltar), `live`, `::hover`; as partes são os filhos com `slot = track/buffered/played/thumb/tip` |
+| `idlearea` | — | `::idle` depois de `after` ms sem movimento, e esconde o ponteiro; `hold`, `hide_cursor`, `on_idle`, `on_active` |
+| `flash` | — | mostra os filhos por `duration` ms quando o `value` muda |
 | `prose` | — | blocos de leitura (`p`, `h1`–`h6`, `blockquote`, `ul`/`ol`, `figure`, `pre`) com estilo inline (`b`, `i`, `code`, `u`, `s`, `span`, `a`); `syntax`+`content` lê o texto de uma chave — [`docs/TEXTO.md`](docs/TEXTO.md) |
 | `markdown` | `markdown`, `md` | CommonMark (tabelas, imagens locais), `content`, `size` — [`docs/TEXTO.md`](docs/TEXTO.md) |
 | `form` | — | `on_submit`, `name` — renderiza como `column` |
@@ -843,7 +847,7 @@ Valem em `if`, em **qualquer atributo** (um valor que começa por `@`, `!`, `(`,
 | `"rede" in @abertas`, `@aba in ["a", "b"]` | pertence (lista literal, array JSON ou texto separado por vírgula/espaço) |
 | `@itens is empty`, `is not empty` | ausente, `null`, `""`, lista ou objeto vazio |
 | `@n > 9 ? "9+" : @n` | ternário (sem o `: b`, falso dá `""`) |
-| `len(@x)`, `num(@x)`, `lower`, `upper`, `trim`, `t("chave")` | funções |
+| `len(@x)`, `num(@x)`, `lower`, `upper`, `trim`, `t("chave")`, `duration(@s)` (`1:02:03`), `percent(@v)` (`80%`) | funções |
 
 A **verdade vem do tipo**: falso é o bool `false`, o número `0`, `null`/ausente,
 a lista ou o objeto vazio e o texto `""`. Todo outro texto é verdadeiro, inclusive
@@ -2488,7 +2492,7 @@ componente:
 | `window:drag` | inicia o arraste — use em `on_press` de uma região da barra de título |
 | `window:resize:dir` | inicia o redimensionamento — `dir` ∈ `n,s,e,w,ne,nw,se,sw` |
 | `audio:toggle:nome` | toca/pausa o `audio(name = "nome")` (também `audio:play:`, `audio:pause:`, `audio:stop:`) |
-| `video.toggle("nome")` | toca/pausa o `video(name = nome)` (também `play`, `pause`, `stop`, `toggle_mute`, `skip`, `seek`, `volume`, `speed`) |
+| `video.toggle("nome")` | toca/pausa o `video(name = nome)` (também `play`, `pause`, `stop`, `toggle_mute`, `skip`, `seek`, `volume`, `volume_by`, `speed`, `speed_by`, `select`, `next_audio`, `toggle_subtitles`) |
 | `window.toggle_fullscreen()` | entra e sai da tela cheia (também `window.fullscreen()` e `window.exit_fullscreen()`); o estado fica em `@glacier_window_fullscreen` |
 
 Permitem montar uma barra de título customizada para uma janela sem decorações
@@ -2762,6 +2766,7 @@ Todos em [`examples/`](examples), rodáveis com `cargo run --example nome`.
 | `linguagem_props` | props com tipo (`string`, `bool`, `number`, `list`); troque um literal para ver o erro de tipo na janela. |
 | `linguagem_ocupado` | `app(busy_buttons = true)`: o botão desabilita sozinho durante um diálogo e um `fetch`; `busy = false` num nó. |
 | `tela_tipada` | `type`, `nome: T` em `props` e `state`, `T? = null` e um tipo que vem do Luau. |
+| `players` | o `videoplayer` e três players de outra personalidade, feitos com as mesmas peças (`--features video`). |
 | `consulta` | `queries` no ViewModel: carregando, erro, recarga e descarte da resposta velha, contra um servidor local. |
 | `video` | um vídeo na janela, com faixas, legenda, volume e tela cheia (`--features video`, pede a libmpv). |
 | `derivados` | `each … (key = id)` com `state` por item, `match` e `computed`. |

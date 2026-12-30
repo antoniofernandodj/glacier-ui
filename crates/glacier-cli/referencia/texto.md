@@ -165,8 +165,52 @@ each @faixas.subtitles as l (key = id) { button(@l.lang, on_click = legenda(@l.i
 
 Ações: `video.toggle`, `play`, `pause`, `stop`, `toggle_mute`, `skip("filme", -10)`, `seek`,
 `volume` e `speed` (estes três sem o segundo argumento usam o valor do widget). A sessão fecha
-quando o `video` sai da tela. Tela cheia: `window.toggle_fullscreen()`. Ver o global `video`
+quando o `video` sai da tela. Mais: `volume_by("filme", 0.05)`, `speed_by("filme", 1)`, `next_audio`,
+`toggle_subtitles`, `select("filme", "audio", @f.id)`. Tela cheia: `window.toggle_fullscreen()`, ou só um nó, com
+`window.toggle_fullscreen("id")`. `gestures = true` liga clique, duplo clique, roda e toque na imagem (ou uma
+lista: `[click, double_click, wheel, touch]`), e `keep_awake = false` deixa a tela apagar. Ver o global `video`
 nas funções Luau e `docs/VIDEO.md` do repositório do glacier-ui.
+
+**`videoplayer(name = filme, src = @url, title = @titulo)`** — o player pronto sobre o `video`: barra,
+tempo, volume, velocidade, áudio, legenda, atalhos, tela cheia, e controles que somem. Aceita os atributos do
+`video`, e `features = [play, volume, time, speed, audio, subtitles, fullscreen]` (o que aparece), `shortcuts =
+false`, `hide_after = 2500`. Cores pelos tokens `--player-accent`, `--player-surface`, `--player-text`,
+`--player-radius`… no `:root`. Slots: `top`, `start`, `end`, `controls` (troca a barra inteira) e o sem nome,
+entre o vídeo e os controles. Um `shortcut` seu escrito antes vence o dele.
+
+**Um player seu** se monta com as mesmas peças, que servem também fora de vídeo:
+
+**`seekbar(position = @p, duration = @d, on_seek = video.seek("filme"))`** — uma barra de posição. As partes são
+os filhos, pelo `slot`: `track`, `buffered`, `played`, `thumb` e `tip` (segue o ponteiro); a aparência é a da classe
+de cada um, e sem filhos ela se desenha sozinha. `buffered`, `::hover` (o valor sob o ponteiro), `live = true` (avisa
+durante o arrasto; sem ele, só ao soltar).
+
+**`idlearea(::idle = @parado, after = 2500, :hold = @pausado)`** — `::idle` liga depois de `after` ms sem movimento e
+desliga ao mexer; esconde o ponteiro (`hide_cursor = false` deixa). `hold` segura. `on_idle`, `on_active`.
+
+**`flash(value = @volume, duration = 1200)`** — mostra os filhos por um instante quando o `value` muda; o primeiro
+valor e o vazio não contam.
+
+```gv
+container(id = palco) {
+  idlearea(::idle = @parado, :hold = @filme.status != "playing") {
+    stack {
+      video(name = filme, src = @src, gestures = true, fullscreen_target = palco, ::state = @filme)
+      if !@parado {
+        seekbar(position = @filme.position, duration = @filme.duration, ::hover = @sob, on_seek = video.seek("filme"), aria_label = "Posição") {
+          container(slot = track, class = trilho)
+          container(slot = played, class = tocado)
+          text(duration(@sob), slot = tip)
+        }
+      }
+    }
+  }
+}
+```
+
+Os ícones de player vêm no motor: `svg(source = "glacier:play")` (`pause`, `stop`, `replay`, `previous`, `next`,
+`rewind`, `forward`, `volume`, `volume-low`, `muted`, `fullscreen`, `exit-fullscreen`, `pip`, `subtitles`, `audio`,
+`speed`, `settings`, `check`, `close`). `duration(@s)` escreve `1:02:03` e `percent(@v)`, `80%`.
 
 **`image(source = "foto.png")`** — bitmap. `clip="circle"` recorta em círculo
 (qualquer outro valor não recorta). Combine com `width`/`height` fixos: sem eles

@@ -1,0 +1,60 @@
+component {
+  resources {
+    link(rel = import, href = "cinema.component.gv", as = Cinema)
+    link(rel = import, href = "mesa.component.gv", as = Mesa)
+    link(rel = import, href = "vertical.component.gv", as = Vertical)
+  }
+
+  viewmodel {
+    --!strict
+    return {
+      state = {
+        -- Os dois vêm da linha de comando (`main.rs`).
+        src = ARQUIVO or "",
+        rede = REDE == true,
+        pele = "pronto",
+        peles = json.array({
+          { id = "pronto", nome = "Pronto" },
+          { id = "cinema", nome = "Cinema" },
+          { id = "mesa", nome = "Mesa" },
+          { id = "vertical", nome = "Vertical" },
+        }) :: { { id: string, nome: string } },
+      },
+      commands = {
+        escolher = function(vm: ViewModel)
+          local caminho = open_file({ title = "Escolha um vídeo" })
+          if caminho then
+            vm.src = caminho
+          end
+        end,
+        vestir = function(vm: ViewModel, id: string)
+          vm.pele = id
+        end,
+      },
+    }
+  }
+
+  column(class = vitrine) {
+    row(class = topo, align_y = center) {
+      button("Abrir…", on_click = escolher())
+      each @peles as p (key = id) {
+        button(@p.nome, on_click = vestir(@p.id), class = aba, :class.aba--ativa = @pele == @p.id)
+      }
+      text(@src ? @src : "nenhum arquivo", class = arquivo)
+    }
+    match @pele {
+      "cinema" { Cinema(src = @src, rede = @rede) }
+      "mesa" { Mesa(src = @src, rede = @rede) }
+      "vertical" { Vertical(src = @src, rede = @rede) }
+      else {
+        videoplayer(
+          name = filme,
+          src = @src,
+          network = @rede,
+          title = "O player pronto",
+          autoplay = true,
+        )
+      }
+    }
+  }
+}

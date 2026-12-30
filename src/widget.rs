@@ -1575,7 +1575,11 @@ fn cached_svg_handle(source: &str, assets: &dyn crate::asset_source::AssetSource
         return h;
     }
     // Idem: o `svg::Handle` aceita o `Cow` como veio, sem copiar o embutido.
-    let h = svg::Handle::from_memory(assets.read_bytes(source).unwrap_or_default());
+    let bytes = crate::blocos::icones::embutido(source)
+        .map(std::borrow::Cow::Borrowed)
+        .or_else(|| assets.read_bytes(source).ok())
+        .unwrap_or_default();
+    let h = svg::Handle::from_memory(bytes);
     SVG_HANDLES.with(|c| c.borrow_mut().insert(source.to_string(), h.clone()));
     h
 }
@@ -7356,9 +7360,63 @@ pub fn render_node<'a>(
                 teto,
                 largura: medida(&node.width),
                 altura: medida(&node.height),
+                gestos: crate::video::Gestos::ler(&v.gestures),
+                palco: v.fullscreen_target.trim().to_string(),
             }
             .into()
         }
+        NodeType::Seekbar(s) => {
+            use crate::blocos::{numero, seekbar};
+            let partes = node
+                .children
+                .iter()
+                .filter(|c| c.hidden != Some(true))
+                .map(|c| {
+                    let filho = render_node(c, context, editors, combos, assets, view);
+                    (seekbar::Parte::ler(c.slot_name()), filho)
+                })
+                .collect();
+            seekbar::Seekbar {
+                posicao: numero(&s.position),
+                duracao: numero(&s.duration),
+                baixado: numero(&s.buffered),
+                sob_o_ponteiro: s.hover.clone(),
+                ao_pular: s.on_seek.clone(),
+                ao_vivo: s.live == "true",
+                largura: match &node.width {
+                    Some(_) => parse_length(&node.width),
+                    None => Length::Fill,
+                },
+                altura: node.height.as_ref().map(|_| parse_length(&node.height)),
+                cor: s.color.as_deref().and_then(parse_hex_color),
+                fundo: background_for(node),
+                partes,
+            }
+            .into()
+        }
+        NodeType::IdleArea(i) => crate::blocos::idle::IdleArea {
+            conteudo: um_filho(node, context, editors, combos, assets, view),
+            parado: context.get(&i.idle).is_some_and(|v| v == "true"),
+            chave: i.idle.clone(),
+            espera: std::time::Duration::from_millis(match i.after.trim() {
+                "" => 2500,
+                ms => crate::blocos::numero(ms) as u64,
+            }),
+            segura: i.hold == "true",
+            esconde_o_cursor: i.hide_cursor == "true",
+            ao_parar: i.on_idle.clone(),
+            ao_voltar: i.on_active.clone(),
+        }
+        .into(),
+        NodeType::Flash { value, duration } => crate::blocos::flash::Flash {
+            conteudo: um_filho(node, context, editors, combos, assets, view),
+            valor: value.clone(),
+            duracao: std::time::Duration::from_millis(match duration.trim() {
+                "" => 1200,
+                ms => crate::blocos::numero(ms) as u64,
+            }),
+        }
+        .into(),
         NodeType::Reveal {
             open,
             duration,
@@ -7936,6 +7994,8 @@ pub fn render_node<'a>(
                 | NodeType::Slider { .. }
                 | NodeType::Reveal { .. }
                 | NodeType::Video(_)
+                | NodeType::Seekbar(_)
+                | NodeType::Flash { .. }
         )
     {
         // Um campo de texto pinta fundo e borda no próprio widget (ver

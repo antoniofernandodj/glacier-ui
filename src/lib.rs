@@ -75,6 +75,7 @@ mod arrasto;
 pub mod asset_source;
 pub mod audio;
 pub mod bibliotecas;
+pub mod blocos;
 pub mod builtins;
 mod camada;
 pub mod canvas;
@@ -570,6 +571,10 @@ pub struct GlacierUI {
     pending_minimize_self: Option<component::MinimizeRequest>,
     /// Pedido de entrar ou sair da tela cheia, consumido pelo daemon.
     pending_fullscreen_self: Option<component::FullscreenRequest>,
+    /// O `id` do nó que ocupa a janela na tela cheia (`window.fullscreen("palco")`), e a cópia
+    /// dele que se desenha enquanto ela dura.
+    palco: Option<String>,
+    no_palco: Option<UiNode>,
     /// Os `video` desta janela, por nome (ver [`video`]).
     videos: HashMap<String, video::Ligado>,
     /// Dentro de `on_enter`/`on_leave`: pedidos de navegação são ignorados.
@@ -600,6 +605,42 @@ pub struct GlacierUI {
 /// A marca que o `app_reset()` do prelúdio deixa no contexto: a próxima passada de
 /// montagem esquece as instâncias de ViewModel, e o `init` de cada uma roda de novo.
 pub(crate) const APP_RESET: &str = "__glacier_app_reset";
+
+/// As chaves de estado de uma instância que ainda não existem, com o valor declarado e o tipo.
+pub(crate) fn padroes_que_faltam(
+    declaracao: &viewmodel::Declaracao,
+    inst: &str,
+    contexto: &ContextMap,
+) -> Vec<(String, String, Option<ctx_types::Tag>)> {
+    let mut faltam = Vec::new();
+    for campo in &declaracao.estado {
+        let chave = format!("{}{inst}.{}", gv::PREFIXO_ESTADO, campo.nome);
+        if !contexto.contains_key(&chave) {
+            // O mesmo tipo com que o estado é declarado: uma lista padrão semeada como
+            // texto faria `#vm.itens` contar caracteres.
+            let tag = match campo.tipo.as_str() {
+                "bool" => Some(ctx_types::Tag::Bool),
+                "number" => Some(ctx_types::Tag::Number),
+                "list" | "object" => Some(ctx_types::Tag::Json),
+                _ => None,
+            };
+            let valor = if tag.is_some() {
+                campo.default.trim()
+            } else {
+                &campo.default
+            };
+            faltam.push((chave, valor.to_string(), tag));
+        }
+    }
+    for c in &declaracao.consultas {
+        let chave = format!("{}{inst}.{}", gv::PREFIXO_ESTADO, c.nome);
+        if !contexto.contains_key(&chave) {
+            let inicial = viewmodel::CONSULTA_INICIAL.to_string();
+            faltam.push((chave, inicial, Some(ctx_types::Tag::Json)));
+        }
+    }
+    faltam
+}
 
 /// O que o motor lembra de cada instância de ViewModel montada: as props da última
 /// passada — é o que `reset_on` compara, e a presença da chave já diz que o `init` dela
@@ -906,6 +947,8 @@ impl GlacierUI {
             pending_close_self: false,
             pending_minimize_self: None,
             pending_fullscreen_self: None,
+            palco: None,
+            no_palco: None,
             videos: HashMap::new(),
             in_lifecycle: false,
             pending_reeval: false,
@@ -2252,6 +2295,7 @@ impl GlacierUI {
                         None => iced::Task::none(),
                     };
                 }
+                let (action, alvo) = action.split_once(':').unwrap_or((action, ""));
                 return match action {
                     "minimize" => window::latest().and_then(|id| window::minimize(id, true)),
                     "maximize" | "toggle_maximize" => {
@@ -2261,6 +2305,7 @@ impl GlacierUI {
                     "drag" => window::latest().and_then(window::drag),
                     // Um atalho de teclado chega aqui, e não ao daemon: ele recolhe o pedido.
                     "fullscreen" | "exit_fullscreen" | "toggle_fullscreen" => {
+                        self.mira_a_tela_cheia(alvo);
                         self.pending_fullscreen_self = Some(match action {
                             "fullscreen" => component::FullscreenRequest::Enter,
                             "exit_fullscreen" => component::FullscreenRequest::Exit,
@@ -3806,6 +3851,7 @@ impl GlacierUI {
             close_self,
             minimize_self,
             fullscreen_self,
+            fullscreen_target,
             editor_appends,
             style_req,
             imports,
@@ -3831,6 +3877,7 @@ impl GlacierUI {
                 ctx.close_self,
                 ctx.minimize_self,
                 ctx.fullscreen_self,
+                ctx.fullscreen_target,
                 ctx.editor_appends,
                 ctx.style,
                 ctx.imports,
@@ -3860,6 +3907,9 @@ impl GlacierUI {
         }
         self.pending_close_self |= close_self;
         self.pending_minimize_self = minimize_self.or(self.pending_minimize_self.take());
+        if fullscreen_self.is_some() {
+            self.mira_a_tela_cheia(&fullscreen_target);
+        }
         self.pending_fullscreen_self = fullscreen_self.or(self.pending_fullscreen_self.take());
 
         // Notificações nativas do SO (ver Context::notify): entregues fora da
@@ -5669,10 +5719,11 @@ impl GlacierUI {
             let estado = retrato
                 .as_ref()
                 .map_or_else(|| video::estado_ocioso(""), |r| r.estado.clone());
-            gravar.push((&m.estado, estado));
+            gravar.extend(m.estado.iter().map(|c| (c, estado.clone())));
         }
         if !m.faixas.is_empty() && matches!(aviso, A::Faixas | A::Fechou) {
-            gravar.push((&m.faixas, video::tracks(nome)));
+            let faixas = video::tracks(nome);
+            gravar.extend(m.faixas.iter().map(|c| (c, faixas.clone())));
         }
         let mut mudou = false;
         for (chave, valor) in gravar {
@@ -6019,32 +6070,7 @@ impl GlacierUI {
             let Some(declaracao) = self.viewmodels.get(comp) else {
                 continue;
             };
-            for campo in &declaracao.estado {
-                let chave = format!("{}{inst}.{}", gv::PREFIXO_ESTADO, campo.nome);
-                if !self.context_data.contains_key(&chave) {
-                    // O mesmo tipo com que o estado é declarado: uma lista padrão semeada como
-                    // texto faria `#vm.itens` contar caracteres.
-                    let tag = match campo.tipo.as_str() {
-                        "bool" => Some(ctx_types::Tag::Bool),
-                        "number" => Some(ctx_types::Tag::Number),
-                        "list" | "object" => Some(ctx_types::Tag::Json),
-                        _ => None,
-                    };
-                    let valor = if tag.is_some() {
-                        campo.default.trim()
-                    } else {
-                        &campo.default
-                    };
-                    faltam.push((chave, valor.to_string(), tag));
-                }
-            }
-            for c in &declaracao.consultas {
-                let chave = format!("{}{inst}.{}", gv::PREFIXO_ESTADO, c.nome);
-                if !self.context_data.contains_key(&chave) {
-                    let inicial = viewmodel::CONSULTA_INICIAL.to_string();
-                    faltam.push((chave, inicial, Some(ctx_types::Tag::Json)));
-                }
-            }
+            faltam.extend(padroes_que_faltam(declaracao, inst, &self.context_data));
         }
         let mudou = !faltam.is_empty();
         for (chave, valor, tag) in faltam {
@@ -6110,7 +6136,55 @@ impl GlacierUI {
     /// [`GlacierUI::reevaluate_all`]; chamar isto direto é o que evita o laço de
     /// estabilizar recursar a si mesmo.
     fn avalia_telas(&mut self) -> Result<()> {
-        perf::fase(perf::Fase::Avaliacao, || self.avalia_as_telas())
+        let r = perf::fase(perf::Fase::Avaliacao, || self.avalia_as_telas());
+        self.monta_o_palco();
+        r
+    }
+
+    /// Diz qual nó da tela, pelo `id`, ocupa a janela quando ela está em tela cheia; vazio é a
+    /// tela toda. É o alvo de `window.fullscreen("palco")`.
+    pub fn mira_a_tela_cheia(&mut self, id: &str) {
+        // Sair não tem alvo, e não muda o que se vê antes de a janela mudar.
+        if !self.em_tela_cheia() {
+            self.palco = (!id.is_empty()).then(|| id.to_string());
+        }
+    }
+
+    fn em_tela_cheia(&self) -> bool {
+        self.context_data
+            .get(daemon::WINDOW_FULLSCREEN_KEY)
+            .is_some_and(|v| v == "true")
+    }
+
+    fn monta_o_palco(&mut self) {
+        fn acha<'a>(no: &'a UiNode, id: &str) -> Option<&'a UiNode> {
+            if no.id.as_deref() == Some(id) {
+                return Some(no);
+            }
+            no.children.iter().find_map(|f| acha(f, id))
+        }
+        self.no_palco = None;
+        let (Some(id), Some(tela), true) =
+            (&self.palco, &self.current_screen, self.em_tela_cheia())
+        else {
+            return;
+        };
+        let achado = self
+            .evaluated_templates
+            .get(tela)
+            .and_then(|raiz| acha(raiz, id));
+        // O nó é dono da janela: nem a medida nem a moldura que ele tinha na tela valem aqui.
+        self.no_palco = achado.map(|no| {
+            let mut no = no.clone();
+            no.width = Some("fill".into());
+            no.height = Some("fill".into());
+            no.max_width = None;
+            no.max_height = None;
+            no.border_radius = None;
+            no.border_width = None;
+            no.hidden = None;
+            no
+        });
     }
 
     fn avalia_as_telas(&mut self) -> Result<()> {
@@ -6549,6 +6623,10 @@ impl GlacierUI {
                 }
             })?;
 
+        let evaluated_ast = match &self.no_palco {
+            Some(no) if self.current_screen.as_deref() == Some(component_name) => no,
+            _ => evaluated_ast,
+        };
         let montar = || {
             render_node(
                 evaluated_ast,

@@ -119,6 +119,7 @@ mod tab_bar;
 mod tabs;
 mod tool_bar;
 mod tool_button;
+mod video_player;
 mod wizard;
 
 use crate::parser::UiNode;
@@ -176,6 +177,7 @@ use crate::builtins::tab_bar::TabBar;
 use crate::builtins::tabs::Tabs;
 use crate::builtins::tool_bar::ToolBar;
 use crate::builtins::tool_button::ToolButton;
+use crate::builtins::video_player::VideoPlayer;
 use crate::builtins::wizard::Wizard;
 use crate::component::{Component, Context, Template};
 
@@ -226,6 +228,7 @@ pub fn builtin_components() -> Vec<Box<dyn Component>> {
         Box::new(ToolBox),
         Box::new(ToolBoxItem),
         Box::new(ToolButton),
+        Box::new(VideoPlayer),
         Box::new(Wizard),
     ]
 }

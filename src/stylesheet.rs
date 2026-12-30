@@ -523,16 +523,28 @@ fn calc_fator(cs: &[char], i: &mut usize) -> Option<f64> {
 }
 
 /// Substitui `var(--nome)` / `var(--nome, fallback)` num valor pelo valor da
-/// variável (ou pelo fallback, ou string vazia se nenhum existir). Uma passada,
-/// sem recursão (uma variável não referencia outra). `var(` sem `)` é deixado
-/// como está.
+/// variável (ou pelo fallback, ou string vazia se nenhum existir). O valor de uma
+/// variável não é relido; o fallback é, como no CSS: `var(--a, var(--b, #fff))`.
+/// `var(` sem `)` é deixado como está.
 pub(crate) fn substitute_vars(value: &str, vars: &HashMap<String, String>) -> String {
     let mut out = String::with_capacity(value.len());
     let mut rest = value;
     while let Some(start) = rest.find("var(") {
         out.push_str(&rest[..start]);
         let after = &rest[start + 4..];
-        let Some(end) = after.find(')') else {
+        let mut abertos = 0;
+        let fim = after.char_indices().find(|(_, c)| match c {
+            '(' => {
+                abertos += 1;
+                false
+            }
+            ')' if abertos > 0 => {
+                abertos -= 1;
+                false
+            }
+            c => *c == ')',
+        });
+        let Some((end, _)) = fim else {
             out.push_str(&rest[start..]);
             return out;
         };
@@ -541,12 +553,11 @@ pub(crate) fn substitute_vars(value: &str, vars: &HashMap<String, String>) -> St
             Some((n, f)) => (n.trim(), Some(f.trim())),
             None => (inner, None),
         };
-        let replacement = vars
-            .get(name)
-            .map(String::as_str)
-            .or(fallback)
-            .unwrap_or("");
-        out.push_str(replacement);
+        match (vars.get(name), fallback) {
+            (Some(v), _) => out.push_str(v),
+            (None, Some(f)) => out.push_str(&substitute_vars(f, vars)),
+            (None, None) => {}
+        }
         rest = &after[end + 1..];
     }
     out.push_str(rest);
@@ -3338,6 +3349,16 @@ mod tests {
         let r = resolve_classes(None, "card", None, &[&sheet], None);
         assert_eq!(r.background.as_deref(), Some("#0D1117"));
         assert_eq!(r.color.as_deref(), Some("#58A6FF"));
+    }
+
+    #[test]
+    fn var_com_var_no_fallback() {
+        let vars = HashMap::from([("--b".to_string(), "#00FF00".to_string())]);
+        let v = |t: &str| substitute_vars(t, &vars);
+        assert_eq!(v("var(--a, var(--b, #111))"), "#00FF00");
+        assert_eq!(v("var(--a, var(--c, #111)) x"), "#111 x");
+        assert_eq!(v("var(--a, rgb(1, 2, 3))"), "rgb(1, 2, 3)");
+        assert_eq!(v("var(--a, var(--b)"), "var(--a, var(--b)");
     }
 
     #[test]

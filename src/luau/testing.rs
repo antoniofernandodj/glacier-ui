@@ -1134,6 +1134,13 @@ impl TestComponent {
             let antes = retrato();
             for chamada in &chamadas {
                 self.estabiliza(chamada)?;
+                // Como no motor: o valor inicial do estado já está à vista da tela.
+                let mut data = self.data.borrow_mut();
+                let faltam =
+                    crate::padroes_que_faltam(&chamada.declaracao, &chamada.instancia, &data);
+                for (chave, valor, tag) in faltam {
+                    data.insert_tagged(chave, valor, tag);
+                }
             }
             if antes == retrato() {
                 break;
@@ -2536,6 +2543,35 @@ mod tests {
 
     /// A árvore avaliada: texto, botão, `if`, achar por classe/id e o estilo
     /// resolvido numa largura; e `assert_renders` acusando uma view quebrada.
+    #[test]
+    fn a_primeira_arvore_ja_tem_a_lista_do_estado() {
+        let dir = std::env::temp_dir().join(format!("glacier_lista_{}", std::process::id()));
+        std::fs::create_dir_all(&dir).unwrap();
+        std::fs::write(
+            dir.join("c.gv"),
+            "component {\n  viewmodel {\n    return { state = { l = { { id = \"a\" }, { id = \"b\" } } }, commands = {} }\n  }\n  column {\n    each @l as p (key = id) { button(@p.id, class = aba, on_click = window.close()) }\n  }\n}\n",
+        )
+        .unwrap();
+        let app = dir.join("app.gv");
+        std::fs::write(
+            &app,
+            format!(
+                "app(id = m) {{\n  resources {{ link(rel = import, href = {:?}, as = Cx) }}\n  screen(name = v, initial = true) {{ Cx() }}\n}}\n",
+                dir.join("c.gv")
+            ),
+        )
+        .unwrap();
+        let file = dir.join("t.test.luau");
+        std::fs::write(
+            &file,
+            format!("function test_a() assert_eq(new({app:?}):buttons(), {{ 'a', 'b' }}) end\n"),
+        )
+        .unwrap();
+        let s = run_file(&file, None, Options::default());
+        std::fs::remove_dir_all(&dir).ok();
+        assert_eq!((s.passed, s.failed, s.broken_files), (1, 0, 0));
+    }
+
     #[test]
     fn arvore_avaliada_texts_find_style_e_assert_renders() {
         let dir = std::env::temp_dir().join(format!("glacier_ta_{}", std::process::id()));

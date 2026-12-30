@@ -1,0 +1,67 @@
+// Uma mesa de som: os controles ficam sempre à vista, embaixo do vídeo, com botões de texto.
+component {
+  props {
+    src: string
+    rede: bool = false
+  }
+  state {
+    filme = {}
+  }
+
+  column(id = mesa, class = mesa) {
+    video(
+      name = filme,
+      src = @src,
+      network = @rede,
+      autoplay = true,
+      gestures = [wheel, double_click],
+      fullscreen_target = mesa,
+      ::state = @filme,
+    )
+    seekbar(
+      position = @filme.position,
+      duration = @filme.duration,
+      buffered = @filme.buffered,
+      on_seek = video.seek("filme"),
+      class = mesa-barra,
+      aria_label = "Posição"
+    ) {
+      container(slot = track, class = mesa-trilho)
+      container(slot = buffered, class = mesa-baixado)
+      container(slot = played, class = mesa-tocado)
+      container(slot = thumb, class = mesa-puxador)
+    }
+    row(class = mesa-linha, align_y = center) {
+      row(class = mesa-grupo) {
+        button("−1 min", on_click = video.skip("filme", -60), class = tecla)
+        button("−10 s", on_click = video.skip("filme", -10), class = tecla)
+        button(
+          @filme.status == "playing" ? "Pausar" : "Tocar",
+          on_click = video.toggle("filme"),
+          class = [tecla, tecla--forte],
+        )
+        button("+10 s", on_click = video.skip("filme", 10), class = tecla)
+        button("+1 min", on_click = video.skip("filme", 60), class = tecla)
+      }
+      text("{duration(@filme.position)} de {duration(@filme.duration)}", class = mesa-visor)
+      space(class = folga)
+      row(class = mesa-grupo) {
+        button("Lento", on_click = video.speed_by("filme", -1), class = tecla)
+        button("{@filme.speed}×", on_click = video.speed("filme", 1), class = tecla)
+        button("Rápido", on_click = video.speed_by("filme", 1), class = tecla)
+      }
+      row(class = mesa-grupo) {
+        button("Vol −", on_click = video.volume_by("filme", -0.1), class = tecla)
+        button(
+          @filme.muted ? "mudo" : percent(@filme.volume),
+          on_click = video.toggle_mute("filme"),
+          class = tecla,
+        )
+        button("Vol +", on_click = video.volume_by("filme", 0.1), class = tecla)
+      }
+    }
+    shortcut(key = space, on_press = video.toggle("filme"))
+    shortcut(key = f, on_press = window.toggle_fullscreen("mesa"))
+    shortcut(key = escape, on_press = window.exit_fullscreen())
+  }
+}

@@ -39,6 +39,10 @@ pub fn seek(_: &str, _: f64) {}
 pub fn skip(_: &str, _: f64) {}
 pub fn set_volume(_: &str, _: f64) {}
 pub fn set_speed(_: &str, _: f64) {}
+pub fn volume_by(_: &str, _: f64) {}
+pub fn speed_by(_: &str, _: i32) {}
+pub fn next_audio(_: &str) {}
+pub fn toggle_subtitles(_: &str) {}
 pub fn set_muted(_: &str, _: bool) {}
 pub fn set_loop(_: &str, _: bool) {}
 pub fn set_subtitle_delay(_: &str, _: f64) {}

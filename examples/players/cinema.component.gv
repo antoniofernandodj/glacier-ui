@@ -1,0 +1,53 @@
+// Quase nada na tela: o tempo grande e uma linha na borda de baixo. Tudo some com o ponteiro.
+component {
+  props {
+    src: string
+    rede: bool = false
+  }
+  state {
+    filme = {}
+    parado = false
+    sob = 0
+  }
+
+  container(id = cinema, class = palco) {
+    idlearea(::idle = @parado, after = 1500, :hold = @filme.status != "playing") {
+      stack(class = cheio) {
+        video(
+          name = filme,
+          src = @src,
+          network = @rede,
+          autoplay = true,
+          gestures = true,
+          fullscreen_target = cinema,
+          ::state = @filme,
+          class = cheio
+        )
+        if !@parado {
+          column(class = cinema) {
+            space(class = resto)
+            row(class = cinema-tempo) {
+              text(duration(@filme.position), class = cinema-relogio)
+            }
+            seekbar(
+              position = @filme.position,
+              duration = @filme.duration,
+              ::hover = @sob,
+              on_seek = video.seek("filme"),
+              aria_label = "Posição"
+            ) {
+              container(slot = track, class = cinema-trilho)
+              container(slot = played, class = cinema-tocado)
+              container(slot = tip, class = cinema-dica) {
+                text(duration(@sob), class = cinema-dica-texto)
+              }
+            }
+          }
+        }
+      }
+    }
+    shortcut(key = space, on_press = video.toggle("filme"))
+    shortcut(key = f, on_press = window.toggle_fullscreen("cinema"))
+    shortcut(key = escape, on_press = window.exit_fullscreen())
+  }
+}

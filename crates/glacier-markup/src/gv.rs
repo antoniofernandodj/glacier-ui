@@ -3866,6 +3866,8 @@ pub const DIRECTIVAS_DE_EXPRESSAO: &[&str] =
 /// (Frente 10 do `TODO.md`): os pares de tamanho e a lista de classes, que é o
 /// caso mais escrito. O `class` não está aqui porque já é tratado por nome.
 pub const LISTAS_DE_PALAVRAS: &[&str] = &[
+    "gestures",
+    "features",
     "size",
     "min_size",
     "max_size",

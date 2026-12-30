@@ -236,6 +236,9 @@ video.seek("filme", -5, { relative = true })     -- a partir de onde está
 video.set("filme", { volume = 0.8, speed = 1.5, muted = false, loop = true, subtitle_delay = 0.3 })
 video.select("filme", "subtitles", faixa.id)     -- "audio" | "subtitles" | "video"; nil desliga
 video.add_subtitle("filme", caminho, { title = "Português", lang = "pt" })
+video.volume_by("filme", 0.05)                   -- soma ao volume
+video.speed_by("filme", 1)                       -- um degrau de velocidade
+video.next_audio("filme")   video.toggle_subtitles("filme")
 video.state("filme")                             -- VideoState; "idle" se ainda não abriu
 video.tracks("filme")                            -- VideoTracks
 local ok, motivo = video.available()             -- false e o que falta (a feature ou a libmpv)

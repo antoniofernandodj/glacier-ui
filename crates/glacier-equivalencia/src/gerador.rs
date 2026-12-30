@@ -65,7 +65,11 @@ fn expr(r: &mut Acaso, prof: usize) -> String {
         7 => format!("{} ? {} : {}", e(r), e(r), e(r)),
         8 => format!("{} ? {}", e(r), e(r)),
         9 => format!("{} ?? {}", e(r), e(r)),
-        10 => format!("{}({})", r.um(&["len", "lower", "upper", "trim"]), e(r)),
+        10 => format!(
+            "{}({})",
+            r.um(&["len", "lower", "upper", "trim", "duration", "percent"]),
+            e(r)
+        ),
         11 => format!("json({}, {})", e(r), e(r)),
         _ => match r.ate(5) {
             0 => format!("num({}, 2)", e(r)),

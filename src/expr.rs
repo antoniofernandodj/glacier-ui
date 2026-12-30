@@ -195,6 +195,21 @@ pub(crate) fn chama(
         "lower" => Valor::Texto(primeiro.to_lowercase()),
         "upper" => Valor::Texto(primeiro.to_uppercase()),
         "trim" => Valor::Texto(primeiro.trim().to_string()),
+        "percent" => Valor::Texto(
+            primeiro
+                .trim()
+                .parse::<f64>()
+                .map(|n| format!("{}%", (n * 100.0).round()))
+                .unwrap_or_default(),
+        ),
+        // Um tempo que ainda não se sabe fica vazio, e não `0:00`.
+        "duration" => Valor::Texto(
+            primeiro
+                .trim()
+                .parse()
+                .map(crate::blocos::relogio)
+                .unwrap_or_default(),
+        ),
         _ => Valor::Nulo,
     }
 }
@@ -325,6 +340,18 @@ mod tests {
         assert_eq!(ev("len(@l)", &[("l", "[1,2,3]")]), "3");
         assert_eq!(ev("len(@s) > 2", &[("s", "abc")]), "true");
         assert_eq!(ev("upper(@s)", &[("s", "abc")]), "ABC");
+        for (s, texto) in [
+            ("0", "0:00"),
+            ("9.9", "0:09"),
+            ("123", "2:03"),
+            ("3723.4", "1:02:03"),
+            ("-65", "-1:05"),
+            ("", ""),
+        ] {
+            assert_eq!(ev("duration(@s)", &[("s", s)]), texto);
+        }
+        assert_eq!(ev("percent(@v)", &[("v", "0.8")]), "80%");
+        assert_eq!(ev("percent(@v)", &[]), "");
     }
 
     #[test]

@@ -2023,6 +2023,18 @@ pub enum NodeType {
     /// `video(name = …, src = …)`: um vídeo na janela. A sessão é de [`crate::video`], por `name`,
     /// e quem a abre é o widget. Num `Box` porque são muitos campos para um nó raro.
     Video(Box<crate::video::VideoNode>),
+    /// `seekbar(position = …, duration = …, on_seek = …) { … }`: a barra de posição. A aparência é
+    /// dos filhos, cada um num `slot`. Ver [`crate::blocos::seekbar`].
+    Seekbar(Box<crate::blocos::SeekbarNode>),
+    /// `idlearea(::idle = @parado) { … }`: percebe que ninguém mexe no ponteiro nem no teclado.
+    /// Ver [`crate::blocos::idle`].
+    IdleArea(Box<crate::blocos::IdleNode>),
+    /// `flash(value = @x) { … }`: mostra os filhos por um instante quando `value` muda.
+    Flash {
+        value: String,
+        /// Milissegundos.
+        duration: String,
+    },
     /// `Reveal`/`Collapse`: um corpo que **abre e fecha animado** — a
     /// altura do filho interpolada de 0 até a natural (e de volta), com o que
     /// transborda recortado. Ver [`crate::reveal`].
@@ -3813,6 +3825,9 @@ impl NodeType {
             NodeType::Spinner { .. } => "spinner",
             NodeType::Audio { .. } => "audio",
             NodeType::Video(_) => "video",
+            NodeType::Seekbar(_) => "seekbar",
+            NodeType::IdleArea(_) => "idlearea",
+            NodeType::Flash { .. } => "flash",
             NodeType::Reveal { .. } => "reveal",
             NodeType::Form { .. } => "form",
             NodeType::MenuBar => "menubar",
@@ -6337,12 +6352,44 @@ impl UiNode {
                     poster: a(&["poster"]),
                     state: a(&["state"]),
                     tracks: a(&["tracks"]),
+                    mirror_state: a(&["mirror_state"]),
+                    mirror_tracks: a(&["mirror_tracks"]),
                     on_ready: a(&["on_ready"]),
                     on_ended: a(&["on_ended"]),
                     on_error: a(&["on_error"]),
                     on_tracks: a(&["on_tracks"]),
+                    gestures: a(&["gestures"]),
+                    fullscreen_target: a(&["fullscreen_target"]),
+                    keep_awake: a(&["keep_awake"]),
                 }))
             }
+            "seekbar" => {
+                let a = |nome: &str| Self::get_attr(&node, &[nome]).unwrap_or_default();
+                NodeType::Seekbar(Box::new(crate::blocos::SeekbarNode {
+                    position: a("position"),
+                    duration: a("duration"),
+                    buffered: a("buffered"),
+                    hover: a("hover"),
+                    on_seek: a("on_seek"),
+                    live: a("live"),
+                    color: Self::get_attr(&node, &["color"]),
+                }))
+            }
+            "idlearea" => {
+                let a = |nome: &str| Self::get_attr(&node, &[nome]).unwrap_or_default();
+                NodeType::IdleArea(Box::new(crate::blocos::IdleNode {
+                    idle: a("idle"),
+                    after: a("after"),
+                    hold: a("hold"),
+                    hide_cursor: a("hide_cursor"),
+                    on_idle: a("on_idle"),
+                    on_active: a("on_active"),
+                }))
+            }
+            "flash" => NodeType::Flash {
+                value: Self::get_attr(&node, &["value"]).unwrap_or_default(),
+                duration: Self::get_attr(&node, &["duration"]).unwrap_or_default(),
+            },
             "reveal" | "collapse" => {
                 // `open` e `duration` ficam CRUS (`Option<String>`): os dois
                 // chegam com `{…}` quando quem escreve é um builtin (o
