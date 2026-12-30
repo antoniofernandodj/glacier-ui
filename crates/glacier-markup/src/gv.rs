@@ -506,8 +506,10 @@ pub fn sem_dono_em(nodes: &[Node], escopo: &mut Vec<String>, out: &mut Vec<(u32,
                 for k in lidas {
                     let raiz = k.split('.').next().unwrap_or(&k);
                     // `__…` é do dessugar; `glacier_…` o motor escreve (o estado da
-                    // janela, por exemplo).
-                    let interna = raiz.starts_with("__")
+                    // janela, por exemplo), e `media.…`/`container.…` também.
+                    let medida = matches!(raiz, "media" | "container") && k.contains('.');
+                    let interna = medida
+                        || raiz.starts_with("__")
                         || raiz.starts_with("glacier_")
                         || k.starts_with(PREFIXO_ESTADO);
                     if !interna && !escopo.iter().any(|d| d == raiz) {
@@ -1172,7 +1174,7 @@ impl Parser {
                         "o vínculo de duas vias quer uma chave: `::value = @form.nome`",
                     );
                 }
-                if !crate::bindings::is_binding(tag, &name) {
+                if !crate::bindings::leva_chave(tag, &name) {
                     return self.err_hint(
                         format!("`{name}` de `{tag}` não é um campo de formulário"),
                         "só vínculo nos dois sentidos o que o widget escreve; uma via é `:nome = expr`",
@@ -3643,18 +3645,23 @@ pub fn vincular_estado(nodes: &mut [Node]) {
     }
 }
 
+/// Um atributo que leva o NOME de uma chave sem exigir o `::`: sem tratá-lo como vínculo,
+/// um `gauge(bands = faixas)` não enxergava o estado da instância, e um `popup(value = menu)`
+/// o gravava na chave global.
+fn chave_sem_marca(tag: &str, nome: &str) -> bool {
+    !nome.starts_with(':')
+        && !crate::bindings::is_binding(tag, nome)
+        && crate::bindings::leva_chave(tag, nome)
+}
+
 pub fn reescreve_vinculos(n: &mut Node, estado: &[(String, Option<String>)]) {
     if n.tag == "component" {
         return;
     }
-    // Dois atributos levam o NOME de uma chave sem serem `::` (o widget só lê): sem isto, um
-    // `gauge(bands = faixas)` ou `sparkline(items = serie)` não enxergava o estado da instância.
-    let le_chave =
-        |tag: &str, nome: &str| matches!((tag, nome), ("gauge", "bands") | ("sparkline", "items"));
     let tag = n.tag.clone();
     for a in &mut n.attrs {
         if ((a.name.starts_with(':') && a.name != ":for_each" && !a.name.starts_with(":class"))
-            || le_chave(&tag, &a.name))
+            || chave_sem_marca(&tag, &a.name))
             && let Some((_, chave)) = estado.iter().find(|(n, _)| *n == a.value)
         {
             a.value = chave
@@ -3739,10 +3746,11 @@ pub fn vincular_ao_pai(n: &mut Node, proprias: &[String]) {
     if n.tag == "component" {
         return;
     }
+    let tag = n.tag.clone();
     for a in &mut n.attrs {
         let simples =
             !a.value.is_empty() && a.value.chars().all(|c| c.is_alphanumeric() || c == '_');
-        if a.name.starts_with(':')
+        if (a.name.starts_with(':') || chave_sem_marca(&tag, &a.name))
             && a.name != ":for_each"
             && !a.name.starts_with(":class")
             && simples

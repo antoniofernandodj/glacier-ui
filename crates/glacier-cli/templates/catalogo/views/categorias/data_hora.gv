@@ -1,12 +1,31 @@
 component {
+  viewmodel {
+    --!strict
+    local hoje = date.today()
+
+    return {
+      state = {
+        hoje = hoje,
+        dh_dia = hoje,
+        dh_ano = hoje,
+        dh_mes = string.sub(hoje, 1, 7),
+        dh_de = hoje,
+        dh_ate = date.add(hoje, { days = 5 }),
+        dh_data = hoje,
+        dh_hora = "09:30",
+        dh_quando = `{hoje} 09:30`,
+      },
+    }
+  }
+
   column(class = secao) {
     text(class = titulo_cat, content = "Data e hora")
 
     text(
       """
         Uma primitiva, várias tags. A chave guarda SEMPRE ISO (`2026-09-09`,
-        `14:35`); `format="br"` muda só a exibição. `today="@hoje"` vem de
-        `date.today()` no `init` — sem ele nenhum dia é destacado.
+        `14:35`); `format="br"` muda só a exibição. `today = @hoje` vem de
+        `date.today()` no `state` — sem ele nenhum dia é destacado.
       """,
       class = intro,
     )
@@ -35,9 +54,9 @@ component {
         )
 
         row(class = linha) {
-          monthyearpicker(value = dh_mes, today = @hoje)
+          monthyearpicker(::value = @dh_mes, today = @hoje)
           daterangepicker(
-            start = dh_de, end = dh_ate, months = 2, today = @hoje,
+            ::start = @dh_de, ::end = @dh_ate, months = 2, today = @hoje,
           )
         }
 

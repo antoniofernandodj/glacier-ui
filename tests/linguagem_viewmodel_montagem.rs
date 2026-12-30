@@ -446,24 +446,24 @@ fn app_reset_apaga_o_estado_e_roda_o_init_de_novo() {
     let mut m = tela_com_vm(
         "app_reset",
         r#"return viewmodel {
-    state = { marca = "" },
+    state = { marca = "", lista = json.array({}) },
     init = function(vm)
         vm.marca = "montado"
     end,
     commands = {
-        mexe = function(vm) vm.marca = "mexido" end,
+        mexe = function(vm) vm.marca = "mexido"; vm.lista = json.array({ 1, 2 }) end,
         sair = function(vm) app_reset() end,
     },
 }
 "#,
-        "    text(\"[@marca]\")\n    button(\"mexe\", on_click = mexe())\n    button(\"sair\", on_click = sair())",
+        "    text(\"[@marca]\")\n    text(\"cheia\", if = @lista is not empty)\n    button(\"mexe\", on_click = mexe())\n    button(\"sair\", on_click = sair())",
         "",
         "Peça()",
     );
     assert_eq!(textos(&mut m, "app_reset"), ["[montado]"]);
     clica(&mut m, "app_reset", "mexe", 0);
     m.reevaluate_all().unwrap();
-    assert_eq!(textos(&mut m, "app_reset"), ["[mexido]"]);
+    assert_eq!(textos(&mut m, "app_reset"), ["[mexido]", "cheia"]);
     clica(&mut m, "app_reset", "sair", 0);
     m.reevaluate_all().unwrap();
     assert_eq!(

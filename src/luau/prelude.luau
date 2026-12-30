@@ -297,7 +297,10 @@ end
 -- Abre um `dialog(name = "…")` declarado no markup e SUSPENDE (como `confirm` e
 -- `prompt`) até o usuário escolher. Devolve o `value` do `choice(…, value = v)` que
 -- ele clicou, ou `nil` se clicou num `button` do diálogo (o que só fecha), no fundo
--- ou se o nome não existe — um único tipo: `string?`.
+-- ou se o nome não existe — um único tipo: `string?`. O 2º retorno é uma tabela com os
+-- campos do diálogo como ficaram, sem o prefixo `__dialog.`:
+--   local escolha, dados = open_dialog("editar", { nome = item.nome })
+--   if escolha == "salvar" then vm.nome = dados.nome end
 --
 -- O 2º argumento são os DADOS do diálogo: cada par vira a chave `__dialog.<nome>` do
 -- contexto, que o corpo, o `title`, o `message` e os rótulos leem como
@@ -316,7 +319,21 @@ function open_dialog(name, data)
             ctx["__dialog." .. tostring(chave)] = valor
         end
     end
-    return coroutine.yield({ __glacier_dialog_named = true, name = name })
+    local escolha = coroutine.yield({ __glacier_dialog_named = true, name = name })
+    local campos = {}
+    -- Lê as tabelas que ainda não estão no `ctx`, para o `pairs` as ver.
+    for _, chave in ipairs(__glacier_ctx_pendentes()) do
+        if string.sub(chave, 1, 9) == "__dialog." then
+            local _ = ctx[chave]
+        end
+    end
+    for chave, valor in pairs(ctx) do
+        local campo = string.match(chave, "^__dialog%.(.+)$")
+        if campo ~= nil then
+            campos[campo] = valor
+        end
+    end
+    return escolha, campos
 end
 
 -- Carrega agora um componente declarado com `lazy_import(href = …, as = X)`: até
@@ -1927,6 +1944,20 @@ local __vm_de_tabela = { state = true, reset_on = true, computed = true, validat
 
 -- Os stores do app (ver `app_store`): o proxy → os padrões declarados.
 local __lojas = setmetatable({}, { __mode = "k" })
+-- Pelo nome: é como o `tela:store("sessao")` do `glacier test` chega a um deles.
+local __lojas_por_nome = {}
+function __glacier_store(nome)
+    local loja = __lojas_por_nome[nome]
+    if loja ~= nil then
+        return loja
+    end
+    local nomes = {}
+    for outro in pairs(__lojas_por_nome) do
+        table.insert(nomes, outro)
+    end
+    table.sort(nomes)
+    return nil, table.concat(nomes, ", ")
+end
 
 -- `store = Stores.x` (ou `{ Stores.x, Stores.y }`): cada campo do store vira um
 -- computed de mesmo nome, e a view o lê por `@nome` como qualquer derivado.
@@ -2353,6 +2384,7 @@ function app_store(nome, padroes)
         end,
     })
     __lojas[proxy] = { padroes = padroes, prefixo = prefixo }
+    __lojas_por_nome[tostring(nome)] = proxy
     return proxy
 end
 
@@ -2363,7 +2395,8 @@ end
 -- zerado e sem o que o `init` preenchia. Quem precisa de algo semeado depois (um
 -- store que o `init` de uma tela lê) grava logo depois desta chamada.
 function app_reset()
-    local chaves = {}
+    -- As listas e tabelas que ninguém leu neste turno não estão no `pairs(ctx)`.
+    local chaves = __glacier_ctx_pendentes()
     for chave in pairs(ctx) do
         table.insert(chaves, chave)
     end

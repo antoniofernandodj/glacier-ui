@@ -216,6 +216,36 @@ check-android: ## Verifica o código para o alvo Android (sem empacotar)
 fmt: ## Formata com rustfmt
 	cargo fmt --all
 
+# Os `viewmodel { … }` escritos num `.gv`, extraídos para o luau-lsp os conferir.
+VM_INLINE := target/vm-inline
+
+.PHONY: telas
+telas: ## Confere os .gv/.gss: classe órfã, comando que não existe, tipo errado, uso do ctx
+	@rm -rf $(VM_INLINE) && mkdir -p $(VM_INLINE)
+	glacier check --strict --sem-ctx --vm-inline $(VM_INLINE)
+
+.PHONY: tipos
+tipos: ## Regenera o ctx.d.luau: o tipo do `vm` de cada ViewModel
+	glacier check --tipos
+
+.PHONY: luau
+luau: telas ## Type-check dos scripts Luau com luau-lsp
+	@command -v luau-lsp >/dev/null 2>&1 || \
+		(echo "$(RED)luau-lsp não encontrado$(RESET) — https://github.com/JohnnyMorganz/luau-lsp" && exit 1)
+	@n=$$(find views $(wildcard tests) -name '*.luau' ! -name '*.d.luau' | wc -l); \
+	if [ "$$n" = 0 ]; then \
+		echo "  (nenhum .luau em views/ — o comportamento está embutido nos .gv)"; \
+	else \
+		luau-lsp analyze --platform=standard \
+			--definitions=@glacier=views/scripts/glacier.d.luau \
+			--definitions=@ctx=views/scripts/ctx.d.luau \
+			$$(find views $(VM_INLINE) $(wildcard tests) -name '*.luau' ! -name '*.d.luau'); \
+	fi
+
+.PHONY: test
+test: ## Testes Luau, com a geometria das telas
+	glacier test --layout
+
 .PHONY: clippy
 clippy: ## Clippy com warnings como erro
 	cargo clippy --all-targets -- -D warnings

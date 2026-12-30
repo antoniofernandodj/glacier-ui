@@ -15,28 +15,32 @@ views/
 ├── painel.gv                   o app(...): janela principal, tray e as telas
 ├── assets/icone.png            ícone da janela e da bandeja
 ├── detalhe.gv                  tela da janela filha (aberta por open_window)
+├── components/
+│   ├── painel.gv               a View e o ViewModel do painel: abrir filha, notificar
+│   └── contador_detalhe.gv     os da filha: contador, broadcast + close_window
 ├── scripts/
-│   ├── painel.luau             abrir filha, notificar, receber broadcast
-│   ├── detalhe.luau            contador próprio, broadcast + close_window
+│   ├── stores.luau             os app_store: os recados das filhas, quem abriu a janela
+│   ├── painel.luau             só o on_broadcast, que o motor chama pelo nome
+│   ├── detalhe.luau            vazio: a VM em que o ViewModel da filha roda
 │   ├── glacier.d.luau          tipos dos globais do motor (só para o luau-lsp)
-│   └── ctx.d.luau              tipos das chaves do ctx (gerado pelo `check --tipos`)
+│   └── ctx.d.luau              o tipo do `vm` de cada ViewModel (gerado: `make tipos`)
 └── styles/app.gss              tokens :root + classes das duas janelas
 ```
 
 ## O modelo
 
-Cada janela é um **motor Glacier independente**: contexto e estado isolados,
+Cada janela é um **motor Glacier independente**: ViewModels e stores isolados,
 hot-reload próprio, e fechar uma não afeta as outras. Elas se coordenam por três
 funções, nenhuma delas implícita:
 
 | Função | O que faz |
 |---|---|
-| `open_window("detalhe", { size = "380 300", data = … })` | abre uma **tela do app** em outra janela; `data` semeia o contexto dela **antes** do `init` |
+| `open_window("detalhe", { size = "380 300", data = … })` | abre uma **tela do app** em outra janela; `data = { ["store.abertura.origem"] = "painel" }` semeia o store dela **antes** de ela montar |
 | `broadcast(evento, payload)` | manda uma mensagem para as OUTRAS janelas (nunca para a própria) |
 | `close_window()` | fecha a própria janela |
 
 A janela receptora trata em `function on_broadcast(evento, payload)`, com o
-payload já decodificado numa tabela.
+payload já decodificado numa tabela, e grava num store: a tela que o lê se atualiza.
 
 `close_window()` existe porque o motor isolado não conhece o próprio id de
 janela — quem fecha é o daemon. O par `broadcast` + `close_window` é o padrão
@@ -79,8 +83,7 @@ primeira e sai; a instância viva reabre e foca a janela principal.
 `tray:open`, `tray:quit` e `notifications:toggle` o runner trata sozinho — o
 último alterna o interruptor global das notificações do SO, e `{__notifications}`
 é o estado dele, que o `check` mostra. Qualquer outra ação num item vai para o
-script da janela principal, cujo motor continua vivo com a janela recolhida; um
-`label` ou `checked` com `{chave}` acompanha o contexto dela.
+script da janela principal, cujo motor continua vivo com a janela recolhida.
 
 No Linux a bandeja usa libappindicator + GTK em runtime — num pacote `.deb`,
 declare `libgtk-3-0` e `libayatana-appindicator3-1` nas dependências. macOS não

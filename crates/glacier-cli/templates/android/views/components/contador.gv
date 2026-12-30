@@ -1,29 +1,26 @@
 component {
   props {
-    prop(name = titulo)
+    titulo: string
   }
 
   // O ViewModel: o estado e os comandos DESTA instância. A View só lê `@nome`
-  // e chama `comando()`; nada aqui conhece a tela.
+  // e chama `comando()`; nada aqui conhece a tela. O tipo `ComponentsContadorVm`
+  // é gerado do `state` e das props: `glacier check --tipos`.
   viewmodel {
     --!strict
-    local function passo(vm: any, delta: number)
-      vm.contador += delta
-    end
-
     return {
       state = { contador = 0 },
 
       commands = {
-        somar = function(vm)
-          passo(vm, 1)
+        somar = function(vm: ComponentsContadorVm)
+          vm.contador += 1
         end,
 
-        subtrair = function(vm)
-          passo(vm, -1)
+        subtrair = function(vm: ComponentsContadorVm)
+          vm.contador -= 1
         end,
 
-        zerar = function(vm)
+        zerar = function(vm: ComponentsContadorVm)
           vm:reset()
           toast({ message = "Contador zerado", kind = "info" })
         end,
@@ -32,8 +29,8 @@ component {
   }
 
   column(class = tela) {
-    text(class = rotulo, content = "@titulo")
-    text(class = numero, content = "@contador")
+    text(@titulo, class = rotulo)
+    text(@contador, class = numero)
 
     row(class = acoes) {
       button("-", class = btn, aria_label = "Diminuir", on_click = subtrair())
@@ -42,9 +39,6 @@ component {
 
     button("zerar", class = btn_ghost, on_click = zerar())
 
-    text(
-      class = dica,
-      content = "no desktop, edite este arquivo ou o .gss e salve: o hot-reload aplica",
-    )
+    text("no desktop, edite este arquivo ou o .gss e salve: o hot-reload aplica", class = dica)
   }
 }

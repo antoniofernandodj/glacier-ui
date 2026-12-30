@@ -178,6 +178,15 @@ GlacierDaemon::new()
 - `GLACIER_AOT=1 cargo run` usa o compilado no debug; `GLACIER_AOT=0` faz um release interpretar.
   `glacier test --aot` roda os testes sobre as telas compiladas.
 
+### Testar e capturar uma tela em Rust
+
+- `GlacierUI::screenshot(…)` devolve os pixels de uma tela sem abrir janela (tamanho, escala, posição
+  do mouse); `Captura::png()` e `Captura::pixel(x, y)` leem o resultado. Exemplo: `gv_png`.
+- `GlacierUI::settle_containers` repete avaliação e layout até a tela com `@container` assentar.
+- `Context::minimize_window(…)`, `Context::back_unhandled()` (o `return false` do `on_back`) e
+  `glacier_ui::android::diretorio_externo()` (a pasta do app no armazenamento compartilhado, para
+  arquivos grandes) são as formas em Rust do que o script faz ou lê.
+
 ### i18n, áudio e acessibilidade no `GlacierDaemon`
 
 ```rust

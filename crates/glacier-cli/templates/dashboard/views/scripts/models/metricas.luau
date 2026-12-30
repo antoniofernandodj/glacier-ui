@@ -2,6 +2,9 @@
 -- O MODEL: as janelas rolantes de cada série. Aqui são números sorteados; num app
 -- de verdade, é este módulo que consulta a API. Não conhece a tela.
 
+--- Uma linha do gráfico: o nome e os pontos.
+export type Serie = { name: string, points: { number } }
+
 local N = 24
 local req_api: { number } = {}
 local req_db: { number } = {}
@@ -32,7 +35,7 @@ function Metricas.encher(): ()
     end
 end
 
-function Metricas.series()
+function Metricas.series(): { Serie }
     return json.array({
         { name = "API", points = json.array(table.clone(req_api)) },
         { name = "DB", points = json.array(table.clone(req_db)) },

@@ -1,10 +1,12 @@
 --!strict
 -- O VIEWMODEL do painel: o que a tela mostra e o relógio que a faz andar. Os
 -- números vêm do Model (`scripts/models/metricas`).
+--
+-- O tipo `ComponentsPainelVm` é gerado: `glacier check --tipos`.
 
 local Metricas = require("../scripts/models/metricas")
 
-local function publicar(vm: any)
+local function publicar(vm: ComponentsPainelVm)
     vm.kpi_total = 1000 + math.random(0, 400)
     vm.kpi_taxa = string.format("%.1f", math.random() * 4)
     vm.kpi_lat = 80 + math.random(0, 120)
@@ -17,7 +19,7 @@ local function publicar(vm: any)
     vm.spark_mem = Metricas.memoria()
 end
 
-local function tique(vm: any)
+local function tique(vm: ComponentsPainelVm)
     Metricas.amostrar()
     publicar(vm)
 end
@@ -30,9 +32,9 @@ return viewmodel {
         g_cpu = 0,
         g_disco = 0,
         relogio = "",
-        serie_req = json.array({}),
-        spark_cpu = json.array({}),
-        spark_mem = json.array({}),
+        serie_req = json.array({}) :: { Metricas.Serie },
+        spark_cpu = json.array({}) :: { number },
+        spark_mem = json.array({}) :: { number },
         barras = json.array({
             { label = "/login", value = 42 },
             { label = "/feed", value = 88 },
@@ -51,7 +53,7 @@ return viewmodel {
         }),
     },
 
-    init = function(vm)
+    init = function(vm: ComponentsPainelVm)
         Metricas.encher()
         publicar(vm)
         every(1000, function() -- o painel anda sozinho a partir daqui

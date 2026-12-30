@@ -1,7 +1,3 @@
 --!strict
---!nolint FunctionUnused
-
--- O que é da JANELA: o dado recebido de quem a abriu. O contador é do ViewModel.
-function init(): ()
-    ctx.origem = ctx.origem or "ninguém"
-end
+-- O script da janela filha. Vazio porque ela não usa gancho nenhum do motor, mas
+-- precisa existir: é na VM dele que o ViewModel do componente roda.

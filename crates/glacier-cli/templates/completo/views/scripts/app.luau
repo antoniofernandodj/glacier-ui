@@ -1,12 +1,16 @@
 --!strict
--- `init` e os handlers deste arquivo são chamados pelo MOTOR, pelo nome — o
--- luau-lsp não tem como ver essa chamada e os reporta como código morto. É o
--- único aviso falso que um projeto novo produz, e ele fica desligado aqui para
--- que a saída do `make luau` seja só o que importa.
+-- Só os ganchos que o MOTOR chama pelo nome. O que um botão faz é um comando do
+-- ViewModel do componente. O luau-lsp não vê a chamada do motor e reportaria
+-- estas funções como código morto.
 --!nolint FunctionUnused
 
-require("handlers/nav")
+local Stores = require("stores")
 
-function init(): ()
-    ctx.view = "home"
+-- Alt+←, Backspace e o botão "voltar" do mouse: de Sobre, volta para a Início.
+function on_back(): boolean
+    if Stores.navegacao.view == "home" then
+        return false
+    end
+    Stores.navegacao.set("view", "home")
+    return true
 end

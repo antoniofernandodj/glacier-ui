@@ -3,13 +3,47 @@ component {
     link(rel = stylesheet, href = "views/styles/app.gss")
   }
 
+  viewmodel {
+    --!strict
+    local Avisos = require("../scripts/avisos")
+
+    return {
+      state = {
+        nv_aba = "geral",
+        nv_aba2 = "geral",
+        nv_abas = json.array({
+          { id = "geral", label = "Geral" },
+          { id = "rede", label = "Rede" },
+          { id = "avancado", label = "Avançado" },
+        }),
+        nv_painel = "resumo",
+        nv_passo = "plano",
+        nv_passo_valido = true,
+        nv_wn = "dados",
+        nv_wn_valido = true,
+        nv_pagina = 0,
+        nv_gaveta = false,
+      },
+
+      commands = {
+        dizer = function(_vm: any, mensagem: string)
+          Avisos.dizer(mensagem)
+        end,
+
+        mostrar = function(vm: CategoriasNavegacaoVm, painel: string)
+          vm.nv_painel = painel
+        end,
+      },
+    }
+  }
+
   column(class = secao) {
     text(class = titulo_cat, content = "Navegação")
 
     text(
       """
-        `tabbar`/`tabs`/`stackview`/`wizard` usam `active="@chave"` (leitura) ao
-        lado de `value="chave"` (escrita). A página é escolhida por NOME de slot.
+        `tabbar`/`tabs`/`stackview`/`wizard` usam `active` (leitura) ao lado do
+        `::value` (escrita), os dois com o mesmo campo. A página é escolhida por NOME de slot.
       """,
       class = intro,
     )
@@ -55,8 +89,8 @@ component {
         )
 
         row(class = linha) {
-          button(class = btn, text = Resumo, on_click = def("nv_painel:resumo"))
-          button(class = btn, text = Detalhe, on_click = def("nv_painel:detalhe"))
+          button(class = btn, text = Resumo, on_click = mostrar("resumo"))
+          button(class = btn, text = Detalhe, on_click = mostrar("detalhe"))
         }
 
         stackview(active = @nv_painel) {

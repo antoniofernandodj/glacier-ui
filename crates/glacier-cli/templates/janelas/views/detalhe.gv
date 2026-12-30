@@ -1,9 +1,9 @@
+// A janela filha: `open_window("detalhe", { … })` no painel a abre.
 screen(title = Detalhe) {
   resources {
     link(rel = import, href = "components/contador_detalhe.gv", as = Detalhe)
     script(src = "scripts/detalhe.luau")
   }
 
-  // `origem` é o dado que quem abriu a janela passou (`open_window(…, { data })`).
-  Detalhe(origem = @origem)
+  Detalhe
 }

@@ -14,6 +14,47 @@ component {
     }
   }
 
+  viewmodel {
+    --!strict
+    local Avisos = require("../scripts/avisos")
+
+    return {
+      state = {
+        ov_menu = false,
+        ov_pop = false,
+        ov_marcados = "",
+        ov_notif = true,
+        ov_splash = false,
+        ov_caixas = json.array({
+          { id = "a", x = 16, y = 16, w = 80, h = 54 },
+          { id = "b", x = 110, y = 16, w = 80, h = 54 },
+          { id = "c", x = 204, y = 16, w = 80, h = 54 },
+          { id = "d", x = 16, y = 88, w = 80, h = 54 },
+          { id = "e", x = 110, y = 88, w = 80, h = 54 },
+        }),
+        ov_tarefas = json.array({
+          { id = "1", nome = "desenhar o wireframe" },
+          { id = "2", nome = "revisar o texto" },
+          { id = "3", nome = "publicar" },
+        }),
+      },
+
+      commands = {
+        dizer = function(_vm: any, mensagem: string)
+          Avisos.dizer(mensagem)
+        end,
+
+        alternar_notif = function(vm: CategoriasOverlaysVm)
+          vm.ov_notif = not vm.ov_notif
+        end,
+
+        alternar_splash = function(vm: CategoriasOverlaysVm)
+          vm.ov_splash = not vm.ov_splash
+        end,
+      },
+    }
+  }
+
   column(class = secao) {
     text(class = titulo_cat, content = "Overlays, dicas e utilitários")
 
@@ -66,7 +107,7 @@ component {
             }
           }
 
-          popup(value = ov_pop) {
+          popup(::value = @ov_pop) {
             button("Mostrar atalhos", slot = anchor, class = btn)
 
             column(class = painel) {
@@ -111,7 +152,7 @@ component {
           button(
             "alternar o ponto",
             class = btn,
-            on_click = ov_alternar_notif()
+            on_click = alternar_notif()
           )
         }
       }
@@ -128,7 +169,7 @@ component {
         button(
           "mostrar/esconder a splash",
           class = btn,
-          on_click = ov_alternar_splash()
+          on_click = alternar_splash()
         )
 
         splashscreen(
@@ -154,7 +195,7 @@ component {
         )
 
         rubberband(
-          items = ov_caixas, ::selection = @ov_marcados, class = arena,
+          ::items = @ov_caixas, ::selection = @ov_marcados, class = arena,
           height = 160,
         )
 

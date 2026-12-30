@@ -1,59 +1,78 @@
 --!strict
--- Testa a navegação e os handlers genéricos do catálogo sem abrir janela:
--- `glacier test`. O que mais importa aqui é o `init`: cada demo lê uma chave, e
--- uma chave sem semente faz o widget aparecer VAZIO, sem aviso.
+--!nolint FunctionUnused
+-- Abre cada categoria do catálogo sem janela: `glacier test`. O que mais importa
+-- aqui é que nenhum demo leia um valor que ninguém publica — o widget apareceria
+-- VAZIO, sem aviso.
 --
 -- Cada função `test_*` é um teste; o `---` acima dela é a documentação
 -- (`glacier test -vv`, e sempre numa falha).
 
-local function nova()
-    local tela = component("views/app.gv")
-    tela:call("init")
-    return tela
-end
-
 --- O catálogo abre na página de botões, com a gaveta aberta.
 function test_abre_em_botoes_com_a_gaveta_aberta()
-    local tela = nova()
-    assert_eq(tela:get("view"), "botoes")
-    assert_eq(tela:get("menu"), "true")
+    local tela = new()
+    assert_has_text(tela, "Botões e ações")
+    assert_eq(tela:count("nav"), 12)
 end
 
---- Cada demo lê uma chave; sem semente no init o widget aparece vazio.
-function test_o_init_semeia_as_chaves_dos_demos()
-    local tela = nova()
-    each({ { "plano" }, { "cb_cache" }, { "ti_nome" }, { "sb_qtd" }, { "sl_volume" }, { "ga_bands" } }, function(chave)
-        assert_not_nil(tela:get(chave))
+--- O ☰ fecha a gaveta.
+function test_o_menu_fecha_a_gaveta()
+    local tela = new()
+    tela:click("menu_btn")
+    assert_false(tela:vm("Janela"):get("menu"))
+end
+
+--- Cada item da barra lateral abre a sua categoria, e tudo o que ela lê existe.
+function test_cada_categoria_abre_completa()
+    local categorias = {
+        { "Entradas de texto", "Entradas de texto" },
+        { "Numéricas e valor", "Numéricas e de valor" },
+        { "Seleção e listas", "Seleção, listas e árvores" },
+        { "Data e hora", "Data e hora" },
+        { "Displays", "Displays e indicadores" },
+        { "Containers", "Containers e agrupadores" },
+        { "Navegação", "Navegação" },
+        { "Janela e barras", "Janela principal e barras" },
+        { "Overlays e dicas", "Overlays, dicas e utilitários" },
+        { "Gráficos", "Gráficos e visualização" },
+        { "Diálogos", "Diálogos" },
+        { "Botões e ações", "Botões e ações" },
+    }
+    local tela = new()
+    each(categorias, function(item: string, titulo: string)
+        tela:click({ class = "nav", text = item })
+        assert_has_text(tela, titulo)
+        assert_complete(tela)
     end)
 end
 
---- A sidebar troca a tela com `ir`.
-function test_a_sidebar_troca_a_tela()
-    local tela = nova()
-    tela:call("ir", "texto")
-    assert_eq(tela:get("view"), "texto")
+--- Um botão de demonstração mostra o que diz.
+function test_dizer_vira_toast()
+    local tela = new()
+    tela:click({ text = "Primário" })
+    assert_eq(tela:toasts()[1].message, "cliquei em Primário")
 end
 
---- `def` grava qualquer chave, e o valor pode ter ':' dentro.
-function test_def_grava_qualquer_chave_inclusive_com_dois_pontos()
-    local tela = nova()
-    tela:call("def", "plano:pro:anual")
-    assert_eq(tela:get("plano"), "pro:anual")
+--- O × tira a etiqueta da lista.
+function test_tirar_uma_tag()
+    local vm = viewmodel_test("views/categorias/displays.gv")
+    vm:call("tirar_tag", "api")
+    assert_eq(vm:get("di_tags"), { "web", "urgente" })
 end
 
---- `dizer` e `dlg_toast` viram toasts, na ordem em que foram chamados.
-function test_dizer_e_dlg_toast_viram_toasts()
-    local tela = nova()
-    tela:call("dizer", "oi")
-    tela:call("dlg_toast", "success")
-    local avisos = tela:toasts()
-    assert_eq(avisos[1].message, "oi")
-    assert_eq(avisos[2].kind, "success")
+--- O diálogo devolve a escolha e os campos ao comando que o abriu.
+function test_salvar_o_dialogo()
+    local vm = viewmodel_test("views/categorias/dialogos.gv")
+    vm:call("editar")
+    vm:answer("salvar", { nome = "fila", replicas = 3 })
+    assert_eq(vm:get("ultimo"), "fila · 3 réplica(s)")
 end
 
---- Uma chave escrita errada num dos lados passa em todo teste de handler e deixa
---- a tela vazia; `missing()` cruza o que o .gv lê ({x}, @x, :value, :items…)
---- com o ctx depois do init e a nomeia.
-function test_toda_chave_que_a_tela_le_e_publicada()
-    assert_complete(nova())
+--- O formulário só envia quando as regras passam, e a mensagem aparece ao lado.
+function test_o_formulario_valida_no_envio()
+    local vm = viewmodel_test("views/categorias/texto.gv")
+    vm:call("fm_erro", json.encode({ "nome", "cpf" }))
+    assert_eq(vm:toasts()[1].message, "2 campo(s) a corrigir")
+    vm:set("fm_nome", "Ana")
+    vm:call("fm_limpar")
+    assert_eq(vm:get("fm_nome"), "")
 end

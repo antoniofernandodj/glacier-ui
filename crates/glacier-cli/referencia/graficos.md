@@ -53,11 +53,11 @@ o **nome de uma chave** exatamente como aceita o JSON:
 gauge(::value = @meta, bands = faixas_da_meta)
 ```
 ```lua
-ctx.faixas_da_meta = json.encode(json.array({
-    { to = tonumber(ctx.limite_ok),    color = "#A6E3A1" },
-    { to = tonumber(ctx.limite_alerta), color = "#F9E2AF" },
+vm.faixas_da_meta = json.array({
+    { to = vm.limite_ok,    color = "#A6E3A1" },
+    { to = vm.limite_alerta, color = "#F9E2AF" },
     { to = 100,                         color = "#F38BA8" },
-}))
+})
 ```
 
 O motor decide entre as duas formas assim: **se o texto do atributo é o nome de
@@ -81,11 +81,11 @@ Todos leem `items` como **nome de uma chave** — aqui não vale JSON inline —
 um array de pontos:
 
 ```lua
-ctx.serie = json.encode(json.array({
+vm.serie = json.array({
     { label = "seg", value = 12 },
     { label = "ter", value = 31 },
     { label = "qua", value = 24 },
-}))
+})
 ```
 
 | campo do ponto | apelidos | ausente vira |
@@ -116,10 +116,10 @@ tema e uma legenda aparece no canto (só com `axes`). `barchart`/`piechart`
 seguem série única.
 
 ```lua
-ctx.carga = json.encode(json.array({
+vm.carga = json.array({
     { name = "API", points = json.array({ 12, 19, 7 }) },
     { name = "DB",  points = json.array({ 20, 15, 22 }), color = "#89B4FA" },
-}))
+})
 ```
 
 **`sparkline(items = serie)`** é a mesma primitiva com `axes` e `grid`

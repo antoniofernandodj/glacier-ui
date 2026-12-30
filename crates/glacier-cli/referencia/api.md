@@ -16,7 +16,7 @@ viva. As demais cedem um pedido e retomam na hora.
 ```lua
 local t = json.decode(res.body)            -- string -> tabela
 local s = json.encode(t)                   -- tabela -> string
-ctx.itens = json.encode(json.array(lista)) -- marca como ARRAY
+vm.itens = json.array(lista)          -- marca como ARRAY
 ```
 
 `json.array(t)` resolve a ambiguidade da tabela vazia: sem ele,
@@ -77,7 +77,7 @@ constante copiada. Só leitura. Não há `media.portrait`: derive de
 
 `append_textarea` é **incremental**: o motor insere no fim do buffer em vez de
 recriá-lo, então o scroll é preservado e o custo é do texto novo, não do
-conteúdo todo. É o que torna um log vivo viável — reescrever `ctx.meus_logs`
+conteúdo todo. É o que torna um log vivo viável — reescrever um campo com o log inteiro
 inteiro a cada linha faria a área pular para o topo.
 
 ### Avisos
@@ -100,6 +100,17 @@ Notificação **do sistema operacional** — aparece mesmo com o app minimizado.
 notify({ title = "Backup", body = "Terminou", icon = "drive-harddisk" })
 ```
 Mais `app_name`, útil quando o desktop filtra por identidade do app.
+
+#### `copy(texto)`
+
+Copia para a área de transferência. Aceita qualquer valor, e não diz se deu
+certo: avise com um `toast`. Do markup, `on_click = "clipboard:{chave}"` copia o
+valor de uma chave sem script.
+
+```lua
+copy(item.url)
+toast("Endereço copiado")
+```
 
 #### `console.*` — log para o TERMINAL
 
@@ -175,11 +186,16 @@ reiniciar. Com catálogo carregado o motor a semeia com a do sistema (ou a padr�
 i18n.set_locale("en")              -- troca ao vivo; aceita `pt` e acha `pt-br`
 i18n.locale()                      -- "pt-br"
 i18n.t("itens", { n = 3 })         -- "3 itens"   (também {nome = ...} para {nome} na mensagem)
+i18n.tr("Remover tag?")            -- a chave é o próprio texto; sem entrada, devolve o texto, sem aviso
 i18n.num(1234.5, 2)                -- "1.234,50" em pt-BR, "1,234.50" em en
 i18n.date("2026-10-31")            -- "31/10/2026" / "10/31/2026" (segundos Unix também vale; UTC)
 i18n.available()                   -- { "en", "pt-br" }
 i18n.load("es", json_texto)        -- carrega um catálogo em tempo de execução
 ```
+
+Com `i18n.tr` o texto do código é a chave do catálogo
+(`{ "Remover tag?": "Remove tag?" }`), e a frase continua legível no script. Com
+um número no meio: `string.format(i18n.tr("%d arquivo(s)"), n)`.
 
 Uma biblioteca de UI traz as traduções dela, sob o nome dela: `t("ui-kit.periodo")`. Para trocar
 uma frase, ponha `{ "ui-kit": { "periodo": "…" } }` no catálogo do app.
@@ -224,8 +240,22 @@ open_window("ajustes", { size = "420 300", decorations = false })  -- uma tela d
 broadcast("item_criado", { id = "42", nome = "api" })     -- para as OUTRAS janelas
 app.emit("fechar_painel", { id = "42" })                  -- para ESTA janela
 close_window()                                            -- fecha a própria
+minimize_window()   restore_window()                      -- a própria janela
 toggle_minimize_window()                                  -- minimiza ou restaura a própria
 ```
+
+O `data` de `open_window` semeia a janela nova **antes** de ela montar. Cada janela tem os seus
+stores, então a chave é a do campo do store: `store.<nome>.<campo>`.
+
+```luau
+open_window("detalhe", { size = "420 300", data = { ["store.sessao.usuario"] = Stores.sessao.usuario } })
+```
+
+As três agem sobre a janela de quem chama. Para outra (uma barra de tarefas
+dentro do app), mande um `broadcast` e chame a função no `on_broadcast` dela. No
+Wayland o sistema não diz se a janela está minimizada: vale o que o app pediu, e
+depois de minimizada por fora o primeiro `toggle_minimize_window()` não faz efeito
+visível. No Android, minimizar leva o app ao segundo plano.
 
 ```lua
 local ok, message = import_component("Relatorio")  -- carrega um `lazy_import` (suspende)
@@ -263,14 +293,14 @@ as define:
 | `init()` | uma vez, quando a tela monta | é o único que roda na tela **inicial** |
 | `on_enter()` | a navegação **chega** a esta tela | depois da troca; não roda na tela inicial |
 | `on_leave()` | a navegação **sai** desta tela | antes da troca (ainda é a tela atual); depois dele o motor fecha os streams `scope = "screen"` |
-| `on_back()` | Backspace, `Alt+←`, o botão "voltar" do mouse ou o do Android, com a pilha de telas **vazia** | para apps de tela única, que guardam o caminho em chaves do `ctx`; com histórico o motor volta sozinho e o gancho não roda. Devolva `false` quando não houver nada para fechar: no Android, o app vai para o segundo plano |
-| `on_destroy()` | a janela é fechada de verdade | só a tela atual; `ctx` já não é desenhado, mas `fetch` ainda vale; não roda ao recolher a janela principal para a bandeja |
+| `on_back()` | Backspace, `Alt+←`, o botão "voltar" do mouse ou o do Android, com a pilha de telas **vazia** | para apps de tela única, que guardam o caminho num store; com histórico o motor volta sozinho e o gancho não roda. Devolva `false` quando não houver nada para fechar: no Android, o app vai para o segundo plano |
+| `on_destroy()` | a janela é fechada de verdade | só a tela atual; o que se grava já não é desenhado, mas `fetch` ainda vale; não roda ao recolher a janela principal para a bandeja |
 | `on_broadcast(evento, carga)` | outra janela chamou `broadcast` | uma tabela chega decodificada |
 | `on_app_event(evento, carga)` | **esta** janela chamou `app.emit` | sem ele cai no `on_broadcast` (compatibilidade); o markup declara o mesmo gancho com `on_app_event = acao()` |
 | `on_error(msg)` | um erro estourou em qualquer função do script | sem ele, o motor mostra um toast de erro |
 
 **Ganchos de nome livre** — você escolhe o nome e aponta para ele no markup ou
-nas opções; valem o mesmo para `ctx` e `fetch`:
+nas opções; valem o mesmo para o estado e o `fetch`:
 
 | onde se declara | quando roda |
 |---|---|
@@ -293,15 +323,15 @@ Luau, o equivalente de "a janela fechou" é `on_destroy`.
 local conn: StreamHandle? = nil
 
 function on_enter(): ()
-    conn = sse(ctx.url, {
+    conn = sse(vm.url, {
         scope = "screen",                       -- fecha sozinho ao sair da tela
-        on_message = function(d: string): () ctx.msg = d end,
+        on_message = function(d: string): () vm.msg = d end,
         on_close = function(): () conn = nil end,
     })
 end
 
 function on_leave(): ()
-    ctx.ultimo = "saiu"                         -- roda ANTES de o stream fechar
+    vm.ultimo = "saiu"                          -- roda ANTES de o stream fechar
 end
 ```
 
@@ -322,7 +352,7 @@ Exemplos no repositório do glacier-ui: `ciclo_vida_luau` (streams reais com
 ### Tempo
 
 ```lua
-local t = after(2000, function() ctx.dica = "" end)   -- uma vez
+local t = after(2000, function() vm.dica = "" end)    -- uma vez
 t:cancel()                                            -- se ainda não venceu
 
 local p = every(5000, atualizar)                      -- repetido (nome de função também vale)
@@ -359,6 +389,6 @@ chega dentro de um JSON vem em base64: `base64.decode(texto)` devolve os bytes
 
 `storage` é um JSON chaveado que o motor gerencia (a pasta sai do
 diretório de dados do `app(id)`, ou do `.storage_dir(...)` no `main.rs`); ao
-contrário do `ctx`, ele sobrevive ao
+contrário do estado da tela, ele sobrevive ao
 fechar do app e aceita tabelas de volta como tabelas. Para arquivos soltos no
-mesmo diretório (cache, downloads), use `ctx.__data_dir`.
+mesmo diretório (cache, downloads), passe a chave do motor `@__data_dir` ao comando (`on_click = baixar(@url, @__data_dir)`) ou à prop.

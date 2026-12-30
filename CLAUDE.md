@@ -180,6 +180,27 @@ A gramática inteira está em **`docs/LINGUAGEM.md`**; o porquê, em
 Antes de dizer que um `.gv`/`.gss` está certo: `glacier check --strict`; antes de dizer
 que uma tela desenha: `glacier test --layout`.
 
+## Onde mora o estado: MVVM com `app_store`, sem `ctx`
+
+O padrão recomendado para todo app, e o que os presets, as `glacier docs` e os exemplos novos
+seguem:
+
+- **`state` do `viewmodel`** para o que é de um pedaço da tela; **`app_store`** (num
+  `scripts/stores.luau`) para o que mais de uma parte usa; **`queries`** para leitura de servidor;
+  **`computed`** para o que se calcula; dados e regras em `scripts/models/`.
+- **O `ctx` global não se usa.** `glacier check --strict --sem-ctx` é a porta: preset e exemplo novo
+  passam nela. Função global no script da tela só para o que o motor chama pelo nome (`init`,
+  `on_back`, `on_broadcast`…).
+- **Telas tipadas**: `props { item: Item }`, `type Item from "…"`, `function(vm: XxxVm)` com o tipo
+  que o `glacier check --tipos` gera.
+- **Os testes usam `new()`**, `tela:has("classe")`, `tela:click(…)`, `tela:store(…)` e
+  `tela:vm(…)`; `component()` e `eval` são para o que eles não alcançam.
+- O `ctx` continua funcionando e documentado onde o motor o publica (`__busy`, `__dialog.*`, chaves
+  de um `impl Component`).
+
+Uma API nova entra em `crates/glacier-cli/referencia/` (é o que a `glacier docs` mostra) e no
+`templates/_comum/views/scripts/glacier.d.luau` no mesmo commit. O tópico `convencoes` diz como.
+
 ## O que essa convenção protege
 
 Uma propriedade de estilo que o motor não conhece é **ignorada com aviso**, não

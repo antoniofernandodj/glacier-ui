@@ -110,6 +110,31 @@ pub const TABELA: &[Linha] = &[
     (&["dropdownbutton"], &["items"]),
 ];
 
+/// Também levam o NOME de uma chave, mas entraram na tabela depois de os apps já os
+/// escreverem sem o `:` (`popup(value = menu)`): aceitam `::value = @menu`, e a forma
+/// antiga continua valendo, sem aviso.
+pub const TAMBEM_ACEITA: &[Linha] = &[
+    (&["popup"], &["value", "open"]),
+    (&["datetimepicker"], &["value"]),
+    (
+        &["monthyearpicker", "daterangepicker"],
+        &["value", "start", "end", "month"],
+    ),
+    (&["pageindicator"], &["value", "page"]),
+    (&["accordionitem", "toolboxitem"], &["value"]),
+    (&["sparkline"], &["items", "data", "series"]),
+    (&["rubberband"], &["items", "data"]),
+    (&["tumbler"], &["items", "options"]),
+    (
+        &["tableheader"],
+        &[
+            "items", "rows", "columns", "cols", "value", "selected", "sort", "widths", "resize",
+        ],
+    ),
+    (&["miller"], &["items", "nodes", "value", "path"]),
+    (&["gauge"], &["bands"]),
+];
+
 pub fn norm(s: &str) -> String {
     s.chars()
         .filter(|c| !matches!(c, '-' | '_'))
@@ -119,8 +144,18 @@ pub fn norm(s: &str) -> String {
 
 /// Se o atributo `attr` da tag `tag` é uma ligação. `attr` sem o `:` da frente.
 pub fn is_binding(tag: &str, attr: &str) -> bool {
+    esta_em(TABELA, tag, attr)
+}
+
+/// Se o `attr` da `tag` leva o nome de uma chave: uma ligação, ou uma das que a
+/// aceitam sem exigir a marca ([`TAMBEM_ACEITA`]).
+pub fn leva_chave(tag: &str, attr: &str) -> bool {
+    is_binding(tag, attr) || esta_em(TAMBEM_ACEITA, tag, attr)
+}
+
+fn esta_em(tabela: &[Linha], tag: &str, attr: &str) -> bool {
     let (tag, attr) = (norm(tag), norm(attr));
-    TABELA.iter().any(|(tags, attrs)| {
+    tabela.iter().any(|(tags, attrs)| {
         (tags.contains(&tag.as_str()) || tags.contains(&"*")) && attrs.contains(&attr.as_str())
     })
 }

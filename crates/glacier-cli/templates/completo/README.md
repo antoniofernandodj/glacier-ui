@@ -13,17 +13,19 @@ cargo run
 ```
 src/main.rs                     a casca: só sobe o runner
 views/
-├── app.gv                      a JANELA: screen, titlebar própria, sidebar, roteador
-├── home.gv                     rota "home"   — a View: cards, each, if/else
+├── app.gv                      o app(…): a janela, o tema e o componente raiz
+├── janela.gv                   titlebar própria, sidebar e roteador
+├── home.gv                     rota "home"   — a View: cards, each, match
 ├── home.vm.luau                o ViewModel da home
 ├── sobre.gv                    rota "sobre"  — component
 ├── components/
 │   ├── nav_item.gv             item de sidebar, com contrato em props
 │   └── stat_card.gv            cartão de número, com prop opcional
 ├── scripts/
-│   ├── app.luau                o que é do app: a rota atual
-│   ├── handlers/nav.luau       navegação
-│   ├── models/servicos.luau    o Model: dados e consulta do IP
+│   ├── stores.luau             o estado que mais de uma parte usa: a rota, os serviços
+│   ├── app.luau                só o que o motor chama pelo nome (on_back)
+│   ├── models/servicos.luau    o Model: os tipos, os dados e a consulta do IP
+│   ├── ctx.d.luau              o tipo do `vm` de cada ViewModel (gerado: make tipos)
 │   └── glacier.d.luau          tipos dos globais do motor (só para o luau-lsp)
 └── styles/
     ├── theme.json              tema do iced (cores base dos widgets)
@@ -35,8 +37,13 @@ views/
 - **Um registro só.** O runner abre `views/app.gv` sozinho; os outros templates
   entram por `link(rel = import)` e são carregados em cascata.
 - **MVVM.** `home.gv` é a View; `home.vm.luau` é o ViewModel (estado e comandos);
-  `scripts/models/servicos.luau` é o Model. O `app.luau` fica só com o que é do app (a rota).
-  `components/stat_card.gv` tem um `viewmodel { … }` próprio: cada cartão com o seu `fixado`.
+  `scripts/models/servicos.luau` é o Model.
+- **Stores no lugar do `ctx`.** O que mais de uma parte lê mora num `app_store`
+  (`scripts/stores.luau`): a barra lateral e o roteador leem a rota, e a sidebar mostra quantos
+  serviços a home tem ativos. Lê-se direto, grava-se por `.set(…)`. O `ctx` global não se usa.
+- **Telas tipadas.** As `props` dizem o tipo que esperam, e cada comando anota o `vm` com o tipo
+  gerado do ViewModel. Um campo escrito errado é acusado por `make lint`, não na tela vazia.
+- `components/stat_card.gv` tem um `viewmodel { … }` próprio: cada cartão com o seu `fixado`.
 - **Tipos de verdade.** O estado guarda bool, número e lista como são (`if = @i.ativo`,
   `@itens is empty`), sem `== "1"`.
 - **Botão ocupado.** `app(busy_buttons = true)`: enquanto `buscar_ip` espera o
@@ -106,11 +113,10 @@ e o resto é o layout.
 
 `components/nav_item.gv` e `components/stat_card.gv` declaram as props que
 aceitam, com default para as opcionais. Uma prop ausente e sem default vale
-string vazia — por isso `destaque` (default `""`) nunca casa com `"1"` quando
-não é passada.
+string vazia.
 
-O `nav_item` recebe a rota atual de fora (`ativo="{view}"`) em vez de ler o
-contexto global por conta própria: ele só compara o que recebeu.
+O `nav_item` é um `component(scope = parent)`: não tem estado, recebe de fora se está ativo
+e chama o `ir(…)` da `Janela`.
 
 ## Controle de fluxo
 
@@ -130,22 +136,19 @@ text("parado", class = tag_off, else)
 `require` resolve relativo ao **arquivo que chama**, como em Node:
 
 - irmão no mesmo diretório → nome nu: `require("servicos")`
-- pacote pai → prefixo `../`: `require("../models/servicos")`
-- do script de entrada → caminho: `require("handlers/nav")`
+- num `.gv` ou `.vm.luau`, a partir da pasta dele: `require("scripts/stores")`
+- pacote pai → prefixo `../`: `require("../scripts/stores")`
 
-O `app.luau` não define lógica própria: ele carrega cada pacote de `handlers/`
-para que as funções globais deles estejam registradas antes de qualquer clique.
-`init()` é chamada pelo motor quando a tela entra.
+O `app.luau` tem só o que o motor chama pelo nome. Essas funções parecem não usadas para o
+linter — daí o `--!nolint FunctionUnused` no topo.
 
-Os handlers parecem não usados para o linter (nada os chama de dentro do Luau) —
-daí o `--!nolint FunctionUnused` no topo.
-
-`require` é cacheado pelo **caminho resolvido**, então todos os handlers recebem
-a mesma tabela do Model: o que um muda, os outros veem.
+`require` é cacheado pelo **caminho resolvido**, então todos os ViewModels recebem a mesma
+tabela do Model e os mesmos stores.
 
 ## `fetch` não trava a UI
 
-`fetch` **suspende a corrotina** da ação e retoma quando a resposta chega. A
+Uma leitura vai numa `queries` do ViewModel: ela roda sozinha, a tela lê
+`@servicos.status`, e a resposta velha é descartada. Por baixo, o `fetch` **suspende a corrotina** da ação e retoma quando a resposta chega. A
 janela continua respondendo, e o código segue linear, com cara de `await`:
 
 ```lua
@@ -183,9 +186,8 @@ redesenha. Só `src/main.rs` exige recompilar — e ele quase não muda.
 
 ## Tipos no editor
 
-Os globais que o motor injeta têm tipo em `views/scripts/glacier.d.luau`, e as
-chaves do `ctx` em `views/scripts/ctx.d.luau` (gerado por `glacier check
---tipos`). O `.vscode/settings.json` do projeto já apresenta os dois ao
+Os globais que o motor injeta têm tipo em `views/scripts/glacier.d.luau`, e o `vm` de
+cada ViewModel em `views/scripts/ctx.d.luau` (gerado por `make tipos`). O `.vscode/settings.json` do projeto já apresenta os dois ao
 [luau-lsp](https://github.com/JohnnyMorganz/luau-lsp); na linha de comando é:
 
 ```

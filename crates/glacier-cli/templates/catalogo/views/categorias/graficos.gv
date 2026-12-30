@@ -3,14 +3,46 @@ component {
     link(rel = stylesheet, href = "views/styles/app.gss")
   }
 
+  viewmodel {
+    --!strict
+    type Serie = { name: string, points: { number }, color: string? }
+
+    return {
+      state = {
+        gr_serie = json.array({
+          { label = "seg", value = 12 }, { label = "ter", value = 31 },
+          { label = "qua", value = 24 }, { label = "qui", value = 40 },
+          { label = "sex", value = 33 },
+        }),
+        gr_carga = json.array({
+          { name = "API", points = json.array({ 12, 19, 7, 22, 15 }) },
+          {
+            name = "DB",
+            points = json.array({ 20, 15, 22, 18, 26 }),
+            color = "#89B4FA",
+          },
+        } :: { Serie }),
+        gr_barras = json.array({
+          { label = "web", value = 42 }, { label = "api", value = 31 },
+          { label = "db", value = 58 }, { label = "cdn", value = 19 },
+        }),
+        gr_fatias = json.array({
+          { label = "sucesso", value = 72 }, { label = "alerta", value = 18 },
+          { label = "erro", value = 10 },
+        }),
+        gr_lat = json.array({ 8, 12, 9, 15, 11, 18, 10, 7, 13, 9 }),
+      },
+    }
+  }
+
   column(class = secao) {
     text(class = titulo_cat, content = "Gráficos e visualização")
 
     text(
       """
-        Todos leem `items` como NOME de chave (aqui não vale JSON inline). `min`/
-        `max` vazios = escala automática 1·2·5; `series="chave"` (várias séries)
-        vence `items` e só o `linechart`/`sparkline` o aceita.
+        Todos leem os pontos de um campo do `state`, pelo `::items`. `min`/`max`
+        vazios = escala automática 1·2·5; `::series` (várias séries) vence o
+        `items`, e só o `linechart`/`sparkline` o aceita.
       """,
       class = intro,
     )
@@ -63,8 +95,8 @@ component {
         )
 
         row(class = linha) {
-          sparkline(items = gr_lat, class = mini)
-          sparkline(items = gr_lat, class = mini, area = true, color = #F9E2AF)
+          sparkline(::items = @gr_lat, class = mini)
+          sparkline(::items = @gr_lat, class = mini, area = true, color = #F9E2AF)
         }
       }
     }

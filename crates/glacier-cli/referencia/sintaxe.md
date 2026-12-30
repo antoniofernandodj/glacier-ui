@@ -8,26 +8,26 @@ Cada template é referenciado pelo **nome real do arquivo**, com a extensão:
 `link(rel = import, href = "views/cartao.gv")`. Sem `.main_template`, o runner
 procura o template principal em `views/app.gv` e em `app.gv`, nessa ordem.
 
-Uma tela inteira:
+Um componente inteiro, com o estado e os comandos dele:
 
 ```gv
-screen(title = Contador, size = [320, 240]) {
-  resources {
-    link(rel = stylesheet, href = "views/styles/app.gss")
-
-    script """
-      function init() ctx.n = 0 end
-      function somar() ctx.n = ctx.n + 1 end
-    """
+component {
+  viewmodel {
+    return {
+      state = { n = 0 },
+      commands = {
+        somar = function(vm) vm.n += 1 end,
+      },
+    }
   }
 
   column(class = tela) {
-    text(class = numero, content = "@n")
+    text(@n, class = numero)
 
-    if @n == "0" {
-      text(class = nota, content = "Ainda não clicou.")
+    if @n == 0 {
+      text("Ainda não clicou.", class = nota)
     } else {
-      text(class = nota, content = "Clicou @n vezes.")
+      text("Clicou {n} vezes.", class = nota)
     }
 
     button("+", class = btn, on_click = somar())
@@ -169,6 +169,28 @@ screen(title = Contador, size = [320, 240]) {
     em `CamelCase` (`CartaoServico(nome = api)`), atributos em `snake_case`,
     estilo no `.gss`.
 
+### Quando falta o valor, e o que se deriva
+
+`@x ?? "padrão"` vale o padrão quando a chave está ausente ou é nula: `text(@total ?? "nenhum")`,
+`text("{@nome ?? 'sem nome'}")`.
+
+Um valor derivado que só a tela usa pode ficar num bloco `computed` no nível do `component`, da
+`screen` ou de qualquer bloco. Uma entrada lê as anteriores, e vale para os irmãos e os
+descendentes:
+
+```gv
+component {
+  computed {
+    total = len(@servicos)
+    titulo = @total == 0 ? "Nenhum serviço" : "@total serviços"
+  }
+  text(@titulo)
+}
+```
+
+O script não lê essas chaves, e ligar um widget a uma delas é erro. O que o Luau também precisa, ou
+que pede mais que uma expressão, vai no `computed` do ViewModel (`glacier docs viewmodel`).
+
 ### Tipos
 
 ```gv
@@ -215,7 +237,7 @@ ação errado. `T? = null` é "sem valor ainda": falso no `if`, `nil` no Luau.
 - **`fetch` no `init` de um componente aberto por `navigate()`** ficou pendente
   num app real (a tela ficava com o spinner para sempre), embora funcione no
   `on_enter` do `script` da tela e dentro de comandos. Causa não investigada; o
-  caminho seguro é buscar no `on_enter`, gravar em `ctx.data_<tela>` e ler isso,
+  caminho seguro é buscar no `on_enter`, gravar num campo de store e ler isso,
   de forma síncrona, no `init`.
 - **Máscara em Luau (`on_change` que reescreve o valor)** funciona, e desde a
   0.182.4 o cursor fica onde estava. Antes, cada dígito entrava na frente do

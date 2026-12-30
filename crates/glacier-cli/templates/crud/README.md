@@ -1,7 +1,7 @@
 # {{titulo}}
 
 Uma **lista editável (model/view)** com [glacier-ui](https://crates.io/crates/glacier-ui):
-uma `tableview` ligada a um array do contexto, com Novo / Editar / Excluir via
+uma `tableview` ligada a uma consulta do ViewModel, com Novo / Editar / Excluir via
 `prompt{}` e `confirm{}` da camada Luau. Os dados vivem em memória.
 
 ```
@@ -23,8 +23,8 @@ views/
 ## Como funciona
 
 - **O Model não conhece a tela.** `listar(busca)`, `criar`, `atualizar`, `remover`.
-- **O ViewModel** guarda `linhas` no `state` e a relê (`recarregar`) depois de cada mudança.
-  Lista é `state`, não `computed`.
+- **O ViewModel** lê a lista numa `queries` que depende da busca: a tela ganha
+  `@servicos.status` e `@servicos.data`, e cada mudança a refaz com `vm:reload("servicos")`.
 - **`::value = @selecionado`** recebe o `id` da linha; `editar`/`excluir` acham o item por ele.
 - **Os modais suspendem.** `prompt{}` e `confirm{}` param o comando e voltam com a resposta,
   sem travar a janela.

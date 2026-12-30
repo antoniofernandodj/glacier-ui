@@ -3,44 +3,41 @@ component {
 
   column(class = tela) {
     column(class = cabecalho) {
-      text(class = titulo, content = "Novo colaborador")
+      text("Novo colaborador", class = titulo)
 
-      text(
-        class = subtitulo,
-        content = "as regras moram no ViewModel; salvar só roda quando passam",
-      )
+      text("as regras moram no ViewModel; salvar só roda quando passam", class = subtitulo)
     }
 
     column(class = campos) {
       column(class = grupo) {
-        text(class = rotulo, content = "Nome")
+        text("Nome", class = rotulo)
         input(class = campo, ::value = @nome, placeholder = "nome completo")
-        text(class = erro, if = @errors.nome, content = "@errors.nome")
+        text(@errors.nome, if = @errors.nome, class = erro)
       }
 
       row(class = dupla) {
         column(class = grupo) {
-          text(class = rotulo, content = "CPF")
+          text("CPF", class = rotulo)
           maskedinput(class = campo, ::value = @cpf, mask = cpf)
-          text(class = erro, if = @errors.cpf, content = "@errors.cpf")
+          text(@errors.cpf, if = @errors.cpf, class = erro)
         }
 
         column(class = grupo) {
-          text(class = rotulo, content = "Telefone")
+          text("Telefone", class = rotulo)
           maskedinput(class = campo, ::value = @telefone, mask = telefone)
-          text(class = erro, if = @errors.telefone, content = "@errors.telefone")
+          text(@errors.telefone, if = @errors.telefone, class = erro)
         }
       }
 
       row(class = dupla) {
         column(class = grupo) {
-          text(class = rotulo, content = "Idade")
+          text("Idade", class = rotulo)
           spinbox(::value = @idade, min = 14, max = 90, width = 110)
-          text(class = erro, if = @errors.idade, content = "@errors.idade")
+          text(@errors.idade, if = @errors.idade, class = erro)
         }
 
         column(class = grupo) {
-          text(class = rotulo, content = "Nascimento")
+          text("Nascimento", class = rotulo)
 
           dateedit(
             class = campo, ::value = @nascimento, format = br,
@@ -51,13 +48,13 @@ component {
       }
 
       column(class = grupo) {
-        text(class = rotulo, content = "UF")
+        text("UF", class = rotulo)
         select(class = campo, ::options = @ufs, ::value = @uf)
       }
 
       checkbox(label = "Aceito os termos de uso", ::checked = @aceite)
-      text(class = erro, if = @errors.aceite, content = "@errors.aceite")
-      text(class = status, content = "@status")
+      text(@errors.aceite, if = @errors.aceite, class = erro)
+      text(@status, class = status)
 
       row(class = acoes) {
         button("Limpar", class = btn-limpar, on_click = limpar())

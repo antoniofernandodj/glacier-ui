@@ -16,7 +16,7 @@ fn e_de_teste(nome: &str) -> bool {
     nome.starts_with("assert_")
         || matches!(
             nome,
-            "fail" | "viewmodel_test" | "component" | "each" | "value" | "vm" | "viewmodel"
+            "fail" | "new" | "viewmodel_test" | "component" | "each" | "value" | "vm" | "viewmodel"
         )
 }
 

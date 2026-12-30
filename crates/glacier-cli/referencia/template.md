@@ -105,6 +105,35 @@ componente é o dela — também depois de um `fetch` no meio do handler. `@app.
 o global. Num `each @l as v (key = id) { … }` a identidade é o item: reordenar a
 lista leva o estado junto (e a coluna mantém foco e texto digitado de cada item).
 
+**Vínculo no item da lista.** Dentro de um `each`, `::value = @linha.nome` (e `::checked`) grava **no
+item**: o motor reescreve o vínculo para `linhas.<i>.nome`, a chave real da lista, também quando ela
+é o `state` de um ViewModel ou um campo de store. A lista precisa já estar gravada (o padrão do
+`state` conta).
+
+```gv
+each @linhas as linha (key = id) {
+  textinput(::value = @linha.nome)
+}
+```
+
+**Dividir a tela: `component(scope = parent)`.** Um pedaço de uma tela grande vai para outro arquivo
+sem ganhar ViewModel próprio: lê, grava e chama os comandos do componente que o usa.
+
+```gv
+component(scope = parent) {
+  row {
+    textinput(::value = @dominio)
+    button("Adicionar", on_click = adicionar())
+  }
+}
+```
+
+Pode ter `props`; não leva `state` nem `viewmodel`. Um nome que o pai não declara é a chave global,
+e um que não é comando cai no handler da tela. O `can` do comando não desabilita o botão sozinho
+aqui: escreva `:disabled = !@can.adicionar`. É também a forma de um componente que recebe uma ação do
+pai por prop (`acao: action`, usado como `Icone(acao = salvar())`): sem o `scope`, o comando seria
+procurado no componente errado.
+
 **Recursos.**
 
 | tag | onde |
@@ -228,7 +257,7 @@ lista(titulo = Serviços, cabecalho = @cabecalho)
 ```
   ```lua
   function alternar_cabecalho(): ()
-    ctx.cabecalho = if ctx.cabecalho == "TituloGrande" then "TituloCompacto" else "TituloGrande"
+    vm.cabecalho = if vm.cabecalho == "TituloGrande" then "TituloCompacto" else "TituloGrande"
   end
   ```
 

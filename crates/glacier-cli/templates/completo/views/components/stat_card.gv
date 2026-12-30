@@ -1,18 +1,19 @@
 component {
   props {
-    prop(name = rotulo)
-    prop(name = valor)
-    // Prop com tipo: `destaque = true` chega como bool, e `if = @destaque` basta.
-    prop(name = destaque, type = bool, default = false)
+    rotulo: string
+    valor: any
+    // Com padrão, a prop é opcional. Tipada, `if = @destaque` basta.
+    destaque: bool = false
   }
 
   // ViewModel LOCAL: cada cartão tem o seu `fixado`. Clicar num não mexe nos
   // outros — sem chave global, sem prefixo à mão no nome.
   viewmodel {
+    --!strict
     return {
       state = { fixado = false },
       commands = {
-        fixar = function(vm)
+        fixar = function(vm: ComponentsStatCardVm)
           vm.fixado = not vm.fixado
         end,
       },
@@ -45,8 +46,8 @@ component {
   }
 
   column(class = stat, :class.stat--fixado = @fixado, on_click = fixar()) {
-    text(class = rotulo_cap, content = "@rotulo")
-    text(class = stat_num_ok, if = @destaque, content = "@valor")
-    text(class = stat_num, else, content = "@valor")
+    text(@rotulo, class = rotulo_cap)
+    text(@valor, if = @destaque, class = stat_num_ok)
+    text(@valor, else, class = stat_num)
   }
 }

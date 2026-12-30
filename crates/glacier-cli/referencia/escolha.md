@@ -6,12 +6,12 @@
 **string** (rótulo e valor iguais) ou um **objeto**:
 
 ```lua
-ctx.regioes = json.encode(json.array({ "sa-east-1", "us-east-1" }))
+vm.regioes = json.array({ "sa-east-1", "us-east-1" })
 -- ou
-ctx.regioes = json.encode(json.array({
+vm.regioes = json.array({
     { label = "São Paulo",   value = "sa-east-1" },
     { label = "N. Virginia", value = "us-east-1" },
-}))
+})
 ```
 
 `label_field` (default `"label"`) e `value_field` (default `"value"`) renomeiam os
@@ -101,14 +101,14 @@ column(class = paleta, if = @paleta) {
 ```
 
 ```lua
-ctx.comandos = json.encode(json.array({
+vm.comandos = json.array({
     { id = "novo",  label = "Novo projeto",  hint = "do zero", shortcut = "Ctrl+N" },
     { id = "tema",  label = "Alternar tema", keywords = "escuro claro" },
-}))
+})
 
 function executar(id: string): ()   -- on_select: o id chega como argumento
-    ctx.paleta = false
-    ctx.busca = ""
+    vm.paleta = false
+    vm.busca = ""
 end
 ```
 

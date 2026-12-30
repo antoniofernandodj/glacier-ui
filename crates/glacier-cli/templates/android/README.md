@@ -1,7 +1,7 @@
 # {{titulo}}
 
 App Android com [glacier-ui](https://crates.io/crates/glacier-ui): o layout mora
-em blocos (`.gv`), o estilo num `.gss` e o comportamento num `script` Luau — o
+em blocos (`.gv`), o estilo num `.gss` e o comportamento num ViewModel em Luau — o
 mesmo código roda no desktop (onde se desenvolve) e no celular.
 
 > **Preset experimental.** O glacier-ui ainda não foi adaptado ao Android: este

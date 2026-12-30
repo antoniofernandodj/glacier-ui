@@ -1,4 +1,21 @@
 component {
+  viewmodel {
+    --!strict
+    local Avisos = require("../scripts/avisos")
+
+    return {
+      state = {
+        bar_status = "ocioso",
+      },
+
+      commands = {
+        dizer = function(_vm: any, mensagem: string)
+          Avisos.dizer(mensagem)
+        end,
+      },
+    }
+  }
+
   column(class = secao) {
     text(class = titulo_cat, content = "Janela principal e barras")
 

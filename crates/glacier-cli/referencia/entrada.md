@@ -1,7 +1,7 @@
 ### Entrada de dados
 
 Todos gravam numa chave. O `on_change` é **opcional**: sem uma função global com
-aquele nome, o motor faz `ctx[nome] = valor` sozinho. Preencha só quando quiser
+aquele nome, o motor grava a chave sozinho. Preencha só quando quiser
 interceptar.
 
 **`button("Salvar", on_click = salvar())`** — o rótulo é o primeiro argumento.
@@ -18,12 +18,23 @@ rótulo. Enquanto o handler do clique está suspenso, veja "Botão ocupado
 automático" (`glacier docs scripts`).
 
 **`textinput(:value = nome)`** — campo de uma linha. `placeholder`,
-`secure="true"` (senha), `on_change`. `readonly = true` seleciona e copia mas
-não edita: é o valor que se mostra **para copiar** (uma URL, um comando), com a
-cara de campo — o par natural é um `inputgroup(action = Copiar, …)` em volta.
+`secure = true` (senha), `on_change`, `on_submit` (o Enter). `read_only = true`
+seleciona e copia mas não edita: é o valor que se mostra **para copiar** (uma
+URL, um comando), com a cara de campo — o par natural é um
+`inputgroup(action = Copiar, …)` em volta.
+
+| atributo | o que faz |
+|---|---|
+| `on_blur` | a ação ao **sair** do campo, sem valor (leia o campo vinculado). Roda antes do clique que tirou o foco |
+| `commit_on_blur` | `true`: sair do campo envia como o Enter (dispara o `on_submit`) |
+| `menu_class` | a classe `.gss` do menu do botão direito (também no `textarea`) |
+
+`Esc` e um Enter que já enviou não disparam o `on_blur` nem o `commit_on_blur`, e
+os dois não valem num campo `secure`. É como se edita uma célula ou se renomeia
+um item no lugar.
 
 **`textarea(:value = doc)`** — multi-linha. `placeholder`, `on_change`. Para
-um log vivo, use `readonly="true"` e escreva com `append_textarea` do Luau — que
+um log vivo, use `read_only = true` e escreva com `append_textarea` do Luau — que
 insere no fim sem recriar o buffer, preservando o scroll. `font="JetBrains Mono"`
 (uma família registrada, ver "O que vale em qualquer tag") é o `QPlainTextEdit`:
 texto simples, mono declarável.
@@ -88,11 +99,11 @@ Qualquer outro valor é usado como máscara literal — `mask="+55 (##) ####-###
 funciona.
 
 **`checkbox(label = "Usar proxy", :checked = usar_proxy)`** — a chave recebe
-`"true"`/`"false"`. Com `tristate="true"` ela cicla `"false"` → `"mixed"` →
-`"true"`, e `"mixed"` desenha o traço parcial.
+o booleano. Com `tri_state = true` ela cicla `false` → `"mixed"` → `true`, e
+`"mixed"` desenha o traço parcial.
 
 **`toggle(label = Ativo, :checked = ativo)`** — mesma semântica de ligação, sem
-tristate.
+`tri_state`.
 
 **`radio(label = Mensal, value = mensal, :group = plano)`** — `group` é o **nome
 da chave**; dois `radio` com o mesmo `group` são o mesmo grupo, e o `value` de
@@ -144,7 +155,7 @@ roda.
 | `decimals`, `color`, `on_change`, `on_release` | — |
 
 **`colorwheel(:value = cor)`** — anel de matiz + quadrado saturação/valor;
-grava `#rrggbb`. `size` default `220`, entre 80 e 640. `readonly="true"` mostra
+grava `#rrggbb`. `size` default `220`, entre 80 e 640. `read_only = true` mostra
 sem deixar mexer.
 
 **`rating(:value = nota)`** — estrelas com prévia no hover.
@@ -177,7 +188,7 @@ Não há cursor no meio, de propósito.
 function verificar(codigo: string): ()
     if codigo ~= esperado then
         toast({ message = "Código inválido", kind = "error" })
-        ctx.codigo = ""   -- apagar a chave limpa as caixas
+        vm.codigo = ""    -- vazio limpa as caixas
     end
 end
 ```

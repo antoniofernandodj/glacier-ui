@@ -12,7 +12,7 @@ classe no `.gss`. O atributo `content="…"` continua funcionando e é o que os
 builtins usam internamente.
 
 **`text(selectable = true)`** — o mesmo texto, mas selecionável e copiável (arrastar o
-mouse, Ctrl+C, menu do botão direito). Por baixo é um `textarea(readonly)` sem
+mouse, Ctrl+C, menu do botão direito). Por baixo é um `textarea(read_only)` sem
 borda nem fundo.
 
 **`prose`** — texto de **leitura**: parágrafos com negrito, itálico, código e links
@@ -251,10 +251,10 @@ item, com a coluna de rótulos de largura fixa (sem ela cada linha alinha o
 valor num lugar diferente).
 
 ```lua
-ctx.ficha = json.encode(json.array({
+vm.ficha = json.array({
     { label = "Imagem", value = "nginx:1.27" },
     { label = "Porta",  value = "8080" },
-}))
+})
 ```
 
 | prop | default |

@@ -1432,6 +1432,7 @@ impl LuauComponent {
                 let vm: Table = montar.call((modulo.clone(), chamada.instancia.as_str(), props))?;
                 let thread = self.luau.create_thread(init)?;
                 self.drive(thread, MultiValue::from_iter(vec![Value::Table(vm)]), ctx)?;
+                self.repoe_fontes(ctx);
             }
         }
         let inicio: Function = self.luau.globals().get("__vm_deps_inicio")?;
@@ -1478,8 +1479,21 @@ impl LuauComponent {
             let args = mlua::IntoLuaMulti::into_lua_multi(args, &self.luau)?;
             let thread = self.luau.create_thread(roda)?;
             self.drive(thread, args, ctx)?;
+            self.repoe_fontes(ctx);
         }
         Ok((mudou | calculo, lidas.ok()))
+    }
+
+    /// Devolve às listas e objetos ainda não lidos o conteúdo deles. O fim de uma
+    /// corrotina ([`Self::sync_from_luau`]) o solta, porque ali o turno costuma acabar; no
+    /// meio de uma passada de montagem ainda há quem os leia, e uma lista sem fonte se lê
+    /// como `""` — que a sincronização seguinte gravaria por cima da lista.
+    fn repoe_fontes(&self, ctx: &Context) {
+        for (chave, e) in &mut self.json.borrow_mut().chaves {
+            if e.pendente && e.tabela.is_none() && matches!(e.fonte, FonteJson::Solta) {
+                e.fonte = FonteJson::de(ctx.data, chave);
+            }
+        }
     }
 
     /// Prende a corrotina à instância que disparou a ação (`ctx.instancia`).
@@ -3201,6 +3215,21 @@ fn instalar_ctx_preguicoso(
         })?,
     )?;
     ctx.set_metatable(Some(mt))?;
+    // As que ainda não estão na tabela: um `pairs(ctx)` do prelúdio (`app_reset`,
+    // `open_dialog`) não as veria.
+    let e = estado.clone();
+    lua.globals().set(
+        "__glacier_ctx_pendentes",
+        lua.create_function(move |lua, ()| {
+            let st = e.borrow();
+            lua.create_sequence_from(
+                st.chaves
+                    .iter()
+                    .filter(|(_, entrada)| entrada.pendente)
+                    .map(|(chave, _)| chave.as_str()),
+            )
+        })?,
+    )?;
     Ok(())
 }
 

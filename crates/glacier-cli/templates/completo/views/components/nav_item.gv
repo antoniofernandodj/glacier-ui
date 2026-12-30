@@ -1,38 +1,33 @@
-component {
+// `scope = parent`: o clique roda o comando de QUEM USA o item (`acao = ir("home")`
+// é um comando da Janela). Sem isso, ele seria procurado aqui.
+component(scope = parent) {
   props {
-    prop(name = rotulo)
-    prop(name = rota)
-    prop(name = acao, type = action)
-    prop(name = ativo, default = "")
+    rotulo: string
+    acao: action
+    ativo: bool = false
   }
 
   resources {
     style(scoped = true) {
-      .nav_on {
-        background: var(--raised);
-        color: var(--text);
+      .nav {
+        width: fill;
+        background: var(--surface);
+        color: var(--muted);
         padding: 10 14;
         border_radius: 6;
         text_align: left;
+
+        &:hover { color: var(--text); }
       }
-      .nav_off {
-        background: var(--surface);
-        color: var(--muted);
-        padding: 10 14; border_radius: 6;
-        text_align: left;
-      }
-      .nav_off:hover {
+      .nav--ativo {
+        background: var(--raised);
         color: var(--text);
       }
     }
   }
 
-  column {
-    button(
-      class = nav_on, if = @ativo == @rota, text = @rotulo,
-      on_click = @acao,
-    )
-
-    button(class = nav_off, else, text = @rotulo, on_click = @acao)
-  }
+  button(
+    @rotulo,
+    class = nav, :class.nav--ativo = @ativo, on_click = @acao
+  )
 }

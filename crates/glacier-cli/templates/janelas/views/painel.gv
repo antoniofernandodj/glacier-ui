@@ -9,6 +9,7 @@ app(
   resources {
     link(rel = theme, href = "views/styles/theme.json")
     link(rel = stylesheet, href = "views/styles/app.gss")
+    link(rel = import, href = "components/painel.gv", as = Painel)
 
     // Com a feature `tray`, fechar a última janela recolhe o app para cá.
     // `tray.open()`, `tray.quit()` e `notifications.toggle()` o runner trata
@@ -31,36 +32,7 @@ app(
       script(src = "scripts/painel.luau")
     }
 
-    column(class = tela) {
-      column(class = cabecalho) {
-        text(class = titulo, content = "{{titulo}}")
-        text(class = subtitulo, content = "janela principal")
-      }
-
-      column(class = painel) {
-        text(class = rotulo_cap, content = "RECEBIDO DAS FILHAS")
-        text(class = numero, content = "@recebidos")
-        text(class = apagado, content = "@ultimo")
-      }
-
-      column(class = acoes) {
-        button(
-          "Abrir uma janela filha",
-          class = btn_primario,
-          on_click = abrir_detalhe()
-        )
-
-        button(
-          "Notificação do sistema",
-          class = btn_ghost, on_click = avisar()
-        )
-      }
-
-      text(
-        class = apagado,
-        content = "feche esta janela: o app continua vivo na bandeja",
-      )
-    }
+    Painel(titulo = "{{titulo}}")
   }
 
   // A janela filha é uma tela do app: `open_window("detalhe", { size = … })`.

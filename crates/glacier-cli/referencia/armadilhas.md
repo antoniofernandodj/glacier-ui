@@ -32,6 +32,16 @@ Todas já custaram diagnósticos errados — algumas ainda são silenciosas:
   só é falso quando vazio. Com `if = @x != "false"`, o vazio passa — e o painel abre e nunca
   fecha. Foi exatamente esse o bug que deixou o `splashscreen` visível para
   sempre.
+- **Uma lista de store chega ao `vm` como texto.** Com `store = Stores.x`, `#vm.lista` conta letras do
+  JSON. No Luau leia `Stores.x.lista`; no markup, `@lista` funciona dos dois jeitos.
+- **`table.insert` numa lista que ninguém gravou muda o padrão.** `Stores.x.lista` devolve a tabela da
+  declaração enquanto não há valor, e depois disso nem o `reset()` a esvazia. Grave uma cópia
+  (`table.move`, em `glacier docs app_store`). O `table.clone` recusa uma lista do contexto.
+- **Um `computed` que devolve tabela nunca assenta**: ela é "outra" a cada passada, e o motor avisa que o
+  ViewModel não estabiliza. Devolva `json.encode(…)`.
+- **Um ViewModel não roda** quando a tela que usa o componente não tem `script`: declare um, ainda que vazio.
+- **Um componente que recebe uma ação por prop não a dispara.** O comando é procurado no componente errado:
+  falta o `component(scope = parent)` (`glacier docs template`).
 - **`is empty` cobre ausente, `null`, `""`, lista e objeto vazios** — texto e lista
   JSON. Os atributos antigos `empty`/`not_empty` (depreciados) testavam só
   array JSON: num valor que não parseava como array, `empty` era sempre

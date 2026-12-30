@@ -3,6 +3,36 @@ component {
     link(rel = stylesheet, href = "views/styles/app.gss")
   }
 
+  viewmodel {
+    --!strict
+    return {
+      state = {
+        sb_qtd = 3,
+        sb_preco = 19.9,
+        sb_zoom = 100,
+        sl_volume = 60,
+        sl_brilho = 0.5,
+        rs_min = 150,
+        rs_max = 780,
+        di_ganho = 7,
+        tu_mes = "mar",
+        meses = json.array({
+          "jan", "fev", "mar", "abr", "mai", "jun", "jul", "ago", "set", "out",
+          "nov", "dez",
+        }),
+        ra_nota = 3,
+        pb_uso = 64,
+        ga_cpu = 73,
+        ga_bands = json.array({
+          { to = 60, color = "#A6E3A1" },
+          { to = 85, color = "#F9E2AF" },
+          { to = 100, color = "#F38BA8" },
+        }),
+        lcd_relogio = "12:34",
+      },
+    }
+  }
+
   column(class = secao) {
     text(class = titulo_cat, content = "Numéricas e de valor")
 
@@ -83,7 +113,7 @@ component {
             show_value = true,
           )
 
-          tumbler(::value = @tu_mes, items = meses, visible = 5, size = 140)
+          tumbler(::value = @tu_mes, ::items = @meses, visible = 5, size = 140)
 
           column(class = coluna) {
             rating(::value = @ra_nota)
@@ -114,7 +144,7 @@ component {
           spinner
 
           gauge(
-            ::value = @ga_cpu, max = 100, unit = %, label = CPU, bands = ga_bands,
+            ::value = @ga_cpu, max = 100, unit = %, label = CPU, ::bands = @ga_bands,
             needle = true,
           )
 

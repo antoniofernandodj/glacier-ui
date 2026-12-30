@@ -1,5 +1,5 @@
 --!strict
--- O MODEL: a lista de verdade e as regras sobre ela. Não conhece a tela, o `ctx`
+-- O MODEL: a lista de verdade e as regras sobre ela. Não conhece a tela
 -- nem diálogo nenhum — quem pergunta e avisa é o ViewModel. Trocar a memória por
 -- um banco ou uma API mexe só aqui.
 
@@ -26,7 +26,7 @@ end
 --- Os serviços cujo nome contém `busca` (sem diferenciar maiúsculas), em cópias.
 function Servicos.listar(busca: string): { Servico }
     local trecho = string.lower(busca)
-    local achados = {}
+    local achados = json.array({}) :: { Servico }
     for _, s in itens do
         if trecho == "" or string.find(string.lower(s.nome), trecho, 1, true) then
             table.insert(achados, table.clone(s))

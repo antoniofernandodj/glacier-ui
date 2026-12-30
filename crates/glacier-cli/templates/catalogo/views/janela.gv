@@ -1,0 +1,85 @@
+component {
+  resources {
+    link(rel = import, href = "components/nav_item.gv", as = NavItem)
+    link(rel = import, href = "categorias/botoes.gv", as = Botoes)
+    link(rel = import, href = "categorias/texto.gv", as = Texto)
+    link(rel = import, href = "categorias/numericos.gv", as = Numericos)
+    link(rel = import, href = "categorias/selecao.gv", as = Selecao)
+    link(rel = import, href = "categorias/data_hora.gv", as = DataHora)
+    link(rel = import, href = "categorias/displays.gv", as = Displays)
+    link(rel = import, href = "categorias/containers.gv", as = Containers)
+    link(rel = import, href = "categorias/navegacao.gv", as = Navegacao)
+    link(rel = import, href = "categorias/barras.gv", as = Barras)
+    link(rel = import, href = "categorias/overlays.gv", as = Overlays)
+    link(rel = import, href = "categorias/graficos.gv", as = Graficos)
+    link(rel = import, href = "categorias/dialogos.gv", as = Dialogos)
+  }
+
+  viewmodel {
+    --!strict
+    return {
+      state = {
+        view = "botoes",
+        -- A gaveta da barra lateral começa aberta; o ☰ fecha e abre.
+        menu = true,
+      },
+
+      commands = {
+        ir = function(vm: JanelaVm, rota: string)
+          vm.view = rota
+        end,
+
+        alternar_menu = function(vm: JanelaVm)
+          vm.menu = not vm.menu
+        end,
+      },
+    }
+  }
+
+  row(class = janela) {
+    // A barra lateral é uma GAVETA: o `drawer` não desenha gatilho nenhum,
+    // então o botão ☰ mora no conteúdo (abaixo).
+    drawer(
+      ::value = @menu, open = @menu, size = 210, padding = "14 10", spacing = 3,
+      panel_class = sidebar,
+    ) {
+      text("CATÁLOGO", class = marca)
+
+      NavItem(rotulo = "Botões e ações", rota = botoes, :ativo = @view == "botoes")
+      NavItem(rotulo = "Entradas de texto", rota = texto, :ativo = @view == "texto")
+      NavItem(rotulo = "Numéricas e valor", rota = numericos, :ativo = @view == "numericos")
+      NavItem(rotulo = "Seleção e listas", rota = selecao, :ativo = @view == "selecao")
+      NavItem(rotulo = "Data e hora", rota = data_hora, :ativo = @view == "data_hora")
+      NavItem(rotulo = "Displays", rota = displays, :ativo = @view == "displays")
+      NavItem(rotulo = "Containers", rota = containers, :ativo = @view == "containers")
+      NavItem(rotulo = "Navegação", rota = navegacao, :ativo = @view == "navegacao")
+      NavItem(rotulo = "Janela e barras", rota = barras, :ativo = @view == "barras")
+      NavItem(rotulo = "Overlays e dicas", rota = overlays, :ativo = @view == "overlays")
+      NavItem(rotulo = "Gráficos", rota = graficos, :ativo = @view == "graficos")
+      NavItem(rotulo = "Diálogos", rota = dialogos, :ativo = @view == "dialogos")
+    }
+
+    column(class = conteudo) {
+      button(
+        "☰",
+        class = menu_btn, on_click = alternar_menu(),
+        tooltip = "Abrir e fechar o menu"
+      )
+
+      scrollable(class = rota) {
+        Botoes(if = @view == "botoes")
+        Texto(if = @view == "texto")
+        Numericos(if = @view == "numericos")
+        Selecao(if = @view == "selecao")
+        DataHora(if = @view == "data_hora")
+        Displays(if = @view == "displays")
+        Containers(if = @view == "containers")
+        Navegacao(if = @view == "navegacao")
+        Barras(if = @view == "barras")
+        Overlays(if = @view == "overlays")
+        Graficos(if = @view == "graficos")
+        Dialogos(if = @view == "dialogos")
+      }
+    }
+  }
+}

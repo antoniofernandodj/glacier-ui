@@ -1,4 +1,78 @@
 component {
+  viewmodel {
+    --!strict
+    type Coluna = {
+      key: string,
+      label: string,
+      width: string?,
+      align: string?,
+    }
+
+    -- Um nó tem `items` só quando é uma pasta.
+    type No = { id: string, label: string, items: { No }? }
+
+    local arvore: { No } = {
+      {
+        id = "raiz",
+        label = "projeto",
+        items = {
+          {
+            id = "src",
+            label = "src",
+            items = {
+              { id = "main.rs", label = "main.rs" },
+              { id = "lib.rs", label = "lib.rs" },
+            },
+          },
+          {
+            id = "views",
+            label = "views",
+            items = { { id = "app.gv", label = "app.gv" } },
+          },
+          { id = "Cargo.toml", label = "Cargo.toml" },
+        },
+      },
+    }
+
+    return {
+      state = {
+        se_regiao = "sa-east-1",
+        se_regioes = json.array({
+          { label = "São Paulo", value = "sa-east-1" },
+          { label = "N. Virginia", value = "us-east-1" },
+          { label = "Frankfurt", value = "eu-central-1" },
+        }),
+        lv_servico = "api",
+        lv_marcados = "api,fila",
+        lv_servicos = json.array({
+          { id = "api", label = "API de borda", sub = "porta 8080" },
+          { id = "fila", label = "Fila de trabalhos", sub = "3 workers" },
+          { id = "frio", label = "Réplica fria", sub = "standby" },
+        }),
+        tv_sel = "1",
+        tv_ordem = "",
+        tv_larguras = "",
+        tv_linhas = json.array({
+          { id = "1", servico = "api", estado = "ok", latencia = 42 },
+          { id = "2", servico = "cache", estado = "alerta", latencia = 310 },
+          { id = "3", servico = "fila", estado = "ok", latencia = 88 },
+        }),
+        tv_colunas = json.array({
+          { key = "servico", label = "Serviço" },
+          { key = "estado", label = "Estado", width = "110" },
+          { key = "latencia", label = "ms", width = "70", align = "right" },
+        } :: { Coluna }),
+        tr_no = "raiz/src",
+        tr_abertos = "raiz,raiz/src",
+        cv_caminho = "raiz/src",
+        tr_arvore = arvore,
+        pg_pagina = 5,
+        pi_pagina = 1,
+        ft_fonte = "mono",
+      },
+    }
+  }
+
   column(class = secao) {
     text(class = titulo_cat, content = "Seleção, listas e árvores")
 
@@ -96,7 +170,7 @@ component {
         )
 
         pagination(::value = @pg_pagina, total = 20)
-        pageindicator(value = pi_pagina, total = 4)
+        pageindicator(::value = @pi_pagina, total = 4)
         text(class = nota, content = "pg_pagina = @pg_pagina")
       }
 

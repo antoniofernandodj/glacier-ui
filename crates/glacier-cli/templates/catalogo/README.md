@@ -14,7 +14,8 @@ cargo run
 ```
 src/main.rs                      a casca: sobe o runner, registra views/app.gv
 views/
-├── app.gv                       a JANELA: drawer de categorias + roteador (um Categoria por rota)
+├── app.gv                       a JANELA: tema, folha e o componente raiz
+├── janela.gv                    drawer de categorias + roteador (uma linha por rota)
 ├── components/nav_item.gv       o item da gaveta lateral
 ├── categorias/                  UMA tela por seção da tabela de widgets
 │   ├── botoes.gv                button, toolbutton, radio, checkbox, toggle, buttonbox, …
@@ -30,8 +31,8 @@ views/
 │   ├── graficos.gv              linechart (+ série múltipla), barchart, piechart/donut, sparkline
 │   └── dialogos.gv              dialog declarativo + confirm{}/prompt{}/pick_color{}/toast()
 ├── scripts/
-│   ├── app.luau                 init(): SEMEIA toda chave que os demos leem
-│   └── handlers/                demo.luau (ir/dizer/def) + dialogos.luau (os modais)
+│   ├── app.luau                 vazio: a VM em que os ViewModels rodam
+│   └── avisos.luau              os toasts que os demos mostram
 └── styles/
     ├── theme.json               as cores base do tema
     └── app.gss                  a paleta :root + as classes de papel dos demos
@@ -41,23 +42,20 @@ views/
 
 - **Um registro só.** `src/main.rs` registra `views/app.gv`; cada `categorias/*.gv`
   entra por `link(rel = import)` e é carregado em cascata.
-- **Sem escada de `if`.** `app.gv` guarda a categoria atual em `{view}` e o
-  roteador é uma linha por tela: `Botoes(if = @view, equals = botoes)`.
+- **Sem escada de `if`.** O ViewModel da `Janela` guarda a categoria atual em
+  `view`, e o roteador é uma linha por tela: `Botoes(if = @view == "botoes")`.
 - **A barra lateral é um `drawer`.** Ele empurra o conteúdo (não cobre); o
-  botão `☰` faz `drawer::toggle:menu`, e `init()` semeia `menu = true` para
-  ela começar aberta.
-- **Todo widget grava numa chave.** O nome dela está no `value`/`checked`/
-  `group`/`start`/`open` — nunca `{interpolado}`. `app.luau::init()` semeia
-  todas com um valor plausível; um widget sem semente aparece vazio.
-- **`on_change` é opcional.** Sem uma função Luau de mesmo nome, o motor grava
-  `ctx[nome] = valor` sozinho — é por isso que a maioria dos demos não tem
-  handler.
+  botão `☰` chama `alternar_menu()`.
+- **Cada categoria tem o seu `viewmodel { … }`.** O `state` dela tem um valor
+  plausível para cada demo; um campo que faltasse deixaria o widget vazio.
+- **`::value = @campo` liga nos dois sentidos.** O widget lê e grava o campo do
+  `state` — é por isso que a maioria dos demos não tem comando.
 
 ## Para o seu projeto
 
 Copie o bloco `column("…", class = demo)` do widget que você quer,
-troque os nomes de chave (`sb_qtd` → `quantidade`) e semeie essas chaves no seu
-`init()`. Apague o resto do catálogo.
+troque os nomes (`sb_qtd` → `quantidade`) e ponha esses campos no `state` do seu
+ViewModel. Apague o resto do catálogo.
 
 A referência completa de cada tag — atributos, defaults, formato do JSON que ela
 lê — está em `glacier docs <widget>`.

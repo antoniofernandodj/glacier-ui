@@ -45,7 +45,7 @@ splashscreen(show = @carregando, background = #1e1e2e) {
 ```
 
 `show` segue a verdade do tipo: `false`, `0`, vazio ou chave apagada desligam; o
-texto `"false"` **liga**. A forma idiomática de fechar é `ctx.carregando = false`
+texto `"false"` **liga**. A forma idiomática de fechar é `vm.carregando = false`
 (ou `nil`).
 
 Este widget já falhou de um jeito que vale conhecer: a condição dele testava

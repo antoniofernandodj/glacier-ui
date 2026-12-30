@@ -8,7 +8,51 @@ incompatíveis. Toda quebra vem listada em **Quebras** com o que fazer para migr
 
 ## Não lançado
 
+### Quebras
+- **`open_dialog` devolve dois valores**: a escolha e uma tabela com os campos do diálogo. Quem o
+  chama como último argumento de outra função (`table.insert(t, open_dialog("x"))`) passa a mandar
+  os dois: ponha entre parênteses, `(open_dialog("x"))`.
+
+### Adicionado
+- **Testes mais curtos.** `new()` abre a tela como o app a abre (`views/app.gv`, tamanho da janela,
+  stores semeados, `init` rodado); `tela:has("aba")` e `tela:count("cartao")` respondem sem passar
+  por `find`; `tela:click("salvar")` faz o que o clique faz, no comando da instância certa; e
+  `tela:store("sessao")` lê e grava um `app_store`.
+- `find`, `find_all`, `has`, `count` e `click` aceitam a consulta em texto: `"aba"` é a classe,
+  `"#raiz"` é o id. A tabela sem nenhum campo conhecido é erro, em vez de casar com tudo.
+- `tela:eval` devolve tabelas, sem `json.encode`; `tela:call(função, …)` aceita vários argumentos,
+  cada um com o seu tipo; `tela:answer(valor, campos)` preenche os campos de um `dialog`.
+- **`open_dialog` devolve os campos do diálogo**: `local escolha, campos = open_dialog("editar",
+  { nome = item.nome })`. Um formulário em `dialog` não precisa mais do `ctx["__dialog.x"]`.
+- `::value = @campo` em `popup`, `monthyearpicker`, `daterangepicker`, `pageindicator`,
+  `accordionitem` e `toolboxitem`; `::items` em `sparkline`, `rubberband` e `tumbler`; `::bands` no
+  `gauge`. A forma sem o `::` continua valendo.
+- **`glacier docs`**: `app_store`, `app_reset` e o tópico `cli` (os comandos e o que cada código do
+  `check` quer dizer), além de atributos e funções que faltavam na referência.
+
+### Mudado
+- **Os presets seguem o MVVM com `app_store` e não usam o `ctx`**: passam em `glacier check --strict
+  --sem-ctx`, vêm com as telas tipadas e com o `ctx.d.luau` fechado. O `make` ganhou `telas`,
+  `tipos` e `test`, e o `make luau` confere também os `viewmodel { … }` escritos nos `.gv`.
+- O `AGENTS.md` gerado recomenda esse padrão, com `queries`, telas tipadas, `@container` e telas
+  compiladas.
+
 ### Corrigido
+- **`popup(value = x)`, `accordionitem(value = x)` e os outros acima gravavam na chave global** quando
+  usados num componente com ViewModel: agora gravam no estado da instância.
+- **`app_reset()` não limpava listas e tabelas** que ninguém tinha lido naquele turno: um "sair"
+  deixava os dados do usuário anterior.
+- **O `init` ou uma consulta de um ViewModel podia esvaziar uma lista que outro ia mostrar**, na
+  mesma montagem, quando a lista vinha do Rust ou de outra tela. Era intermitente, e no
+  `glacier test` bem mais comum: um teste passava numa rodada e falhava na outra.
+- O `glacier test` copiava o contexto inteiro para o Luau e de volta uma vez por ViewModel montado, a
+  cada consulta à tela, mesmo sem nada a calcular.
+- O `glacier check --sem-ctx` acusava `@media.width` e `@container.width` como leituras sem dono.
+- O `glacier check` conferia o comando chamado por um `component(scope = parent)` contra uma função
+  de mesmo nome do módulo da peça, e acusava argumento de tipo errado.
+- O `make luau` dos presets continuava conferindo o ViewModel de um `.gv` já apagado.
+- Os tipos do `init`, `computed` e `validate` de um `viewmodel` recusavam o `vm` anotado com o tipo
+  gerado.
 - **Uma prop com padrão `{}` recebia um texto vazio**, com o aviso "expressão vazia" no build e no
   terminal. Agora recebe o objeto vazio.
 

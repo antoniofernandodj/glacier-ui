@@ -47,13 +47,14 @@ const TOPICOS: &[Topico] = topicos![
     "gss" => "seletores, propriedades, variáveis, @media",
     "tema" => "theme.json, claro e escuro",
     "convencoes" => "o que atravessa o catálogo inteiro; acessibilidade",
-    "scripts" => "handlers, init, ctx, erros, módulos",
+    "scripts" => "onde vai cada código, ganchos do motor, erros, módulos",
     "api" => "funções Luau: avisos, i18n, áudio, janelas, tempo, arquivos",
     "rede" => "fetch, http, sse, websocket",
     "api-dialogos" => "confirm, prompt, seletores de arquivo, progresso",
+    "cli" => "check, fmt, serve, new: as opções, os códigos do check, variáveis de ambiente",
     "testes" => "glacier test e a árvore avaliada",
     "previa" => "glacier preview: ver uma tela ou um componente num PNG",
-    "viewmodel" => "estado, derivados, validação, comandos e consultas (`queries`) por instância",
+    "viewmodel" => "estado, derivados, validação, comandos, `queries` e `app_store`",
     "rust" => "o que o Rust dá; expor funções ao script",
     "receitas" => "soluções prontas",
     "desempenho" => "o que custa num quadro e como medir",
@@ -289,6 +290,9 @@ mod testes {
             "Badge",
             "fetch",
             "confirm",
+            "app_store",
+            "app_reset",
+            "copy",
         ] {
             assert!(consultar(nome).is_ok(), "sem entrada para {nome}");
         }

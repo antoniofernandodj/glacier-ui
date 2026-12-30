@@ -160,13 +160,13 @@ pelos callbacks.
 ```lua
 local stream = sse("https://api.exemplo/eventos", {
     headers    = { Authorization = `Bearer {token}` },
-    on_open    = function() ctx.status = "conectado" end,
+    on_open    = function() vm.status = "conectado" end,
     on_message = function(data)
         local ev = json.decode(data)
-        ctx.ultimo = ev.texto
+        vm.ultimo = ev.texto
     end,
-    on_error   = function(msg) ctx.status = `erro: {msg}` end,
-    on_close   = function() ctx.status = "desconectado" end,
+    on_error   = function(msg) vm.status = `erro: {msg}` end,
+    on_close   = function() vm.status = "desconectado" end,
 })
 
 stream:close()

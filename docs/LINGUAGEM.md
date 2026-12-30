@@ -293,6 +293,38 @@ dois. O corpo inline é Luau comum: o `require` é relativo ao `.gv`, o erro apo
 - **A tela dona precisa de `script`** (pode ser quase vazio): o módulo roda na VM dela, para os `require` serem os
   mesmos dos handlers. O topo do ViewModel é puro: `require` e a tabela.
 
+### Estado de mais de uma tela: `app_store`
+
+O que mais de uma parte do app lê ou grava é um `app_store`, num módulo só deles
+(`views/scripts/stores.luau`). Cada campo tem nome, padrão e tipo; o `ctx` global não é lugar de estado.
+
+```luau
+local Stores = {}
+Stores.sessao = app_store("sessao", { usuario = "", itens = json.array({}) :: { Item } })
+return table.freeze(Stores)
+```
+
+```gv
+viewmodel {
+  local Stores = require("../scripts/stores")
+  return {
+    store = Stores.sessao,      // @usuario e @itens na tela; vários: uma lista de stores
+    commands = {
+      sair = function(vm) Stores.sessao.reset() end,
+    },
+  }
+}
+```
+
+- Ler: `Stores.sessao.usuario`. Gravar: `.set("usuario", u)`, `.set({ … })`, `.reset()` ou `.reset("usuario")`.
+  `Stores.sessao.usuario = u` e um campo não declarado são erro.
+- `::value = @usuario` grava no store. No Luau, `vm.usuario` é só leitura, e uma lista chega ao `vm` como o JSON
+  em texto: leia `Stores.sessao.itens`.
+- Os valores são da janela. Outra janela os recebe pelo `data` do `open_window` (`["store.sessao.usuario"]`)
+  ou por `broadcast`.
+- `glacier check --sem-ctx` acusa todo uso do `ctx` no Luau das telas e toda leitura sem dono no `.gv`.
+- `app_reset()` (fim de sessão) devolve todos os stores e ViewModels ao padrão.
+
 ### Consultas: `queries`
 
 Uma leitura do servidor mora em `queries`. O motor a faz quando o componente aparece e a refaz quando o valor
@@ -362,8 +394,9 @@ function test_dominios()
 end
 ```
 
-`viewmodel_test` aceita o `.gv` com o ViewModel inline ou o `.vm.luau`. `vm` também tem `:set_prop`, `:can`, `:answer` e `:toasts`. Numa tela, `component(app):vm("Dominios", 2)` devolve a
-segunda instância montada. Exemplo completo em `examples/viewmodel/`.
+`viewmodel_test` aceita o `.gv` com o ViewModel inline ou o `.vm.luau`. `vm` também tem `:set_prop`, `:can`, `:answer` e `:toasts`. Numa tela, `new():vm("Dominios", 2)` devolve a
+segunda instância montada, e `tela:store("sessao")` um store, com `:get`, `:set` e `:reset`. Exemplo completo em
+`examples/viewmodel/`; a API de testes inteira, em `glacier docs testes`.
 
 Uma consulta se testa sem rede: `vm:resolve("produtos", dados)` e `vm:reject("produtos", "HTTP 500")` fazem o papel
 da resposta, e `vm:reload("produtos")` é o botão. Exemplo com servidor local em `examples/consulta/`.

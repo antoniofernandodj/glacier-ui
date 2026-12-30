@@ -1,4 +1,5 @@
 --!strict
+--!nolint FunctionUnused
 -- Testa um service: um módulo Luau puro, que mora em `services/` e é achado pelo
 -- `require` porque a pasta está em `test.luau_path`, no `glacier.jsonc`.
 

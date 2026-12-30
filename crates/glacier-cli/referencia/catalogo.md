@@ -101,7 +101,7 @@ lista(titulo = Serviços, itens = servicos, cabecalho = TituloGrande, vazio = Ne
   Code faz o valor virar link para a declaração. Sem o marcador funciona igual,
   mas o valor é só texto: sem checagem no uso e sem link. `component="X"` com
   valor é erro de parse — o nome vem de quem usa.
-- O nome também pode vir do script: `ctx.cabecalho = "TituloCompacto"` troca o
+- O nome também pode vir do estado: `vm.cabecalho = "TituloCompacto"` troca o
   componente na tela, sem condicional no markup.
 
 Três formas de trazer outro template:
@@ -226,7 +226,7 @@ toda janela, antes do `init`. É onde o script grava arquivos próprios — cach
 imagem, downloads — sem calcular caminho nenhum:
 
 ```lua
-local caminho = `{ctx.__data_dir}/cache/{id}.jpg`
+local caminho = `{pasta}/cache/{id}.jpg`   -- `pasta` chega do markup: `baixar(@id, @__data_dir)`
 download_file(url, caminho)
 ```
 
@@ -248,7 +248,7 @@ Rust, `lua_extension`, fontes embutidas, um contorno de driver):
 | `.remember_window_geometry(true)` | `app(…, remember_geometry = true)` |
 | `.single_instance("meu-app")` | `app(…, single_instance = true)` |
 | `.tray(TrayConfig { … })` + `.on_tray(…)` | `tray` com `item`/`check`/`separator` |
-| `motor.define_data("cache_dir", dados.join("cache"))` | `{ctx.__data_dir}/cache` no script |
+| `motor.define_data("cache_dir", dados.join("cache"))` | `@__data_dir`, passado ao comando |
 
 **O `.main(|motor| …)` roda depois do manifesto.** Com `.main_template` (ou um
 `views/app.*` que seja um manifesto), o runner lê o `app`/`tray`, registra as

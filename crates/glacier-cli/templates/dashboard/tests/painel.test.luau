@@ -1,4 +1,5 @@
 --!strict
+--!nolint FunctionUnused
 -- Testa o ViewModel do painel sem abrir janela: `glacier test`.
 -- Os valores são aleatórios, então o teste olha a FORMA: quantas séries, quantos
 -- pontos. Uma lista vazia aparece em branco na tela, sem erro nenhum.
@@ -7,7 +8,7 @@
 -- (`glacier test -vv`, e sempre numa falha).
 
 local function nova()
-    return component("views/app.gv"):vm("Painel")
+    return new():vm("Painel")
 end
 
 --- A série de requisições tem duas linhas de 24 pontos.

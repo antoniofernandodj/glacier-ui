@@ -2,8 +2,8 @@ component {
   resources {
     // Um `dialog(name)` é uma DECLARAÇÃO, não um widget: nada desenha aqui.
     // A varredura é recursiva, então declarar no `resources` de um componente
-    // importado funciona. Abre com a ação `dialog:cat_form`, fecha ao clicar um
-    // botão. Os campos gravam em chaves `__dialog.*` (limpas no fechamento).
+    // importado funciona. O comando o abre com `open_dialog("cat_form", { … })` e
+    // recebe o `value` do `choice` clicado e os campos, que são só do diálogo.
     dialog(
       name = cat_form, title = "Editar serviço", dismissible = true
     ) {
@@ -20,8 +20,90 @@ component {
 
       actions {
         button("Cancelar")
-        button("Salvar", on_click = dlg_salvar())
+        choice("Salvar", value = salvar)
       }
+    }
+  }
+
+  viewmodel {
+    --!strict
+    local Avisos = require("../scripts/avisos")
+
+    return {
+      state = {
+        ultimo = "—",
+        resposta = "—",
+        cor = "#89B4FA",
+      },
+
+      commands = {
+        dizer = function(_vm: any, mensagem: string)
+          Avisos.dizer(mensagem)
+        end,
+
+        -- O comando para no `open_dialog` e continua com a escolha e os campos.
+        editar = function(vm: CategoriasDialogosVm)
+          local escolha, campos = open_dialog("cat_form", { replicas = 1 })
+          if escolha == "salvar" then
+            vm.ultimo = `{campos.nome or ""} · {campos.replicas} réplica(s)`
+          end
+        end,
+
+        avisar = function(_vm: CategoriasDialogosVm, tipo: "success" | "warning" | "error")
+          toast({ message = `toast do tipo {tipo}`, kind = tipo })
+        end,
+
+        confirmar = function(vm: CategoriasDialogosVm)
+          local ok = confirm({
+            title = "Remover serviço?",
+            message = "A ação não pode ser desfeita.",
+            confirm_label = "Remover",
+            destructive = true,
+          })
+          vm.resposta = if ok then "confirmou" else "cancelou"
+        end,
+
+        perguntar = function(vm: CategoriasDialogosVm)
+          local nome = prompt({
+            title = "Renomear",
+            label = "Novo nome",
+            value = "api-gateway",
+          })
+          vm.resposta = if nome then `prompt = "{nome}"` else "prompt: desistiu"
+        end,
+
+        escolher_cor = function(vm: CategoriasDialogosVm)
+          local cor = pick_color({ title = "Cor do tema", value = vm.cor })
+          if cor ~= nil then
+            vm.cor = cor
+            vm.resposta = `cor = {cor}`
+          end
+        end,
+
+        abrir_arquivo = function(vm: CategoriasDialogosVm)
+          local caminho = open_file({
+            title = "Escolha um arquivo",
+            filters = { { name = "Todos", extensions = { "*" } } },
+          })
+          vm.resposta = caminho or "arquivo: cancelou"
+        end,
+
+        trabalhar = function(vm: CategoriasDialogosVm)
+          progress({ title = "Processando", label = "trabalhando…", max = 100 })
+          local feito = 0
+          local function passo()
+            feito += 25
+            progress_set(feito, `{feito}%`)
+            if feito < 100 then
+              after(350, passo)
+              return
+            end
+            progress_close()
+            vm.resposta = "progresso concluído"
+          end
+          after(350, passo)
+        end,
+      },
     }
   }
 
@@ -43,7 +125,7 @@ component {
         text(
           """
             dialog(name = cat_form) — modal com corpo em markup, aberto por
-            dialog:<nome>
+            open_dialog("cat_form") num comando
           """,
           class = rotulo,
         )
@@ -51,10 +133,10 @@ component {
         button(
           "Abrir o formulário",
           class = btn_prim,
-          on_click = dialog.cat_form()
+          on_click = editar()
         )
 
-        text(class = nota, content = "último salvo: @dlg_ultimo")
+        text(class = nota, content = "último salvo: @ultimo")
       }
 
       column(class = demo) {
@@ -64,14 +146,14 @@ component {
         )
 
         row(class = linha) {
-          button("confirm@{}", class = btn, on_click = dlg_confirmar())
-          button("prompt@{}", class = btn, on_click = dlg_prompt())
-          button("pick_color@{}", class = btn, on_click = dlg_cor())
-          button("open_file()", class = btn, on_click = dlg_arquivo())
-          button("progress@{}", class = btn, on_click = dlg_progresso())
+          button("confirm@{}", class = btn, on_click = confirmar())
+          button("prompt@{}", class = btn, on_click = perguntar())
+          button("pick_color@{}", class = btn, on_click = escolher_cor())
+          button("open_file()", class = btn, on_click = abrir_arquivo())
+          button("progress@{}", class = btn, on_click = trabalhar())
         }
 
-        text(class = nota, content = "resposta: @dlg_resposta")
+        text(class = nota, content = "resposta: @resposta")
       }
 
       column(class = demo) {
@@ -85,9 +167,9 @@ component {
             class = btn, text = info, on_click = dizer("mensagem informativa"),
           )
 
-          button(class = btn, text = sucesso, on_click = dlg_toast("success"))
-          button(class = btn, text = aviso, on_click = dlg_toast("warning"))
-          button(class = btn, text = erro, on_click = dlg_toast("error"))
+          button(class = btn, text = sucesso, on_click = avisar("success"))
+          button(class = btn, text = aviso, on_click = avisar("warning"))
+          button(class = btn, text = erro, on_click = avisar("error"))
         }
       }
 
@@ -100,8 +182,8 @@ component {
           class = rotulo,
         )
 
-        colorwheel(::value = @dlg_cor_val, size = 190)
-        text(class = nota, content = "dlg_cor_val = @dlg_cor_val")
+        colorwheel(::value = @cor, size = 190)
+        text(class = nota, content = "cor = @cor")
       }
     }
   }
