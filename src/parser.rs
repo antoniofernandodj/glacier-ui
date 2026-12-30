@@ -1639,7 +1639,7 @@ pub(crate) fn binding_keys(
                 continue;
             };
             let valor = attr.value().trim();
-            if valor.is_empty() || valor.contains('{') || !crate::bindings::is_binding(tag, nome) {
+            if valor.is_empty() || valor.contains('{') || !crate::bindings::leva_chave(tag, nome) {
                 continue;
             }
             chaves.push(valor.to_string());

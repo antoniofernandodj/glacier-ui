@@ -229,6 +229,39 @@ function assert_no_button(screen: any, label: string)
     end
 end
 
+-- `new()` abre a tela como o app a abre: carrega, dá o tamanho da janela, semeia e
+-- roda o `init` do script dela, se houver um.
+--
+--   new()                                      -- views/app.gv
+--   new({ viewport = { 390, 844 } })
+--   new("views/detalhe.gv", { data = { id = 7 }, stores = { sessao = { usuario = "ana" } } })
+--
+-- `init = false` deixa o `init` para o teste chamar.
+local campos_do_new = { viewport = true, data = true, stores = true, init = true }
+
+function new(caminho: any, opcoes: any): any
+    if type(caminho) == "table" then
+        caminho, opcoes = nil, caminho
+    end
+    opcoes = opcoes or {}
+    for campo in pairs(opcoes) do
+        if not campos_do_new[campo] then
+            error(("new: não conheço a opção '%s' (viewport, data, stores, init)"):format(tostring(campo)), 2)
+        end
+    end
+    local tela = component(caminho or "views/app.gv", opcoes.data)
+    if opcoes.viewport ~= nil then
+        tela:set_viewport(opcoes.viewport[1], opcoes.viewport[2])
+    end
+    for nome, valores in pairs(opcoes.stores or {}) do
+        tela:store(nome):set(valores)
+    end
+    if opcoes.init ~= false and tela:eval("return type(init) == 'function'") then
+        tela:call("init")
+    end
+    return tela
+end
+
 -- `each({ { entrada, esperado }, … }, function(entrada, esperado) … end)`: roda a
 -- função em cada linha; a falha diz QUAL linha foi.
 function each(cases: { { any } }, fn: (...any) -> ())

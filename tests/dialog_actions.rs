@@ -521,3 +521,68 @@ fn confirm_continua_com_dois_botoes_e_so_booleano() {
     assert_eq!(motor.get_data("valor").map(String::as_str), Some("false"));
     std::fs::remove_file(&c).ok();
 }
+
+/// Um `dialog` com formulário aberto por um comando de ViewModel: o `open_dialog` devolve a
+/// escolha e os campos como ficaram, sem o comando passar pelo `ctx`.
+#[test]
+fn open_dialog_devolve_os_campos_ao_comando() {
+    let d = std::env::temp_dir().join(format!("glacier_dlg_vm_{}", std::process::id()));
+    let _ = std::fs::remove_dir_all(&d);
+    std::fs::create_dir_all(&d).unwrap();
+    std::fs::write(
+        d.join("ficha.gv"),
+        r#"component {
+  resources {
+    dialog(name = editar, title = "Editar") {
+      column { textinput(::value = @__dialog.nome) }
+      actions {
+        button("Cancelar")
+        choice("Salvar", value = salvar)
+      }
+    }
+  }
+  viewmodel {
+    return {
+      state = { ultimo = "nada" },
+      commands = {
+        editar = function(vm)
+          local escolha, campos = open_dialog("editar", { nome = "velho", replicas = 3 })
+          vm.ultimo = `{escolha}: {campos.nome} x{campos.replicas}`
+        end,
+      },
+    }
+  }
+  column {
+    text(@ultimo)
+    button("Editar", on_click = editar())
+  }
+}
+"#,
+    )
+    .unwrap();
+    std::fs::write(
+        d.join("tela.gv"),
+        "component {\n  resources {\n    link(rel = import, href = \"ficha.gv\", as = Ficha)\n  }\n  Ficha\n}\n",
+    )
+    .unwrap();
+    let mut motor = GlacierUI::new();
+    motor
+        .register_component("tela", d.join("tela.gv").to_str().unwrap())
+        .unwrap();
+    motor.set_initial_screen("tela");
+    let _ = motor.take_init_tasks();
+    fn acao_do_botao(n: &glacier_ui::UiNode) -> Option<String> {
+        match &n.kind {
+            NodeType::Button { on_click, .. } => on_click.clone(),
+            _ => n.children.iter().find_map(acao_do_botao),
+        }
+    }
+    let clique = acao_do_botao(motor.evaluated("tela").unwrap()).expect("o botão");
+    let _ = motor.dispatch(&EngineMessage::UiClick(clique));
+    motor.define_data("__dialog.nome", "fila");
+    let acao = motor.dialog().expect("aberto").buttons[1].action.clone();
+    let _ = motor.dispatch(&EngineMessage::DialogButton(acao));
+    let arvore = format!("{:?}", motor.evaluated("tela").unwrap());
+    assert!(arvore.contains("salvar: fila x3"), "{arvore}");
+    let _ = std::fs::remove_dir_all(&d);
+}

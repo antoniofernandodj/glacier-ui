@@ -49,6 +49,8 @@ struct Tela {
     anotados: Vec<Anotado>,
     casos: Vec<Casos>,
     vm: Option<Arc<Declaracao>>,
+    /// `component(scope = parent)`: os comandos são os de quem o usa.
+    do_pai: bool,
 }
 
 /// Os contratos de um arquivo: o do componente que ele é, e os declarados dentro dele.
@@ -1073,6 +1075,11 @@ impl Conferente {
                 })
                 .collect();
         }
+        // Qual é o comando depende de quem usa a peça; uma função de módulo com o
+        // mesmo nome não é ele.
+        if t.do_pai {
+            return Vec::new();
+        }
         let mut achadas = self.scripts.iter().filter(|s| s.nome == handler);
         match (achadas.next(), achadas.next()) {
             (Some(s), None) => s.params.clone(),
@@ -1212,6 +1219,7 @@ fn ler(src: String, caminho: &Path) -> Option<Tela> {
         anotados,
         casos,
         vm,
+        do_pai: crate::ferramentas::e_scope_parent(&src),
     })
 }
 
@@ -2083,6 +2091,23 @@ return M
             assert_eq!(nomes, ["raiz", "titulo", "icone", "de", "para"]);
         }
         let _ = std::fs::remove_dir_all(&dir);
+    }
+
+    /// `abrir` é o comando do pai; a função de módulo com o mesmo nome não é ele.
+    #[test]
+    fn uma_peca_scope_parent_nao_confere_o_comando_por_uma_funcao_de_modulo() {
+        let tela = |abre: &str| {
+            format!(
+                "{abre} {{\n  props {{ um: string }}\n  button(\"a\", on_click = abrir(@um))\n}}\n"
+            )
+        };
+        let modulo =
+            "type S = { id: number }\nlocal M = {}\nfunction M.abrir(s: S) end\nreturn M\n";
+        let acha = |nome: &str, abre: &str| {
+            acha_em(nome, &[("t.component.gv", &tela(abre)), ("m.luau", modulo)])
+        };
+        assert_eq!(acha("solta", "component").len(), 1);
+        assert_eq!(acha("do_pai", "component(scope = parent)"), []);
     }
 
     #[test]

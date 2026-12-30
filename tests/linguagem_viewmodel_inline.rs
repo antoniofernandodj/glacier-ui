@@ -260,6 +260,53 @@ fn bands_e_items_leem_o_estado_da_instancia() {
     assert!(!arvore.contains("\"serie\""), "{arvore}");
 }
 
+/// Os que não exigem o `::` (`popup(value = menu)` já se escrevia assim) o aceitam, e nas
+/// duas escritas o widget liga ao estado da instância, não a uma chave global.
+#[test]
+fn os_vinculos_sem_marca_tambem_ligam_a_instancia() {
+    let widgets = [
+        ("popup", "value", "corpo"),
+        ("monthyearpicker", "value", ""),
+        ("daterangepicker", "start", ""),
+        ("pageindicator", "value", ""),
+        ("accordionitem", "value", "corpo"),
+        ("toolboxitem", "value", "corpo"),
+        ("sparkline", "items", ""),
+        ("gauge", "bands", ""),
+        ("rubberband", "items", ""),
+        ("tumbler", "items", ""),
+    ];
+    for (i, (tag, atributo, corpo)) in widgets.into_iter().enumerate() {
+        for vinculo in [
+            format!("{atributo} = campo"),
+            format!("::{atributo} = @campo"),
+        ] {
+            let d = pasta(&format!("semmarca{i}{}", vinculo.len()));
+            let filho = if corpo.is_empty() {
+                String::new()
+            } else {
+                " { button(\"a\", slot = anchor) text(\"corpo\") }".to_string()
+            };
+            escreve(
+                &d,
+                "contador.component.gv",
+                &format!(
+                    "component {{\n  viewmodel {{\n    return {{ state = {{ campo = \"\" }} }}\n  }}\n  column {{\n    {tag}({vinculo}, id = x){filho}\n  }}\n}}\n"
+                ),
+            );
+            escreve(
+                &d,
+                "tela.gv",
+                "component {\n  resources {\n    link(rel = import, href = \"contador.component.gv\", as = Contador)\n    script(src = \"tela.luau\")\n  }\n  Contador\n}\n",
+            );
+            let mut m = motor(&d, "chaves");
+            let arvore = format!("{:?}", m.evaluated("chaves").unwrap());
+            assert!(arvore.contains("__estado."), "{tag}({vinculo}): {arvore}");
+            assert!(!arvore.contains("\"campo\""), "{tag}({vinculo}): {arvore}");
+        }
+    }
+}
+
 #[test]
 fn a_tela_inicial_monta_o_viewmodel_ao_abrir_a_janela() {
     let d = pasta("inicial");

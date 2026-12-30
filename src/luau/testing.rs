@@ -646,31 +646,66 @@ impl TestComponent {
 
 impl UserData for TestComponent {
     fn add_methods<M: UserDataMethods<Self>>(methods: &mut M) {
-        methods.add_method(
-            "call",
-            |_, this, (action, value): (String, Option<String>)| {
-                let mut data = this.data.borrow_mut();
-                let mut ctx = Context::new(&mut data);
-                let ran = this
-                    .comp
-                    .run_inner(&action, value.as_deref(), &mut ctx)
-                    .map_err(|e| mlua::Error::runtime(format!("{action}: {e}")))?;
-                this.colhe(&mut ctx);
-                if !ran {
+        // `:call(ação, …)`: chama a função global da tela. Um texto só vai como o valor de
+        // um evento (é o `value` do handler); com vários argumentos, ou um que não é texto,
+        // cada um chega separado e com o seu tipo, como em `on_click = acao(@id, true)`.
+        methods.add_method("call", |lua, this, (action, args): (String, MultiValue)| {
+            let argumentos: Vec<Value> = args.into_iter().collect();
+            let (chamada, valor) = match argumentos.as_slice() {
+                [] | [Value::Nil] => (action.clone(), None),
+                [Value::String(s)] => (action.clone(), Some(s.to_str()?.to_string())),
+                varios => (acao_com(lua, &action, varios)?, None),
+            };
+            let mut data = this.data.borrow_mut();
+            let mut ctx = Context::new(&mut data);
+            let ran = this
+                .comp
+                .run_inner(&chamada, valor.as_deref(), &mut ctx)
+                .map_err(|e| mlua::Error::runtime(format!("{action}: {e}")))?;
+            this.colhe(&mut ctx);
+            if !ran {
+                return Err(mlua::Error::runtime(format!(
+                    "o componente não tem a função '{action}'"
+                )));
+            }
+            Ok(())
+        });
+        // `:click(consulta)`: o que o clique no nó faz — a ação do botão, ou o `on_press`
+        // de uma caixa —, no comando da instância a que ela pertence.
+        methods.add_method("click", |_, this, consulta: Value| {
+            let c = Criterio::de_valor(&consulta)?;
+            let acao = this.arvore(|raiz| {
+                let mut achados = Vec::new();
+                achar(raiz, &c, true, &mut achados);
+                let no = achados.first().ok_or_else(|| {
+                    mlua::Error::runtime(format!("click: nenhum nó com {}", c.descricao()))
+                })?;
+                if no.disabled == Some(true) {
                     return Err(mlua::Error::runtime(format!(
-                        "o componente não tem a função '{action}'"
+                        "click: o nó com {} está desabilitado",
+                        c.descricao()
                     )));
                 }
-                Ok(())
-            },
-        );
+                acao_do_clique(no).map(str::to_string).ok_or_else(|| {
+                    mlua::Error::runtime(format!(
+                        "click: o nó com {} não tem ação de clique",
+                        c.descricao()
+                    ))
+                })
+            })?;
+            this.clica(&acao)
+        });
+        // `:store(nome)`: um `app_store` da tela, com `:get`, `:set` e `:reset`.
+        methods.add_function("store", |lua, (dono, nome): (AnyUserData, String)| {
+            TestStore::montar(lua, dono, nome, None)
+        });
         // `:eval(código)`: roda um trecho Luau NA VM do componente — mesmo `ctx`,
         // mesmos globais, mesmo cache de `require` dos handlers. É como um teste
         // injeta o que o handler usa e não alcança de fora (um `State.api` falso):
         // `tela:eval('require("state").api = { ... }')`. Para ler algo de volta,
         // dê `return` no trecho: `local n = tela:eval("return #State.enviados")`.
-        // Volta nil, boolean, número ou string; uma tabela, devolva-a com
-        // `json.encode` e decodifique do lado do teste.
+        // Volta com o tipo; uma tabela passa de uma VM para a outra como JSON, então só
+        // com dados (uma função dentro dela é erro).
         methods.add_method("eval", |lua, this, code: String| {
             let mut data = this.data.borrow_mut();
             let mut ctx = Context::new(&mut data);
@@ -679,30 +714,31 @@ impl UserData for TestComponent {
                 .eval_inner(&code, &mut ctx)
                 .map_err(|e| mlua::Error::runtime(format!("eval: {e}")))?;
             this.colhe(&mut ctx);
-            match ret {
-                Value::Nil => Ok(Value::Nil),
-                Value::Boolean(b) => Ok(Value::Boolean(b)),
-                Value::Integer(n) => Ok(Value::Integer(n)),
-                Value::Number(n) => Ok(Value::Number(n)),
-                Value::String(s) => Ok(Value::String(lua.create_string(s.as_bytes())?)),
-                outro => Err(mlua::Error::runtime(format!(
-                    "eval: o trecho devolveu {}; devolva nil, boolean, número ou \
-                     string (uma tabela: return json.encode(t))",
-                    outro.type_name()
-                ))),
-            }
+            entre_vms(this.comp.lua(), lua, ret)
+                .map_err(|e| mlua::Error::runtime(format!("eval: o trecho devolveu {e}")))
         });
         // `:answer(valor)`: responde o diálogo em que o handler SUSPENDEU
         // (`confirm`, `prompt`, `open_dialog`) e o retoma: `true`/`false` para um
         // `confirm{}`, uma string para o `value` de um `choice` (ou o texto de um
         // `prompt`), `nil` para desistir. Sem diálogo pendente, lança. O handler
         // retomado pode abrir outro (fica pendente para o próximo `:answer`).
-        methods.add_method("answer", |_, this, valor: Value| {
+        // `:answer(valor, campos?)`: os `campos` são o que o usuário preencheu no corpo de um
+        // `dialog` com formulário, e chegam no 2º retorno do `open_dialog`.
+        methods.add_method("answer", |lua, this, (valor, campos): (Value, Option<mlua::Table>)| {
             let Some(id) = this.pending_dialog.take() else {
                 return Err(mlua::Error::runtime(
                     "answer: nenhum diálogo pendente (o handler não suspendeu em confirm/prompt/open_dialog)",
                 ));
             };
+            if let Some(campos) = campos {
+                let mut data = this.data.borrow_mut();
+                for par in campos.pairs::<String, Value>() {
+                    let (campo, v) = par?;
+                    let chave = format!("__dialog.{campo}");
+                    let (texto, tag) = ctx_value(lua, &chave, &v)?;
+                    guardar(&mut data, chave, texto, tag);
+                }
+            }
             let outcome = match valor {
                 Value::Nil => crate::component::DialogOutcome::Cancelled,
                 Value::Boolean(b) => crate::component::DialogOutcome::Confirmed(b),
@@ -759,16 +795,34 @@ impl UserData for TestComponent {
             })?;
             lua.create_sequence_from(out)
         });
-        methods.add_method("find", |lua, this, criterio: mlua::Table| {
-            let c = Criterio::de_lua(&criterio)?;
+        // `find`, `find_all`, `has`, `count` e `click` aceitam a consulta como tabela ou, no
+        // caso comum, só a classe (`"aba"`) ou o id (`"#raiz"`).
+        methods.add_method("has", |_, this, criterio: Value| {
+            let c = Criterio::de_valor(&criterio)?;
+            this.arvore(|raiz| {
+                let mut achados = Vec::new();
+                achar(raiz, &c, true, &mut achados);
+                Ok(!achados.is_empty())
+            })
+        });
+        methods.add_method("count", |_, this, criterio: Value| {
+            let c = Criterio::de_valor(&criterio)?;
+            this.arvore(|raiz| {
+                let mut achados = Vec::new();
+                achar(raiz, &c, false, &mut achados);
+                Ok(achados.len())
+            })
+        });
+        methods.add_method("find", |lua, this, criterio: Value| {
+            let c = Criterio::de_valor(&criterio)?;
             this.arvore(|raiz| {
                 let mut achados = Vec::new();
                 achar(raiz, &c, true, &mut achados);
                 achados.first().map(|n| no_para_lua(lua, n)).transpose()
             })
         });
-        methods.add_method("find_all", |lua, this, criterio: mlua::Table| {
-            let c = Criterio::de_lua(&criterio)?;
+        methods.add_method("find_all", |lua, this, criterio: Value| {
+            let c = Criterio::de_valor(&criterio)?;
             this.arvore(|raiz| {
                 let mut achados = Vec::new();
                 achar(raiz, &c, false, &mut achados);
@@ -851,17 +905,7 @@ impl UserData for TestComponent {
                         )));
                     }
                 };
-                let (data, montadas) = this.com_tela(|c| {
-                    c.ja_montadas(&this.montadas.borrow());
-                    c.ui.set_initial_screen(&c.name);
-                    c.ui.avalia_telas()
-                        .map_err(|e| mlua::Error::runtime(e.to_string()))?;
-                    let _ = c.ui.dispatch(&msg);
-                    Ok((c.ui.context_data.clone(), c.montadas()))
-                })?;
-                *this.data.borrow_mut() = data;
-                this.montadas.borrow_mut().extend(montadas);
-                Ok(())
+                this.despacha(&msg)
             },
         );
         // `:value(chave)` — como o script enxerga a chave: `boolean`/`number` se
@@ -888,6 +932,54 @@ impl UserData for TestComponent {
             Ok(list)
         });
     }
+}
+
+/// `nome([…])`: a ação com argumentos, como o `.gv` a escreve depois de avaliada.
+fn acao_com(lua: &Lua, nome: &str, args: &[Value]) -> mlua::Result<String> {
+    let mut lista = Vec::with_capacity(args.len());
+    for a in args {
+        lista.push(lua.from_value::<serde_json::Value>(a.clone())?);
+    }
+    Ok(format!("{nome}({})", serde_json::Value::Array(lista)))
+}
+
+/// Leva um valor de uma VM para outra: o do componente e o do teste são de máquinas
+/// diferentes. Uma tabela vai como JSON. O erro é o nome do que não passa.
+fn entre_vms(de: &Lua, para: &Lua, valor: Value) -> Result<Value, String> {
+    Ok(match valor {
+        Value::Nil => Value::Nil,
+        Value::Boolean(b) => Value::Boolean(b),
+        Value::Integer(n) => Value::Integer(n),
+        Value::Number(n) => Value::Number(n),
+        Value::String(s) => Value::String(
+            para.create_string(s.as_bytes())
+                .map_err(|e| e.to_string())?,
+        ),
+        Value::Table(t) => {
+            let texto = de
+                .globals()
+                .get::<mlua::Table>("json")
+                .and_then(|j| j.get::<mlua::Function>("encode"))
+                .and_then(|f| f.call::<String>(t))
+                .map_err(|e| format!("uma tabela que não é só de dados: {e}"))?;
+            Value::Table(super::json_to_table(para, &texto).ok_or("uma tabela ilegível")?)
+        }
+        outro => {
+            return Err(format!(
+                "{}, que não passa para o teste (use nil, booleano, número, texto ou tabela)",
+                outro.type_name()
+            ));
+        }
+    })
+}
+
+/// A ação que o clique num nó dispara.
+fn acao_do_clique(n: &crate::parser::UiNode) -> Option<&str> {
+    let do_botao = match &n.kind {
+        crate::parser::NodeType::Button { on_click, .. } => on_click.as_deref(),
+        _ => None,
+    };
+    do_botao.or_else(|| n.on_press()).filter(|a| !a.is_empty())
 }
 
 /// O valor de `key` como o script o enxerga (`nil` se não existe).
@@ -923,6 +1015,61 @@ impl TestComponent {
             montadas: Default::default(),
             tela: Default::default(),
         }
+    }
+
+    /// Dispara a ação de um clique. A de um componente vem como `Nome@@instância::ação`:
+    /// com ViewModel, roda o comando daquela instância na VM deste teste (a que o `:eval`
+    /// enxerga). O que não é comando nem função da tela é do motor (`drawer::toggle:x`,
+    /// uma chave gravada direto), e vai pelo despacho dele.
+    fn clica(&self, acao: &str) -> mlua::Result<()> {
+        let (dono, nome) = acao.split_once("::").unwrap_or(("", acao));
+        let chamada = match dono.split_once("@@") {
+            Some((_, instancia)) => self
+                .montar_viewmodels()?
+                .into_iter()
+                .find(|c| c.instancia == instancia),
+            None => None,
+        };
+        if dono.is_empty() || chamada.is_some() {
+            let mut data = self.data.borrow_mut();
+            let mut ctx = Context::new(&mut data);
+            ctx.vm = chamada;
+            let rodou = self
+                .comp
+                .run_inner(nome, None, &mut ctx)
+                .map_err(|e| mlua::Error::runtime(format!("click: {nome}: {e}")))?;
+            self.colhe(&mut ctx);
+            if rodou {
+                return Ok(());
+            }
+        }
+        self.despacha(&crate::widget::EngineMessage::UiClick(acao.to_string()))
+    }
+
+    /// Entrega a mensagem de um widget ao motor real e traz o contexto de volta.
+    fn despacha(&self, msg: &crate::widget::EngineMessage) -> mlua::Result<()> {
+        let (data, montadas) = self.com_tela(|c| {
+            c.ja_montadas(&self.montadas.borrow());
+            c.ui.set_initial_screen(&c.name);
+            c.ui.avalia_telas()
+                .map_err(|e| mlua::Error::runtime(e.to_string()))?;
+            let _ = c.ui.dispatch(msg);
+            Ok((c.ui.context_data.clone(), c.montadas()))
+        })?;
+        *self.data.borrow_mut() = data;
+        self.montadas.borrow_mut().extend(montadas);
+        Ok(())
+    }
+
+    /// Roda `f` na VM do componente, com o contexto à vista dela.
+    fn na_vm<R>(&self, f: impl FnOnce(&Lua) -> mlua::Result<R>) -> mlua::Result<R> {
+        let mut data = self.data.borrow_mut();
+        let mut ctx = Context::new(&mut data);
+        self.comp.sync_to_luau(&ctx)?;
+        let r = f(self.comp.lua())?;
+        self.comp.sync_from_luau(&mut ctx)?;
+        self.colhe(&mut ctx);
+        Ok(r)
     }
 
     /// A tela carregada, zerada e posta contra o contexto de agora.
@@ -1036,6 +1183,11 @@ impl TestComponent {
             .borrow_mut()
             .insert(chamada.instancia.clone(), chamada.props.clone());
         chamada.reinicia = reinicia;
+        // Como no motor: já montada e sem nada a calcular, não há passada a rodar — e cada
+        // uma copia o contexto inteiro para o Luau e de volta.
+        if !reinicia && !chamada.declaracao.tem_calculo() {
+            return Ok(());
+        }
         for _ in 0..8 {
             let mut data = self.data.borrow_mut();
             let mut ctx = Context::new(&mut data);
@@ -1233,11 +1385,8 @@ impl UserData for TestVm {
         });
         methods.add_method("call", |lua, this, (nome, args): (String, MultiValue)| {
             this.comando_existe(&nome)?;
-            let mut lista = Vec::with_capacity(args.len());
-            for a in args {
-                lista.push(lua.from_value::<serde_json::Value>(a)?);
-            }
-            let acao = format!("{nome}({})", serde_json::Value::Array(lista));
+            let args: Vec<Value> = args.into_iter().collect();
+            let acao = acao_com(lua, &nome, &args)?;
             {
                 let dono = this.dono.borrow::<TestComponent>()?;
                 let mut data = dono.data.borrow_mut();
@@ -1290,12 +1439,104 @@ impl UserData for TestVm {
             }
             Ok(t)
         });
-        methods.add_method("answer", |_, this, valor: Value| {
-            this.dono.call_method::<()>("answer", valor)?;
+        methods.add_method("store", |lua, this, nome: String| {
+            let chamada = this.chamada.borrow().clone();
+            TestStore::montar(lua, this.dono.clone(), nome, Some(chamada))
+        });
+        methods.add_method("answer", |_, this, args: MultiValue| {
+            this.dono.call_method::<()>("answer", args)?;
             this.estabiliza()
         });
         methods.add_method("toasts", |_, this, ()| {
             this.dono.call_method::<mlua::Table>("toasts", ())
+        });
+    }
+}
+
+/// Um `app_store` num teste: `tela:store("sessao")` ou `vm:store("sessao")`.
+struct TestStore {
+    dono: AnyUserData,
+    nome: String,
+    /// O ViewModel que o pediu, para os derivados dele acompanharem o que se grava.
+    chamada: Option<VmChamada>,
+}
+
+impl TestStore {
+    fn montar(
+        lua: &Lua,
+        dono: AnyUserData,
+        nome: String,
+        chamada: Option<VmChamada>,
+    ) -> mlua::Result<AnyUserData> {
+        {
+            let tela = dono.borrow::<TestComponent>()?;
+            // O módulo dos stores pode ser lido só pelo ViewModel: monta a tela e tenta de novo.
+            if tela.na_vm(|vm| loja(vm, &nome)).is_err() && chamada.is_none() {
+                tela.montar_viewmodels()?;
+            }
+            tela.na_vm(|vm| loja(vm, &nome).map(|_| ()))?;
+        }
+        lua.create_userdata(TestStore {
+            dono,
+            nome,
+            chamada,
+        })
+    }
+
+    /// Chama `metodo` do store com `args`, vindos da VM do teste, e refaz os derivados.
+    fn chama(&self, lua: &Lua, metodo: &str, args: MultiValue) -> mlua::Result<()> {
+        let tela = self.dono.borrow::<TestComponent>()?;
+        tela.na_vm(|vm| {
+            let mut la = Vec::with_capacity(args.len());
+            for a in args {
+                la.push(entre_vms(lua, vm, a).map_err(|e| {
+                    mlua::Error::runtime(format!("store '{}': o valor é {e}", self.nome))
+                })?);
+            }
+            loja(vm, &self.nome)?
+                .get::<mlua::Function>(metodo)?
+                .call::<()>(MultiValue::from_iter(la))
+        })?;
+        match &self.chamada {
+            Some(c) => tela.estabiliza(c),
+            // Antes de a tela montar, gravar é semear: o `init` dela já vê o valor.
+            None if tela.montadas.borrow().is_empty() => Ok(()),
+            None => tela.montar_viewmodels().map(|_| ()),
+        }
+    }
+}
+
+/// O store de nome `nome` na VM do componente.
+fn loja(vm: &Lua, nome: &str) -> mlua::Result<mlua::Table> {
+    let (achada, nomes): (Option<mlua::Table>, Option<String>) = vm
+        .globals()
+        .get::<mlua::Function>("__glacier_store")?
+        .call(nome)?;
+    achada.ok_or_else(|| {
+        mlua::Error::runtime(format!(
+            "store: a tela não declarou o app_store '{nome}' (declarados: {})",
+            nomes.unwrap_or_default()
+        ))
+    })
+}
+
+impl UserData for TestStore {
+    fn add_methods<M: UserDataMethods<Self>>(methods: &mut M) {
+        methods.add_method("get", |lua, this, campo: String| {
+            let tela = this.dono.borrow::<TestComponent>()?;
+            tela.na_vm(|vm| {
+                let valor = loja(vm, &this.nome)?.get::<Value>(campo.as_str())?;
+                entre_vms(vm, lua, valor).map_err(|e| {
+                    mlua::Error::runtime(format!("store '{}': '{campo}' é {e}", this.nome))
+                })
+            })
+        });
+        // Como no app: `:set("campo", valor)` ou `:set({ a = 1, b = 2 })`.
+        methods.add_method("set", |lua, this, args: MultiValue| {
+            this.chama(lua, "set", args)
+        });
+        methods.add_method("reset", |lua, this, args: MultiValue| {
+            this.chama(lua, "reset", args)
         });
     }
 }
@@ -1707,6 +1948,54 @@ impl Criterio {
         })
     }
 
+    /// A tabela, ou o atalho em texto: `"aba"` é a classe, `"#raiz"` é o id.
+    fn de_valor(v: &Value) -> mlua::Result<Self> {
+        match v {
+            Value::Table(t) => {
+                let c = Self::de_lua(t)?;
+                if c.descricao().is_empty() {
+                    return Err(mlua::Error::runtime(
+                        "a consulta não tem nenhum campo conhecido (kind, text, class, id, role, name)",
+                    ));
+                }
+                Ok(c)
+            }
+            Value::String(s) => {
+                let s = s.to_str()?.to_string();
+                Ok(match s.strip_prefix('#') {
+                    Some(id) => Self {
+                        id: Some(id.to_string()),
+                        ..Default::default()
+                    },
+                    None => Self {
+                        class: Some(s),
+                        ..Default::default()
+                    },
+                })
+            }
+            outro => Err(mlua::Error::runtime(format!(
+                "esperava uma consulta (tabela, classe ou \"#id\"), recebi {}",
+                outro.type_name()
+            ))),
+        }
+    }
+
+    /// `class = "aba", text = "Filmes"`, para a mensagem de erro.
+    fn descricao(&self) -> String {
+        [
+            ("kind", &self.kind),
+            ("class", &self.class),
+            ("id", &self.id),
+            ("text", &self.text),
+            ("role", &self.role),
+            ("name", &self.name),
+        ]
+        .into_iter()
+        .filter_map(|(k, v)| Some(format!("{k} = \"{}\"", v.as_ref()?)))
+        .collect::<Vec<_>>()
+        .join(", ")
+    }
+
     fn casa_semantica(&self, n: &crate::parser::UiNode) -> bool {
         if self.role.is_none() && self.name.is_none() {
             return true;
@@ -2107,7 +2396,8 @@ mod tests {
                    assert_eq(c:eval('return ctx.n + 2'), 7)\n\
                    assert_eq(c:eval('return \"x\" .. ctx.n'), 'x5')\n\
                    assert_eq(c:eval('local _ = 1'), nil)\n\
-                   assert_fails(function() c:eval('return {{}}') end, 'json.encode')\n\
+                   assert_eq(c:eval('return {{ a = {{ 1, 2 }} }}'), {{ a = {{ 1, 2 }} }})\n\
+                   assert_fails(function() c:eval('return print') end, 'function')\n\
                  end",
                 tela.to_str().unwrap()
             ),
@@ -2165,6 +2455,7 @@ mod tests {
             "<screen><script>\
              function escolher() local r = open_dialog('x') ctx.r = type(r) .. ':' .. tostring(r) end\n\
              function sim_nao() local ok = confirm({ title = 'T', message = 'M' }) ctx.c = tostring(ok) end\n\
+             function ficha() local r, d = open_dialog('x', { nome = 'velho', n = 2 }) ctx.f = tostring(r) .. ':' .. d.nome .. ':' .. d.n end\n\
              function dois() local a = open_dialog('a') local b = open_dialog('b') ctx.d = tostring(a) .. '+' .. tostring(b) end\
              </script></screen>",
         )
@@ -2189,6 +2480,9 @@ mod tests {
                    c:call('sim_nao')\n\
                    c:answer(false)\n\
                    assert_eq(c:get('c'), 'false')\n\
+                   c:call('ficha')\n\
+                   c:answer('salvar', {{ nome = 'novo' }})\n\
+                   assert_eq(c:get('f'), 'salvar:novo:2')\n\
                    c:call('dois')\n\
                    c:answer('um')\n\
                    assert_nil(c:get('d'))\n\
@@ -2285,6 +2579,126 @@ mod tests {
         .unwrap();
         let s = run_file(&file, None, Options::default());
         assert_eq!((s.passed, s.failed, s.broken_files), (3, 0, 0), "{s:?}");
+        let _ = std::fs::remove_dir_all(&dir);
+    }
+
+    /// `new()`, `:has`/`:count`, `:store`, `:click` e `:call` com vários argumentos, numa tela
+    /// com store, ViewModel e `init`.
+    #[test]
+    fn new_has_store_e_click() {
+        let dir = std::env::temp_dir().join(format!("glacier_tnew_{}", std::process::id()));
+        let _ = std::fs::remove_dir_all(&dir);
+        std::fs::create_dir_all(&dir).unwrap();
+        std::fs::write(
+            dir.join("stores.luau"),
+            "local S = {}\nS.nav = app_store('nav', { aba = 'filmes', itens = json.array({}), passos = 0 })\nreturn S",
+        )
+        .unwrap();
+        std::fs::write(
+            dir.join("raiz.gv"),
+            r#"component {
+  viewmodel {
+    local S = require("stores")
+    return {
+      state = { cliques = 0 },
+      store = S.nav,
+      commands = {
+        ir = function(vm, aba) S.nav.set("aba", aba); vm.cliques += 1 end,
+      },
+    }
+  }
+  column(id = raiz) {
+    text(@aba, class = titulo)
+    each @itens as i { text(@i.nome, class = item) }
+    button("Séries", class = [aba, forte], on_click = ir("series"))
+    button("Travado", class = travado, disabled = true, on_click = ir("x"))
+    row(class = caixa, on_press = ir("caixa")) { text("caixa") }
+  }
+}
+"#,
+        )
+        .unwrap();
+        let tela = dir.join("app.gv");
+        std::fs::write(
+            &tela,
+            r#"screen {
+  resources {
+    link(rel = import, href = "raiz.gv", as = Raiz)
+    script """
+      local S = require("stores")
+      function init() S.nav.set("passos", S.nav.passos + 1) end
+      function soma(a, b) S.nav.set("passos", a + b) end
+    """
+  }
+  Raiz
+  button("Global", class = global, on_click = soma(2, 3))
+}
+"#,
+        )
+        .unwrap();
+        let file = dir.join("t.test.luau");
+        std::fs::write(
+            &file,
+            format!(
+                r##"local TELA = {tela:?}
+function test_new_roda_o_init_e_semeia()
+  local t = new(TELA, {{ viewport = {{ 400, 800 }}, stores = {{ nav = {{ passos = 5 }} }} }})
+  assert_eq(t:store("nav"):get("passos"), 6)
+  assert_eq(new(TELA, {{ init = false }}):store("nav"):get("passos"), 0)
+  assert_fails(function() new(TELA, {{ viewpot = 1 }}) end, "viewpot")
+end
+function test_has_e_count()
+  local t = new(TELA)
+  assert_true(t:has("aba"))
+  assert_true(t:has("#raiz"))
+  assert_true(t:has({{ text = "Séries" }}))
+  assert_false(t:has("nada"))
+  assert_eq(t:count("item"), 0)
+  t:store("nav"):set("itens", {{ {{ nome = "a" }}, {{ nome = "b" }} }})
+  assert_eq(t:count("item"), 2)
+  assert_eq(t:find("titulo").text, "filmes")
+  assert_eq(#t:find_all("item"), 2)
+  assert_fails(function() t:has({{ clas = "x" }}) end, "nenhum campo conhecido")
+end
+function test_store()
+  local t = new(TELA)
+  local nav = t:store("nav")
+  nav:set({{ aba = "anime", itens = {{ {{ nome = "z" }} }} }})
+  assert_eq(nav:get("itens"), {{ {{ nome = "z" }} }})
+  assert_eq(t:vm("Raiz"):get("aba"), "anime")
+  nav:reset("aba")
+  assert_eq(nav:get("aba"), "filmes")
+  nav:reset()
+  assert_eq(nav:get("itens"), {{}})
+  assert_fails(function() nav:get("abba") end, "abba")
+  assert_fails(function() nav:set("abba", 1) end, "abba")
+  assert_fails(function() t:store("navv") end, "declarados: nav")
+end
+function test_click()
+  local t = new(TELA)
+  t:click("aba")
+  assert_eq(t:store("nav"):get("aba"), "series")
+  assert_eq(t:vm("Raiz"):get("cliques"), 1)
+  t:click("caixa")
+  assert_eq(t:store("nav"):get("aba"), "caixa")
+  t:click({{ text = "Global" }})
+  assert_eq(t:store("nav"):get("passos"), 5)
+  assert_fails(function() t:click("travado") end, "desabilitado")
+  assert_fails(function() t:click("nada") end, 'class = "nada"')
+  assert_fails(function() t:click("titulo") end, "não tem ação")
+end
+function test_call_com_argumentos()
+  local t = new(TELA)
+  t:call("soma", 4, 5)
+  assert_eq(t:store("nav"):get("passos"), 9)
+end
+"##,
+                tela = tela.to_str().unwrap()
+            ),
+        )
+        .unwrap();
+        let s = run_file(&file, None, Options::default());
+        assert_eq!((s.passed, s.failed, s.broken_files), (5, 0, 0), "{s:?}");
         let _ = std::fs::remove_dir_all(&dir);
     }
 

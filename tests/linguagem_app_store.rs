@@ -256,3 +256,56 @@ fn view_model_em_subarvore_do_cache_continua_acompanhando_o_store() {
         assert_eq!(textos(&mut m, n)[1], format!("[{titulo}]"), "max = {max:?}");
     }
 }
+
+/// O `init` de uma instância não pode deixar as outras, montadas na mesma passada, sem uma
+/// lista que a VM ainda não leu (aqui, publicada pelo Rust): elas a leriam como `""`, e a
+/// lista se perderia. A ordem das instâncias não é a da tela, daí as várias de cada lado.
+#[test]
+fn o_init_de_uma_instancia_nao_apaga_a_lista_que_outra_vai_ler() {
+    let n = "init_e_lista";
+    let d = pasta(n);
+    escreve(
+        &d,
+        "lojas.luau",
+        "return { lista = app_store(\"lista\", { itens = {} }) }\n",
+    );
+    let mut links = String::new();
+    let mut corpo = String::new();
+    for i in 0..6 {
+        escreve(
+            &d,
+            &format!("a{i}.gv"),
+            "component {\n  viewmodel { return { state = { n = 0 }, init = function(vm) vm.n = 1 end } }\n  text(\"[@n]\")\n}\n",
+        );
+        escreve(
+            &d,
+            &format!("b{i}.gv"),
+            "component {\n  viewmodel { return { store = require(\"./lojas\").lista } }\n  column { each @itens as item { text(\"@item.p\") } }\n}\n",
+        );
+        for (tag, arquivo) in [(format!("Ca{i}"), 'a'), (format!("Cb{i}"), 'b')] {
+            links.push_str(&format!(
+                "    link(rel = import, href = \"{arquivo}{i}.gv\", as = {tag})\n"
+            ));
+            corpo.push_str(&format!("    {tag}()\n"));
+        }
+    }
+    escreve(
+        &d,
+        "tela.gv",
+        &format!("component {{\n  resources {{\n{links}  }}\n  column {{\n{corpo}  }}\n}}\n"),
+    );
+    // A ordem das instâncias na passada muda de um motor para o outro, e nem toda ordem
+    // mostra o defeito: com dez, alguma mostra.
+    for _ in 0..10 {
+        let mut m = GlacierUI::new();
+        m.define_value(
+            "store.lista.itens",
+            glacier_ui::Value::List(vec![serde_json::json!({ "p": 7 })]),
+        );
+        m.register_component(n, d.join("tela.gv").to_str().unwrap())
+            .unwrap();
+        m.navigate_to(n);
+        m.reevaluate_all().unwrap();
+        assert_eq!(textos(&mut m, n), ["[1]", "7"].repeat(6));
+    }
+}

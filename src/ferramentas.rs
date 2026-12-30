@@ -2658,7 +2658,7 @@ fn verificar_lazy_imports(gvs: &[PathBuf], luaus: &[PathBuf], raiz: &Path) -> Ve
 
 /// Os nomes que um `.gv` importa (`link(rel = import, …, as = Nome)`), e os que o
 /// arquivo declara por si (`component(name = …)`).
-fn e_scope_parent(src: &str) -> bool {
+pub(crate) fn e_scope_parent(src: &str) -> bool {
     re!(r"(?m)^\s*component\s*\([^)]*scope\s*=\s*parent").is_match(src)
 }
 
@@ -5576,6 +5576,7 @@ mod tests {
     text("@solta")
     text(t("k", n = contagem_global))
     text("@glacier_window_maximized @__inst")
+    text("x", if = @media.portrait && @media.height < 500 || @container.width > 3)
   }
 }
 "#,
