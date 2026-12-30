@@ -10,7 +10,7 @@ use std::sync::mpsc::{Receiver, channel};
 use std::sync::{Arc, Condvar, Mutex};
 use std::time::{Duration, Instant};
 
-use glacier_media::mpv::{Opcoes, disponivel, motor_com};
+use glacier_media::mpv::{Opcoes, Pintura, disponivel, motor_com};
 use glacier_media::{
     Aviso, Cancelador, Comando, Encaixe, Estado, EstiloDaLegenda, Faixa, Fonte, LegendaInicial,
     Midia, Sessao, Status, Tamanho, TipoDeErro, TipoDeFaixa,
@@ -96,6 +96,7 @@ fn sessao(midia: Midia) -> (Sessao, Receiver<Aviso>) {
         motor_com(Opcoes {
             som: false,
             placa: false,
+            ..Opcoes::default()
         }),
         move |a| drop(envia.send(a)),
     );
@@ -1154,4 +1155,59 @@ fn legenda_de_dentro_do_zip_no_filme() {
         s.faixas().de(TipoDeFaixa::Legenda).count() == 2
     });
     s.fechar();
+}
+
+#[test]
+#[cfg(target_os = "linux")]
+fn a_placa_e_a_cpu_pintam_a_mesma_imagem() {
+    if !pronto() {
+        return;
+    }
+    let pasta = Pasta::nova("pintura");
+    let filme = pasta.mp4();
+    let srt = pasta.escrever("l.srt", "1\n00:00:00,000 --> 00:00:09,000\nAÇÃO\n");
+    let pinta = |pintura| {
+        let motor = motor_com(Opcoes {
+            som: false,
+            placa: false,
+            pintura,
+        });
+        let s = Sessao::nova(motor, |_| {});
+        // Mais larga que o filme, para ter faixas; e a linha não é múltipla de 64 bytes.
+        s.tamanho(Some(Tamanho::new(601, 200)));
+        s.abrir(
+            Midia::arquivo(&filme)
+                .inicio(1.0)
+                .pausada(true)
+                .legenda(srt.to_str().unwrap()),
+        );
+        esperar(&s, "abrir", |e| e.status == Status::Pausada);
+        ate("sem imagem", || tem_imagem(&s));
+        ate("sem legenda", || {
+            s.faixas().selecionada(TipoDeFaixa::Legenda).is_some()
+        });
+        std::thread::sleep(Duration::from_millis(500));
+        s.tela().atual()
+    };
+    let (cpu, placa) = (pinta(Pintura::Cpu), pinta(Pintura::Placa));
+    assert_eq!((cpu.tamanho, cpu.passo), (placa.tamanho, placa.passo));
+    let linhas = |q: &glacier_media::Quadro| {
+        q.pixels
+            .chunks(q.passo)
+            .flat_map(|l| l[..601 * 4].chunks(4).map(|p| [p[0], p[1], p[2]]))
+            .collect::<Vec<_>>()
+    };
+    let (a, b) = (linhas(&cpu), linhas(&placa));
+    let diferenca = |a: &[[u8; 3]], b: &mut dyn Iterator<Item = &[u8; 3]>| {
+        let soma: u64 = a
+            .iter()
+            .zip(b)
+            .map(|(a, b)| (0..3).map(|i| u64::from(a[i].abs_diff(b[i]))).sum::<u64>())
+            .sum();
+        soma as f64 / (a.len() * 3) as f64
+    };
+    let igual = diferenca(&a, &mut b.iter());
+    let ao_contrario = diferenca(&a, &mut b.iter().rev());
+    assert!(igual < 6.0, "{igual:.1}");
+    assert!(ao_contrario > igual * 4.0, "{igual:.1} {ao_contrario:.1}");
 }

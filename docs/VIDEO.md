@@ -374,9 +374,13 @@ Escondido, minimizado ou rolado para fora, ele continua tocando, mas para de pin
 
 ## Desempenho
 
-O quadro é decodificado, pintado na memória no tamanho em que aparece e enviado à placa. Num Intel HD 2500, um
+O quadro é decodificado, levado ao tamanho em que aparece e enviado à placa. Num Intel HD 2500, um
 H.265 de 10 bits em 1080p24 usou 87% de um núcleo em janela e 94% em tela cheia, sem perder quadros (medido na
 F0 do plano).
+
+No Linux, quem converte as cores e reduz o quadro é a placa, num OpenGL sem janela, e só o quadro já pequeno volta para
+a memória. Num filme em 4K de 10 bits isso tira da CPU de 10 a 25 ms por quadro numa máquina atual, e mais numa antiga. Sem uma placa que
+sirva, e nos outros sistemas, vai pela CPU. `GLACIER_VIDEO_PINTURA=cpu` força esse caminho, para comparar.
 
 Quem escolhe o decodificador é a mpv (`hwdec=auto-copy-safe`): ela testa os da máquina e, se nenhum serve, usa a CPU.
 `GLACIER_HWDEC` troca essa escolha para **uma máquina**, sem mudar o app: `vaapi-copy` vai direto na VA-API, `no`
@@ -387,13 +391,13 @@ O vídeo é decodificado até meio segundo adiantado, cada quadro é pintado at�
 e é ele que faz a janela redesenhar. `GLACIER_PERF=1` escreve a cada 2 s, no terminal, como isso está indo:
 
 ```text
-[glacier video] filme: 24.0/s (de 24.0) | atraso 1.7 méd 5.0 p95 6.0 máx ms | fora do ritmo 0 | pulados 0 | repetidos 12
-                h264 1920x1080 yuv420p | placa: no | bits/s 39829934 | perdidos: mpv 0, decodificador 0
+[glacier video] filme: 24.0/s (de 24.0) | pintar 6.0 méd 9.1 p95 | atraso 1.7 méd 5.0 p95 6.0 máx ms | fora do ritmo 0 | pulados 0 | repetidos 12
+                h264 1920x1080 yuv420p | placa: no | pintura: CPU | bits/s 39829934 | perdidos: mpv 0, decodificador 0
 ```
 
 **Fora do ritmo** é o quadro que veio meio ciclo de tela (8 ms) antes ou depois do que devia: é o que se vê como
 arrasto. **Perdidos** pela mpv ou pelo decodificador dizem que a máquina não dá conta do arquivo. **placa: no** diz que
-a decodificação é toda do processador.
+a decodificação é toda do processador, e **pintura** é quem converte e reduz o quadro.
 
 Sem placa utilizável, a interface é desenhada pelo processador (`tiny-skia`), que não aceita textura própria. O
 quadro então passa por uma imagem comum, com no máximo 480 linhas.

@@ -606,6 +606,7 @@ fn pintar(mut pintor: Box<dyn Pintor>, sinais: &Receiver<Sinal>, comum: &Comum) 
         }
         let novo = pintor.tem_novo();
         tem_quadro |= novo;
+        let hora = if novo { pintor.hora() } else { None };
         if !tem_quadro || !(novo || redesenhar) {
             continue;
         }
@@ -615,7 +616,7 @@ fn pintar(mut pintor: Box<dyn Pintor>, sinais: &Receiver<Sinal>, comum: &Comum) 
             continue;
         }
         let tamanho = Tamanho::new((tamanho >> 32) as u32, tamanho as u32);
-        if let Err(e) = estudio.pintar(&mut *pintor, tamanho, &comum.tela) {
+        if let Err(e) = estudio.pintar(&mut *pintor, tamanho, hora, &comum.tela) {
             (comum.avisar)(Aviso::ComandoRecusado(e));
             continue;
         }

@@ -1,5 +1,5 @@
 use std::sync::{Arc, Mutex, MutexGuard};
-use std::time::Instant;
+use std::time::{Duration, Instant};
 
 use crate::Erro;
 use crate::motor::Pintor;
@@ -44,8 +44,13 @@ pub struct Quadro {
     pub numero: u64,
     /// Quando ficou pronto.
     pub pronto: Option<Instant>,
+    /// Quanto custou pintá-lo.
+    pub custo: Duration,
     pub pixels: Vec<u8>,
 }
+
+/// O mais que se espera por uma hora: a mpv entrega 50 ms antes.
+const ESPERA: Duration = Duration::from_millis(100);
 
 /// O quadro mais novo da sessão. Ler é trocar um ponteiro.
 #[derive(Clone, Default)]
@@ -73,6 +78,7 @@ impl Estudio {
         &mut self,
         pintor: &mut dyn Pintor,
         tamanho: Tamanho,
+        hora: Option<Instant>,
         tela: &Tela,
     ) -> Result<(), Erro> {
         let livre = self.buffers.iter().position(|b| Arc::strong_count(b) == 1);
@@ -82,7 +88,13 @@ impl Estudio {
         // A libmpv pede linhas alinhadas em 64 bytes para usar o caminho rápido.
         let passo = (tamanho.largura as usize * 4).next_multiple_of(64);
         quadro.pixels.resize(passo * tamanho.altura as usize, 0);
+        let comeco = Instant::now();
         pintor.pintar(tamanho, passo, &mut quadro.pixels)?;
+        quadro.custo = comeco.elapsed();
+        if let Some(hora) = hora {
+            let falta = hora.saturating_duration_since(Instant::now());
+            std::thread::sleep(falta.min(ESPERA));
+        }
         self.numero += 1;
         quadro.tamanho = tamanho;
         quadro.passo = passo;
@@ -121,7 +133,7 @@ mod tests {
         let tamanho = Tamanho::new(100, 10);
         let mut em_uso = tela.atual();
         for n in 1..50 {
-            estudio.pintar(&mut Liso, tamanho, &tela).unwrap();
+            estudio.pintar(&mut Liso, tamanho, None, &tela).unwrap();
             assert!(em_uso.numero < n);
             if n % 2 == 0 {
                 em_uso = tela.atual();

@@ -2,6 +2,7 @@
 
 use std::path::PathBuf;
 use std::sync::Arc;
+use std::time::Instant;
 
 use crate::{Erro, EstiloDaLegenda, Midia, Tamanho};
 
@@ -195,7 +196,11 @@ pub trait Motor: Send {
 pub trait Pintor: Send {
     /// Há um quadro que ainda não foi pintado nem pulado?
     fn tem_novo(&mut self) -> bool;
-    /// Escreve o quadro atual em RGBX, e volta na hora de mostrá-lo. `destino` tem `passo * altura` bytes.
+    /// Quando mostrar o quadro novo. Vale antes de pintá-lo; `None` é já.
+    fn hora(&mut self) -> Option<Instant> {
+        None
+    }
+    /// Escreve o quadro atual em RGBX. `destino` tem `passo * altura` bytes.
     fn pintar(&mut self, tamanho: Tamanho, passo: usize, destino: &mut [u8]) -> Result<(), Erro>;
     /// Dá o quadro por visto, sem o custo de pintar.
     fn pular(&mut self);
