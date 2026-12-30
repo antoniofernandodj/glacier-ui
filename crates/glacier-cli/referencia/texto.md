@@ -158,7 +158,7 @@ each @faixas.subtitles as l (key = id) { button(@l.lang, on_click = legenda(@l.i
 ```
 
 `@tocando` é um `VideoState` (`status`, `position`, `duration`, `buffered`, `seekable`, `volume`,
-`muted`, `speed`, `error`) e `@faixas` um `VideoTracks` (`audio`, `subtitles`, `video`,
+`muted`, `speed`, `subtitle_delay`, `error`, `notice`) e `@faixas` um `VideoTracks` (`audio`, `subtitles`, `video`,
 `chapters`): o `check` conhece os dois sem `type`. No ViewModel, comece com
 `tocando = video.state("filme")`. O `status` é `idle`, `loading`, `playing`, `paused`,
 `buffering`, `ended` ou `error`.
@@ -171,12 +171,22 @@ quando o `video` sai da tela. Mais: `volume_by("filme", 0.05)`, `speed_by("filme
 lista: `[click, double_click, wheel, touch]`), e `keep_awake = false` deixa a tela apagar. Ver o global `video`
 nas funções Luau e `docs/VIDEO.md` do repositório do glacier-ui.
 
+**Legendas do `video`:** a de um arquivo ao lado do vídeo, com o mesmo nome, entra sozinha (`subtitle_sidecar = false`
+desliga). `subtitles` diz qual começa ligada: `auto` (a do `subtitle_lang`), `forced` ou `off`. Mais: `subtitle_encoding`
+(vazio descobre), `subtitle_delay` (segundos), `subtitle_inset` (quantos pontos do pé do vídeo os seus controles cobrem: ela
+sobe) e `:subtitle_style = @estilo`, um registro `{ size, color, font, bold, outline, outline_color, background, position,
+override }` em que o que falta vale o padrão. Uma legenda ASS mantém o estilo do autor, a não ser com `override = true`.
+Ações: `video.open_subtitle("filme")` (o diálogo de arquivo), `add_subtitle("filme", caminho)`, `subtitle_delay_by("filme",
+0.1)`, `subtitle_delay` e `subtitle_encoding("filme", "windows-1251")`. O que não deu certo sai em `@tocando.notice`.
+
 **`videoplayer(name = filme, src = @url, title = @titulo)`** — o player pronto sobre o `video`: barra,
 tempo, volume, velocidade, áudio, legenda, atalhos, tela cheia, e controles que somem. Aceita os atributos do
-`video`, e `features = [play, volume, time, speed, audio, subtitles, fullscreen]` (o que aparece), `shortcuts =
+`video`, e `features = [play, volume, time, speed, audio, subtitles, settings, fullscreen]` (o que aparece), `shortcuts =
 false`, `hide_after = 2500`. Cores pelos tokens `--player-accent`, `--player-surface`, `--player-text`,
 `--player-radius`… no `:root`. Slots: `top`, `start`, `end`, `controls` (troca a barra inteira) e o sem nome,
-entre o vídeo e os controles. Um `shortcut` seu escrito antes vence o dele.
+entre o vídeo e os controles. Um `shortcut` seu escrito antes vence o dele. Um arquivo de legenda solto na janela
+entra no filme, e o botão de ajustes abre o painel de estilo: guarde-o com `::subtitle_style = @legenda` e
+`on_subtitle_style = guardar()`.
 
 **Um player seu** se monta com as mesmas peças, que servem também fora de vídeo:
 
@@ -190,6 +200,15 @@ desliga ao mexer; esconde o ponteiro (`hide_cursor = false` deixa). `hold` segur
 
 **`flash(value = @volume, duration = 1200)`** — mostra os filhos por um instante quando o `value` muda; o primeiro
 valor e o vazio não contam.
+
+**`filedrop(accepts = [srt, ass], ::over = @soltando, on_drop = abrir())`** — recebe um arquivo arrastado de fora do app: o
+`on_drop` leva o caminho. A área é a janela inteira, porque o sistema não diz onde o arquivo está. Sem `accepts`, qualquer
+um. **No Linux só vale no X11**: numa janela Wayland o arquivo solto não chega. Ofereça também um botão com `open_file`.
+
+**`subtitlestyle(::value = @legenda, on_change = guardar())`** — o painel que edita o `subtitle_style`, com uma amostra. Não
+precisa de vídeo: serve à tela de configurações. `sample` é a frase (`false` esconde), e `fonts`, nomes de fonte a mais.
+
+**`subtitlesample("Assim fica", :subtitle_style = @legenda)`** — só a amostra, para um painel seu.
 
 ```gv
 container(id = palco) {
@@ -211,6 +230,8 @@ container(id = palco) {
 Os ícones de player vêm no motor: `svg(source = "glacier:play")` (`pause`, `stop`, `replay`, `previous`, `next`,
 `rewind`, `forward`, `volume`, `volume-low`, `muted`, `fullscreen`, `exit-fullscreen`, `pip`, `subtitles`, `audio`,
 `speed`, `settings`, `check`, `close`). `duration(@s)` escreve `1:02:03` e `percent(@v)`, `80%`.
+`value_of(@qual)` lê a chave cujo NOME está num dado, e `value_of(@qual, "campo")`, um campo dela: é para um componente
+que recebe o nome de uma chave por prop.
 
 **`image(source = "foto.png")`** — bitmap. `clip="circle"` recorta em círculo
 (qualquer outro valor não recorta). Combine com `width`/`height` fixos: sem eles

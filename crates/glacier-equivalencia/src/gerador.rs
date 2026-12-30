@@ -71,11 +71,14 @@ fn expr(r: &mut Acaso, prof: usize) -> String {
             e(r)
         ),
         11 => format!("json({}, {})", e(r), e(r)),
-        _ => match r.ate(5) {
+        _ => match r.ate(6) {
             0 => format!("num({}, 2)", e(r)),
             1 => format!("t('chave', n = {})", e(r)),
             2 => "media.between(400, 900)".to_string(),
             3 => "container.between(400, 900)".to_string(),
+            4 => r
+                .um(&["value_of('a')", "value_of(@s)", "value_of('obj', 'x')"])
+                .into(),
             _ => format!("[{}, {}]", e(r), e(r)),
         },
     }

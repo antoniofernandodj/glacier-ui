@@ -7,7 +7,7 @@
 /// # Ele não tem nada de seu
 ///
 /// É uma montagem, em markup, de peças que qualquer app usa: o `video` com `gestures`, a
-/// `seekbar`, a `idlearea`, o `flash`, os ícones `glacier:…`, as ações `video.*` e o
+/// `seekbar`, a `idlearea`, o `flash`, o `filedrop`, o `subtitlestyle`, os ícones `glacier:…`, as ações `video.*` e o
 /// `window.toggle_fullscreen(id)`. Quem quer outro player escreve outro, com as mesmas; o
 /// `examples/players` tem três. Uma peça que só este arquivo soubesse usar seria um defeito.
 ///
@@ -25,14 +25,14 @@ use crate::component::{Component, Context, Template};
 pub struct VideoPlayer;
 
 /// Um menu da barra: o botão, e o painel que abre em cima dele.
-fn menu(estado: &str, icone: &str, frase: &str, itens: &str) -> String {
+fn menu(estado: &str, classe: &str, icone: &str, frase: &str, itens: &str) -> String {
     format!(
         r#"
           popover(::value = @{estado}, placement = top, align = end, offset = 8) {{
             button(slot = anchor, class = player-button, tooltip_position = top, :tooltip = @{estado} ? "" : t("glacier.player.{frase}"), :aria_label = t("glacier.player.{frase}")) {{
               svg(source = "glacier:{icone}", class = player-icon)
             }}
-            column(class = player-menu) {{
+            column(class = "player-menu {classe}") {{
               container(class = player-menu-title) {{ text(t("glacier.player.{frase}"), class = player-menu-name) }}
               {itens}
             }}
@@ -56,26 +56,103 @@ fn template() -> String {
               }}"#
         )
     };
-    let sem = r#"button(t("glacier.player.no_subtitles"), class = player-item, on_click = video.select(@name, "subtitles"))"#;
+    let codificacoes: String = [
+        ("auto", "auto"),
+        ("windows-1252", "western"),
+        ("windows-1250", "central"),
+        ("windows-1251", "cyrillic"),
+        ("windows-1253", "greek"),
+        ("windows-1254", "turkish"),
+        ("windows-1255", "hebrew"),
+        ("windows-1256", "arabic"),
+        ("Shift_JIS", "japanese"),
+        ("gb18030", "chinese"),
+        ("EUC-KR", "korean"),
+    ]
+    .iter()
+    .map(|(valor, frase)| {
+        format!(
+            "button(t(\"glacier.player.encodings.{frase}\"), class = player-choice, :class.player-choice--on = @f.encoding == \"{valor}\", on_click = video.subtitle_encoding(@name, \"{valor}\"))\n"
+        )
+    })
+    .collect();
+    let legendas = LEGENDAS.replace("%CODIFICACOES%", &codificacoes);
     TEMPLATE
         .replace(
             "%VELOCIDADE%",
-            &menu("menu_velocidade", "speed", "speed", &velocidades),
+            &menu("menu_velocidade", "", "speed", "speed", &velocidades),
         )
         .replace(
             "%AUDIO%",
-            &menu("menu_audio", "audio", "audio", &faixa("audio", "audio")),
+            &menu("menu_audio", "", "audio", "audio", &faixa("audio", "audio")),
+        )
+        .replace(
+            "%AJUSTES%",
+            &menu(
+                "menu_ajustes",
+                "player-menu--wide",
+                "settings",
+                "settings",
+                "container(class = player-line, width = fill) { subtitlestyle(:value = \"{subtitle_style}\", on_change = @on_subtitle_style) }",
+            ),
         )
         .replace(
             "%LEGENDA%",
             &menu(
                 "menu_legenda",
+                "player-menu--wide",
                 "subtitles",
                 "subtitles",
-                &format!("{sem}\n{}", faixa("subtitles", "subtitles")),
+                &legendas,
             ),
         )
 }
+
+/// O menu das legendas: as faixas, o arquivo de fora, o atraso e, na que veio de um arquivo de
+/// texto, a codificação.
+const LEGENDAS: &str = r#"
+container(class = player-list, width = fill) {
+  scrollable(width = fill) {
+    column(width = fill, class = player-items) {
+      button(t("glacier.player.no_subtitles"), class = player-item, on_click = video.select(@name, "subtitles"))
+      each @faixas.subtitles as f (key = id) {
+        button(
+          class = player-item,
+          :class.player-item--on = @f.selected,
+          on_click = video.select(@name, "subtitles", @f.id),
+        ) {
+          text(
+            class = player-item-text,
+            :class.player-item-text--on = @f.selected,
+            :text = @f.title ? "@f.title @f.lang" : (@f.lang ? @f.lang : t("glacier.player.track", n = @f.id)),
+          )
+          text(t("glacier.player.forced"), class = player-menu-name, if = @f.forced)
+        }
+      }
+    }
+  }
+}
+button(t("glacier.player.open_file"), class = player-item, on_click = video.open_subtitle(@name))
+if @filme.subtitle_delay != 0 || @faixas.subtitles is not empty {
+  row(class = player-line, width = fill, align_y = center) {
+    text(t("glacier.player.delay"), class = player-item-text)
+    space(width = fill)
+    button("−", class = player-step, on_click = video.subtitle_delay_by(@name, -0.1), :aria_label = t("glacier.player.delay_less"))
+    container(class = player-number, align_x = center) { text("{@filme.subtitle_delay} s", class = player-item-text) }
+    button("+", class = player-step, on_click = video.subtitle_delay_by(@name, 0.1), :aria_label = t("glacier.player.delay_more"))
+  }
+}
+each @faixas.subtitles as f (key = id) {
+  if @f.selected && @f.encoding {
+    container(class = player-menu-title) { text(t("glacier.player.encoding"), class = player-menu-name) }
+    container(class = player-line, width = fill) {
+      flow(spacing = 4, width = fill) {
+        %CODIFICACOES%
+      }
+    }
+  }
+}
+"#;
 
 const TEMPLATE: &str = r##"
 component {
@@ -92,6 +169,12 @@ component {
     speed: any = 1
     subtitle: string = ""
     subtitle_lang: any = ""
+    subtitles: string = "auto"
+    subtitle_sidecar: bool = true
+    subtitle_encoding: string = ""
+    subtitle_delay: any = 0
+    subtitle_style: string = "glacier_subtitle_style"
+    subtitle_inset: any = 76
     audio_lang: any = ""
     network: bool = false
     fit: string = "contain"
@@ -99,7 +182,7 @@ component {
     keep_awake: bool = true
     gestures: any = true
     shortcuts: bool = true
-    features: any = "play volume time speed audio subtitles fullscreen"
+    features: any = "play volume time speed audio subtitles settings fullscreen"
     hide_after: any = 2500
     width: any = "fill"
     height: any = "fill"
@@ -110,6 +193,7 @@ component {
     on_ended: action = ""
     on_error: action = ""
     on_tracks: action = ""
+    on_subtitle_style: action = ""
   }
   state {
     filme = {}
@@ -119,6 +203,8 @@ component {
     menu_velocidade = false
     menu_audio = false
     menu_legenda = false
+    menu_ajustes = false
+    soltando = false
   }
 
   container(id = "player-{name}", class = "player {class}", width = @width, height = @height) {
@@ -146,6 +232,20 @@ component {
       .player-item { width: fill; size: 13; padding: 6 8; border_width: 0; border_radius: 4; background: #00000000; color: var(--player-text, #FFFFFF); }
       .player-item:hover { background: var(--player-hover, #FFFFFF2E); }
       .player-item--on { color: var(--player-accent, var(--primary, #4C9AFF)); }
+      .player-item-text { size: 13; color: var(--player-text, #FFFFFF); }
+      .player-item-text--on { color: var(--player-accent, var(--primary, #4C9AFF)); }
+      .player-items { spacing: 2; }
+      .player-menu--wide { width: 280; }
+      .player-list { max_height: 190; }
+      .player-line { padding: 4 8; }
+      .player-step { width: 28; text_align: center; padding: 3 0; size: 14; border_width: 0; border_radius: 4; background: var(--player-hover, #FFFFFF2E); color: var(--player-text, #FFFFFF); }
+      .player-number { width: 56; }
+      .player-choice { padding: 4 8; size: 12; border_width: 0; border_radius: 4; background: var(--player-hover, #FFFFFF2E); color: var(--player-text, #FFFFFF); }
+      .player-choice--on { color: var(--player-accent, var(--primary, #4C9AFF)); }
+      .player-menu .subtitlestyle-label { color: var(--player-text, #FFFFFF); }
+      .player-menu .subtitlestyle-step { color: var(--player-text, #FFFFFF); }
+      .player-menu .subtitlestyle-choice { color: var(--player-text, #FFFFFF); }
+      .player-menu .subtitlestyle-choice--on { color: var(--player-accent, var(--primary, #4C9AFF)); }
       .player-big { background: var(--player-surface, #000000A6); border_width: 0; border_radius: 36; padding: 18; }
       .player-big:hover { background: var(--player-menu, #1E1E22F2); }
       .player-big-icon { color: var(--player-text, #FFFFFF); width: 36; height: 36; }
@@ -182,189 +282,222 @@ component {
         shortcut(key = l, on_press = video.speed_by(@name, 1))
         shortcut(key = a, on_press = video.next_audio(@name))
         shortcut(key = v, on_press = video.toggle_subtitles(@name))
+        shortcut(key = g, on_press = video.subtitle_delay_by(@name, 0.1))
+        shortcut(key = h, on_press = video.subtitle_delay_by(@name, -0.1))
+        shortcut(key = "shift+g", on_press = video.subtitle_delay_by(@name, 1))
+        shortcut(key = "shift+h", on_press = video.subtitle_delay_by(@name, -1))
+        shortcut(key = "ctrl+g", on_press = video.subtitle_delay_by(@name, 5))
+        shortcut(key = "ctrl+h", on_press = video.subtitle_delay_by(@name, -5))
         shortcut(key = f, on_press = window.toggle_fullscreen("player-@name"))
         if @app.glacier_window_fullscreen {
           shortcut(key = escape, on_press = window.exit_fullscreen())
         }
       }
 
-      idlearea(
-        ::idle = @parado,
-        after = @hide_after,
-        :hold = @filme.status != "playing" || @menu_velocidade || @menu_audio || @menu_legenda,
+      filedrop(
+        accepts = [srt, ass, ssa, vtt, sub, idx, smi, sami, sup, zip, gz],
+        ::over = @soltando,
+        on_drop = video.add_subtitle(@name),
       ) {
-        stack(width = fill, height = fill) {
-          video(
-            name = @name, src = @src, start = @start, autoplay = @autoplay, loop = @loop, muted = @muted,
-            volume = @volume, speed = @speed, subtitle = @subtitle, subtitle_lang = @subtitle_lang,
-            audio_lang = @audio_lang, network = @network, fit = @fit, max_render_height = @max_render_height,
-            poster = @poster, keep_awake = @keep_awake, gestures = @gestures, fullscreen_target = "player-{name}",
-            ::state = @filme, ::tracks = @faixas, :mirror_state = "{state}", :mirror_tracks = "{tracks}",
-            on_ready = @on_ready, on_ended = @on_ended, on_error = @on_error, on_tracks = @on_tracks,
-            width = fill, height = fill
-          )
-          slot
+        idlearea(
+          ::idle = @parado,
+          after = @hide_after,
+          :hold = @filme.status != "playing" || @menu_velocidade || @menu_audio || @menu_legenda || @menu_ajustes,
+        ) {
+          stack(width = fill, height = fill) {
+            video(
+              name = @name, src = @src, start = @start, autoplay = @autoplay, loop = @loop, muted = @muted,
+              volume = @volume, speed = @speed, subtitle = @subtitle, subtitle_lang = @subtitle_lang,
+              subtitles = @subtitles, subtitle_sidecar = @subtitle_sidecar, subtitle_encoding = @subtitle_encoding,
+              subtitle_delay = @subtitle_delay, :subtitle_style = value_of(@subtitle_style),
+              :subtitle_inset = @parado ? 0 : @subtitle_inset,
+              audio_lang = @audio_lang, network = @network, fit = @fit, max_render_height = @max_render_height,
+              poster = @poster, keep_awake = @keep_awake, gestures = @gestures, fullscreen_target = "player-{name}",
+              ::state = @filme, ::tracks = @faixas, :mirror_state = "{state}", :mirror_tracks = "{tracks}",
+              on_ready = @on_ready, on_ended = @on_ended, on_error = @on_error, on_tracks = @on_tracks,
+              width = fill, height = fill
+            )
+            slot
 
-          container(width = fill, height = fill, align_x = center, align_y = center) {
-            if @filme.status == "loading" || @filme.status == "buffering" {
-              spinner(class = player-wait)
-            } else if @filme.status == "ended" {
-              button(
-                class = player-big,
-                on_click = video.play(@name),
-                :aria_label = t("glacier.player.replay"),
-              ) {
-                svg(source = "glacier:replay", class = player-big-icon)
-              }
-            } else if @filme.status == "paused" {
-              button(
-                class = player-big,
-                on_click = video.play(@name),
-                :aria_label = t("glacier.player.play"),
-              ) {
-                svg(source = "glacier:play", class = player-big-icon)
-              }
-            } else if @filme.status == "playing" && !@parado {
-              button(
-                class = [player-big, player-narrow],
-                on_click = video.pause(@name),
-                :aria_label = t("glacier.player.pause"),
-              ) {
-                svg(source = "glacier:pause", class = player-big-icon)
-              }
-            }
-          }
-
-          column(width = fill, height = fill) {
-            if !@parado && (@title || @slot_top) {
-              row(class = player-top, width = fill, align_y = center) {
-                text(@title, class = player-title, if = @title)
-                space(width = fill)
-                slot(name = top)
-              }
-            }
-            column(class = player-notes, height = fill, spacing = 6) {
-              flash(:value = @filme.status in ["playing", "paused"] ? "@filme.muted @filme.volume" : "") {
-                container(class = player-note) {
-                  text(
-                    @filme.muted ? t("glacier.player.muted") : percent(@filme.volume),
-                    class = player-note-text,
-                  )
+            container(width = fill, height = fill, align_x = center, align_y = center) {
+              if @filme.status == "loading" || @filme.status == "buffering" {
+                spinner(class = player-wait)
+              } else if @filme.status == "ended" {
+                button(
+                  class = player-big,
+                  on_click = video.play(@name),
+                  :aria_label = t("glacier.player.replay"),
+                ) {
+                  svg(source = "glacier:replay", class = player-big-icon)
+                }
+              } else if @filme.status == "paused" {
+                button(
+                  class = player-big,
+                  on_click = video.play(@name),
+                  :aria_label = t("glacier.player.play"),
+                ) {
+                  svg(source = "glacier:play", class = player-big-icon)
+                }
+              } else if @filme.status == "playing" && !@parado {
+                button(
+                  class = [player-big, player-narrow],
+                  on_click = video.pause(@name),
+                  :aria_label = t("glacier.player.pause"),
+                ) {
+                  svg(source = "glacier:pause", class = player-big-icon)
                 }
               }
-              flash(:value = @filme.status in ["playing", "paused"] ? @filme.speed : "") {
-                container(class = player-note) {
-                  text("{@filme.speed}×", class = player-note-text)
+            }
+
+            column(width = fill, height = fill) {
+              if !@parado && (@title || @slot_top) {
+                row(class = player-top, width = fill, align_y = center) {
+                  text(@title, class = player-title, if = @title)
+                  space(width = fill)
+                  slot(name = top)
                 }
               }
-              if @filme.status == "error" {
-                space(height = fill)
-                button(t("glacier.player.retry"), class = player-retry, on_click = video.play(@name))
-              }
-            }
-            if !@parado && @filme.status != "error" {
-              column(class = player-bar, width = fill) {
-                if @slot_controls {
-                  slot(name = controls)
-                } else {
-                  seekbar(
-                    position = @filme.position, duration = @filme.duration, buffered = @filme.buffered,
-                    ::hover = @sob, on_seek = video.seek(@name), :aria_label = t("glacier.player.position")
-                  ) {
-                    container(slot = track, class = player-rail)
-                    container(slot = buffered, class = player-buffered)
-                    container(slot = played, class = player-played)
-                    container(slot = thumb, class = player-thumb)
-                    container(slot = tip, class = player-tip) {
-                      text(duration(@sob), class = player-tip-text)
-                    }
+              column(class = player-notes, height = fill, spacing = 6) {
+                flash(:value = @filme.status in ["playing", "paused"] ? "@filme.muted @filme.volume" : "") {
+                  container(class = player-note) {
+                    text(
+                      @filme.muted ? t("glacier.player.muted") : percent(@filme.volume),
+                      class = player-note-text,
+                    )
                   }
-                  row(class = player-row, width = fill, align_y = center) {
-                    if "play" in @features {
-                      if @filme.status in ["playing", "buffering"] {
-                        button(
-                          class = player-button,
-                          on_click = video.pause(@name),
-                          tooltip_position = top,
-                          :tooltip = t("glacier.player.pause"),
-                          :aria_label = t("glacier.player.pause"),
-                        ) {
-                          svg(source = "glacier:pause", class = player-icon)
-                        }
-                      } else {
-                        button(
-                          class = player-button,
-                          on_click = video.play(@name),
-                          tooltip_position = top,
-                          :tooltip = t("glacier.player.play"),
-                          :aria_label = t("glacier.player.play"),
-                        ) {
-                          svg(source = "glacier:play", class = player-icon)
-                        }
+                }
+                flash(:value = @filme.status in ["playing", "paused"] ? @filme.speed : "") {
+                  container(class = player-note) {
+                    text("{@filme.speed}×", class = player-note-text)
+                  }
+                }
+                flash(:value = @filme.status in ["playing", "paused"] ? @filme.subtitle_delay : "") {
+                  container(class = player-note) {
+                    text(t("glacier.player.delay_note", n = @filme.subtitle_delay), class = player-note-text)
+                  }
+                }
+                flash(:value = "{@filme.notice} ", duration = 4000) {
+                  container(class = player-note, if = @filme.notice) {
+                    text(@filme.notice, class = player-note-text)
+                  }
+                }
+                if @soltando {
+                  container(class = player-note) {
+                    text(t("glacier.player.drop_subtitle"), class = player-note-text)
+                  }
+                }
+                if @filme.status == "error" {
+                  space(height = fill)
+                  button(t("glacier.player.retry"), class = player-retry, on_click = video.play(@name))
+                }
+              }
+              if !@parado && @filme.status != "error" {
+                column(class = player-bar, width = fill) {
+                  if @slot_controls {
+                    slot(name = controls)
+                  } else {
+                    seekbar(
+                      position = @filme.position, duration = @filme.duration, buffered = @filme.buffered,
+                      ::hover = @sob, on_seek = video.seek(@name), :aria_label = t("glacier.player.position")
+                    ) {
+                      container(slot = track, class = player-rail)
+                      container(slot = buffered, class = player-buffered)
+                      container(slot = played, class = player-played)
+                      container(slot = thumb, class = player-thumb)
+                      container(slot = tip, class = player-tip) {
+                        text(duration(@sob), class = player-tip-text)
                       }
                     }
-                    slot(name = start)
-                    if "volume" in @features {
-                      button(
-                        class = player-button,
-                        on_click = video.toggle_mute(@name),
-                        tooltip_position = top,
-                        :tooltip = @filme.muted ? t("glacier.player.unmute") : t("glacier.player.mute"),
-                        :aria_label = @filme.muted ? t("glacier.player.unmute") : t("glacier.player.mute"),
-                      ) {
-                        svg(
-                          :source = @filme.muted || @filme.volume == 0 ? "glacier:muted" : "glacier:volume",
-                          class = player-icon,
-                        )
-                      }
-                      seekbar(
-                        :position = @filme.muted ? 0 : @filme.volume,
-                        duration = 1,
-                        on_seek = video.volume(@name),
-                        live = true,
-                        class = player-volume,
-                        :aria_label = t("glacier.player.volume"),
-                      ) {
-                        container(slot = track, class = player-rail)
-                        container(slot = played, class = player-played)
-                        container(slot = thumb, class = player-thumb)
-                      }
-                    }
-                    if "time" in @features {
-                      container(class = player-time) {
-                        if @filme.duration > 0 {
-                          text(
-                            "{duration(@filme.position)} / {duration(@filme.duration)}",
-                            class = player-clock,
-                          )
+                    row(class = player-row, width = fill, align_y = center) {
+                      if "play" in @features {
+                        if @filme.status in ["playing", "buffering"] {
+                          button(
+                            class = player-button,
+                            on_click = video.pause(@name),
+                            tooltip_position = top,
+                            :tooltip = t("glacier.player.pause"),
+                            :aria_label = t("glacier.player.pause"),
+                          ) {
+                            svg(source = "glacier:pause", class = player-icon)
+                          }
                         } else {
-                          text(duration(@filme.position), class = player-clock)
+                          button(
+                            class = player-button,
+                            on_click = video.play(@name),
+                            tooltip_position = top,
+                            :tooltip = t("glacier.player.play"),
+                            :aria_label = t("glacier.player.play"),
+                          ) {
+                            svg(source = "glacier:play", class = player-icon)
+                          }
                         }
                       }
-                    }
-                    space(width = fill)
-                    slot(name = end)
-                    if "speed" in @features {
-                      %VELOCIDADE%
-                    }
-                    if "audio" in @features && len(@faixas.audio) > 1 {
-                      %AUDIO%
-                    }
-                    if "subtitles" in @features && @faixas.subtitles is not empty {
-                      %LEGENDA%
-                    }
-                    if "fullscreen" in @features {
-                      button(
-                        class = player-button,
-                        on_click = window.toggle_fullscreen("player-@name"),
-                        tooltip_position = top,
-                        :tooltip = @app.glacier_window_fullscreen ? t("glacier.player.exit_fullscreen") : t("glacier.player.fullscreen"),
-                        :aria_label = @app.glacier_window_fullscreen ? t("glacier.player.exit_fullscreen") : t("glacier.player.fullscreen"),
-                      ) {
-                        svg(
-                          :source = @app.glacier_window_fullscreen ? "glacier:exit-fullscreen" : "glacier:fullscreen",
-                          class = player-icon,
-                        )
+                      slot(name = start)
+                      if "volume" in @features {
+                        button(
+                          class = player-button,
+                          on_click = video.toggle_mute(@name),
+                          tooltip_position = top,
+                          :tooltip = @filme.muted ? t("glacier.player.unmute") : t("glacier.player.mute"),
+                          :aria_label = @filme.muted ? t("glacier.player.unmute") : t("glacier.player.mute"),
+                        ) {
+                          svg(
+                            :source = @filme.muted || @filme.volume == 0 ? "glacier:muted" : "glacier:volume",
+                            class = player-icon,
+                          )
+                        }
+                        seekbar(
+                          :position = @filme.muted ? 0 : @filme.volume,
+                          duration = 1,
+                          on_seek = video.volume(@name),
+                          live = true,
+                          class = player-volume,
+                          :aria_label = t("glacier.player.volume"),
+                        ) {
+                          container(slot = track, class = player-rail)
+                          container(slot = played, class = player-played)
+                          container(slot = thumb, class = player-thumb)
+                        }
+                      }
+                      if "time" in @features {
+                        container(class = player-time) {
+                          if @filme.duration > 0 {
+                            text(
+                              "{duration(@filme.position)} / {duration(@filme.duration)}",
+                              class = player-clock,
+                            )
+                          } else {
+                            text(duration(@filme.position), class = player-clock)
+                          }
+                        }
+                      }
+                      space(width = fill)
+                      slot(name = end)
+                      if "speed" in @features {
+                        %VELOCIDADE%
+                      }
+                      if "audio" in @features && len(@faixas.audio) > 1 {
+                        %AUDIO%
+                      }
+                      if "subtitles" in @features {
+                        %LEGENDA%
+                      }
+                      if "settings" in @features {
+                        %AJUSTES%
+                      }
+                      if "fullscreen" in @features {
+                        button(
+                          class = player-button,
+                          on_click = window.toggle_fullscreen("player-@name"),
+                          tooltip_position = top,
+                          :tooltip = @app.glacier_window_fullscreen ? t("glacier.player.exit_fullscreen") : t("glacier.player.fullscreen"),
+                          :aria_label = @app.glacier_window_fullscreen ? t("glacier.player.exit_fullscreen") : t("glacier.player.fullscreen"),
+                        ) {
+                          svg(
+                            :source = @app.glacier_window_fullscreen ? "glacier:exit-fullscreen" : "glacier:fullscreen",
+                            class = player-icon,
+                          )
+                        }
                       }
                     }
                   }

@@ -5869,6 +5869,18 @@ fn eval_no(
             on_idle: namespace_action(process_tpl(&i.on_idle, context), owner),
             on_active: namespace_action(process_tpl(&i.on_active, context), owner),
         })),
+        NodeType::FileDrop(f) => NodeType::FileDrop(Box::new(crate::blocos::FileDropNode {
+            accepts: process_tpl(&f.accepts, context),
+            over: context.chave_de_vinculo(process_tpl(&f.over, context)),
+            on_drop: namespace_action(process_tpl(&f.on_drop, context), owner),
+        })),
+        NodeType::SubtitleSample {
+            text,
+            subtitle_style,
+        } => NodeType::SubtitleSample {
+            text: process_tpl(text, context),
+            subtitle_style: process_tpl(subtitle_style, context),
+        },
         NodeType::Flash { value, duration } => NodeType::Flash {
             value: process_tpl(value, context),
             duration: process_tpl(duration, context),

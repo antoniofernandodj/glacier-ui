@@ -3,7 +3,7 @@
 use std::path::PathBuf;
 use std::sync::Arc;
 
-use crate::{Erro, Midia, Tamanho};
+use crate::{Erro, EstiloDaLegenda, Midia, Tamanho};
 
 #[derive(Debug, Clone, PartialEq)]
 #[non_exhaustive]
@@ -26,14 +26,27 @@ pub enum Comando {
     Repetir(bool),
     /// O `id` de uma [`Faixa`]; `None` desliga.
     Selecionar(TipoDeFaixa, Option<i64>),
+    /// De um `.zip` com várias entram todas, e a primeira é a ligada.
     AdicionarLegenda {
         arquivo: PathBuf,
+        /// Sem título, vale o nome do arquivo; sem idioma, o que o nome disser.
         titulo: Option<String>,
         idioma: Option<String>,
+        /// `None` a descobre. Vale `windows-1251`, `cp1251`, `latin1`, `utf-16le`…
+        codificacao: Option<String>,
         selecionar: bool,
     },
+    /// Lê de novo a legenda ligada, que tem de ter vindo de um arquivo de texto. `None` volta a
+    /// descobrir.
+    CodificacaoDaLegenda(Option<String>),
     /// Em segundos; positivo atrasa a legenda.
     AtrasoDaLegenda(f64),
+    /// Soma ao atraso que está valendo.
+    AtrasarLegenda(f64),
+    EstiloDaLegenda(Box<EstiloDaLegenda>),
+    /// Quanto do pé da imagem está coberto (pelos controles), de `0.0` a `1.0`: a legenda sobe até
+    /// ficar acima disso.
+    RecuoDaLegenda(f64),
     Encaixar(Encaixe),
 }
 
@@ -69,6 +82,8 @@ pub enum Evento {
     /// Está no fim. Volta a `false` se alguém recuar.
     Fim(bool),
     Faixas(Faixas),
+    /// Algo que a mídia pedia não deu certo (uma legenda), e ela segue mesmo assim.
+    Recusou(Erro),
 }
 
 #[derive(Debug, Clone, Copy, PartialEq, Eq, Hash)]
@@ -91,6 +106,10 @@ pub struct Faixa {
     pub forcada: bool,
     /// Veio de outro arquivo.
     pub externa: bool,
+    /// O arquivo de onde veio, numa legenda externa.
+    pub arquivo: Option<PathBuf>,
+    /// Numa legenda externa em texto: `UTF-8`, `windows-1252`…
+    pub codificacao: Option<String>,
     /// É a capa de uma música, e não um vídeo.
     pub capa: bool,
     /// Só em vídeo.
@@ -110,6 +129,8 @@ impl Faixa {
             padrao: false,
             forcada: false,
             externa: false,
+            arquivo: None,
+            codificacao: None,
             capa: false,
             tamanho: None,
             quadros_por_segundo: None,

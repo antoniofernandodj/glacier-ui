@@ -22,6 +22,15 @@ incompatíveis. Toda quebra vem listada em **Quebras** com o que fazer para migr
   `glacier:play` (e mais 19) no `svg`, e as funções `duration(@s)` e `percent(@v)` nas expressões. O
   `examples/players` tem quatro players feitos com elas.
 - **Tela cheia de um nó só**: `window.toggle_fullscreen("id")` e `fullscreen_window(true, "id")`.
+- **Legendas do `video`**: SRT, ASS/SSA, VTT, SUB, SMI, PGS e VobSub, também dentro de `.zip` e `.gz`; a codificação é
+  descoberta (ou escolhida); a que está ao lado do vídeo com o mesmo nome entra sozinha; atraso, idioma e forçada; e ela
+  sobe acima dos controles (`subtitle_inset`).
+- **`subtitle_style`**, a aparência da legenda num registro que o app guarda, o painel pronto que o edita
+  (`subtitlestyle`) e a amostra (`subtitlesample`). O `videoplayer` traz o painel, "abrir arquivo", o atraso (`G` e `H`)
+  e a codificação.
+- **`filedrop`**: um arquivo arrastado de fora do app para a janela. No Linux, só no X11.
+- **`value_of(@qual, "campo")`** nas expressões: o valor da chave cujo nome está num dado.
+- `Context::run_action`: um componente em Rust dispara a ação que recebeu numa prop.
 - `video.volume_by`, `video.speed_by`, `video.next_audio`, `video.toggle_subtitles` e `video.select` como ação.
 - **A tela não apaga durante o filme**; `keep_awake = false` desliga.
 - O motor tem textos próprios em português e inglês (`glacier.player.*`), que o catálogo do app pode trocar.

@@ -3868,6 +3868,7 @@ pub const DIRECTIVAS_DE_EXPRESSAO: &[&str] =
 pub const LISTAS_DE_PALAVRAS: &[&str] = &[
     "gestures",
     "features",
+    "accepts",
     "size",
     "min_size",
     "max_size",

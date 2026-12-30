@@ -2130,6 +2130,12 @@ impl GlacierUI {
                     component::Effect::Perform(futuro) => {
                         tasks.push(iced::Task::perform(futuro, EngineMessage::EffectOutcome));
                     }
+                    component::Effect::Action { action, value } => {
+                        tasks.push(iced::Task::done(EngineMessage::UiInputChanged {
+                            action,
+                            value,
+                        }));
+                    }
                 }
             }
             for req in fetches {
@@ -2199,6 +2205,9 @@ impl GlacierUI {
                 return iced::Task::none();
             }
             // Built-in: `video:<verbo>:<nome>[:<arg>]` controla um `video`.
+            if let Some(nome) = a.strip_prefix("video:open_subtitle:") {
+                return self.escolhe_legenda(nome);
+            }
             if a.starts_with("video:") {
                 video::aplica_acao(a, None);
                 return iced::Task::none();
@@ -2763,6 +2772,11 @@ impl GlacierUI {
                 return iced::Task::none();
             }
             EngineMessage::UiInputChanged { action, value } => {
+                // O arquivo de um `filedrop`, ou o item de um `select`.
+                if action.starts_with("video:") {
+                    video::aplica_acao(action, Some(value));
+                    return iced::Task::none();
+                }
                 // Built-in: `onChange="style:set"` num `Select` troca o estilo
                 // builtin para o valor escolhido (ver `crate::style`) — o
                 // `set_style` por baixo republica o nome em `glacier_style`,
@@ -4041,6 +4055,9 @@ impl GlacierUI {
             .map(|effect| match effect {
                 component::Effect::Perform(future) => {
                     iced::Task::perform(future, EngineMessage::EffectOutcome)
+                }
+                component::Effect::Action { action, value } => {
+                    iced::Task::done(EngineMessage::UiInputChanged { action, value })
                 }
             })
             .collect();
@@ -5677,6 +5694,37 @@ impl GlacierUI {
     }
 
     /// O widget de um `video` apareceu nesta janela, ou os atributos dele mudaram.
+    /// O diálogo de arquivo do sistema, e a legenda escolhida no `video` `nome`.
+    fn escolhe_legenda(&self, nome: &str) -> iced::Task<EngineMessage> {
+        use file_dialog::{FileDialogMode, FileDialogResult, FileDialogSpec, FileFilter};
+        let locale = self.context_data.get(i18n::CHAVE_LOCALE);
+        let locale = locale.cloned().or_else(i18n::active).unwrap_or_default();
+        let frase = |chave: &str| i18n::translate(&locale, chave, &HashMap::new());
+        let spec = FileDialogSpec {
+            mode: FileDialogMode::Open,
+            title: Some(frase("glacier.player.open_subtitle")),
+            filters: vec![FileFilter {
+                name: frase("glacier.player.subtitles"),
+                extensions: video::EXTENSOES_DE_LEGENDA
+                    .iter()
+                    .map(|e| e.to_string())
+                    .collect(),
+            }],
+            default_name: None,
+            starting_dir: video::pasta_do_video(nome),
+        };
+        let action = format!("video:add_subtitle:{nome}");
+        iced::Task::future(file_dialog::run(spec)).then(move |r| match r {
+            FileDialogResult::Path(Some(value)) => {
+                iced::Task::done(EngineMessage::UiInputChanged {
+                    action: action.clone(),
+                    value,
+                })
+            }
+            _ => iced::Task::none(),
+        })
+    }
+
     fn video_montado(&mut self, m: &Arc<video::Montagem>) -> iced::Task<EngineMessage> {
         let avisada = self.videos.get(&m.nome).map_or(0, |v| v.avisada);
         self.videos.insert(

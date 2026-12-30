@@ -3,6 +3,7 @@ component {
   props {
     src: string
     rede: bool = false
+    legenda: any = {}
   }
   state {
     filme = {}
@@ -14,6 +15,7 @@ component {
       src = @src,
       network = @rede,
       autoplay = true,
+      :subtitle_style = @legenda,
       gestures = [wheel, double_click],
       fullscreen_target = mesa,
       ::state = @filme,
@@ -49,6 +51,26 @@ component {
         button("Lento", on_click = video.speed_by("filme", -1), class = tecla)
         button("{@filme.speed}×", on_click = video.speed("filme", 1), class = tecla)
         button("Rápido", on_click = video.speed_by("filme", 1), class = tecla)
+      }
+      row(class = mesa-grupo) {
+        button("Legenda…", on_click = video.open_subtitle("filme"), class = tecla)
+        button(
+          "−",
+          on_click = video.subtitle_delay_by("filme", -0.1),
+          class = tecla,
+          aria_label = "Adiantar a legenda",
+        )
+        button(
+          "{@filme.subtitle_delay} s",
+          on_click = video.subtitle_delay("filme", 0),
+          class = tecla,
+        )
+        button(
+          "+",
+          on_click = video.subtitle_delay_by("filme", 0.1),
+          class = tecla,
+          aria_label = "Atrasar a legenda",
+        )
       }
       row(class = mesa-grupo) {
         button("Vol −", on_click = video.volume_by("filme", -0.1), class = tecla)

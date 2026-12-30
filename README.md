@@ -371,11 +371,14 @@ Todas as tags e atributos se escrevem em `snake_case`, em minúsculas.
 | `textinput` | `input` | `placeholder`, `value`, `on_change`, `secure`/`password` (mascara), `readonly` (seleciona e copia, não edita — o valor que se mostra para copiar), `autofocus` (o campo de uma linha pega o foco **ao aparecer**, uma vez por instância, com o texto selecionado — para a edição no lugar), `form_control` (liga a um `FormControl`) |
 | `textarea` | `texteditor`, `editor` | `placeholder`, `value`, `on_change` (editor multilinha) |
 | `audio` | — | `src`, `name`, `controls`, `autoplay`, `loop`, `volume`, `on_ended`, `on_error` — player de áudio **local** (feature `audio`); ver [`docs/AUDIO.md`](docs/AUDIO.md) |
-| `video` | — | `src`, `name`, `::state`, `::tracks`, `autoplay`, `start`, `loop`, `volume`, `muted`, `speed`, `subtitle`, `subtitle_lang`, `audio_lang`, `fit`, `poster`, `max_render_height`, `network`, `on_ready`, `on_ended`, `on_error`, `on_tracks` — vídeo na janela, pela libmpv (feature `video`); ver [`docs/VIDEO.md`](docs/VIDEO.md) |
+| `video` | — | `src`, `name`, `::state`, `::tracks`, `autoplay`, `start`, `loop`, `volume`, `muted`, `speed`, `subtitle`, `subtitle_lang`, `subtitles`, `subtitle_style`, `subtitle_encoding`, `subtitle_delay`, `subtitle_inset`, `subtitle_sidecar`, `audio_lang`, `fit`, `poster`, `max_render_height`, `network`, `on_ready`, `on_ended`, `on_error`, `on_tracks` — vídeo na janela, pela libmpv (feature `video`); ver [`docs/VIDEO.md`](docs/VIDEO.md) |
 | `videoplayer` | — | o player pronto sobre o `video`: `title`, `features`, `shortcuts`, `hide_after` e os atributos do `video`; slots `top`, `start`, `end`, `controls` — [`docs/VIDEO.md`](docs/VIDEO.md) |
 | `seekbar` | — | uma barra de posição: `position`, `duration`, `buffered`, `on_seek` (ao soltar), `live`, `::hover`; as partes são os filhos com `slot = track/buffered/played/thumb/tip` |
 | `idlearea` | — | `::idle` depois de `after` ms sem movimento, e esconde o ponteiro; `hold`, `hide_cursor`, `on_idle`, `on_active` |
 | `flash` | — | mostra os filhos por `duration` ms quando o `value` muda |
+| `filedrop` | — | recebe um arquivo arrastado de fora do app: `accepts`, `on_drop` (o caminho), `::over`; vale a janela inteira (no Linux, só X11) |
+| `subtitlestyle` | — | o painel de estilo da legenda, com amostra: `::value` (o registro), `on_change`, `sample`, `fonts` — [`docs/VIDEO.md`](docs/VIDEO.md#legendas) |
+| `subtitlesample` | — | só a amostra: o texto e `:subtitle_style` |
 | `prose` | — | blocos de leitura (`p`, `h1`–`h6`, `blockquote`, `ul`/`ol`, `figure`, `pre`) com estilo inline (`b`, `i`, `code`, `u`, `s`, `span`, `a`); `syntax`+`content` lê o texto de uma chave — [`docs/TEXTO.md`](docs/TEXTO.md) |
 | `markdown` | `markdown`, `md` | CommonMark (tabelas, imagens locais), `content`, `size` — [`docs/TEXTO.md`](docs/TEXTO.md) |
 | `form` | — | `on_submit`, `name` — renderiza como `column` |
@@ -847,7 +850,7 @@ Valem em `if`, em **qualquer atributo** (um valor que começa por `@`, `!`, `(`,
 | `"rede" in @abertas`, `@aba in ["a", "b"]` | pertence (lista literal, array JSON ou texto separado por vírgula/espaço) |
 | `@itens is empty`, `is not empty` | ausente, `null`, `""`, lista ou objeto vazio |
 | `@n > 9 ? "9+" : @n` | ternário (sem o `: b`, falso dá `""`) |
-| `len(@x)`, `num(@x)`, `lower`, `upper`, `trim`, `t("chave")`, `duration(@s)` (`1:02:03`), `percent(@v)` (`80%`) | funções |
+| `len(@x)`, `num(@x)`, `lower`, `upper`, `trim`, `t("chave")`, `duration(@s)` (`1:02:03`), `percent(@v)` (`80%`), `value_of(@qual, "campo")` (a chave cujo nome está num dado) | funções |
 
 A **verdade vem do tipo**: falso é o bool `false`, o número `0`, `null`/ausente,
 a lista ou o objeto vazio e o texto `""`. Todo outro texto é verdadeiro, inclusive

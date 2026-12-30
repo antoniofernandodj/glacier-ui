@@ -3,6 +3,7 @@ component {
   props {
     src: string
     rede: bool = false
+    legenda: any = {}
   }
   state {
     filme = {}
@@ -18,7 +19,9 @@ component {
         loop = true,
         fit = cover,
         gestures = [click, touch],
-        ::state = @filme
+        :subtitle_style = @legenda,
+        subtitle_inset = 24,
+        ::state = @filme,
       )
       container(class = cheio, align_x = center, align_y = center, if = @filme.status == "paused") {
         svg(source = "glacier:play", class = vertical-play)

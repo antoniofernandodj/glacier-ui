@@ -115,6 +115,7 @@ mod spin_box;
 mod splash_screen;
 mod stack_view;
 mod status_bar;
+mod subtitle_style;
 mod tab_bar;
 mod tabs;
 mod tool_bar;
@@ -173,6 +174,7 @@ use crate::builtins::spin_box::SpinBox;
 use crate::builtins::splash_screen::SplashScreen;
 use crate::builtins::stack_view::StackView;
 use crate::builtins::status_bar::StatusBar;
+use crate::builtins::subtitle_style::SubtitleStyle;
 use crate::builtins::tab_bar::TabBar;
 use crate::builtins::tabs::Tabs;
 use crate::builtins::tool_bar::ToolBar;
@@ -228,6 +230,7 @@ pub fn builtin_components() -> Vec<Box<dyn Component>> {
         Box::new(ToolBox),
         Box::new(ToolBoxItem),
         Box::new(ToolButton),
+        Box::new(SubtitleStyle),
         Box::new(VideoPlayer),
         Box::new(Wizard),
     ]

@@ -3,14 +3,31 @@
 use std::ffi::{CStr, c_char, c_int, c_void};
 use std::io;
 use std::panic::{AssertUnwindSafe, catch_unwind};
-use std::sync::Mutex;
+use std::sync::{Arc, Mutex};
 
 use super::ffi::{Fluxo, erro};
 use crate::quadro::trancar;
 use crate::{Cancelador, Fonte, Origem};
 
-/// A fonte da mídia atual, e o endereço que a abre.
-pub type Balcao = Mutex<Option<(String, Origem)>>;
+/// O que está à espera de a libmpv abrir, e o endereço de cada um: a mídia atual e, por um
+/// instante, uma legenda.
+pub type Balcao = Mutex<Vec<(String, Origem)>>;
+
+/// Uma legenda já lida, entregue como se fosse um arquivo.
+pub struct EmMemoria(pub io::Cursor<Arc<[u8]>>);
+
+impl Fonte for EmMemoria {
+    fn tamanho(&self) -> Option<u64> {
+        Some(self.0.get_ref().len() as u64)
+    }
+    fn ler(&mut self, destino: &mut [u8]) -> io::Result<usize> {
+        io::Read::read(&mut self.0, destino)
+    }
+    fn ir_para(&mut self, posicao: u64) -> io::Result<()> {
+        self.0.set_position(posicao);
+        Ok(())
+    }
+}
 
 struct Aberta {
     /// Só a thread que lê a toca.
@@ -33,11 +50,16 @@ pub unsafe extern "C" fn abrir(balcao: *mut c_void, uri: *mut c_char, fluxo: *mu
     let falhou = i64::from(erro::LEITURA);
     protegido(falhou, || {
         let (balcao, uri) = unsafe { (&*(balcao as *const Balcao), CStr::from_ptr(uri)) };
-        let abrir = match &*trancar(balcao) {
-            Some((endereco, Origem::Fonte(abrir))) if endereco.as_bytes() == uri.to_bytes() => {
-                abrir.clone()
-            }
-            _ => return Ok(falhou),
+        let achado = trancar(balcao)
+            .iter()
+            .find_map(|(endereco, origem)| match origem {
+                Origem::Fonte(abrir) if endereco.as_bytes() == uri.to_bytes() => {
+                    Some(abrir.clone())
+                }
+                _ => None,
+            });
+        let Some(abrir) = achado else {
+            return Ok(falhou);
         };
         let fonte = abrir()?;
         let cancelar = fonte.cancelador();

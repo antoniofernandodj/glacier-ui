@@ -23,11 +23,12 @@ export type VideoState = {
     status: \"idle\" | \"loading\" | \"playing\" | \"paused\" | \"buffering\" | \"ended\" | \"error\",
     position: number, duration: number, buffered: number, seekable: boolean,
     volume: number, muted: boolean, speed: number, error: string,
+    subtitle_delay: number, notice: string,
 }
 export type VideoTrack = {
     id: number, title: string, lang: string, codec: string,
     selected: boolean, default: boolean, forced: boolean, external: boolean, cover: boolean,
-    width: number, height: number, fps: number,
+    width: number, height: number, fps: number, file: string, encoding: string,
 }
 export type VideoChapter = { start: number, title: string }
 export type VideoTracks = {

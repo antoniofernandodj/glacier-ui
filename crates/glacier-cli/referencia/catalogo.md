@@ -1,6 +1,6 @@
 ## O catálogo de widgets
 
-São **123 tags**. Nenhuma precisa ser registrada, importada ou configurada: o
+São **126 tags**. Nenhuma precisa ser registrada, importada ou configurada: o
 motor conhece as primitivas e a lib auto-registra os builtins antes de a
 primeira tela existir. Se a tag está nesta seção, ela funciona.
 

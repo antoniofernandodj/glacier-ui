@@ -11,6 +11,7 @@ use std::sync::Arc;
 use ffi::{Alca, Api, Param, evento, formato, param};
 
 use crate::endereco::{self, Destino};
+use crate::legenda::{self, Conteudo, EstiloDaLegenda, LegendaInicial};
 use crate::motor::{
     Capitulo, Comando, Encaixe, Evento, Fabrica, Faixa, Faixas, Metades, Motor, Pintor, Recursos,
     Sinais, TipoDeFaixa,
@@ -175,6 +176,15 @@ impl Nucleo {
         })
     }
 
+    /// O primeiro nome que esta versão conhece: a mpv renomeou algumas opções.
+    fn mudar_uma(&self, nomes: &[&CStr], valor: &str) {
+        for nome in nomes {
+            if self.mudar(nome, valor).is_ok() {
+                return;
+            }
+        }
+    }
+
     fn comando(&self, partes: &[&CStr]) -> Result<(), Erro> {
         let mut ponteiros: Vec<_> = partes.iter().map(|p| p.as_ptr()).collect();
         ponteiros.push(std::ptr::null());
@@ -235,6 +245,7 @@ impl Nucleo {
             padrao: sim("default"),
             forcada: sim("forced"),
             externa: sim("external"),
+            arquivo: ler("external-filename").map(PathBuf::from),
             capa: sim("albumart"),
             tamanho: numero("demux-w").zip(numero("demux-h")),
             quadros_por_segundo: ler("demux-fps").and_then(|f| f.parse().ok()),
@@ -319,6 +330,13 @@ fn criar(opcoes: &Opcoes, sinais: Sinais) -> Result<Metades, Erro> {
         carga: None,
         atual: false,
         legendas: vec![],
+        video: None,
+        inicial: LegendaInicial::default(),
+        preferidas: vec![],
+        externas: vec![],
+        protocolos: "",
+        estilo: EstiloDaLegenda::default(),
+        recuo: 0.0,
         numero_da_fonte: 0,
     };
     Ok((Box::new(motor), Box::new(pintor)))
@@ -335,7 +353,50 @@ struct MotorMpv {
     /// O arquivo aberto é o pedido, e não um anterior com eventos ainda na fila.
     atual: bool,
     legendas: Vec<PathBuf>,
+    /// O vídeo local cuja pasta pode ter legendas.
+    video: Option<PathBuf>,
+    inicial: LegendaInicial,
+    /// Os idiomas de legenda, por ordem.
+    preferidas: Vec<String>,
+    externas: Vec<Externa>,
+    /// Os que o FFmpeg pode abrir na mídia atual.
+    protocolos: &'static str,
+    estilo: EstiloDaLegenda,
+    recuo: f64,
     numero_da_fonte: u64,
+}
+
+/// Uma legenda que veio de um arquivo: a libmpv só conhece o endereço que demos a ela.
+struct Externa {
+    endereco: String,
+    arquivo: PathBuf,
+    entrada: Option<String>,
+    codificacao: Option<&'static str>,
+    forcada: bool,
+}
+
+/// O que somar, e como.
+struct Pedido<'a> {
+    arquivo: &'a Path,
+    /// Só esta, de dentro do `.zip`.
+    entrada: Option<&'a str>,
+    titulo: Option<&'a str>,
+    idioma: Option<&'a str>,
+    codificacao: Option<&'a str>,
+    selecionar: bool,
+}
+
+impl<'a> Pedido<'a> {
+    fn novo(arquivo: &'a Path) -> Self {
+        Self {
+            arquivo,
+            entrada: None,
+            titulo: None,
+            idioma: None,
+            codificacao: None,
+            selecionar: false,
+        }
+    }
 }
 
 impl MotorMpv {
@@ -365,25 +426,272 @@ impl MotorMpv {
     }
 
     fn abriu(&mut self, para: &mut Vec<Evento>) {
-        for (i, legenda) in std::mem::take(&mut self.legendas).into_iter().enumerate() {
+        let mut escolhida = false;
+        for arquivo in std::mem::take(&mut self.legendas) {
+            let pedido = Pedido {
+                selecionar: !escolhida,
+                ..Pedido::novo(&arquivo)
+            };
             // Uma legenda ruim não impede o vídeo.
-            let _ = self.legenda(&legenda, None, None, i == 0);
+            match self.somar(&pedido) {
+                Ok(()) => escolhida = true,
+                Err(e) => para.push(Evento::Recusou(e)),
+            }
         }
-        para.push(Evento::Faixas(self.nucleo.faixas()));
+        let achadas = self.video.take().map(|v| legenda::legendas_ao_lado(&v));
+        for l in achadas.into_iter().flatten() {
+            let _ = self.somar(&Pedido {
+                idioma: l.idioma.as_deref(),
+                ..Pedido::novo(&l.arquivo)
+            });
+        }
+        if !escolhida && let Some(id) = self.primeira(&self.faixas()) {
+            let _ = self.nucleo.mudar(c"sid", &id.to_string());
+        }
+        para.push(Evento::Faixas(self.faixas()));
         para.push(Evento::Abriu);
     }
 
-    fn legenda(
-        &self,
-        arquivo: &Path,
-        titulo: Option<&str>,
-        idioma: Option<&str>,
-        selecionar: bool,
-    ) -> Result<(), Erro> {
-        let modo = if selecionar { c"select" } else { c"auto" };
-        let (titulo, idioma) = (texto(titulo.unwrap_or(""))?, texto(idioma.unwrap_or(""))?);
-        self.nucleo
-            .comando(&[c"sub-add", &caminho(arquivo)?, modo, &titulo, &idioma])
+    /// A legenda que começa ligada, quando não é a que a libmpv escolheu.
+    fn primeira(&self, faixas: &Faixas) -> Option<i64> {
+        let lugar = |f: &Faixa| legenda::preferencia(f.idioma.as_deref(), &self.preferidas);
+        let legendas = || faixas.de(TipoDeFaixa::Legenda);
+        match self.inicial {
+            LegendaInicial::Nenhuma => None,
+            LegendaInicial::SoForcada => {
+                let forcadas = || legendas().filter(|f| f.forcada);
+                let preferida = forcadas()
+                    .filter_map(|f| Some((lugar(f)?, f.id)))
+                    .min_by_key(|(l, _)| *l);
+                preferida.map(|(_, id)| id).or_else(|| {
+                    // Sem preferência, a que está na língua do que se ouve.
+                    let som = faixas.selecionada(TipoDeFaixa::Audio)?.idioma.clone()?;
+                    let som = [som];
+                    forcadas()
+                        .filter(|_| self.preferidas.is_empty())
+                        .find(|f| legenda::preferencia(f.idioma.as_deref(), &som).is_some())
+                        .map(|f| f.id)
+                })
+            }
+            // A libmpv só escolhe entre as do próprio arquivo: a do lado ganha quando o idioma
+            // dela é melhor, ou quando não há outra.
+            LegendaInicial::Automatica => {
+                let embutida = faixas.selecionada(TipoDeFaixa::Legenda);
+                let a_bater = embutida.map(|f| lugar(f).unwrap_or(usize::MAX));
+                let do_lado = || legendas().filter(|f| f.externa && !f.forcada);
+                if self.preferidas.is_empty() {
+                    let sem_idioma = do_lado().find(|f| f.idioma.is_none());
+                    return match embutida {
+                        Some(_) => None,
+                        None => sem_idioma.or_else(|| do_lado().next()).map(|f| f.id),
+                    };
+                }
+                // Quem deu à legenda o nome do vídeo, e mais nada, a quer: vale menos que um
+                // idioma pedido, e mais que um que ninguém pediu.
+                do_lado()
+                    .filter_map(|f| {
+                        let sem_idioma = f.idioma.is_none().then_some(usize::MAX - 1);
+                        Some((lugar(f).or(sem_idioma)?, f.id))
+                    })
+                    .min_by_key(|(l, _)| *l)
+                    .filter(|(l, _)| a_bater.is_none_or(|a| *l < a))
+                    .map(|(_, id)| id)
+            }
+        }
+    }
+
+    /// Lê o arquivo e entrega à libmpv o que há nele. Um que já tinha entrado é trocado.
+    fn somar(&mut self, p: &Pedido) -> Result<(), Erro> {
+        let lidas = legenda::ler(p.arquivo, p.entrada, p.codificacao)?;
+        let antigas = self.externas.len();
+        let varias = lidas.len() > 1;
+        let mut falha = None;
+        let mut entrou = false;
+        for l in lidas {
+            let (lingua, forcada) = legenda::do_nome(&l.nome);
+            let lingua = p.idioma.map(str::to_string).or(lingua);
+            // Num pacote com várias, o título dado não diria qual é qual.
+            let titulo = p.titulo.filter(|_| !varias).unwrap_or(&l.nome);
+            let modo = if p.selecionar && !entrou {
+                c"select"
+            } else {
+                c"auto"
+            };
+            let (endereco, dados, codificacao) = match l.conteudo {
+                Conteudo::Arquivo(a) => (caminho(&a)?, None, None),
+                Conteudo::Texto(d, c) => (self.em_memoria(&l.extensao)?, Some(d), Some(c)),
+                Conteudo::Imagem(d) => (self.em_memoria(&l.extensao)?, Some(d), None),
+            };
+            let nome = endereco.to_string_lossy().into_owned();
+            let n = self.nucleo.clone();
+            match dados {
+                Some(d) => {
+                    let d: Arc<[u8]> = d.into();
+                    let abrir = move || {
+                        let fonte = fluxo::EmMemoria(std::io::Cursor::new(d.clone()));
+                        Ok(Box::new(fonte) as Box<dyn crate::Fonte>)
+                    };
+                    let origem = Origem::Fonte(Arc::new(abrir));
+                    trancar(&n.balcao).push((nome.clone(), origem));
+                }
+                // O `.sub` do VobSub, quem abre é o FFmpeg.
+                None => n.mudar(c"demuxer-lavf-o", &protocolos("file"))?,
+            }
+            let r = n.comando(&[
+                c"sub-add",
+                &endereco,
+                modo,
+                &texto(titulo)?,
+                &texto(lingua.unwrap_or_default())?,
+            ]);
+            let _ = n.mudar(c"demuxer-lavf-o", &protocolos(self.protocolos));
+            trancar(&n.balcao).retain(|(e, _)| *e != nome);
+            if r.is_err() {
+                falha = Some(Erro::new(
+                    TipoDeErro::Formato,
+                    format!("não consegui ler a legenda {}", p.arquivo.display()),
+                ));
+                continue;
+            }
+            entrou = true;
+            self.externas.push(Externa {
+                endereco: nome,
+                arquivo: p.arquivo.into(),
+                entrada: l.entrada,
+                codificacao,
+                forcada,
+            });
+        }
+        if !entrou {
+            return Err(falha.unwrap_or_else(|| {
+                Erro::new(TipoDeErro::Formato, "não há legenda neste arquivo")
+            }));
+        }
+        let novas = self.externas.split_off(antigas);
+        let (saem, ficam) = std::mem::take(&mut self.externas)
+            .into_iter()
+            .partition::<Vec<_>, _>(|a| {
+                novas
+                    .iter()
+                    .any(|n| n.arquivo == a.arquivo && n.entrada == a.entrada)
+            });
+        self.externas = ficam;
+        self.externas.extend(novas);
+        for velha in saem {
+            // Uma em imagem é o mesmo endereço duas vezes: sai a primeira.
+            if let Some(id) = self.nucleo.faixas().de(TipoDeFaixa::Legenda).find_map(|f| {
+                let dela = f.arquivo.as_deref() == Some(Path::new(&velha.endereco));
+                dela.then_some(f.id)
+            }) {
+                let _ = self
+                    .nucleo
+                    .comando(&[c"sub-remove", &texto(id.to_string())?]);
+            }
+        }
+        Ok(())
+    }
+
+    fn em_memoria(&mut self, extensao: &str) -> Result<CString, Erro> {
+        self.numero_da_fonte += 1;
+        texto(format!("glacier://{}.{extensao}", self.numero_da_fonte))
+    }
+
+    /// As da libmpv, com o que só nós sabemos das externas.
+    fn faixas(&self) -> Faixas {
+        let mut faixas = self.nucleo.faixas();
+        for f in &mut faixas.faixas {
+            let Some(externa) = f
+                .arquivo
+                .as_deref()
+                .and_then(|a| self.externas.iter().find(|e| Path::new(&e.endereco) == a))
+            else {
+                continue;
+            };
+            f.codificacao = externa.codificacao.map(str::to_string);
+            f.forcada |= externa.forcada;
+            f.arquivo = Some(externa.arquivo.clone());
+        }
+        faixas
+    }
+
+    fn recodificar(&mut self, codificacao: Option<&str>) -> Result<(), Erro> {
+        let faixas = self.nucleo.faixas();
+        let ligada = faixas.selecionada(TipoDeFaixa::Legenda);
+        let externa = ligada.and_then(|f| {
+            let endereco = f.arquivo.as_deref()?;
+            let e = self
+                .externas
+                .iter()
+                .find(|e| Path::new(&e.endereco) == endereco && e.codificacao.is_some())?;
+            Some((e.arquivo.clone(), e.entrada.clone(), f))
+        });
+        let Some((arquivo, entrada, f)) = externa else {
+            return Err(Erro::new(
+                TipoDeErro::Comando,
+                "a legenda ligada não veio de um arquivo de texto",
+            ));
+        };
+        self.somar(&Pedido {
+            arquivo: &arquivo,
+            entrada: entrada.as_deref(),
+            titulo: f.titulo.as_deref(),
+            idioma: f.idioma.as_deref(),
+            codificacao,
+            selecionar: true,
+        })
+    }
+
+    /// Nenhuma destas é essencial, e os nomes mudaram entre as versões: a que falta é pulada.
+    fn estilizar(&self) {
+        let (n, e) = (&self.nucleo, &self.estilo);
+        let cor = |[r, g, b, a]: legenda::Cor| format!("#{a:02X}{r:02X}{g:02X}{b:02X}");
+        let com_fundo = e.fundo[3] > 0;
+        let fonte = if e.fonte.is_empty() {
+            "sans-serif"
+        } else {
+            &e.fonte
+        };
+        n.mudar_uma(&[c"sub-font"], fonte);
+        n.mudar_uma(&[c"sub-font-size"], "44");
+        n.mudar_uma(&[c"sub-scale"], &e.tamanho.to_string());
+        n.mudar_uma(&[c"sub-color"], &cor(e.cor));
+        n.mudar_uma(&[c"sub-bold"], sim_ou_nao(e.negrito));
+        n.mudar_uma(
+            &[c"sub-outline-size", c"sub-border-size"],
+            &e.contorno.to_string(),
+        );
+        n.mudar_uma(
+            &[c"sub-outline-color", c"sub-border-color"],
+            &cor(e.cor_do_contorno),
+        );
+        n.mudar_uma(&[c"sub-shadow-offset"], "0");
+        n.mudar_uma(&[c"sub-back-color"], &cor(e.fundo));
+        n.mudar_uma(
+            &[c"sub-border-style"],
+            if com_fundo {
+                "background-box"
+            } else {
+                "outline-and-shadow"
+            },
+        );
+        let antes = n.ler("sub-ass-override");
+        if e.sobre_o_autor {
+            n.mudar_uma(&[c"sub-ass-override"], "force");
+        } else if n.mudar(c"sub-ass-override", "scale").is_err() {
+            n.mudar_uma(&[c"sub-ass-override"], "yes");
+        }
+        self.posicionar();
+        // Esta opção joga fora as falas já lidas. Tocando, elas voltam sozinhas; parado, só com
+        // um pulo.
+        if self.atual && antes != n.ler("sub-ass-override") {
+            let _ = n.comando(&[c"seek", c"0", c"relative+exact"]);
+        }
+    }
+
+    fn posicionar(&self) {
+        let livre = (1.0 - self.recuo) * 100.0;
+        let posicao = self.estilo.posicao.min(livre).round();
+        self.nucleo.mudar_uma(&[c"sub-pos"], &posicao.to_string());
     }
 
     fn propriedade(
@@ -438,7 +746,12 @@ impl Motor for MotorMpv {
         for l in &midia.legendas {
             legendas.push(endereco::legenda(l, midia.rede)?);
         }
+        self.video = match &destino {
+            Some(Destino::Arquivo(a)) if midia.legendas_ao_lado => Some(a.clone()),
+            _ => None,
+        };
         let n = self.nucleo.clone();
+        trancar(&n.balcao).clear();
         // O que o FFmpeg pode abrir por conta própria, a partir do que está no arquivo. A própria mpv lê
         // o arquivo local e a `Fonte`, então ali não sobra nada.
         let (alvo, permitidos, prazo, lista) = match destino {
@@ -453,12 +766,13 @@ impl Motor for MotorMpv {
             None => {
                 self.numero_da_fonte += 1;
                 let endereco = format!("glacier://{}", self.numero_da_fonte);
-                *trancar(&n.balcao) = Some((endereco.clone(), midia.origem.clone()));
+                trancar(&n.balcao).push((endereco.clone(), midia.origem.clone()));
                 (texto(endereco)?, "", 30, false)
             }
         };
         n.mudar(c"stream-lavf-o", &protocolos(permitidos))?;
         n.mudar(c"demuxer-lavf-o", &protocolos(permitidos))?;
+        self.protocolos = permitidos;
         // HLS e DASH são listas de endereços por natureza. Só o FFmpeg as lê, com os protocolos acima: um
         // `edl` ou um `cue` com o mesmo nome não chega aos leitores da mpv.
         n.mudar(c"access-references", sim_ou_nao(lista))?;
@@ -468,13 +782,20 @@ impl Motor for MotorMpv {
         for (nome, valor) in [
             (c"vid", "auto"),
             (c"aid", "auto"),
-            (c"sid", "auto"),
-            (c"sub-delay", "0"),
+            (
+                c"sid",
+                if midia.legenda_inicial == LegendaInicial::Automatica {
+                    "auto"
+                } else {
+                    "no"
+                },
+            ),
         ] {
             n.mudar(nome, valor)?;
         }
         n.mudar(c"alang", &midia.idiomas_de_audio.join(","))?;
         n.mudar(c"slang", &midia.idiomas_de_legenda.join(","))?;
+        n.mudar(c"sub-delay", &midia.atraso_da_legenda.to_string())?;
         n.mudar(c"start", &midia.inicio.to_string())?;
         n.mudar(c"pause", sim_ou_nao(midia.pausada))?;
         self.comando(&Comando::Repetir(midia.repetir))?;
@@ -483,6 +804,12 @@ impl Motor for MotorMpv {
         self.comando(&Comando::Mudo(midia.mudo))?;
         self.comando(&Comando::Encaixar(midia.encaixe))?;
 
+        self.estilo = midia.estilo_da_legenda.clone();
+        self.recuo = midia.recuo_da_legenda;
+        self.estilizar();
+        self.inicial = midia.legenda_inicial;
+        self.preferidas = midia.idiomas_de_legenda.clone();
+        self.externas.clear();
         self.legendas = legendas;
         self.carga = Some(alvo.clone());
         self.atual = false;
@@ -490,7 +817,7 @@ impl Motor for MotorMpv {
     }
 
     fn comando(&mut self, comando: &Comando) -> Result<(), Erro> {
-        let n = &self.nucleo;
+        let n = &self.nucleo.clone();
         match comando {
             Comando::Tocar => n.mudar(c"pause", "no"),
             Comando::Pausar => n.mudar(c"pause", "yes"),
@@ -523,12 +850,33 @@ impl Motor for MotorMpv {
                 arquivo,
                 titulo,
                 idioma,
+                codificacao,
                 selecionar,
             } => {
                 let arquivo = endereco::legenda(arquivo, false)?;
-                self.legenda(&arquivo, titulo.as_deref(), idioma.as_deref(), *selecionar)
+                self.somar(&Pedido {
+                    arquivo: &arquivo,
+                    entrada: None,
+                    titulo: titulo.as_deref(),
+                    idioma: idioma.as_deref(),
+                    codificacao: codificacao.as_deref(),
+                    selecionar: *selecionar,
+                })
             }
+            Comando::CodificacaoDaLegenda(c) => self.recodificar(c.as_deref()),
             Comando::AtrasoDaLegenda(s) => n.mudar(c"sub-delay", &s.to_string()),
+            // A sessão já a transformou na de cima.
+            Comando::AtrasarLegenda(_) => Ok(()),
+            Comando::EstiloDaLegenda(e) => {
+                self.estilo = (**e).clone();
+                self.estilizar();
+                Ok(())
+            }
+            Comando::RecuoDaLegenda(r) => {
+                self.recuo = *r;
+                self.posicionar();
+                Ok(())
+            }
             Comando::Encaixar(e) => {
                 n.mudar(c"keepaspect", sim_ou_nao(*e != Encaixe::Esticar))?;
                 n.mudar(c"panscan", if *e == Encaixe::Cobrir { "1" } else { "0" })?;
@@ -579,7 +927,7 @@ impl Motor for MotorMpv {
             }
         }
         if mudaram_as_faixas && self.atual {
-            para.push(Evento::Faixas(nucleo.faixas()));
+            para.push(Evento::Faixas(self.faixas()));
         }
     }
 

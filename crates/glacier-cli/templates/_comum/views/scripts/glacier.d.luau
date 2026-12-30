@@ -258,7 +258,11 @@ export type VideoState = {
     volume: number,
     muted: boolean,
     speed: number,
+    -- Segundos; positivo atrasa a legenda.
+    subtitle_delay: number,
     error: string,
+    -- O último pedido que não deu certo (uma legenda ilegível), com o filme seguindo.
+    notice: string,
 }
 export type VideoTrack = {
     id: number,
@@ -275,6 +279,10 @@ export type VideoTrack = {
     width: number,
     height: number,
     fps: number,
+    -- O arquivo de uma legenda que veio de fora, e a codificação em que ele foi lido ("" no
+    -- que já veio dentro do vídeo).
+    file: string,
+    encoding: string,
 }
 export type VideoChapter = { start: number, title: string }
 -- O que o `::tracks` de um `video` recebe.
@@ -302,20 +310,25 @@ declare video: {
             loop: boolean?,
             -- Segundos; positivo atrasa a legenda.
             subtitle_delay: number?,
+            -- `windows-1251`, `Shift_JIS`… `auto` volta a descobrir.
+            subtitle_encoding: string?,
         }
     ) -> (),
     -- Soma ao volume (`0.05`) e anda degraus de velocidade (`1`, `-1`).
     volume_by: (name: string, quanto: number) -> (),
     speed_by: (name: string, degraus: number) -> (),
+    -- Soma ao atraso da legenda, em segundos.
+    subtitle_delay_by: (name: string, segundos: number) -> (),
     next_audio: (name: string) -> (),
     toggle_subtitles: (name: string) -> (),
     -- `id` de uma faixa; `nil` desliga.
     select: (name: string, tipo: "audio" | "subtitles" | "video", id: number?) -> (),
-    -- `select = false` só acrescenta à lista.
+    -- SRT, ASS, VTT, SUB, SMI, PGS ou VobSub, solto ou num `.zip`/`.gz`. `select = false` só
+    -- acrescenta à lista; `encoding` dispensa a descoberta.
     add_subtitle: (
         name: string,
         arquivo: string,
-        opts: { title: string?, lang: string?, select: boolean? }?
+        opts: { title: string?, lang: string?, select: boolean?, encoding: string? }?
     ) -> (),
     -- Um player que ainda não abriu devolve o estado `idle`: serve de valor inicial no `state`.
     state: (name: string) -> VideoState,

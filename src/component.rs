@@ -20,6 +20,8 @@ use std::pin::Pin;
 pub enum Effect {
     /// Executa um future e aplica o [`EffectOutcome`] resultante.
     Perform(Pin<Box<dyn Future<Output = EffectOutcome> + Send>>),
+    /// Ver [`Context::run_action`].
+    Action { action: String, value: String },
 }
 
 /// O que um efeito assíncrono pede ao motor ao terminar, além de dados — o
@@ -1298,6 +1300,16 @@ impl<'a> Context<'a> {
         F: Future<Output = EffectOutcome> + Send + 'static,
     {
         self.effects.push(Effect::Perform(Box::pin(future)));
+    }
+
+    /// Dispara uma ação do markup depois do `update`, como se um widget a disparasse com este
+    /// valor. É como um componente em Rust avisa quem o usa: a ação chega numa prop
+    /// (`on_change = salvar()`) e volta por aqui.
+    pub fn run_action(&mut self, action: impl Into<String>, value: impl Into<String>) {
+        let (action, value) = (action.into(), value.into());
+        if !action.is_empty() {
+            self.effects.push(Effect::Action { action, value });
+        }
     }
 
     /// Agenda um efeito que produz um único par `(chave, valor)`.

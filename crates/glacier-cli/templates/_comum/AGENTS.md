@@ -65,7 +65,8 @@ Só diga que uma tela está pronta depois de `make telas`, dos testes e de abrir
 - `component(scope = parent)` é um pedaço sem estado que chama os comandos de quem o usa.
 - Vídeo na janela é o `video` (feature `video` do glacier-ui; `glacier docs video`): o estado chega
   por `::state = @tocando`, e o valor inicial é `tocando = video.state("nome")`. O player pronto é o `videoplayer`; um player
-  seu se monta com `seekbar`, `idlearea`, `flash` e os ícones `glacier:play`.
+  seu se monta com `seekbar`, `idlearea`, `flash`, `filedrop` e os ícones `glacier:play`. O estilo da legenda é um
+  registro do app, que o `subtitlestyle` edita.
 - `views/` é lido em tempo de execução no debug: `.gv` e `.gss` recarregam sozinhos; `.luau` pede
   reinício. No release as telas são compiladas (`build.rs`): daí o `glacier test --aot`.
 

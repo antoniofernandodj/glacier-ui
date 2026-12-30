@@ -506,9 +506,16 @@ de verdade: o descanso de tela (no contêiner não há área de trabalho) e o to
 
 ### F4: legendas
 
-- [ ] Tudo da F4 no §4.2, com `on_file_drop`.
-- [ ] Um painel de estilo com amostra, e o estilo guardado pelo app.
-- [ ] Testes com SRT em Latin-1, UTF-8, UTF-16 e CP1251, ASS com estilo, e PGS.
+- [x] Tudo da F4 no §4.2. O `on_file_drop` virou a peça `filedrop`: um atributo em todo nó prometeria uma área, e
+  o sistema não diz onde o arquivo está.
+- [x] Um painel de estilo com amostra (`subtitlestyle`), e o estilo guardado pelo app.
+- [x] Testes com SRT em Latin-1, UTF-8, UTF-16 e CP1251, ASS com estilo, e PGS.
+
+Feito em 2026-12-30 e conferido numa janela no Xvfb; **falta o dono olhar a janela** (a da F3 também).
+
+- **Soltar o arquivo não funciona no Wayland**: o `winit` 0.30 não o entrega. O botão "Abrir arquivo" cobre a falta.
+  No X11 o `filedrop` foi testado com o evento do `winit`, e não com um gerenciador de arquivos de verdade.
+- Conferido com a libmpv 0.37. Os nomes novos de opção da 0.39 em diante estão no código, sem teste.
 
 **Aqui o popcorn-time-rs troca de player.**
 

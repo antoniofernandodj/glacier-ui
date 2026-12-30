@@ -314,6 +314,7 @@ pub const FUNCOES: &[&str] = &[
     "json",
     "duration",
     "percent",
+    "value_of",
     "media.between",
     "media.is",
     "container.between",

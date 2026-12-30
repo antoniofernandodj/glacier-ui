@@ -69,6 +69,59 @@ Um arquivo e um endereço de `127.0.0.1` tocam sempre. Um endereço da internet 
 o erro diz o que falta. Vale também para o que um arquivo aponta: uma lista não abre outro endereço por conta
 própria.
 
+## Legendas
+
+A que está dentro do vídeo e a que está **ao lado** dele com o mesmo nome (`filme.srt`, `filme.pt-BR.srt`) aparecem em
+`@faixas.subtitles`. De fora, entram por `subtitle`, por `video.add_subtitle`, pelo diálogo de arquivo
+(`video.open_subtitle("filme")`) ou soltando o arquivo na janela ([`filedrop`](#filedrop)).
+
+Formatos: SRT, ASS/SSA, VTT, SUB, SMI, PGS (`.sup`) e VobSub (`.idx` com o `.sub` ao lado), soltos ou dentro de um `.zip`
+ou `.gz`.
+
+| Atributo | O que faz |
+|---|---|
+| `subtitle_lang` | os idiomas preferidos, em ordem |
+| `subtitles` | qual começa ligada: `auto` (padrão), `forced` (só a que traduz o que a dublagem deixou) ou `off` |
+| `subtitle_sidecar` | `false` não procura ao lado do vídeo |
+| `subtitle_encoding` | a codificação do texto; vazio a descobre |
+| `subtitle_delay` | segundos; positivo atrasa |
+| `subtitle_inset` | quantos pontos do pé do vídeo estão cobertos: a legenda sobe acima deles. Use com os seus controles: `:subtitle_inset = @parado ? 0 : 76` |
+| `subtitle_style` | a aparência (abaixo) |
+
+**A codificação errada** é a causa das letras trocadas. O motor a descobre pelo texto, e acerta quase sempre; quando não, a
+pessoa escolhe: `video.subtitle_encoding("filme", "windows-1251")`, ou `"auto"`. `@l.encoding` diz qual está valendo, e só
+existe na que veio de um arquivo de texto.
+
+**O que não deu certo** (um arquivo que não é legenda) sai em `@tocando.notice`, e o filme segue.
+
+### A aparência
+
+É um registro do app, e o que falta vale o padrão:
+
+```lua
+{ size = 1.2, color = "#FFE55C", font = "serif", bold = false, outline = 2.5, outline_color = "#000000",
+  background = "#00000080", position = 100, override = false }
+```
+
+`size` é relativo ao normal; `position` vai de `0` (o alto) a `100` (o pé); `font` é o nome de uma fonte da máquina, `serif`
+ou `mono`. Uma legenda **ASS traz o estilo do autor**, que vale; `override = true` põe o seu por cima. PGS e VobSub são
+imagens: só a posição muda.
+
+O `subtitlestyle` é o painel pronto, com amostra. Não precisa de um vídeo na tela, e serve às configurações do app:
+
+```gv
+subtitlestyle(::value = @legenda, on_change = guardar())
+videoplayer(name = filme, src = @url, ::subtitle_style = @legenda, on_subtitle_style = guardar())
+```
+
+```lua
+init = function(vm) vm.legenda = storage.get("legenda") or {} end,
+commands = { guardar = function(vm) storage.set("legenda", vm.legenda) end },
+```
+
+Sem o `::subtitle_style`, o `videoplayer` guarda o registro na chave global `glacier_subtitle_style`, a mesma para todos, e
+ela some ao fechar o app.
+
 ## Montar o seu player
 
 O motor entrega peças simples, e o player pronto (`videoplayer`, adiante) é só uma montagem delas, sem usar
@@ -85,6 +138,8 @@ cargo run --release --example players --features video -- filme.mkv
 | `seekbar` | a barra: clicar, arrastar, o trecho baixado e o tempo sob o ponteiro |
 | `idlearea` | sabe quando a pessoa parou de mexer, e esconde o ponteiro |
 | `flash` | mostra o que tem dentro por um instante quando um valor muda: "Volume 80%" |
+| `filedrop` | recebe um arquivo arrastado de fora do app |
+| `subtitlestyle`, `subtitlesample` | o painel de aparência da legenda, e só a amostra |
 | `svg(source = "glacier:play")` | os ícones, na cor do `color` da classe |
 | `duration(@s)`, `percent(@v)` | `3723` vira `1:02:03`; `0.8` vira `80%` |
 | `window.toggle_fullscreen("id")` | a tela cheia só do nó com aquele `id`, com os controles dentro |
@@ -150,6 +205,18 @@ ela não conta o tempo: use com o filme pausado e com um menu aberto. `hide_curs
 `flash(value = @filme.speed, duration = 800) { text("{@filme.speed}×") }`. O primeiro valor e o vazio não contam.
 Escondido, não ocupa espaço.
 
+### `filedrop`
+
+`filedrop(accepts = [srt, ass], ::over = @soltando, on_drop = video.add_subtitle("filme")) { … }`. O `on_drop` recebe o
+caminho; `::over` fica verdadeiro com um arquivo sobre a janela, para a tela avisar que aceita. Sem `accepts`, qualquer
+arquivo serve.
+
+O sistema não diz em que ponto da janela o arquivo está, e por isso a área é a **janela inteira**. Com um dentro do outro,
+o de dentro recebe o que aceita, e o de fora, o resto.
+
+**No Linux, só no X11.** O `winit`, que abre as janelas, não entrega um arquivo solto numa janela **Wayland**. Deixe
+também um botão (`video.open_subtitle("filme")`, ou `open_file` no Luau).
+
 ### `gestures`
 
 `true` liga todos; uma lista escolhe: `gestures = [click, double_click, wheel, touch]`. Com `click` e
@@ -176,13 +243,14 @@ Aceita os atributos do `video` (`src`, `start`, `subtitle_lang`, `network`, `on_
 | Atributo | |
 |---|---|
 | `title` | a faixa de cima |
-| `features` | os controles que aparecem. O padrão é `[play, volume, time, speed, audio, subtitles, fullscreen]`; áudio e legenda só aparecem se o filme tiver o que escolher |
+| `features` | os controles que aparecem. O padrão é `[play, volume, time, speed, audio, subtitles, settings, fullscreen]`; o áudio só aparece se o filme tiver o que escolher. `settings` é a aparência da legenda |
 | `shortcuts` | `false` tira todas as teclas |
 | `hide_after` | os milissegundos até os controles sumirem; padrão `2500` |
+| `::subtitle_style`, `on_subtitle_style` | onde fica a aparência da legenda, e o aviso de que ela mudou |
 
 **Teclas:** Espaço ou `P` tocam e pausam; `←` `→` andam 5 s (com Shift, 1 min; com Ctrl, 10 min); `↑` `↓` são o
 volume; `M` silencia; `F` é a tela cheia e `Esc` sai dela; `J` `K` `L` são mais devagar, normal e mais rápido;
-`A` troca o áudio; `V` liga e desliga a legenda. Para trocar uma só, escreva o seu `shortcut` **antes** do
+`A` troca o áudio; `V` liga e desliga a legenda; `G` a atrasa 0,1 s e `H` a adianta (com Shift, 1 s; com Ctrl, 5 s). Para trocar uma só, escreva o seu `shortcut` **antes** do
 `videoplayer`: o primeiro vence.
 
 **Cores e medidas** pelo `:root` do app, sem copiar nada:
@@ -225,11 +293,12 @@ state = { tocando = video.state("filme"), faixas = video.tracks("filme") }
 | `status` | `"idle"`, `"loading"`, `"playing"`, `"paused"`, `"buffering"`, `"ended"`, `"error"` |
 | `position`, `duration`, `buffered` | segundos. Ao vivo, `duration` é `0` |
 | `seekable` | dá para pular |
-| `volume`, `muted`, `speed` | os valores em uso |
+| `volume`, `muted`, `speed`, `subtitle_delay` | os valores em uso |
 | `error` | o texto para a pessoa, ou `""` |
+| `notice` | o último pedido que não deu certo, com o filme seguindo |
 
 `VideoTracks` tem `audio`, `subtitles` e `video` (listas de `{ id, title, lang, codec, selected, default, forced,
-external, cover, width, height, fps }`) e `chapters` (`{ start, title }`).
+external, cover, width, height, fps, file, encoding }`) e `chapters` (`{ start, title }`).
 
 A posição é publicada cerca de 4 vezes por segundo, e só quem a lê é reavaliado. O quadro não passa pela tela: a
 `view` não roda a cada um (confira com `GLACIER_PERF=1`).
@@ -245,6 +314,10 @@ A posição é publicada cerca de 4 vezes por segundo, e só quem a lê é reava
 | `video.volume_by("filme", 0.05)` | soma ao volume; negativo tira |
 | `video.speed_by("filme", 1)` | um degrau a mais de velocidade; negativo, a menos |
 | `video.next_audio("filme")`, `video.toggle_subtitles("filme")` | a próxima faixa; liga e desliga a legenda |
+| `video.open_subtitle("filme")` | abre o diálogo de arquivo e liga a legenda escolhida |
+| `video.add_subtitle("filme", @caminho)` | liga um arquivo |
+| `video.subtitle_delay_by("filme", 0.1)`, `video.subtitle_delay("filme", 0)` | soma ao atraso; diz o atraso |
+| `video.subtitle_encoding("filme", "windows-1251")` | lê de novo a legenda ligada; `"auto"` volta a descobrir |
 | `video.select("filme", "audio", @f.id)` | escolhe a faixa; sem o último, desliga |
 
 Sem o segundo argumento, `seek`, `volume` e `speed` usam o valor do widget: `slider(on_change =
@@ -253,9 +326,10 @@ video.volume("filme"))`.
 ```lua
 video.seek("filme", 90)
 video.seek("filme", -5, { relative = true })
-video.set("filme", { volume = 0.8, speed = 1.5, muted = false, loop = true, subtitle_delay = 0.3 })
+video.set("filme", { volume = 0.8, speed = 1.5, muted = false, loop = true, subtitle_delay = 0.3, subtitle_encoding = "auto" })
 video.select("filme", "subtitles", faixa.id)      -- "audio" | "subtitles" | "video"; nil desliga
-video.add_subtitle("filme", caminho, { title = "Português", lang = "pt", select = true })
+video.add_subtitle("filme", caminho, { title = "Português", lang = "pt", encoding = "windows-1252", select = true })
+video.subtitle_delay_by("filme", 0.1)
 video.state("filme")   video.tracks("filme")
 local ok, motivo = video.available()              -- false e o que falta instalar
 ```
@@ -304,7 +378,7 @@ quadro então passa por uma imagem comum, com no máximo 480 linhas.
 
 ## O que ainda não faz
 
-- Estilo de legenda, codificação e arrastar o arquivo para a janela: F4.
+- Duas legendas ao mesmo tempo, pular de fala em fala e acertar o atraso ouvindo: F6.
 - Zoom, rotação, equalizador e sincronia do áudio: F5.
 - Navegador: mostra o erro.
 - Verificado só em Linux. No Windows e no macOS o código compila, e ninguém o rodou ainda.

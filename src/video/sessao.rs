@@ -1,6 +1,6 @@
 //! As sessões da `glacier-media`, por nome. Nada daqui espera por elas.
 
-use std::collections::HashMap;
+use std::collections::{BTreeMap, HashMap};
 use std::path::PathBuf;
 use std::sync::{Arc, Mutex, MutexGuard, OnceLock};
 use std::time::{Duration, Instant};
@@ -10,7 +10,10 @@ use glacier_media::{
 };
 use serde_json::{Value, json};
 
-use super::{Acontecimento, Encaixe, Montagem, Retrato, contar, faixas_vazias, trancar};
+use super::{
+    Acontecimento, Encaixe, Legenda, LegendaInicial, Montagem, Retrato, contar, faixas_vazias,
+    trancar,
+};
 
 /// Sem ninguém desenhando por este tempo, o vídeo não é mais pintado (o som segue).
 const SEM_OLHAR: Duration = Duration::from_secs(1);
@@ -28,6 +31,8 @@ struct Registro {
     volume: Option<(f64, Instant)>,
     /// A legenda que o `toggle_subtitles` desligou.
     legenda: Option<i64>,
+    /// A parte de baixo que está coberta, de 0 a 1.
+    recuo: f64,
 }
 
 struct Servico {
@@ -52,7 +57,9 @@ fn servico() -> MutexGuard<'static, Servico> {
                     Aviso::Falhou(_) => Acontecimento::Falhou,
                     Aviso::Quadro => Acontecimento::Quadro,
                     Aviso::ComandoRecusado(e) => {
-                        return eprintln!("[glacier-ui] video `{nome}`: {e}");
+                        eprintln!("[glacier-ui] video `{nome}`: {e}");
+                        trancar(&RECUSAS).insert(nome.to_string(), e.to_string());
+                        Acontecimento::Estado
                     }
                     _ => return,
                 };
@@ -63,6 +70,9 @@ fn servico() -> MutexGuard<'static, Servico> {
         })
     }))
 }
+
+/// O último pedido que cada sessão recusou (uma legenda ilegível), para a tela contar.
+static RECUSAS: Mutex<BTreeMap<String, String>> = Mutex::new(BTreeMap::new());
 
 fn motor_escolhido() -> &'static Mutex<Option<Fabrica>> {
     static M: Mutex<Option<Fabrica>> = Mutex::new(None);
@@ -92,6 +102,29 @@ fn encaixe(e: Encaixe) -> glacier_media::Encaixe {
         Encaixe::Fill => glacier_media::Encaixe::Esticar,
         Encaixe::None => glacier_media::Encaixe::Original,
     }
+}
+
+fn estilo(e: &super::EstiloDaLegenda) -> glacier_media::EstiloDaLegenda {
+    glacier_media::EstiloDaLegenda {
+        fonte: match e.fonte.to_ascii_lowercase().as_str() {
+            "sans" => "sans-serif".into(),
+            "mono" => "monospace".into(),
+            _ => e.fonte.clone(),
+        },
+        tamanho: e.tamanho,
+        cor: e.cor,
+        negrito: e.negrito,
+        contorno: e.contorno,
+        cor_do_contorno: e.cor_do_contorno,
+        fundo: e.fundo,
+        posicao: e.posicao,
+        sobre_o_autor: e.sobre_o_autor,
+    }
+}
+
+fn codificacao(c: &str) -> Option<String> {
+    let c = c.trim();
+    (!c.is_empty() && !c.eq_ignore_ascii_case("auto")).then(|| c.to_string())
 }
 
 impl Servico {
@@ -125,12 +158,29 @@ impl Servico {
         midia.encaixe = encaixe(m.encaixe);
         midia.idiomas_de_audio = m.idiomas_de_audio.clone();
         midia.idiomas_de_legenda = m.idiomas_de_legenda.clone();
+        midia.legendas_ao_lado = m.ao_lado;
+        midia.legenda_inicial = match m.legenda_inicial {
+            LegendaInicial::Auto => glacier_media::LegendaInicial::Automatica,
+            LegendaInicial::Forced => glacier_media::LegendaInicial::SoForcada,
+            LegendaInicial::Off => glacier_media::LegendaInicial::Nenhuma,
+        };
+        midia.estilo_da_legenda = estilo(&m.estilo);
+        midia.recuo_da_legenda = r.recuo;
+        midia.atraso_da_legenda = m.atraso;
+        let mut legenda = None;
         if !m.legenda.is_empty() {
-            midia = midia.legenda(&m.legenda);
+            match codificacao(&m.codificacao) {
+                None => midia = midia.legenda(&m.legenda),
+                Some(_) => legenda = Some(do_markup(m)),
+            }
         }
+        trancar(&RECUSAS).remove(nome);
         self.contador += 1;
         r.abertura = self.contador;
         self.sessoes.abrir(nome, midia, false);
+        if let Some(l) = legenda {
+            self.sessoes.comando(nome, l);
+        }
         contar(nome, Acontecimento::Estado);
     }
 
@@ -161,6 +211,16 @@ impl Servico {
     }
 }
 
+fn do_markup(m: &Montagem) -> Comando {
+    Comando::AdicionarLegenda {
+        arquivo: PathBuf::from(&m.legenda),
+        titulo: None,
+        idioma: None,
+        codificacao: codificacao(&m.codificacao),
+        selecionar: true,
+    }
+}
+
 /// Um `video` apareceu numa janela, ou algum atributo dele mudou. Só o `src` reabre a mídia; os
 /// outros são aplicados no que já toca, e só se foram eles que mudaram: um volume escolhido pela
 /// pessoa não volta ao do markup porque a legenda trocou.
@@ -181,6 +241,7 @@ pub(crate) fn montar(m: &Montagem) -> Vec<Acontecimento> {
                 olhando: false,
                 volume: None,
                 legenda: None,
+                recuo: 0.0,
             };
             s.registros.insert(nome.to_string(), registro);
         }
@@ -213,13 +274,17 @@ pub(crate) fn montar(m: &Montagem) -> Vec<Acontecimento> {
             if m.legenda.is_empty() {
                 Comando::Selecionar(TipoDeFaixa::Legenda, None)
             } else {
-                Comando::AdicionarLegenda {
-                    arquivo: PathBuf::from(&m.legenda),
-                    titulo: None,
-                    idioma: None,
-                    selecionar: true,
-                }
+                do_markup(m)
             },
+        ),
+        (antes.atraso != m.atraso, Comando::AtrasoDaLegenda(m.atraso)),
+        (
+            antes.estilo != m.estilo,
+            Comando::EstiloDaLegenda(Box::new(estilo(&m.estilo))),
+        ),
+        (
+            antes.codificacao != m.codificacao && antes.legenda == m.legenda,
+            Comando::CodificacaoDaLegenda(codificacao(&m.codificacao)),
         ),
     ];
     for (_, c) in mudancas.into_iter().filter(|(mudou, _)| *mudou) {
@@ -235,6 +300,7 @@ pub(super) fn existe(nome: &str) -> bool {
 pub(super) fn fechar(nome: &str) {
     let mut s = servico();
     s.registros.remove(nome);
+    trancar(&RECUSAS).remove(nome);
     s.sessoes.fechar(nome);
     super::acordado::manter(nome, false);
 }
@@ -270,6 +336,8 @@ pub fn retrato(nome: &str) -> Option<Retrato> {
             "volume": centesimos(e.volume),
             "muted": e.mudo,
             "speed": centesimos(e.velocidade),
+            "subtitle_delay": centesimos(e.atraso_da_legenda),
+            "notice": trancar(&RECUSAS).get(nome).cloned().unwrap_or_default(),
             "error": e.erro.map(|e| e.to_string()).unwrap_or_default(),
         }),
         aberta: !matches!(e.status, Status::Ociosa | Status::Abrindo | Status::Falhou),
@@ -316,6 +384,8 @@ fn faixa(f: &Faixa) -> Value {
         "default": f.padrao,
         "forced": f.forcada,
         "external": f.externa,
+        "file": f.arquivo.as_deref().map(|a| a.to_string_lossy()).unwrap_or_default(),
+        "encoding": f.codificacao.as_deref().unwrap_or(""),
         "cover": f.capa,
         "width": largura,
         "height": altura,
@@ -348,8 +418,14 @@ pub(super) fn vista(nome: &str) -> Option<Vista> {
     })
 }
 
-/// O `video` `nome` acaba de ser desenhado neste tamanho, em pixels de verdade.
-pub(super) fn olhar(nome: &str, largura: u32, altura: u32, teto: u32) {
+#[cfg(test)]
+pub(crate) fn olhar_do_teste(nome: &str, pontos: f32) {
+    olhar(nome, 320, 180, 0, pontos);
+}
+
+/// O `video` `nome` acaba de ser desenhado neste tamanho, em pixels de verdade. `pontos` é a
+/// altura na medida da tela, que é a do `subtitle_inset`.
+pub(super) fn olhar(nome: &str, largura: u32, altura: u32, teto: u32, pontos: f32) {
     let mut s = servico();
     let Some(r) = s.registros.get_mut(nome) else {
         return;
@@ -361,8 +437,16 @@ pub(super) fn olhar(nome: &str, largura: u32, altura: u32, teto: u32) {
     if r.montagem.encaixe != Encaixe::None {
         tamanho = tamanho.no_maximo(teto);
     }
+    let recuo = r.montagem.recuo / f64::from(pontos.max(1.0));
+    let mudou = (recuo - r.recuo).abs() > 0.002;
+    if mudou {
+        r.recuo = recuo;
+    }
     if let Some(sessao) = s.sessoes.obter(nome) {
         sessao.tamanho(Some(tamanho));
+        if mudou {
+            sessao.comando(Comando::RecuoDaLegenda(recuo));
+        }
     }
 }
 
@@ -533,6 +617,28 @@ pub fn set_subtitle_delay(nome: &str, segundos: f64) {
     servico().comando(nome, Comando::AtrasoDaLegenda(segundos));
 }
 
+/// Soma ao atraso que está valendo.
+pub fn subtitle_delay_by(nome: &str, segundos: f64) {
+    servico().comando(nome, Comando::AtrasarLegenda(segundos));
+}
+
+/// Lê de novo a legenda ligada, que veio de um arquivo; vazia, ou `auto`, volta a descobrir.
+pub fn set_subtitle_encoding(nome: &str, qual: &str) {
+    trancar(&RECUSAS).remove(nome);
+    servico().comando(nome, Comando::CodificacaoDaLegenda(codificacao(qual)));
+}
+
+/// A pasta do vídeo que está tocando, se ele é um arquivo: é onde a legenda costuma estar.
+pub(crate) fn pasta_do_video(nome: &str) -> Option<String> {
+    let s = servico();
+    let src = &s.registros.get(nome)?.montagem.src;
+    if src.contains("://") {
+        return None;
+    }
+    let pasta = std::path::Path::new(src).parent()?;
+    pasta.is_dir().then(|| pasta.to_string_lossy().into_owned())
+}
+
 /// Troca a faixa `tipo` (`audio`, `subtitles`, `video`); `None` desliga.
 pub fn select(nome: &str, tipo: &str, id: Option<i64>) -> Result<(), String> {
     let tipo = match tipo {
@@ -549,20 +655,18 @@ pub fn select(nome: &str, tipo: &str, id: Option<i64>) -> Result<(), String> {
     Ok(())
 }
 
-pub fn add_subtitle(
-    nome: &str,
-    arquivo: &str,
-    titulo: Option<String>,
-    idioma: Option<String>,
-    selecionar: bool,
-) {
+/// Soma uma legenda à mídia que está tocando: um arquivo de texto ou imagem, solto ou dentro de um
+/// `.zip` ou `.gz`. O mesmo arquivo outra vez troca o que tinha entrado.
+pub fn add_subtitle(nome: &str, arquivo: &str, l: Legenda) {
+    trancar(&RECUSAS).remove(nome);
     servico().comando(
         nome,
         Comando::AdicionarLegenda {
             arquivo: arquivo.into(),
-            titulo,
-            idioma,
-            selecionar,
+            titulo: l.titulo,
+            idioma: l.idioma,
+            codificacao: l.codificacao.as_deref().and_then(codificacao),
+            selecionar: l.selecionar,
         },
     );
 }

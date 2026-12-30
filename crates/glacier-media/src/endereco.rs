@@ -4,9 +4,6 @@ use std::path::{Path, PathBuf};
 
 use crate::{Erro, TipoDeErro};
 
-/// Uma legenda maior que isto não é texto nem um PGS de filme.
-const TETO_DA_LEGENDA: u64 = 64 << 20;
-
 #[derive(Debug, Clone, PartialEq, Eq)]
 pub(crate) enum Destino {
     /// Absoluto, e já conferido que é um arquivo.
@@ -100,7 +97,7 @@ pub(crate) fn legenda(caminho: &Path, rede: bool) -> Result<PathBuf, Erro> {
         return Err(recusado("a legenda precisa ser um arquivo"));
     };
     let tamanho = std::fs::metadata(&caminho).map_or(0, |d| d.len());
-    if tamanho > TETO_DA_LEGENDA {
+    if tamanho > crate::legenda::TETO {
         return Err(recusado(format!(
             "legenda grande demais: {}",
             caminho.display()

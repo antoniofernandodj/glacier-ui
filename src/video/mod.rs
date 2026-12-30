@@ -23,6 +23,8 @@ use std::time::Duration;
 
 #[cfg(all(feature = "video", not(target_arch = "wasm32")))]
 mod acordado;
+pub(crate) mod amostra;
+pub(crate) mod estilo;
 #[cfg(all(feature = "video", not(target_arch = "wasm32")))]
 mod placa;
 #[cfg_attr(
@@ -38,6 +40,7 @@ mod servico;
 mod testes;
 pub(crate) mod widget;
 
+pub use estilo::EstiloDaLegenda;
 pub use servico::*;
 
 /// Quanto a sessão espera sem ninguém na tela antes de fechar: a tela cheia e o hot reload
@@ -58,6 +61,16 @@ pub struct VideoNode {
     pub speed: String,
     pub subtitle: String,
     pub subtitle_lang: String,
+    /// Qual já começa ligada: `auto`, `forced` ou `off`.
+    pub subtitles: String,
+    /// Procurar as que estão ao lado do vídeo.
+    pub subtitle_sidecar: String,
+    pub subtitle_encoding: String,
+    pub subtitle_delay: String,
+    /// O registro, em JSON. Ver [`EstiloDaLegenda`].
+    pub subtitle_style: String,
+    /// Quantos pontos do pé do vídeo estão cobertos: a legenda sobe acima deles.
+    pub subtitle_inset: String,
     pub audio_lang: String,
     pub network: String,
     pub fit: String,
@@ -96,6 +109,12 @@ impl VideoNode {
             speed: f(Texto, &self.speed),
             subtitle: f(Texto, &self.subtitle),
             subtitle_lang: f(Texto, &self.subtitle_lang),
+            subtitles: f(Texto, &self.subtitles),
+            subtitle_sidecar: f(Texto, &self.subtitle_sidecar),
+            subtitle_encoding: f(Texto, &self.subtitle_encoding),
+            subtitle_delay: f(Texto, &self.subtitle_delay),
+            subtitle_style: f(Texto, &self.subtitle_style),
+            subtitle_inset: f(Texto, &self.subtitle_inset),
             audio_lang: f(Texto, &self.audio_lang),
             network: f(Texto, &self.network),
             fit: f(Texto, &self.fit),
@@ -136,6 +155,13 @@ pub struct Montagem {
     pub velocidade: f64,
     pub legenda: String,
     pub idiomas_de_legenda: Vec<String>,
+    pub legenda_inicial: LegendaInicial,
+    pub ao_lado: bool,
+    /// Vazia a descobre.
+    pub codificacao: String,
+    pub atraso: f64,
+    pub estilo: EstiloDaLegenda,
+    pub recuo: f64,
     pub idiomas_de_audio: Vec<String>,
     pub rede: bool,
     pub encaixe: Encaixe,
@@ -212,6 +238,31 @@ impl Encaixe {
     }
 }
 
+/// O `subtitles`: qual legenda já começa ligada.
+#[derive(Debug, Clone, Copy, PartialEq, Eq, Default)]
+pub enum LegendaInicial {
+    #[default]
+    Auto,
+    Forced,
+    Off,
+}
+
+impl LegendaInicial {
+    fn ler(s: &str) -> Option<Self> {
+        Some(match s.trim().to_ascii_lowercase().as_str() {
+            "" | "auto" => Self::Auto,
+            "forced" => Self::Forced,
+            "off" => Self::Off,
+            _ => return None,
+        })
+    }
+}
+
+/// As extensões de legenda que o `filedrop` e o "abrir arquivo" de um player aceitam.
+pub const EXTENSOES_DE_LEGENDA: [&str; 11] = [
+    "srt", "ass", "ssa", "vtt", "sub", "idx", "smi", "sami", "sup", "zip", "gz",
+];
+
 impl From<&VideoNode> for Montagem {
     fn from(n: &VideoNode) -> Self {
         let numero = |s: &str, padrao: f64| {
@@ -233,6 +284,18 @@ impl From<&VideoNode> for Montagem {
             velocidade: numero(&n.speed, 1.0),
             legenda: n.subtitle.trim().to_string(),
             idiomas_de_legenda: lista(&n.subtitle_lang),
+            legenda_inicial: LegendaInicial::ler(&n.subtitles).unwrap_or_else(|| {
+                avisar_uma_vez(&format!(
+                    "video(name = {}): subtitles = {:?} não existe; os aceitos: auto, forced, off",
+                    n.name, n.subtitles
+                ));
+                LegendaInicial::default()
+            }),
+            ao_lado: n.subtitle_sidecar.is_empty() || sim(&n.subtitle_sidecar),
+            codificacao: n.subtitle_encoding.trim().to_string(),
+            atraso: numero(&n.subtitle_delay, 0.0),
+            estilo: EstiloDaLegenda::ler(&n.subtitle_style),
+            recuo: numero(&n.subtitle_inset, 0.0).max(0.0),
             idiomas_de_audio: lista(&n.audio_lang),
             rede: sim(&n.network),
             encaixe: Encaixe::ler(&n.fit).unwrap_or_else(|| {
@@ -262,7 +325,7 @@ fn chaves(nomes: [&String; 2]) -> Vec<String> {
 }
 
 /// `"pt-BR, pt, en"`, ou a lista JSON que `[a, b]` vira no `.gv`.
-fn lista(s: &str) -> Vec<String> {
+pub(crate) fn lista(s: &str) -> Vec<String> {
     let s = s.trim();
     if s.starts_with('[')
         && let Ok(v) = serde_json::from_str::<Vec<String>>(s)
@@ -306,7 +369,7 @@ pub(crate) fn estado_ocioso(erro: &str) -> serde_json::Value {
     serde_json::json!({
         "status": if erro.is_empty() { "idle" } else { "error" },
         "position": 0, "duration": 0, "buffered": 0, "seekable": false,
-        "volume": 1, "muted": false, "speed": 1, "error": erro,
+        "volume": 1, "muted": false, "speed": 1, "subtitle_delay": 0, "notice": "", "error": erro,
     })
 }
 
@@ -432,6 +495,15 @@ pub fn aplica_acao(acao: &str, valor: Option<&str>) -> bool {
         "speed_by" => num().into_iter().for_each(|v| speed_by(nome, v as i32)),
         "next_audio" => next_audio(nome),
         "toggle_subtitles" => toggle_subtitles(nome),
+        "subtitle_delay" => num().into_iter().for_each(|s| set_subtitle_delay(nome, s)),
+        "subtitle_delay_by" => num().into_iter().for_each(|s| subtitle_delay_by(nome, s)),
+        // Sem argumento, ou com `auto`, volta a descobrir.
+        "subtitle_encoding" => set_subtitle_encoding(nome, arg.unwrap_or_default()),
+        "add_subtitle" => {
+            if let Some(a) = arg.filter(|a| !a.trim().is_empty()) {
+                add_subtitle(nome, a, Legenda::default());
+            }
+        }
         // `select:<nome>:<tipo>:<id>`; sem id, ou com `none`, desliga.
         "select" => {
             let (tipo, id) = arg.and_then(|a| a.split_once(':')).unwrap_or_default();
@@ -442,6 +514,27 @@ pub fn aplica_acao(acao: &str, valor: Option<&str>) -> bool {
         _ => return false,
     }
     true
+}
+
+/// O que se sabe de uma legenda que entra por [`add_subtitle`].
+#[derive(Debug, Clone, PartialEq)]
+pub struct Legenda {
+    pub titulo: Option<String>,
+    pub idioma: Option<String>,
+    /// `None` a descobre.
+    pub codificacao: Option<String>,
+    pub selecionar: bool,
+}
+
+impl Default for Legenda {
+    fn default() -> Self {
+        Self {
+            titulo: None,
+            idioma: None,
+            codificacao: None,
+            selecionar: true,
+        }
+    }
 }
 
 /// As velocidades por onde o `speed_by` anda.

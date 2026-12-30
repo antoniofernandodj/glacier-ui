@@ -1,6 +1,6 @@
 //! Blocos de construção que nasceram com o player, e servem a qualquer tela: a barra de posição
 //! ([`seekbar`]), a área que percebe o ponteiro parado ([`idle`]), o aviso que some sozinho
-//! ([`flash`]) e os ícones do motor ([`icones`]).
+//! ([`flash`]), a que recebe um arquivo solto ([`solta`]) e os ícones do motor ([`icones`]).
 //!
 //! Nenhum deles sabe o que é um vídeo. O `videoplayer` é uma montagem destas peças em markup, e um
 //! app monta a dele com as mesmas.
@@ -9,6 +9,7 @@ pub(crate) mod flash;
 pub mod icones;
 pub(crate) mod idle;
 pub(crate) mod seekbar;
+pub(crate) mod solta;
 #[cfg(all(test, not(target_arch = "wasm32")))]
 mod testes;
 
@@ -39,6 +40,16 @@ pub struct IdleNode {
     pub hide_cursor: String,
     pub on_idle: String,
     pub on_active: String,
+}
+
+/// O nó `filedrop` como o `.gv` o escreveu.
+#[derive(Debug, Clone, Default, PartialEq)]
+pub struct FileDropNode {
+    /// As extensões; vazio aceita qualquer arquivo.
+    pub accepts: String,
+    /// O NOME da chave que diz se há um arquivo sobre a janela.
+    pub over: String,
+    pub on_drop: String,
 }
 
 /// Um número escrito como texto; o que não é número vale zero.

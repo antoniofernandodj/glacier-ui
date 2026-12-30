@@ -371,6 +371,7 @@ impl Video {
             area.width.round() as u32,
             area.height.round() as u32,
             self.teto.min(TETO_SEM_PLACA),
+            area.height,
         );
         if !tem {
             return false;

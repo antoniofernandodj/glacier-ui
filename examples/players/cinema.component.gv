@@ -3,43 +3,59 @@ component {
   props {
     src: string
     rede: bool = false
+    legenda: any = {}
   }
   state {
     filme = {}
     parado = false
     sob = 0
+    soltando = false
   }
 
   container(id = cinema, class = palco) {
-    idlearea(::idle = @parado, after = 1500, :hold = @filme.status != "playing") {
-      stack(class = cheio) {
-        video(
-          name = filme,
-          src = @src,
-          network = @rede,
-          autoplay = true,
-          gestures = true,
-          fullscreen_target = cinema,
-          ::state = @filme,
-          class = cheio
-        )
-        if !@parado {
-          column(class = cinema) {
-            space(class = resto)
-            row(class = cinema-tempo) {
-              text(duration(@filme.position), class = cinema-relogio)
+    filedrop(
+      accepts = [srt, ass, ssa, vtt, zip],
+      ::over = @soltando,
+      on_drop = video.add_subtitle("filme"),
+    ) {
+      idlearea(::idle = @parado, after = 1500, :hold = @filme.status != "playing") {
+        stack(class = cheio) {
+          // Com o relógio à vista, a legenda sobe (`subtitle_inset`).
+          video(
+            name = filme,
+            src = @src,
+            network = @rede,
+            autoplay = true,
+            gestures = true,
+            fullscreen_target = cinema,
+            :subtitle_style = @legenda,
+            :subtitle_inset = @parado ? 0 : 100,
+            ::state = @filme,
+            class = cheio,
+          )
+          if @soltando {
+            container(class = cheio, align_x = center, align_y = center) {
+              text("Solte a legenda", class = cinema-dica-texto)
             }
-            seekbar(
-              position = @filme.position,
-              duration = @filme.duration,
-              ::hover = @sob,
-              on_seek = video.seek("filme"),
-              aria_label = "Posição"
-            ) {
-              container(slot = track, class = cinema-trilho)
-              container(slot = played, class = cinema-tocado)
-              container(slot = tip, class = cinema-dica) {
-                text(duration(@sob), class = cinema-dica-texto)
+          }
+          if !@parado {
+            column(class = cinema) {
+              space(class = resto)
+              row(class = cinema-tempo) {
+                text(duration(@filme.position), class = cinema-relogio)
+              }
+              seekbar(
+                position = @filme.position,
+                duration = @filme.duration,
+                ::hover = @sob,
+                on_seek = video.seek("filme"),
+                aria_label = "Posição"
+              ) {
+                container(slot = track, class = cinema-trilho)
+                container(slot = played, class = cinema-tocado)
+                container(slot = tip, class = cinema-dica) {
+                  text(duration(@sob), class = cinema-dica-texto)
+                }
               }
             }
           }

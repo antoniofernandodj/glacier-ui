@@ -12,3 +12,8 @@ categories = ["multimedia::video", "multimedia::audio"]
 # Nem `iced`, nem `mlua`, nem o glacier-ui: serve a qualquer interface.
 [dependencies]
 libloading = "0.8"
+# As legendas: texto em qualquer codificação, e dentro de `.zip` e `.gz`.
+chardetng = "1"
+encoding_rs = "0.8"
+flate2 = "1"
+zip = { version = "8", default-features = false, features = ["deflate-flate2"] }

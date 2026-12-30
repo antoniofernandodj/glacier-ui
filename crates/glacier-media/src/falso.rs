@@ -225,10 +225,11 @@ impl Motor for MotorFalso {
                 i.contar([Evento::Faixas(faixas)]);
             }
             Comando::AdicionarLegenda {
+                arquivo,
                 titulo,
                 idioma,
+                codificacao,
                 selecionar,
-                ..
             } => {
                 let tipo = TipoDeFaixa::Legenda;
                 if *selecionar {
@@ -243,9 +244,20 @@ impl Motor for MotorFalso {
                     idioma: idioma.clone(),
                     selecionada: *selecionar,
                     externa: true,
+                    arquivo: Some(arquivo.clone()),
+                    codificacao: codificacao.clone(),
                     ..Faixa::new(tipo, i.faixas.de(tipo).count() as i64 + 1)
                 };
                 i.faixas.faixas.push(nova);
+                let faixas = i.faixas.clone();
+                i.contar([Evento::Faixas(faixas)]);
+            }
+            Comando::CodificacaoDaLegenda(c) => {
+                for f in i.faixas.faixas.iter_mut() {
+                    if f.tipo == TipoDeFaixa::Legenda && f.selecionada {
+                        f.codificacao = c.clone();
+                    }
+                }
                 let faixas = i.faixas.clone();
                 i.contar([Evento::Faixas(faixas)]);
             }

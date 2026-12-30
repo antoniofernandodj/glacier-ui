@@ -13,6 +13,8 @@ component {
         src = ARQUIVO or "",
         rede = REDE == true,
         pele = "pronto",
+        -- A aparência da legenda, a mesma nos quatro e guardada entre as aberturas.
+        legenda = {} :: { [string]: any },
         peles = json.array({
           { id = "pronto", nome = "Pronto" },
           { id = "cinema", nome = "Cinema" },
@@ -20,12 +22,18 @@ component {
           { id = "vertical", nome = "Vertical" },
         }) :: { { id: string, nome: string } },
       },
+      init = function(vm: ViewModel)
+        vm.legenda = storage.get("legenda") or {}
+      end,
       commands = {
         escolher = function(vm: ViewModel)
           local caminho = open_file({ title = "Escolha um vídeo" })
           if caminho then
             vm.src = caminho
           end
+        end,
+        guardar = function(vm: ViewModel)
+          storage.set("legenda", vm.legenda)
         end,
         vestir = function(vm: ViewModel, id: string)
           vm.pele = id
@@ -43,9 +51,9 @@ component {
       text(@src ? @src : "nenhum arquivo", class = arquivo)
     }
     match @pele {
-      "cinema" { Cinema(src = @src, rede = @rede) }
-      "mesa" { Mesa(src = @src, rede = @rede) }
-      "vertical" { Vertical(src = @src, rede = @rede) }
+      "cinema" { Cinema(src = @src, rede = @rede, legenda = @legenda) }
+      "mesa" { Mesa(src = @src, rede = @rede, legenda = @legenda) }
+      "vertical" { Vertical(src = @src, rede = @rede, legenda = @legenda) }
       else {
         videoplayer(
           name = filme,
@@ -53,6 +61,8 @@ component {
           network = @rede,
           title = "O player pronto",
           autoplay = true,
+          ::subtitle_style = @legenda,
+          on_subtitle_style = guardar(),
         )
       }
     }

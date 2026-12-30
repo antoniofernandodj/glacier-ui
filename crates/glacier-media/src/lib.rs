@@ -3,6 +3,7 @@
 mod endereco;
 mod erro;
 pub mod falso;
+mod legenda;
 mod midia;
 mod motor;
 pub mod mpv;
@@ -11,6 +12,9 @@ mod sessao;
 mod sessoes;
 
 pub use erro::{Erro, TipoDeErro};
+pub use legenda::{
+    Cor, EXTENSOES_DE_LEGENDA, EstiloDaLegenda, LegendaAoLado, LegendaInicial, legendas_ao_lado,
+};
 pub use midia::{Cancelador, Fonte, Midia, Origem};
 pub use motor::{
     Capitulo, Comando, Encaixe, Evento, Fabrica, Faixa, Faixas, Metades, Motor, Pintor, Recursos,

@@ -2029,6 +2029,15 @@ pub enum NodeType {
     /// `idlearea(::idle = @parado) { … }`: percebe que ninguém mexe no ponteiro nem no teclado.
     /// Ver [`crate::blocos::idle`].
     IdleArea(Box<crate::blocos::IdleNode>),
+    /// `filedrop(accepts = [srt, ass], on_drop = abrir()) { … }`: recebe um arquivo arrastado de
+    /// fora do app. Ver [`crate::blocos::solta`].
+    FileDrop(Box<crate::blocos::FileDropNode>),
+    /// `subtitlesample("Assim fica a legenda", :subtitle_style = @estilo)`: a amostra do painel de
+    /// estilo. Ver [`crate::video::amostra`].
+    SubtitleSample {
+        text: String,
+        subtitle_style: String,
+    },
     /// `flash(value = @x) { … }`: mostra os filhos por um instante quando `value` muda.
     Flash {
         value: String,
@@ -3827,6 +3836,8 @@ impl NodeType {
             NodeType::Video(_) => "video",
             NodeType::Seekbar(_) => "seekbar",
             NodeType::IdleArea(_) => "idlearea",
+            NodeType::FileDrop(_) => "filedrop",
+            NodeType::SubtitleSample { .. } => "subtitlesample",
             NodeType::Flash { .. } => "flash",
             NodeType::Reveal { .. } => "reveal",
             NodeType::Form { .. } => "form",
@@ -6345,6 +6356,12 @@ impl UiNode {
                     speed: a(&["speed"]),
                     subtitle: a(&["subtitle"]),
                     subtitle_lang: a(&["subtitle_lang"]),
+                    subtitles: a(&["subtitles"]),
+                    subtitle_sidecar: a(&["subtitle_sidecar"]),
+                    subtitle_encoding: a(&["subtitle_encoding"]),
+                    subtitle_delay: a(&["subtitle_delay"]),
+                    subtitle_style: a(&["subtitle_style"]),
+                    subtitle_inset: a(&["subtitle_inset"]),
                     audio_lang: a(&["audio_lang"]),
                     network: a(&["network"]),
                     fit: a(&["fit"]),
@@ -6385,6 +6402,21 @@ impl UiNode {
                     on_idle: a("on_idle"),
                     on_active: a("on_active"),
                 }))
+            }
+            "filedrop" => {
+                let a = |nome: &str| Self::get_attr(&node, &[nome]).unwrap_or_default();
+                NodeType::FileDrop(Box::new(crate::blocos::FileDropNode {
+                    accepts: a("accepts"),
+                    over: a("over"),
+                    on_drop: a("on_drop"),
+                }))
+            }
+            "subtitlesample" => {
+                let a = |nome: &str| Self::get_attr(&node, &[nome]).unwrap_or_default();
+                NodeType::SubtitleSample {
+                    text: a("text"),
+                    subtitle_style: a("subtitle_style"),
+                }
             }
             "flash" => NodeType::Flash {
                 value: Self::get_attr(&node, &["value"]).unwrap_or_default(),

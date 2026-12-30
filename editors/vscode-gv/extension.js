@@ -68,6 +68,8 @@ const NATIVE_TAGS = {
   Seekbar: ["seekbar"],
   IdleArea: ["idlearea"],
   Flash: ["flash"],
+  FileDrop: ["filedrop"],
+  SubtitleSample: ["subtitlesample"],
   Button: ["button"],
   TextInput: ["textinput", "input"],
   TextArea: ["textarea", "texteditor", "editor"],

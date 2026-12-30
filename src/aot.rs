@@ -173,6 +173,10 @@ pub fn json(itens: &[V]) -> V {
 }
 
 pub fn chama(c: &C, nome: &str, pos: &[V], nomeados: &[(&str, V)]) -> V {
+    if nome == "value_of" {
+        let partes: Vec<_> = pos.iter().map(|p| p.texto()).collect();
+        return ler(c, &partes.join("."));
+    }
     let pos: Vec<String> = pos.iter().map(|v| v.texto().into_owned()).collect();
     let nomeados: Vec<(String, String)> = nomeados
         .iter()

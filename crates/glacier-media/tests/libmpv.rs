@@ -12,8 +12,8 @@ use std::time::{Duration, Instant};
 
 use glacier_media::mpv::{Opcoes, disponivel, motor_com};
 use glacier_media::{
-    Aviso, Cancelador, Comando, Encaixe, Estado, Fonte, Midia, Sessao, Status, Tamanho, TipoDeErro,
-    TipoDeFaixa,
+    Aviso, Cancelador, Comando, Encaixe, Estado, EstiloDaLegenda, Faixa, Fonte, LegendaInicial,
+    Midia, Sessao, Status, Tamanho, TipoDeErro, TipoDeFaixa,
 };
 
 const PRAZO: Duration = Duration::from_secs(30);
@@ -282,6 +282,7 @@ fn controles_faixas_e_legenda() {
         arquivo: srt,
         titulo: Some("Minha".into()),
         idioma: Some("pt".into()),
+        codificacao: None,
         selecionar: true,
     });
     ate("a legenda não entrou", || {
@@ -590,4 +591,450 @@ fn servidor_local() {
     });
     assert!(e.pode_avancar);
     ate("sem imagem", || tem_imagem(&s));
+}
+
+// ── Legendas ─────────────────────────────────────────────────────────────────
+
+impl Pasta {
+    /// Um filme todo preto: o que não é preto no quadro é a legenda.
+    fn preto(&self, nome: &str, mais: &[&str]) -> PathBuf {
+        let p = self.0.join(nome);
+        let mut args = vec!["-y", "-nostdin", "-loglevel", "error"];
+        args.extend("-f lavfi -i color=black:s=640x360:r=25:d=9".split(' '));
+        args.extend(mais);
+        let saida = Command::new("ffmpeg").args(args).arg(&p).output().unwrap();
+        assert!(
+            saida.status.success(),
+            "{}",
+            String::from_utf8_lossy(&saida.stderr)
+        );
+        p
+    }
+
+    fn preto_simples(&self) -> PathBuf {
+        self.preto("filme.mkv", &["-c:v", "mpeg4", "-g", "1"])
+    }
+}
+
+fn srt(fala: &str) -> String {
+    format!("1\n00:00:00,000 --> 00:00:09,000\n{fala}\n")
+}
+
+/// As linhas do quadro que têm legenda: a primeira e a última.
+fn linhas(s: &Sessao) -> Option<(usize, usize)> {
+    let q = s.tela().atual();
+    let passo = q.tamanho.largura as usize * 4;
+    let com = |l: &[u8]| l.chunks(4).any(|p| p[..3].iter().any(|c| *c > 40));
+    let mut acesas = q
+        .pixels
+        .chunks(passo.max(1))
+        .enumerate()
+        .filter(|(_, l)| com(l))
+        .map(|(i, _)| i);
+    let primeira = acesas.next()?;
+    Some((primeira, acesas.next_back().unwrap_or(primeira)))
+}
+
+/// Quantos pontos do quadro têm esta cor, com folga.
+fn da_cor(s: &Sessao, cor: [u8; 3]) -> usize {
+    let q = s.tela().atual();
+    let perto = |p: &&[u8]| p.iter().zip(cor).all(|(a, b)| a.abs_diff(b) < 40);
+    q.pixels.chunks(4).filter(perto).count()
+}
+
+fn aberta_e_parada(midia: Midia) -> (Sessao, Receiver<Aviso>) {
+    let (s, avisos) = sessao(midia.inicio(1.0).pausada(true));
+    s.tamanho(Some(Tamanho::new(640, 360)));
+    esperar(&s, "abrir parada", |e| {
+        e.status == Status::Pausada && e.posicao >= 0.9
+    });
+    (s, avisos)
+}
+
+fn ligada(s: &Sessao) -> Option<Faixa> {
+    s.faixas().selecionada(TipoDeFaixa::Legenda).cloned()
+}
+
+fn somar(s: &Sessao, arquivo: PathBuf) {
+    s.comando(Comando::AdicionarLegenda {
+        arquivo,
+        titulo: None,
+        idioma: None,
+        codificacao: None,
+        selecionar: true,
+    });
+}
+
+/// O quadro com a legenda, depois de parar de mudar.
+fn foto(s: &Sessao) -> Vec<u8> {
+    ate("sem legenda no quadro", || linhas(s).is_some());
+    let mut antes = s.tela().atual().pixels.clone();
+    loop {
+        std::thread::sleep(Duration::from_millis(150));
+        let agora = s.tela().atual().pixels.clone();
+        if agora == antes {
+            return agora.to_vec();
+        }
+        antes = agora;
+    }
+}
+
+#[test]
+fn a_mesma_fala_em_qualquer_codificacao_da_a_mesma_imagem() {
+    if !pronto() {
+        return;
+    }
+    let pasta = Pasta::nova("codificacao");
+    let filme = pasta.preto_simples();
+    let utf16 = |t: &str| -> Vec<u8> {
+        [0xfeffu16]
+            .into_iter()
+            .chain(t.encode_utf16())
+            .flat_map(u16::to_le_bytes)
+            .collect()
+    };
+    let (pt, ru) = (srt("Não há solução, irmão"), srt("Привет, как дела у тебя"));
+    // Um byte por letra: Latin-1 é o começo do Unicode, e no CP1251 o alfabeto russo é contíguo.
+    let latin1: Vec<u8> = pt.chars().map(|c| c as u8).collect();
+    let cp1251: Vec<u8> = ru
+        .chars()
+        .map(|c| match c as u32 {
+            u @ 0x410..=0x44f => (u - 0x410 + 0xc0) as u8,
+            u => u as u8,
+        })
+        .collect();
+    let (s, _avisos) = aberta_e_parada(Midia::arquivo(&filme));
+    for (texto, casos) in [
+        (
+            &pt,
+            vec![("windows-1252", latin1), ("UTF-16LE", utf16(&pt))],
+        ),
+        (&ru, vec![("windows-1251", cp1251.clone())]),
+    ] {
+        somar(&s, pasta.escrever("certa.srt", texto));
+        ate("a certa", || {
+            ligada(&s).is_some_and(|f| f.codificacao.as_deref() == Some("UTF-8"))
+        });
+        let certa = foto(&s);
+        for (nome, dados) in casos {
+            somar(&s, pasta.escrever(&format!("{nome}.srt"), dados));
+            ate(nome, || {
+                ligada(&s).is_some_and(|f| f.codificacao.as_deref() == Some(nome))
+            });
+            assert!(foto(&s) == certa, "{nome}");
+        }
+    }
+    // Lida errado de propósito, e depois certa: a faixa é trocada, e não somada.
+    let quantas = s.faixas().de(TipoDeFaixa::Legenda).count();
+    let certa = foto(&s);
+    s.comando(Comando::CodificacaoDaLegenda(Some("latin1".into())));
+    ate("a errada", || {
+        ligada(&s).is_some_and(|f| f.codificacao.as_deref() == Some("windows-1252"))
+    });
+    assert!(foto(&s) != certa);
+    s.comando(Comando::CodificacaoDaLegenda(None));
+    ate("a certa de novo", || {
+        ligada(&s).is_some_and(|f| f.codificacao.as_deref() == Some("windows-1251"))
+    });
+    assert!(foto(&s) == certa);
+    assert_eq!(s.faixas().de(TipoDeFaixa::Legenda).count(), quantas);
+    s.fechar();
+}
+
+#[test]
+fn os_formatos_de_texto_abrem() {
+    if !pronto() {
+        return;
+    }
+    let pasta = Pasta::nova("formatos-leg");
+    let (s, avisos) = aberta_e_parada(Midia::arquivo(pasta.preto_simples()));
+    for (nome, dados) in [
+        ("a.srt", srt("oi")),
+        (
+            "b.vtt",
+            "WEBVTT\n\n00:00:00.000 --> 00:00:09.000\noi\n".into(),
+        ),
+        ("c.sub", "{0}{225}oi\n{226}{230}tchau\n{231}{240}fim\n".into()),
+        (
+            "d.smi",
+            "<SAMI><BODY><SYNC Start=0><P Class=ENCC>oi<SYNC Start=9000><P Class=ENCC>&nbsp;</BODY></SAMI>".into(),
+        ),
+        ("e.ass", ass("Fade")),
+        ("f.ssa", ass("Fade")),
+    ] {
+        somar(&s, pasta.escrever(nome, dados));
+        ate(nome, || {
+            ligada(&s).is_some_and(|f| f.titulo.as_deref() == nome.split('.').next())
+        });
+        foto(&s);
+        s.comando(Comando::Selecionar(TipoDeFaixa::Legenda, None));
+        ate("não limpou", || linhas(&s).is_none());
+    }
+    // O que não é legenda é recusado, e o filme segue.
+    somar(&s, pasta.escrever("g.srt", b"\0\x01\x02\0lixo\0\0\0"));
+    ate("aceitou lixo", || {
+        avisos
+            .try_iter()
+            .any(|a| matches!(a, Aviso::ComandoRecusado(_)))
+    });
+    assert_eq!(s.estado().status, Status::Pausada);
+    s.fechar();
+}
+
+/// Verde, no alto da tela: o que o autor quis.
+fn ass(estilo: &str) -> String {
+    format!(
+        "[Script Info]\nScriptType: v4.00+\nPlayResX: 640\nPlayResY: 360\n\n[V4+ Styles]\nFormat: Name, Fontname, Fontsize, PrimaryColour, SecondaryColour, OutlineColour, BackColour, Bold, Italic, Underline, StrikeOut, ScaleX, ScaleY, Spacing, Angle, BorderStyle, Outline, Shadow, Alignment, MarginL, MarginR, MarginV, Encoding\nStyle: {estilo},Sans,40,&H0000FF00,&H000000FF,&H00000000,&H00000000,0,0,0,0,100,100,0,0,1,0,0,8,10,10,10,1\n\n[Events]\nFormat: Layer, Start, End, Style, Name, MarginL, MarginR, MarginV, Effect, Text\nDialogue: 0,0:00:00.00,0:00:09.00,{estilo},,0,0,0,,MMMM\n"
+    )
+}
+
+#[test]
+fn o_estilo_e_da_pessoa_no_srt_e_do_autor_no_ass() {
+    if !pronto() {
+        return;
+    }
+    let pasta = Pasta::nova("estilo");
+    let (s, _avisos) = aberta_e_parada(Midia::arquivo(pasta.preto_simples()));
+    let vestir = |e: EstiloDaLegenda| s.comando(Comando::EstiloDaLegenda(Box::new(e)));
+    let amarelo = EstiloDaLegenda {
+        cor: [255, 255, 0, 255],
+        ..EstiloDaLegenda::default()
+    };
+    somar(&s, pasta.escrever("l.srt", srt("MMMM")));
+    foto(&s);
+    let (_, pe) = linhas(&s).unwrap();
+    assert!(da_cor(&s, [255; 3]) > 100 && pe > 300, "{pe}");
+
+    // Cor, tamanho, fundo e posição, com o filme parado.
+    vestir(amarelo.clone());
+    ate("não ficou amarela", || da_cor(&s, [255, 255, 0]) > 100);
+    let pequena = da_cor(&s, [255, 255, 0]);
+    vestir(EstiloDaLegenda {
+        tamanho: 2.0,
+        ..amarelo.clone()
+    });
+    ate("não cresceu", || da_cor(&s, [255, 255, 0]) > pequena * 2);
+    vestir(EstiloDaLegenda {
+        fundo: [0, 0, 255, 255],
+        ..amarelo.clone()
+    });
+    ate("sem a caixa", || da_cor(&s, [0, 0, 255]) > 500);
+    vestir(EstiloDaLegenda {
+        posicao: 50.0,
+        ..amarelo.clone()
+    });
+    ate("não subiu", || linhas(&s).is_some_and(|(_, pe)| pe < 260));
+
+    // O pé coberto pelos controles: sobe, e volta.
+    vestir(amarelo.clone());
+    ate("não voltou", || linhas(&s).is_some_and(|(_, pe)| pe > 300));
+    s.comando(Comando::RecuoDaLegenda(0.25));
+    ate("ficou atrás dos controles", || {
+        linhas(&s).is_some_and(|(_, pe)| pe < 270)
+    });
+    s.comando(Comando::RecuoDaLegenda(0.0));
+    ate("não desceu", || linhas(&s).is_some_and(|(_, pe)| pe > 300));
+
+    // O do autor não obedece, a menos que se peça.
+    somar(&s, pasta.escrever("l.ass", ass("Fala")));
+    ate("o verde do autor", || {
+        da_cor(&s, [0, 255, 0]) > 100 && linhas(&s).is_some_and(|(alto, _)| alto < 60)
+    });
+    vestir(EstiloDaLegenda {
+        sobre_o_autor: true,
+        ..amarelo
+    });
+    ate("o meu por cima", || da_cor(&s, [255, 255, 0]) > 100);
+    s.fechar();
+}
+
+/// Um PGS com um retângulo branco, de 0 a 9 s: o `ffmpeg` lê este formato e não o escreve.
+fn pgs() -> Vec<u8> {
+    let (w, h, x, y) = (200u16, 40u16, 220u16, 300u16);
+    let mut saida = vec![];
+    let mut segmento = |segundos: u32, tipo: u8, dados: &[u8]| {
+        saida.extend(b"PG");
+        saida.extend((segundos * 90_000).to_be_bytes());
+        saida.extend([0; 4]);
+        saida.push(tipo);
+        saida.extend((dados.len() as u16).to_be_bytes());
+        saida.extend(dados);
+    };
+    let de16 = |v: &[u16]| v.iter().flat_map(|n| n.to_be_bytes()).collect::<Vec<u8>>();
+    let compor = |numero: u16, objeto: bool| {
+        let mut d = de16(&[640, 360]);
+        d.push(0x10);
+        d.extend(numero.to_be_bytes());
+        d.extend([0x80, 0, 0, objeto.into()]);
+        if objeto {
+            d.extend([0, 0, 0, 0]);
+            d.extend(de16(&[x, y]));
+        }
+        d
+    };
+    let mut janela = vec![1, 0];
+    janela.extend(de16(&[x, y, w, h]));
+    segmento(0, 0x16, &compor(0, true));
+    segmento(0, 0x17, &janela);
+    segmento(0, 0x14, &[0, 0, 1, 235, 128, 128, 255]);
+    let mut linha = vec![0, 0xc0 | (w >> 8) as u8, w as u8, 1];
+    linha.extend([0, 0]);
+    let rle = linha.repeat(h.into());
+    let tamanho = (rle.len() as u32 + 4).to_be_bytes();
+    let mut objeto = vec![0, 0, 0, 0xc0, tamanho[1], tamanho[2], tamanho[3]];
+    objeto.extend(de16(&[w, h]));
+    objeto.extend(rle);
+    segmento(0, 0x15, &objeto);
+    segmento(0, 0x80, &[]);
+    segmento(9, 0x16, &compor(1, false));
+    segmento(9, 0x17, &janela);
+    segmento(9, 0x80, &[]);
+    saida
+}
+
+#[test]
+fn legendas_em_imagem() {
+    if !pronto() {
+        return;
+    }
+    let pasta = Pasta::nova("imagem");
+    let sup = pasta.escrever("l.sup", pgs());
+    let sup_texto = sup.to_string_lossy().into_owned();
+    let v = "-map 0:v -map 1:s -c:v mpeg4 -g 1 -c:s";
+    let com = |nome: &str, codec: &str| {
+        let mut args = vec!["-i", &sup_texto];
+        args.extend(v.split(' '));
+        args.push(codec);
+        pasta.preto(nome, &args)
+    };
+    for (nome, codec) in [("pgs.mkv", "copy"), ("dvd.mkv", "dvdsub")] {
+        let filme = com(nome, codec);
+        let mut m = Midia::arquivo(&filme);
+        m.idiomas_de_legenda = vec!["pt".into()];
+        let (s, _avisos) = aberta_e_parada(m);
+        s.comando(Comando::Selecionar(TipoDeFaixa::Legenda, Some(1)));
+        // Uma fala embutida que já começou só volta com um pulo.
+        s.comando(Comando::IrPara(0.0));
+        ate(nome, || {
+            linhas(&s).is_some_and(|(alto, pe)| alto > 280 && pe < 350)
+        });
+        s.fechar();
+    }
+
+    // Soltas: o `.sup`, e o par `.idx` e `.sub` do DVD, aberto por qualquer um dos dois.
+    pasta.gerar_vobsub(&sup);
+    let filme = pasta.preto_simples();
+    for solta in ["l.sup", "v.idx", "v.sub"] {
+        let (s, _avisos) = aberta_e_parada(Midia::arquivo(&filme));
+        somar(&s, pasta.0.join(solta));
+        ate(solta, || {
+            linhas(&s).is_some_and(|(alto, pe)| alto > 280 && pe < 350)
+        });
+        assert!(ligada(&s).unwrap().codificacao.is_none());
+        s.fechar();
+    }
+}
+
+impl Pasta {
+    fn gerar_vobsub(&self, sup: &Path) {
+        let saida = Command::new("ffmpeg")
+            .args(["-y", "-nostdin", "-loglevel", "error", "-i"])
+            .arg(sup)
+            .args(["-c:s", "dvdsub", "-f", "vob"])
+            .arg(self.0.join("v.sub"))
+            .output()
+            .unwrap();
+        assert!(
+            saida.status.success(),
+            "{}",
+            String::from_utf8_lossy(&saida.stderr)
+        );
+        self.escrever(
+            "v.idx",
+            "# VobSub index file, v7 (do not modify this line!)\nsize: 640x360\npalette: 000000, ffffff, ffffff, ffffff, ffffff, ffffff, ffffff, ffffff, ffffff, ffffff, ffffff, ffffff, ffffff, ffffff, ffffff, ffffff\nid: en, index: 0\ntimestamp: 00:00:00:000, filepos: 000000000\n",
+        );
+    }
+}
+
+#[test]
+fn a_legenda_que_comeca_ligada() {
+    if !pronto() {
+        return;
+    }
+    let pasta = Pasta::nova("inicial");
+    let dentro = pasta.escrever("dentro.txt.srt", srt("dentro"));
+    let dentro = dentro.to_string_lossy().into_owned();
+    let mut args = vec!["-i", &dentro, "-i", &dentro];
+    args.extend(
+        "-map 0:v -map 1:s -map 2:s -c:v mpeg4 -g 1 -c:s srt -metadata:s:s:0 language=eng -metadata:s:s:1 language=eng -disposition:s:0 0 -disposition:s:1 forced"
+            .split(' '),
+    );
+    let filme = pasta.preto("Filme.mkv", &args);
+    for (nome, fala) in [
+        ("Filme.pt-BR.srt", "lado"),
+        ("Filme.fr.srt", "outro"),
+        ("Outro.srt", "alheia"),
+    ] {
+        pasta.escrever(nome, srt(fala));
+    }
+    let abrir = |prefere: &str, inicial: LegendaInicial, lado: bool| {
+        let mut m = Midia::arquivo(&filme);
+        m.idiomas_de_legenda = prefere.split(',').map(str::to_string).collect();
+        m.legenda_inicial = inicial;
+        m.legendas_ao_lado = lado;
+        let (s, _avisos) = aberta_e_parada(m);
+        let r = (
+            s.faixas().de(TipoDeFaixa::Legenda).count(),
+            ligada(&s).map(|f| (f.idioma.unwrap_or_default(), f.externa, f.forcada)),
+        );
+        s.fechar();
+        r
+    };
+    use LegendaInicial::*;
+    let eng = |forcada| Some(("eng".to_string(), false, forcada));
+    let pt = Some(("pt-BR".to_string(), true, false));
+    assert_eq!(abrir("en", Automatica, false), (2, eng(false)));
+    assert_eq!(abrir("pt,en", Automatica, true), (4, pt));
+    assert_eq!(abrir("en,pt", Automatica, true), (4, eng(false)));
+    assert_eq!(abrir("en", SoForcada, true), (4, eng(true)));
+    assert_eq!(abrir("pt", SoForcada, true), (4, None));
+    assert_eq!(abrir("pt", Nenhuma, true), (4, None));
+}
+
+#[test]
+fn legenda_de_dentro_do_zip_no_filme() {
+    if !pronto() {
+        return;
+    }
+    let pasta = Pasta::nova("zip-mpv");
+    let filme = pasta.preto_simples();
+    let zip = pasta.0.join("l.zip");
+    let mut z = zip::ZipWriter::new(std::fs::File::create(&zip).unwrap());
+    for (nome, fala) in [("b.en.srt", "bbb"), ("a.pt.srt", "aaa")] {
+        z.start_file(nome, zip::write::SimpleFileOptions::default())
+            .unwrap();
+        std::io::Write::write_all(&mut z, srt(fala).as_bytes()).unwrap();
+    }
+    z.finish().unwrap();
+    let (s, _avisos) = aberta_e_parada(Midia::arquivo(&filme).legenda(&zip));
+    let faixas = s.faixas();
+    let de: Vec<_> = faixas.de(TipoDeFaixa::Legenda).collect();
+    assert_eq!(de.len(), 2);
+    assert_eq!(
+        (
+            de[0].titulo.as_deref(),
+            de[0].idioma.as_deref(),
+            de[0].selecionada
+        ),
+        (Some("a.pt"), Some("pt"), true)
+    );
+    assert_eq!(de[0].arquivo.as_deref(), Some(&*zip));
+    foto(&s);
+    // O mesmo pacote outra vez não repete as faixas.
+    somar(&s, zip);
+    std::thread::sleep(Duration::from_millis(500));
+    ate("repetiu", || {
+        s.faixas().de(TipoDeFaixa::Legenda).count() == 2
+    });
+    s.fechar();
 }

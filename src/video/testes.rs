@@ -405,6 +405,77 @@ fn so_o_que_mudou_no_markup_vira_comando() {
 }
 
 #[test]
+fn as_legendas_vao_do_markup_a_sessao() {
+    let _vez = vez();
+    let f = filme();
+    let no = VideoNode {
+        name: "leg".into(),
+        src: "http://127.0.0.1/a.mkv".into(),
+        subtitles: "forced".into(),
+        subtitle_sidecar: "false".into(),
+        subtitle_delay: "0.5".into(),
+        subtitle_style: r##"{ "size": 1.4, "color": "#FFFF00", "font": "mono" }"##.into(),
+        subtitle_inset: "50".into(),
+        ..VideoNode::default()
+    };
+    montar(&(&no).into());
+    let fim = Instant::now() + PRAZO;
+    let espera = |o_que: &str, basta: &dyn Fn() -> bool| {
+        while !basta() {
+            assert!(Instant::now() < fim, "{o_que}: {:?}", f.comandos());
+            std::thread::sleep(Duration::from_millis(2));
+        }
+    };
+    espera("abrir", &|| retrato("leg").unwrap().aberta);
+    let m = f.midia().unwrap();
+    assert!(!m.legendas_ao_lado);
+    assert_eq!(m.legenda_inicial, glacier_media::LegendaInicial::SoForcada);
+    assert_eq!(m.atraso_da_legenda, 0.5);
+    let e = m.estilo_da_legenda;
+    assert_eq!(
+        (e.tamanho, e.cor, e.fonte.as_str()),
+        (1.4, [255, 255, 0, 255], "monospace")
+    );
+
+    // Os pontos cobertos viram a parte do vídeo que eles são, no tamanho desenhado.
+    olhar_do_teste("leg", 200.0);
+    espera("recuo", &|| {
+        f.comandos().contains(&Comando::RecuoDaLegenda(0.25))
+    });
+
+    // O estilo muda ao vivo.
+    let no = VideoNode {
+        subtitle_style: String::new(),
+        ..no
+    };
+    montar(&(&no).into());
+    espera("estilo", &|| {
+        f.comandos()
+            .contains(&Comando::EstiloDaLegenda(Box::default()))
+    });
+    aplica_acao("video:subtitle_delay_by:leg:-0.1", None);
+    espera("atraso", &|| {
+        retrato("leg").unwrap().estado["subtitle_delay"] == 0.4
+    });
+    // O arquivo do `filedrop` chega como o valor, com os `:` que tiver.
+    aplica_acao("video:add_subtitle:leg", Some("/a:b/x.srt"));
+    espera("somar", &|| {
+        f.comandos().iter().any(|c| {
+            matches!(c, Comando::AdicionarLegenda { arquivo, codificacao: None, selecionar: true, .. }
+                if arquivo.to_str() == Some("/a:b/x.srt"))
+        })
+    });
+    aplica_acao("video:subtitle_encoding:leg:windows-1251", None);
+    aplica_acao("video:subtitle_encoding:leg:auto", None);
+    espera("codificação", &|| {
+        let c = f.comandos();
+        c.contains(&Comando::CodificacaoDaLegenda(Some("windows-1251".into())))
+            && c.contains(&Comando::CodificacaoDaLegenda(None))
+    });
+    fechar("leg");
+}
+
+#[test]
 fn listas_e_encaixe() {
     assert_eq!(lista("pt-BR, pt,en"), ["pt-BR", "pt", "en"]);
     assert_eq!(lista(r#"["pt-BR","en"]"#), ["pt-BR", "en"]);

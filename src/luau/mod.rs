@@ -2932,6 +2932,13 @@ fn install_video(luau: &Lua) -> mlua::Result<()> {
         })?,
     )?;
     t.set(
+        "subtitle_delay_by",
+        luau.create_function(|_, (n, quanto): (String, f64)| {
+            video::subtitle_delay_by(&n, quanto);
+            Ok(())
+        })?,
+    )?;
+    t.set(
         "speed_by",
         luau.create_function(|_, (n, passos): (String, i32)| {
             video::speed_by(&n, passos);
@@ -2960,11 +2967,15 @@ fn install_video(luau: &Lua) -> mlua::Result<()> {
                     "volume" => video::set_volume(&n, numero()?),
                     "speed" => video::set_speed(&n, numero()?),
                     "subtitle_delay" => video::set_subtitle_delay(&n, numero()?),
+                    "subtitle_encoding" => {
+                        let qual = v.to_string()?;
+                        video::set_subtitle_encoding(&n, &qual);
+                    }
                     "muted" => video::set_muted(&n, booleano()?),
                     "loop" => video::set_loop(&n, booleano()?),
                     _ => {
                         return Err(mlua::Error::runtime(format!(
-                            "video.set não conhece {campo:?}; os aceitos: volume, muted, speed, loop, subtitle_delay"
+                            "video.set não conhece {campo:?}; os aceitos: volume, muted, speed, loop, subtitle_delay, subtitle_encoding"
                         )));
                     }
                 }
@@ -2986,13 +2997,14 @@ fn install_video(luau: &Lua) -> mlua::Result<()> {
     t.set(
         "add_subtitle",
         luau.create_function(|_, (n, arquivo, opts): (String, String, Option<Table>)| {
-            let (mut titulo, mut idioma, mut ligar) = (None, None, true);
+            let mut l = video::Legenda::default();
             if let Some(o) = opts {
-                titulo = o.get("title")?;
-                idioma = o.get("lang")?;
-                ligar = o.get::<Option<bool>>("select")?.unwrap_or(true);
+                l.titulo = o.get("title")?;
+                l.idioma = o.get("lang")?;
+                l.codificacao = o.get("encoding")?;
+                l.selecionar = o.get::<Option<bool>>("select")?.unwrap_or(true);
             }
-            video::add_subtitle(&n, &arquivo, titulo, idioma, ligar);
+            video::add_subtitle(&n, &arquivo, l);
             Ok(())
         })?,
     )?;

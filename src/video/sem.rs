@@ -1,7 +1,7 @@
 //! O `video` de um build sem a feature `video`, ou do navegador: a mesma API, e um erro que diz o
 //! que falta.
 
-use super::{Acontecimento, Montagem, Retrato, estado_ocioso, faixas_vazias};
+use super::{Acontecimento, Legenda, Montagem, Retrato, estado_ocioso, faixas_vazias};
 
 pub(crate) const ERRO: &str = if cfg!(target_arch = "wasm32") {
     "o `video` ainda não toca no navegador"
@@ -49,7 +49,12 @@ pub fn set_subtitle_delay(_: &str, _: f64) {}
 pub fn select(_: &str, _: &str, _: Option<i64>) -> Result<(), String> {
     Ok(())
 }
-pub fn add_subtitle(_: &str, _: &str, _: Option<String>, _: Option<String>, _: bool) {}
+pub fn subtitle_delay_by(_: &str, _: f64) {}
+pub fn set_subtitle_encoding(_: &str, _: &str) {}
+pub fn add_subtitle(_: &str, _: &str, _: Legenda) {}
+pub(crate) fn pasta_do_video(_: &str) -> Option<String> {
+    None
+}
 
 /// Se dá para tocar vídeo aqui; senão, o que falta.
 pub fn available() -> Result<(), String> {

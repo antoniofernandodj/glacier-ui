@@ -248,17 +248,19 @@ A imagem de um vídeo, com som, legenda e faixas; os botões são do app. Precis
 (segundos), `loop`, `volume` (1 é o normal), `muted`, `speed`, `subtitle`, `subtitle_lang`, `audio_lang`,
 `fit` (`contain`, `cover`, `fill`, `none`), `poster`, `max_render_height`, `network`, `on_ready`, `on_ended`,
 `on_error`, `on_tracks`. Vínculos: `::state` (um `VideoState`: `status`, `position`, `duration`, `buffered`,
-`seekable`, `volume`, `muted`, `speed`, `error`) e `::tracks` (um `VideoTracks`: `audio`, `subtitles`, `video`,
+`seekable`, `volume`, `muted`, `speed`, `subtitle_delay`, `error`, `notice`) e `::tracks` (um `VideoTracks`: `audio`, `subtitles`, `video`,
 `chapters`). Controle: `video.toggle("NOME")`, `play`, `pause`, `stop`, `toggle_mute`, `skip`, `seek`, `volume`,
 `speed`, ou o global Luau `video`. Ver `docs/VIDEO.md`.
 
 O `gestures = true` faz a imagem reagir ao ponteiro e ao dedo (ou uma lista: `click`, `double_click`, `wheel`,
 `touch`), e `fullscreen_target` é o `id` que o duplo clique leva à tela cheia. `keep_awake = false` deixa a tela
-apagar. O player pronto, com barra e atalhos, é o `videoplayer`.
+apagar. Legendas: `subtitles` (`auto`, `forced`, `off`), `subtitle_sidecar`, `subtitle_encoding`, `subtitle_delay`,
+`subtitle_inset` (pontos do pé cobertos pelos controles) e `subtitle_style` (um registro `{ size, color, font, bold,
+outline, outline_color, background, position, override }`). O player pronto, com barra e atalhos, é o `videoplayer`.
 
 ### `videoplayer`
 O player pronto sobre o `video`. Aceita os atributos dele e `title`, `features` (a lista dos controles: `play`,
-`volume`, `time`, `speed`, `audio`, `subtitles`, `fullscreen`), `shortcuts = false` e `hide_after` (ms). Cores pelos
+`volume`, `time`, `speed`, `audio`, `subtitles`, `settings`, `fullscreen`), `on_subtitle_style`, `shortcuts = false` e `hide_after` (ms). Cores pelos
 `--player-*` no `:root`. Slots: `top`, `start`, `end`, `controls` e o sem nome.
 
 ### `seekbar`
@@ -272,6 +274,17 @@ ponteiro (`hide_cursor = false` deixa). `hold` segura. Ações: `on_idle`, `on_a
 
 ### `flash`
 Mostra os filhos por `duration` ms (padrão 1200) quando o `value` muda. O primeiro valor e o vazio não contam.
+
+### `filedrop`
+Recebe um arquivo arrastado de fora do app. Atributos: `accepts` (as extensões; vazio aceita qualquer um), `on_drop`
+(recebe o caminho), `::over` (há um arquivo sobre a janela). A área é a janela inteira. No Linux, só no X11.
+
+### `subtitlestyle`
+O painel que edita um `subtitle_style`, com amostra. Atributos: `::value` (o registro), `on_change`, `sample` (a frase, ou
+`false`), `fonts` (nomes de fonte a mais).
+
+### `subtitlesample`
+Uma frase desenhada com um `subtitle_style`: `subtitlesample("Assim fica", :subtitle_style = @legenda)`.
 
 ### `markdown` (`md`)
 CommonMark: títulos, ênfase, listas, citação, código, links, imagens **locais** e tabelas.

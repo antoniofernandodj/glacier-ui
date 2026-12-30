@@ -146,6 +146,7 @@ impl Primitive for Imagem {
             (area.width * escala).round() as u32,
             (area.height * escala).round() as u32,
             self.teto,
+            area.height,
         );
         let q = &self.quadro;
         if q.numero == 0 {

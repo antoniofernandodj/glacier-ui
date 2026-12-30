@@ -95,6 +95,11 @@ impl Banco {
                     EngineMessage::UiInputTyped { action, value, .. } => {
                         self.acoes.push(format!("{action} {value}"));
                     }
+                    EngineMessage::UiInputChanged { action, value }
+                        if action.starts_with("video:") =>
+                    {
+                        self.acoes.push(format!("{action} {value}"));
+                    }
                     // Abriria uma sessão de verdade, e o estado seria o dela.
                     EngineMessage::VideoMontado(_) => {}
                     _ => {
@@ -613,6 +618,218 @@ fn dois_videoplayers_tem_cada_um_o_seu_estado() {
             .iter()
             .filter(|n| matches!(n.kind, NodeType::Shortcut { .. }))
             .count();
-        assert_eq!(atalhos, 17);
+        assert_eq!(atalhos, 23);
+    });
+}
+
+#[test]
+fn o_filedrop_so_aceita_o_que_pediu() {
+    let mut b = Banco::novo(
+        "solta",
+        r#"
+  filedrop(accepts = [srt, ".ASS"], ::over = @sobre, on_drop = video.add_subtitle("f")) {
+    container(width = 40, height = 20) { }
+  }"#,
+    );
+    let janela = |b: &mut Banco, e| b.evento(Event::Window(e));
+    janela(&mut b, window::Event::FileHovered("/a/foto.png".into()));
+    assert_ne!(b.ler("sobre"), "true");
+    janela(&mut b, window::Event::FileDropped("/a/foto.png".into()));
+    assert!(b.acoes.is_empty(), "{:?}", b.acoes);
+
+    janela(&mut b, window::Event::FileHovered("/a/b:c.SRT".into()));
+    assert_eq!(b.ler("sobre"), "true");
+    janela(&mut b, window::Event::FilesHoveredLeft);
+    assert_eq!(b.ler("sobre"), "false");
+    janela(&mut b, window::Event::FileHovered("/a/b:c.SRT".into()));
+    janela(&mut b, window::Event::FileDropped("/a/b:c.SRT".into()));
+    assert_eq!(b.ler("sobre"), "false");
+    assert_eq!(b.acoes, ["video:add_subtitle:f /a/b:c.SRT"]);
+}
+
+/// Com dois, o de dentro recebe o que aceita, e o de fora, o resto.
+#[test]
+fn filedrop_dentro_de_filedrop() {
+    let mut b = Banco::novo(
+        "solta_dois",
+        r#"
+  filedrop(on_drop = video.add_subtitle("fora")) {
+    filedrop(accepts = [srt], on_drop = video.add_subtitle("dentro")) {
+      container(width = 40, height = 20) { }
+    }
+  }"#,
+    );
+    for a in ["/a.srt", "/a.mkv"] {
+        b.evento(Event::Window(window::Event::FileDropped(a.into())));
+    }
+    assert_eq!(
+        b.acoes,
+        [
+            "video:add_subtitle:dentro /a.srt",
+            "video:add_subtitle:fora /a.mkv"
+        ]
+    );
+}
+
+#[test]
+fn value_of_le_a_chave_que_tem_o_nome_num_dado() {
+    let mut b = Banco::novo(
+        "value_of",
+        r#"
+  column {
+    if value_of(@qual) { text("ligado") } else { text("desligado") }
+    text(:text = value_of(@reg, "n") > 1 ? "mais" : "menos")
+    text(value_of("nada") ?? "sem")
+  }"#,
+    );
+    b.motor.define_value("ligado", serde_json::json!(false));
+    b.motor.define_value("r", serde_json::json!({ "n": 2 }));
+    b.dado("qual", "ligado");
+    b.dado("reg", "r");
+    assert_eq!(textos(&mut b), ["desligado", "mais", "sem"]);
+    // Quem depende é a chave lida, e não só a que tem o nome.
+    b.motor.define_value("ligado", serde_json::json!(true));
+    b.motor.reevaluate_all().unwrap();
+    assert_eq!(textos(&mut b), ["ligado", "mais", "sem"]);
+}
+
+fn clica(b: &mut Banco, quais: impl Fn(&str) -> bool) {
+    let acao = acoes_dos_botoes(b).into_iter().find(|a| quais(a)).unwrap();
+    let tarefa = b.motor.dispatch(&EngineMessage::UiClick(acao));
+    // O que o componente disparou de volta.
+    if let Some(mut saida) = iced_runtime::task::into_stream(tarefa) {
+        use iced::futures::{StreamExt, executor::block_on};
+        while let Some(a) = block_on(saida.next()) {
+            if let iced_runtime::Action::Output(EngineMessage::UiInputChanged { action, value }) = a
+            {
+                b.acoes.push(format!("{action} {value}"));
+            }
+        }
+    }
+    b.motor.reevaluate_all().unwrap();
+}
+
+#[test]
+fn o_painel_de_estilo_grava_o_registro_inteiro() {
+    com_pilha(|| {
+        let mut b = Banco::novo(
+            "estilo",
+            "  column { subtitlestyle(::value = @legenda, on_change = salvar()) }",
+        );
+        assert!(textos(&mut b).contains(&"100%".to_string()));
+        let amostra = |b: &mut Banco| {
+            let v = b.nos().into_iter().find_map(|n| match &n.kind {
+                NodeType::SubtitleSample {
+                    subtitle_style: s, ..
+                } => Some(s.clone()),
+                _ => None,
+            });
+            crate::video::EstiloDaLegenda::ler(&v.unwrap())
+        };
+        assert_eq!(amostra(&mut b), Default::default());
+        clica(&mut b, |a| a.ends_with("|size|0.1"));
+        clica(&mut b, |a| a.ends_with("|size|0.1"));
+        clica(&mut b, |a| a.ends_with("|color|#FFE55C"));
+        clica(&mut b, |a| a.ends_with("|position|-5"));
+        clica(&mut b, |a| a.ends_with("|background|#00000080"));
+        let liga = b
+            .nos()
+            .into_iter()
+            .filter_map(|n| match &n.kind {
+                NodeType::Toggle { on_toggle, .. } => Some(on_toggle.clone()),
+                _ => None,
+            })
+            .find(|a| a.ends_with("|bold"))
+            .unwrap();
+        let _ = b.motor.dispatch(&EngineMessage::UiInputTyped {
+            action: liga,
+            value: "true".into(),
+            kind: crate::widget::InputKind::Bool,
+        });
+        b.motor.reevaluate_all().unwrap();
+        assert!(
+            textos(&mut b).contains(&"120%".to_string()),
+            "{:?}",
+            textos(&mut b)
+        );
+        let e = amostra(&mut b);
+        assert_eq!(
+            (e.tamanho, e.cor, e.posicao),
+            (1.2, [255, 229, 92, 255], 95.0)
+        );
+        assert!(e.negrito && e.fundo == [0, 0, 0, 128] && !e.sobre_o_autor);
+        clica(&mut b, |a| a.contains("zera:"));
+        let avisos = &b.acoes;
+        assert!(
+            avisos.len() == 6 && avisos.iter().all(|a| a.starts_with("salvar {")),
+            "{avisos:?}"
+        );
+        assert!(
+            avisos[4].contains("#00000080") && avisos[5].contains(r#""size":1}"#),
+            "{avisos:?}"
+        );
+        assert_eq!(amostra(&mut b), Default::default());
+    });
+}
+
+#[test]
+fn as_legendas_no_videoplayer() {
+    com_pilha(|| {
+        let mut b = player(
+            "legendas",
+            r#"videoplayer(name = f, src = "a.mkv", ::subtitle_style = @jeito, subtitle_inset = 90)"#,
+            r#"{ "subtitle_delay": -0.5, "notice": "não deu" }"#,
+        );
+        let video = |b: &mut Banco| {
+            b.nos()
+                .into_iter()
+                .find_map(|n| match &n.kind {
+                    NodeType::Video(v) => Some(crate::video::Montagem::from(&**v)),
+                    _ => None,
+                })
+                .unwrap()
+        };
+        let m = video(&mut b);
+        assert_eq!((m.recuo, m.ao_lado, m.atraso), (90.0, true, 0.0));
+        assert!(
+            textos(&mut b).contains(&"-0.5 s".to_string()),
+            "{:?}",
+            textos(&mut b)
+        );
+        assert!(textos(&mut b).contains(&"não deu".to_string()));
+        let acoes = acoes_dos_botoes(&mut b);
+        for a in ["video:open_subtitle:f", "video:subtitle_delay_by:f:-0.1"] {
+            assert!(acoes.iter().any(|x| x == a), "{a}: {acoes:?}");
+        }
+        // A de dentro do vídeo não tem codificação a trocar.
+        assert!(!acoes.iter().any(|a| a.contains("subtitle_encoding")));
+        let faixas = b.nos().into_iter().find_map(|n| match &n.kind {
+            NodeType::Video(v) => Some(crate::video::Montagem::from(&**v).faixas[0].clone()),
+            _ => None,
+        });
+        b.motor.define_value(
+            &faixas.unwrap(),
+            serde_json::json!({ "audio": [], "video": [], "chapters": [], "subtitles": [
+                { "id": 1, "title": "", "lang": "pt", "selected": true, "forced": true, "encoding": "windows-1252" },
+            ] }),
+        );
+        b.motor.reevaluate_all().unwrap();
+        let acoes = acoes_dos_botoes(&mut b);
+        assert!(
+            acoes
+                .iter()
+                .any(|a| a == "video:subtitle_encoding:f:windows-1251"),
+            "{acoes:?}"
+        );
+
+        // O painel da barra escreve na chave do app, e o vídeo lê dela.
+        clica(&mut b, |a| a.ends_with("|size|0.1"));
+        assert!(b.ler("jeito").contains("1.1"), "{}", b.ler("jeito"));
+        assert_eq!(video(&mut b).estilo.tamanho, 1.1);
+
+        // Sem os controles, a legenda desce.
+        b.move_para(300.0, 200.0);
+        b.passa(2600);
+        assert_eq!(video(&mut b).recuo, 0.0);
     });
 }

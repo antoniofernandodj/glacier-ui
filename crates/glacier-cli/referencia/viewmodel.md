@@ -59,7 +59,8 @@ dois. O corpo inline é Luau comum: o `require` é relativo ao `.gv`, o erro apo
   também depois de `fetch` ou `confirm`; campo não declarado é erro. Uma lista se altera e se atribui de novo
   (`table.clone` não copia a tabela do `ctx`).
 - **Props**: `vm.props.x`, só leitura. `reset_on = { "x" }` volta o estado ao padrão e roda o `init` quando muda.
-- **`init(vm)`** roda uma vez por instância, depois de ela aparecer; pode usar `fetch`.
+- **`init(vm)`** roda uma vez por instância, depois de ela aparecer; pode usar `fetch`. É nele que se lê o `storage`: a tabela `state`
+  é avaliada à parte, e lá o `storage.get` não acha o que os comandos gravaram.
 - **`computed`**: funções puras, lidas por `@nome`. Não gravam nem chamam `fetch`/`confirm`/`toast`.
 - **Comandos**: função, ou `{ run, can, validate }`. Um nome que não é comando cai no handler da tela.
   `can` (função ou nome de um derivado) desabilita sozinho o botão do comando e bloqueia o despacho; um

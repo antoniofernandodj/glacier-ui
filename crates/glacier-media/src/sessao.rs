@@ -36,6 +36,8 @@ pub struct Estado {
     pub volume: f64,
     pub mudo: bool,
     pub velocidade: f64,
+    /// Em segundos; positivo atrasa a legenda.
+    pub atraso_da_legenda: f64,
     pub erro: Option<Erro>,
 }
 
@@ -50,6 +52,7 @@ impl Default for Estado {
             volume: 1.0,
             mudo: false,
             velocidade: 1.0,
+            atraso_da_legenda: 0.0,
             erro: None,
         }
     }
@@ -115,6 +118,7 @@ impl Publico {
                 e.erro = Some(erro.clone());
                 return Some(Aviso::Falhou(erro));
             }
+            Evento::Recusou(erro) => return Some(Aviso::ComandoRecusado(erro)),
             Evento::Posicao(p) => e.posicao = p,
             Evento::Carregado(c) => e.carregado = c,
             Evento::Duracao(d) => e.duracao = d,
@@ -211,7 +215,7 @@ impl Sessao {
             recebe_sinais: Some(recebe_sinais),
             geracao: 0,
             com_som: true,
-            ao_abrir: None,
+            ao_abrir: vec![],
             avisada: None,
             devendo: false,
         };
@@ -243,6 +247,7 @@ impl Sessao {
                 volume: volume(midia.volume),
                 mudo: midia.mudo,
                 velocidade: velocidade(midia.velocidade),
+                atraso_da_legenda: atraso(midia.atraso_da_legenda),
                 ..Estado::default()
             };
             p.geracao
@@ -324,6 +329,20 @@ fn volume(v: f64) -> f64 {
     positivo(v).min(2.0)
 }
 
+/// Dez minutos já não é atraso, é outro filme. Em milésimos: a soma de vários `0.1` não acumula
+/// `0.30000000000000004`.
+fn atraso(s: f64) -> f64 {
+    if s.is_finite() {
+        (s * 1000.0).round().clamp(-600_000.0, 600_000.0) / 1000.0
+    } else {
+        0.0
+    }
+}
+
+fn recuo(r: f64) -> f64 {
+    positivo(r).min(0.9)
+}
+
 fn velocidade(v: f64) -> f64 {
     if v.is_finite() {
         v.clamp(0.25, 4.0)
@@ -344,8 +363,8 @@ struct Comandante {
     recebe_sinais: Option<Receiver<Sinal>>,
     geracao: u64,
     com_som: bool,
-    /// Um pulo pedido antes de a mídia abrir.
-    ao_abrir: Option<Comando>,
+    /// O que foi pedido antes de a mídia abrir, e só vale com ela aberta.
+    ao_abrir: Vec<Comando>,
     /// Quando a posição foi avisada, e se há uma nova por avisar.
     avisada: Option<Instant>,
     devendo: bool,
@@ -371,7 +390,7 @@ impl Comandante {
             match recado {
                 Some(Recado::Abrir(midia, geracao)) => {
                     self.geracao = geracao;
-                    self.ao_abrir = None;
+                    self.ao_abrir.clear();
                     if let Err(e) = self.abrir(&midia) {
                         self.publicar(Evento::Falhou(e));
                     }
@@ -426,13 +445,19 @@ impl Comandante {
             volume: volume(midia.volume),
             velocidade: velocidade(midia.velocidade),
             mudo: midia.mudo || !self.com_som,
+            estilo_da_legenda: midia.estilo_da_legenda.conferido(),
+            recuo_da_legenda: recuo(midia.recuo_da_legenda),
+            atraso_da_legenda: atraso(midia.atraso_da_legenda),
             ..midia.clone()
         };
         self.motor.as_mut().map_or(Ok(()), |m| m.abrir(&midia))
     }
 
     fn comando(&mut self, comando: Comando) {
-        let status = trancar(&self.comum.publico).estado.status;
+        let (status, atrasada) = {
+            let p = trancar(&self.comum.publico);
+            (p.estado.status, p.estado.atraso_da_legenda)
+        };
         let comando = match comando {
             Comando::Alternar if matches!(status, Status::Pausada | Status::Terminada) => {
                 Comando::Tocar
@@ -441,7 +466,11 @@ impl Comandante {
             Comando::Volume(v) => Comando::Volume(volume(v)),
             Comando::Velocidade(v) => Comando::Velocidade(velocidade(v)),
             Comando::IrPara(p) => Comando::IrPara(positivo(p)),
-            Comando::Avancar(n) | Comando::AtrasoDaLegenda(n) if !n.is_finite() => return,
+            Comando::Avancar(n) if !n.is_finite() => return,
+            Comando::AtrasoDaLegenda(s) => Comando::AtrasoDaLegenda(atraso(s)),
+            Comando::AtrasarLegenda(s) => Comando::AtrasoDaLegenda(atraso(atrasada + s)),
+            Comando::EstiloDaLegenda(e) => Comando::EstiloDaLegenda(Box::new(e.conferido())),
+            Comando::RecuoDaLegenda(r) => Comando::RecuoDaLegenda(recuo(r)),
             c => c,
         };
         match (&comando, status) {
@@ -454,9 +483,20 @@ impl Comandante {
             }
             (_, Status::Ociosa | Status::Falhou) => return,
             (Comando::IrPara(_) | Comando::Avancar(_), Status::Abrindo) => {
-                self.ao_abrir = Some(comando);
+                // Só o último pulo conta.
+                self.ao_abrir
+                    .retain(|c| !matches!(c, Comando::IrPara(_) | Comando::Avancar(_)));
+                self.ao_abrir.push(comando);
                 return;
             }
+            (
+                Comando::AdicionarLegenda { .. } | Comando::CodificacaoDaLegenda(_),
+                Status::Abrindo,
+            ) => {
+                self.ao_abrir.push(comando);
+                return;
+            }
+            (Comando::AtrasoDaLegenda(s), _) => self.no_estado(|e| e.atraso_da_legenda = *s),
             (Comando::Tocar, Status::Terminada) => self.mandar(&Comando::IrPara(0.0)),
             _ => {}
         }
@@ -505,8 +545,10 @@ impl Comandante {
             }
             None => self.devendo = true,
         }
-        if abriu && let Some(c) = self.ao_abrir.take() {
-            self.mandar(&c);
+        if abriu {
+            for c in std::mem::take(&mut self.ao_abrir) {
+                self.mandar(&c);
+            }
         }
     }
 

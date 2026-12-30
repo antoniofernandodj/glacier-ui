@@ -3,7 +3,7 @@ use std::io;
 use std::path::PathBuf;
 use std::sync::Arc;
 
-use crate::Encaixe;
+use crate::{Encaixe, EstiloDaLegenda, LegendaInicial};
 
 /// Desbloqueia uma [`Fonte`] parada numa leitura. Chamado de outra thread.
 pub type Cancelador = Box<dyn Fn() + Send + Sync>;
@@ -60,8 +60,18 @@ pub struct Midia {
     pub mudo: bool,
     pub velocidade: f64,
     pub encaixe: Encaixe,
-    /// Arquivos de legenda. O primeiro já entra ligado.
+    /// Arquivos de legenda, em texto ou imagem, soltos ou dentro de um `.zip` ou `.gz`. O primeiro
+    /// já entra ligado.
     pub legendas: Vec<PathBuf>,
+    /// Procura as legendas que estão ao lado de um vídeo local (ver
+    /// [`legendas_ao_lado`](crate::legendas_ao_lado)).
+    pub legendas_ao_lado: bool,
+    pub legenda_inicial: LegendaInicial,
+    pub estilo_da_legenda: EstiloDaLegenda,
+    /// Ver [`Comando::RecuoDaLegenda`](crate::Comando::RecuoDaLegenda).
+    pub recuo_da_legenda: f64,
+    /// Em segundos; positivo atrasa a legenda.
+    pub atraso_da_legenda: f64,
     /// Por ordem de preferência: `["pt-BR", "pt", "en"]`.
     pub idiomas_de_audio: Vec<String>,
     pub idiomas_de_legenda: Vec<String>,
@@ -80,6 +90,11 @@ impl Midia {
             velocidade: 1.0,
             encaixe: Encaixe::Caber,
             legendas: vec![],
+            legendas_ao_lado: false,
+            legenda_inicial: LegendaInicial::Automatica,
+            estilo_da_legenda: EstiloDaLegenda::default(),
+            recuo_da_legenda: 0.0,
+            atraso_da_legenda: 0.0,
             idiomas_de_audio: vec![],
             idiomas_de_legenda: vec![],
         }

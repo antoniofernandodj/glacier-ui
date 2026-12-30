@@ -234,8 +234,10 @@ video.play("filme")   video.pause("filme")   video.toggle("filme")   video.stop(
 video.seek("filme", 90)                          -- segundos
 video.seek("filme", -5, { relative = true })     -- a partir de onde está
 video.set("filme", { volume = 0.8, speed = 1.5, muted = false, loop = true, subtitle_delay = 0.3 })
+video.set("filme", { subtitle_encoding = "windows-1251" }) -- da legenda ligada; "auto" descobre
 video.select("filme", "subtitles", faixa.id)     -- "audio" | "subtitles" | "video"; nil desliga
-video.add_subtitle("filme", caminho, { title = "Português", lang = "pt" })
+video.add_subtitle("filme", caminho, { title = "Português", lang = "pt" })  -- e encoding, select
+video.subtitle_delay_by("filme", 0.1)            -- soma ao atraso da legenda
 video.volume_by("filme", 0.05)                   -- soma ao volume
 video.speed_by("filme", 1)                       -- um degrau de velocidade
 video.next_audio("filme")   video.toggle_subtitles("filme")

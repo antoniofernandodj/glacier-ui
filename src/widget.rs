@@ -7408,6 +7408,42 @@ pub fn render_node<'a>(
             ao_voltar: i.on_active.clone(),
         }
         .into(),
+        NodeType::FileDrop(f) => crate::blocos::solta::FileDrop {
+            conteudo: um_filho(node, context, editors, combos, assets, view),
+            aceita: crate::video::lista(&f.accepts)
+                .iter()
+                .map(|e| e.trim_start_matches('.').to_lowercase())
+                .collect(),
+            chave: f.over.clone(),
+            ao_soltar: f.on_drop.clone(),
+        }
+        .into(),
+        NodeType::SubtitleSample {
+            text,
+            subtitle_style,
+        } => {
+            let estilo = crate::video::EstiloDaLegenda::ler(subtitle_style);
+            crate::video::amostra::Amostra {
+                frase: text.clone(),
+                fonte: fonte_completa(Some(&estilo.fonte), estilo.negrito, None, false)
+                    .unwrap_or_else(crate::fonts::default_font),
+                estilo,
+                fundo: node
+                    .background
+                    .as_deref()
+                    .and_then(parse_hex_color)
+                    .unwrap_or(Color::from_rgb8(0x3A, 0x3D, 0x46)),
+                largura: match &node.width {
+                    Some(_) => parse_length(&node.width),
+                    None => Length::Fill,
+                },
+                altura: match &node.height {
+                    Some(_) => parse_length(&node.height),
+                    None => Length::Fixed(110.0),
+                },
+            }
+            .into()
+        }
         NodeType::Flash { value, duration } => crate::blocos::flash::Flash {
             conteudo: um_filho(node, context, editors, combos, assets, view),
             valor: value.clone(),
@@ -7996,6 +8032,8 @@ pub fn render_node<'a>(
                 | NodeType::Video(_)
                 | NodeType::Seekbar(_)
                 | NodeType::Flash { .. }
+                | NodeType::FileDrop(_)
+                | NodeType::SubtitleSample { .. }
         )
     {
         // Um campo de texto pinta fundo e borda no próprio widget (ver

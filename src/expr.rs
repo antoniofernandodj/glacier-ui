@@ -125,6 +125,14 @@ pub fn avalia_tipado(e: &Expr, ler: &mut dyn FnMut(&str) -> Option<Valor>) -> Va
             let itens: Vec<Valor> = pos.iter().map(|p| avalia_tipado(p, ler)).collect();
             json(&itens)
         }
+        // `value_of(@qual, "campo")`, com o tipo da chave lida, como o `@chave` escrito direto.
+        Expr::Chamada(nome, pos, _) if nome == "value_of" => {
+            let partes: Vec<String> = pos
+                .iter()
+                .map(|p| avalia_tipado(p, ler).texto().into_owned())
+                .collect();
+            ler(&partes.join(".")).unwrap_or(Valor::Nulo)
+        }
         Expr::Chamada(nome, pos, nomeados) => {
             let pos: Vec<String> = pos
                 .iter()

@@ -145,6 +145,7 @@ fn faixas_e_legenda_externa() {
         arquivo: "l.srt".into(),
         titulo: Some("Baixada".into()),
         idioma: None,
+        codificacao: None,
         selecionar: true,
     });
     ate(&avisos, |a| *a == Aviso::Faixas);
@@ -238,4 +239,36 @@ fn so_a_ultima_tem_som() {
         std::thread::sleep(Duration::from_millis(2));
     }
     assert!(!todas.comando("b", Comando::Tocar));
+}
+
+#[test]
+fn o_atraso_da_legenda_soma_e_recomeca_a_cada_midia() {
+    let mut m = Midia::endereco("a.mkv");
+    m.atraso_da_legenda = 0.5;
+    let (falso, s, _avisos) = abrir(Filme::de(100.0), m);
+    esperar(&s, |e| e.status == Status::Tocando);
+    assert_eq!(s.estado().atraso_da_legenda, 0.5);
+    for _ in 0..3 {
+        s.comando(Comando::AtrasarLegenda(0.1));
+    }
+    // Três vezes `0.1` em ponto flutuante não dá `0.3`.
+    esperar(&s, |e| e.atraso_da_legenda == 0.8);
+    assert!(falso.comandos().contains(&Comando::AtrasoDaLegenda(0.8)));
+    s.abrir(Midia::endereco("b.mkv"));
+    assert_eq!(s.estado().atraso_da_legenda, 0.0);
+}
+
+#[test]
+fn uma_legenda_pedida_antes_de_abrir_espera() {
+    let (_falso, s, avisos) = abrir(Filme::de(100.0), Midia::endereco("a.mkv"));
+    s.comando(Comando::AdicionarLegenda {
+        arquivo: "l.srt".into(),
+        titulo: None,
+        idioma: None,
+        codificacao: None,
+        selecionar: true,
+    });
+    while s.faixas().selecionada(TipoDeFaixa::Legenda).is_none() {
+        ate(&avisos, |a| *a == Aviso::Faixas);
+    }
 }
