@@ -182,7 +182,7 @@ Ações: `video.open_subtitle("filme")` (o diálogo de arquivo), `add_subtitle("
 **`videoplayer(name = filme, src = @url, title = @titulo)`** — o player pronto sobre o `video`: barra,
 tempo, volume, velocidade, áudio, legenda, atalhos, tela cheia, e controles que somem. Aceita os atributos do
 `video`, e `features = [play, volume, time, speed, audio, subtitles, settings, fullscreen]` (o que aparece), `shortcuts =
-false`, `hide_after = 2500`. Cores pelos tokens `--player-accent`, `--player-surface`, `--player-text`,
+false`, `hide_after = 2500`, `hold = @meu_menu` (enquanto verdade, os controles não somem), `buffered = @trechos` (o que já baixou, quando é o app que sabe). Cores pelos tokens `--player-accent`, `--player-surface`, `--player-text`,
 `--player-radius`… no `:root`. Slots: `top`, `start`, `end`, `subtitles` (no menu das
 legendas), `controls` (troca a barra inteira) e o sem nome, entre o vídeo e os controles. Um `shortcut` seu escrito antes vence o dele. Um arquivo de legenda solto na janela
 entra no filme, e o botão de ajustes abre o painel de estilo: guarde-o com `::subtitle_style = @legenda` e
@@ -192,7 +192,7 @@ entra no filme, e o botão de ajustes abre o painel de estilo: guarde-o com `::s
 
 **`seekbar(position = @p, duration = @d, on_seek = video.seek("filme"))`** — uma barra de posição. As partes são
 os filhos, pelo `slot`: `track`, `buffered`, `played`, `thumb` e `tip` (segue o ponteiro); a aparência é a da classe
-de cada um, e sem filhos ela se desenha sozinha. `buffered`, `::hover` (o valor sob o ponteiro), `live = true` (avisa
+de cada um, e sem filhos ela se desenha sozinha. `buffered` (um número, ou os trechos `[[0, 30], [50, 80]]`), `::hover` (o valor sob o ponteiro), `live = true` (avisa
 durante o arrasto; sem ele, só ao soltar).
 
 **`idlearea(::idle = @parado, after = 2500, :hold = @pausado)`** — `::idle` liga depois de `after` ms sem movimento e

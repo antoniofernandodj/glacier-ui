@@ -19,6 +19,7 @@ pub struct SeekbarNode {
     /// Segundos, em texto: todo atributo aceita um dado.
     pub position: String,
     pub duration: String,
+    /// Um número, ou a lista de trechos `[[de, até], …]`.
     pub buffered: String,
     /// O NOME da chave que recebe o tempo sob o ponteiro.
     pub hover: String,
@@ -59,6 +60,18 @@ pub(crate) fn numero(s: &str) -> f64 {
         .ok()
         .filter(|v: &f64| v.is_finite())
         .unwrap_or(0.0)
+}
+
+/// O `buffered` de uma `seekbar`: até onde (um número), ou os trechos (`[[0, 30], [50, 80]]`), que
+/// saem em ordem e sem os vazios.
+pub(crate) fn trechos(s: &str) -> Vec<(f64, f64)> {
+    let mut v = match s.trim_start().starts_with('[') {
+        true => serde_json::from_str::<Vec<(f64, f64)>>(s).unwrap_or_default(),
+        false => vec![(0.0, numero(s))],
+    };
+    v.retain(|(de, ate)| ate > de);
+    v.sort_by(|a, b| a.0.total_cmp(&b.0));
+    v
 }
 
 /// Segundos como um relógio: `2:03`, ou `1:02:03` a partir de uma hora. É o `duration(…)` da

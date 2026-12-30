@@ -178,6 +178,7 @@ component {
     subtitle_inset: any = 76
     audio_lang: any = ""
     network: bool = false
+    buffered: any = ""
     fit: string = "contain"
     max_render_height: any = 1080
     keep_awake: bool = true
@@ -185,6 +186,7 @@ component {
     shortcuts: bool = true
     features: any = "play volume time speed audio subtitles settings fullscreen"
     hide_after: any = 2500
+    hold: any = false
     width: any = "fill"
     height: any = "fill"
     class: string = ""
@@ -303,7 +305,7 @@ component {
         idlearea(
           ::idle = @parado,
           after = @hide_after,
-          :hold = @filme.status != "playing" || @menu_velocidade || @menu_audio || @menu_legenda || @menu_ajustes,
+          :hold = @hold || @filme.status != "playing" || @menu_velocidade || @menu_audio || @menu_legenda || @menu_ajustes,
         ) {
           stack(width = fill, height = fill) {
             video(
@@ -398,7 +400,8 @@ component {
                     slot(name = controls)
                   } else {
                     seekbar(
-                      position = @filme.position, duration = @filme.duration, buffered = @filme.buffered,
+                      position = @filme.position, duration = @filme.duration, 
+                      :buffered = @buffered is not empty ? @buffered : @filme.buffered,
                       ::hover = @sob, on_seek = video.seek(@name), :aria_label = t("glacier.player.position")
                     ) {
                       container(slot = track, class = player-rail)

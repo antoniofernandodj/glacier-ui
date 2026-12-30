@@ -18,7 +18,7 @@ incompatíveis. Toda quebra vem listada em **Quebras** com o que fazer para migr
   `examples/video`.
 - **`videoplayer`**, o player pronto: barra, tempo, volume, velocidade, faixas de áudio e legenda, atalhos, tela
   cheia, avisos rápidos e controles que somem. Cores pelos `--player-*`, pedaços pelos `slot`s. O slot `subtitles` põe itens do app
-  no menu das legendas.
+  no menu das legendas, e o `buffered` mostra os trechos que o app já baixou.
 - **As peças de um player**, para montar outros: `seekbar`, `idlearea`, `flash`, o `gestures` do `video`, os ícones
   `glacier:play` (e mais 19) no `svg`, e as funções `duration(@s)` e `percent(@v)` nas expressões. O
   `examples/players` tem quatro players feitos com elas.

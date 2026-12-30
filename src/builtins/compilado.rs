@@ -224,35 +224,35 @@ fn b192(c: &C<'_>) -> bool { (if (a::ler(c, "app.glacier_window_fullscreen")).ve
 fn t193(c: &C<'_>, o: &mut String) { a::poe(c, "app.glacier_window_fullscreen", o); }
 fn v193(c: &C<'_>) -> Option<V> { a::lida(c, "app.glacier_window_fullscreen") }
 fn b193(c: &C<'_>) -> bool { a::lida(c, "app.glacier_window_fullscreen").is_some_and(|v| v.verdadeiro()) }
-fn t194(c: &C<'_>, o: &mut String) { o.push_str(&(V::Bool(((a::ler(c, "f.selected")).verdadeiro() && (a::ler(c, "f.encoding")).verdadeiro()))).texto()); }
-fn v194(c: &C<'_>) -> Option<V> { Some(V::Bool(((a::ler(c, "f.selected")).verdadeiro() && (a::ler(c, "f.encoding")).verdadeiro()))) }
-fn b194(c: &C<'_>) -> bool { ((a::ler(c, "f.selected")).verdadeiro() && (a::ler(c, "f.encoding")).verdadeiro()) }
-fn t195(c: &C<'_>, o: &mut String) { o.push_str(&(if (a::ler(c, "f.title")).verdadeiro() { { let mut s = String::new(); a::junta(c, "f.title", &mut s); s.push_str(" "); a::junta(c, "f.lang", &mut s); V::Texto(s) } } else { if (a::ler(c, "f.lang")).verdadeiro() { a::ler(c, "f.lang") } else { a::chama(c, "t", &[a::txt("glacier.player.track")], &[("n", a::ler(c, "f.id"))]) } }).texto()); }
-fn v195(c: &C<'_>) -> Option<V> { Some(if (a::ler(c, "f.title")).verdadeiro() { { let mut s = String::new(); a::junta(c, "f.title", &mut s); s.push_str(" "); a::junta(c, "f.lang", &mut s); V::Texto(s) } } else { if (a::ler(c, "f.lang")).verdadeiro() { a::ler(c, "f.lang") } else { a::chama(c, "t", &[a::txt("glacier.player.track")], &[("n", a::ler(c, "f.id"))]) } }) }
-fn b195(c: &C<'_>) -> bool { (if (a::ler(c, "f.title")).verdadeiro() { { let mut s = String::new(); a::junta(c, "f.title", &mut s); s.push_str(" "); a::junta(c, "f.lang", &mut s); V::Texto(s) } } else { if (a::ler(c, "f.lang")).verdadeiro() { a::ler(c, "f.lang") } else { a::chama(c, "t", &[a::txt("glacier.player.track")], &[("n", a::ler(c, "f.id"))]) } }).verdadeiro() }
-fn t196(c: &C<'_>, o: &mut String) { o.push_str(&(V::Bool(a::cmp(Op::Maior, &(a::ler(c, "filme.duration")), &(V::Num(0.0f64))))).texto()); }
-fn v196(c: &C<'_>) -> Option<V> { Some(V::Bool(a::cmp(Op::Maior, &(a::ler(c, "filme.duration")), &(V::Num(0.0f64))))) }
-fn b196(c: &C<'_>) -> bool { a::cmp(Op::Maior, &(a::ler(c, "filme.duration")), &(V::Num(0.0f64))) }
-fn t197(c: &C<'_>, o: &mut String) { o.push_str(&(if (a::ler(c, "filme.muted")).verdadeiro() { V::Num(0.0f64) } else { a::ler(c, "filme.volume") }).texto()); }
-fn v197(c: &C<'_>) -> Option<V> { Some(if (a::ler(c, "filme.muted")).verdadeiro() { V::Num(0.0f64) } else { a::ler(c, "filme.volume") }) }
-fn b197(c: &C<'_>) -> bool { (if (a::ler(c, "filme.muted")).verdadeiro() { V::Num(0.0f64) } else { a::ler(c, "filme.volume") }).verdadeiro() }
-fn t198(c: &C<'_>, o: &mut String) { o.push_str(&(if (a::ler(c, "filme.muted")).verdadeiro() { a::chama(c, "t", &[a::txt("glacier.player.muted")], &[]) } else { a::chama(c, "percent", &[a::ler(c, "filme.volume")], &[]) }).texto()); }
-fn v198(c: &C<'_>) -> Option<V> { Some(if (a::ler(c, "filme.muted")).verdadeiro() { a::chama(c, "t", &[a::txt("glacier.player.muted")], &[]) } else { a::chama(c, "percent", &[a::ler(c, "filme.volume")], &[]) }) }
-fn b198(c: &C<'_>) -> bool { (if (a::ler(c, "filme.muted")).verdadeiro() { a::chama(c, "t", &[a::txt("glacier.player.muted")], &[]) } else { a::chama(c, "percent", &[a::ler(c, "filme.volume")], &[]) }).verdadeiro() }
-fn t199(c: &C<'_>, o: &mut String) { o.push_str(&(if (a::ler(c, "filme.muted")).verdadeiro() { a::chama(c, "t", &[a::txt("glacier.player.unmute")], &[]) } else { a::chama(c, "t", &[a::txt("glacier.player.mute")], &[]) }).texto()); }
-fn v199(c: &C<'_>) -> Option<V> { Some(if (a::ler(c, "filme.muted")).verdadeiro() { a::chama(c, "t", &[a::txt("glacier.player.unmute")], &[]) } else { a::chama(c, "t", &[a::txt("glacier.player.mute")], &[]) }) }
-fn b199(c: &C<'_>) -> bool { (if (a::ler(c, "filme.muted")).verdadeiro() { a::chama(c, "t", &[a::txt("glacier.player.unmute")], &[]) } else { a::chama(c, "t", &[a::txt("glacier.player.mute")], &[]) }).verdadeiro() }
-fn t200(c: &C<'_>, o: &mut String) { o.push_str(&(if ((a::ler(c, "filme.muted")).verdadeiro() || a::cmp(Op::Igual, &(a::ler(c, "filme.volume")), &(V::Num(0.0f64)))) { a::txt("glacier:muted") } else { a::txt("glacier:volume") }).texto()); }
-fn v200(c: &C<'_>) -> Option<V> { Some(if ((a::ler(c, "filme.muted")).verdadeiro() || a::cmp(Op::Igual, &(a::ler(c, "filme.volume")), &(V::Num(0.0f64)))) { a::txt("glacier:muted") } else { a::txt("glacier:volume") }) }
-fn b200(c: &C<'_>) -> bool { (if ((a::ler(c, "filme.muted")).verdadeiro() || a::cmp(Op::Igual, &(a::ler(c, "filme.volume")), &(V::Num(0.0f64)))) { a::txt("glacier:muted") } else { a::txt("glacier:volume") }).verdadeiro() }
-fn t201(c: &C<'_>, o: &mut String) { a::poe(c, "filme.notice", o); }
-fn v201(c: &C<'_>) -> Option<V> { a::lida(c, "filme.notice") }
-fn b201(c: &C<'_>) -> bool { a::lida(c, "filme.notice").is_some_and(|v| v.verdadeiro()) }
-fn t202(c: &C<'_>, o: &mut String) { a::poe(c, "filme.notice", o); o.push_str(" ");  }
-fn t203(c: &C<'_>, o: &mut String) { a::poe(c, "filme.speed", o); o.push_str("×");  }
-fn t204(c: &C<'_>, o: &mut String) { o.push_str(&(V::Bool(((((a::cmp(Op::Diferente, &(a::ler(c, "filme.status")), &(a::txt("playing"))) || (a::ler(c, "menu_velocidade")).verdadeiro()) || (a::ler(c, "menu_audio")).verdadeiro()) || (a::ler(c, "menu_legenda")).verdadeiro()) || (a::ler(c, "menu_ajustes")).verdadeiro()))).texto()); }
-fn v204(c: &C<'_>) -> Option<V> { Some(V::Bool(((((a::cmp(Op::Diferente, &(a::ler(c, "filme.status")), &(a::txt("playing"))) || (a::ler(c, "menu_velocidade")).verdadeiro()) || (a::ler(c, "menu_audio")).verdadeiro()) || (a::ler(c, "menu_legenda")).verdadeiro()) || (a::ler(c, "menu_ajustes")).verdadeiro()))) }
-fn b204(c: &C<'_>) -> bool { ((((a::cmp(Op::Diferente, &(a::ler(c, "filme.status")), &(a::txt("playing"))) || (a::ler(c, "menu_velocidade")).verdadeiro()) || (a::ler(c, "menu_audio")).verdadeiro()) || (a::ler(c, "menu_legenda")).verdadeiro()) || (a::ler(c, "menu_ajustes")).verdadeiro()) }
+fn t194(c: &C<'_>, o: &mut String) { o.push_str(&(if !(a::ler(c, "buffered")).vazio() { a::ler(c, "buffered") } else { a::ler(c, "filme.buffered") }).texto()); }
+fn v194(c: &C<'_>) -> Option<V> { Some(if !(a::ler(c, "buffered")).vazio() { a::ler(c, "buffered") } else { a::ler(c, "filme.buffered") }) }
+fn b194(c: &C<'_>) -> bool { (if !(a::ler(c, "buffered")).vazio() { a::ler(c, "buffered") } else { a::ler(c, "filme.buffered") }).verdadeiro() }
+fn t195(c: &C<'_>, o: &mut String) { o.push_str(&(V::Bool(((a::ler(c, "f.selected")).verdadeiro() && (a::ler(c, "f.encoding")).verdadeiro()))).texto()); }
+fn v195(c: &C<'_>) -> Option<V> { Some(V::Bool(((a::ler(c, "f.selected")).verdadeiro() && (a::ler(c, "f.encoding")).verdadeiro()))) }
+fn b195(c: &C<'_>) -> bool { ((a::ler(c, "f.selected")).verdadeiro() && (a::ler(c, "f.encoding")).verdadeiro()) }
+fn t196(c: &C<'_>, o: &mut String) { o.push_str(&(if (a::ler(c, "f.title")).verdadeiro() { { let mut s = String::new(); a::junta(c, "f.title", &mut s); s.push_str(" "); a::junta(c, "f.lang", &mut s); V::Texto(s) } } else { if (a::ler(c, "f.lang")).verdadeiro() { a::ler(c, "f.lang") } else { a::chama(c, "t", &[a::txt("glacier.player.track")], &[("n", a::ler(c, "f.id"))]) } }).texto()); }
+fn v196(c: &C<'_>) -> Option<V> { Some(if (a::ler(c, "f.title")).verdadeiro() { { let mut s = String::new(); a::junta(c, "f.title", &mut s); s.push_str(" "); a::junta(c, "f.lang", &mut s); V::Texto(s) } } else { if (a::ler(c, "f.lang")).verdadeiro() { a::ler(c, "f.lang") } else { a::chama(c, "t", &[a::txt("glacier.player.track")], &[("n", a::ler(c, "f.id"))]) } }) }
+fn b196(c: &C<'_>) -> bool { (if (a::ler(c, "f.title")).verdadeiro() { { let mut s = String::new(); a::junta(c, "f.title", &mut s); s.push_str(" "); a::junta(c, "f.lang", &mut s); V::Texto(s) } } else { if (a::ler(c, "f.lang")).verdadeiro() { a::ler(c, "f.lang") } else { a::chama(c, "t", &[a::txt("glacier.player.track")], &[("n", a::ler(c, "f.id"))]) } }).verdadeiro() }
+fn t197(c: &C<'_>, o: &mut String) { o.push_str(&(V::Bool(a::cmp(Op::Maior, &(a::ler(c, "filme.duration")), &(V::Num(0.0f64))))).texto()); }
+fn v197(c: &C<'_>) -> Option<V> { Some(V::Bool(a::cmp(Op::Maior, &(a::ler(c, "filme.duration")), &(V::Num(0.0f64))))) }
+fn b197(c: &C<'_>) -> bool { a::cmp(Op::Maior, &(a::ler(c, "filme.duration")), &(V::Num(0.0f64))) }
+fn t198(c: &C<'_>, o: &mut String) { o.push_str(&(if (a::ler(c, "filme.muted")).verdadeiro() { V::Num(0.0f64) } else { a::ler(c, "filme.volume") }).texto()); }
+fn v198(c: &C<'_>) -> Option<V> { Some(if (a::ler(c, "filme.muted")).verdadeiro() { V::Num(0.0f64) } else { a::ler(c, "filme.volume") }) }
+fn b198(c: &C<'_>) -> bool { (if (a::ler(c, "filme.muted")).verdadeiro() { V::Num(0.0f64) } else { a::ler(c, "filme.volume") }).verdadeiro() }
+fn t199(c: &C<'_>, o: &mut String) { o.push_str(&(if (a::ler(c, "filme.muted")).verdadeiro() { a::chama(c, "t", &[a::txt("glacier.player.muted")], &[]) } else { a::chama(c, "percent", &[a::ler(c, "filme.volume")], &[]) }).texto()); }
+fn v199(c: &C<'_>) -> Option<V> { Some(if (a::ler(c, "filme.muted")).verdadeiro() { a::chama(c, "t", &[a::txt("glacier.player.muted")], &[]) } else { a::chama(c, "percent", &[a::ler(c, "filme.volume")], &[]) }) }
+fn b199(c: &C<'_>) -> bool { (if (a::ler(c, "filme.muted")).verdadeiro() { a::chama(c, "t", &[a::txt("glacier.player.muted")], &[]) } else { a::chama(c, "percent", &[a::ler(c, "filme.volume")], &[]) }).verdadeiro() }
+fn t200(c: &C<'_>, o: &mut String) { o.push_str(&(if (a::ler(c, "filme.muted")).verdadeiro() { a::chama(c, "t", &[a::txt("glacier.player.unmute")], &[]) } else { a::chama(c, "t", &[a::txt("glacier.player.mute")], &[]) }).texto()); }
+fn v200(c: &C<'_>) -> Option<V> { Some(if (a::ler(c, "filme.muted")).verdadeiro() { a::chama(c, "t", &[a::txt("glacier.player.unmute")], &[]) } else { a::chama(c, "t", &[a::txt("glacier.player.mute")], &[]) }) }
+fn b200(c: &C<'_>) -> bool { (if (a::ler(c, "filme.muted")).verdadeiro() { a::chama(c, "t", &[a::txt("glacier.player.unmute")], &[]) } else { a::chama(c, "t", &[a::txt("glacier.player.mute")], &[]) }).verdadeiro() }
+fn t201(c: &C<'_>, o: &mut String) { o.push_str(&(if ((a::ler(c, "filme.muted")).verdadeiro() || a::cmp(Op::Igual, &(a::ler(c, "filme.volume")), &(V::Num(0.0f64)))) { a::txt("glacier:muted") } else { a::txt("glacier:volume") }).texto()); }
+fn v201(c: &C<'_>) -> Option<V> { Some(if ((a::ler(c, "filme.muted")).verdadeiro() || a::cmp(Op::Igual, &(a::ler(c, "filme.volume")), &(V::Num(0.0f64)))) { a::txt("glacier:muted") } else { a::txt("glacier:volume") }) }
+fn b201(c: &C<'_>) -> bool { (if ((a::ler(c, "filme.muted")).verdadeiro() || a::cmp(Op::Igual, &(a::ler(c, "filme.volume")), &(V::Num(0.0f64)))) { a::txt("glacier:muted") } else { a::txt("glacier:volume") }).verdadeiro() }
+fn t202(c: &C<'_>, o: &mut String) { a::poe(c, "filme.notice", o); }
+fn v202(c: &C<'_>) -> Option<V> { a::lida(c, "filme.notice") }
+fn b202(c: &C<'_>) -> bool { a::lida(c, "filme.notice").is_some_and(|v| v.verdadeiro()) }
+fn t203(c: &C<'_>, o: &mut String) { a::poe(c, "filme.notice", o); o.push_str(" ");  }
+fn t204(c: &C<'_>, o: &mut String) { a::poe(c, "filme.speed", o); o.push_str("×");  }
 fn t205(c: &C<'_>, o: &mut String) { o.push_str(&(V::Bool(a::cmp(Op::Igual, &(a::ler(c, "filme.status")), &(a::txt("ended"))))).texto()); }
 fn v205(c: &C<'_>) -> Option<V> { Some(V::Bool(a::cmp(Op::Igual, &(a::ler(c, "filme.status")), &(a::txt("ended"))))) }
 fn b205(c: &C<'_>) -> bool { a::cmp(Op::Igual, &(a::ler(c, "filme.status")), &(a::txt("ended"))) }
@@ -287,215 +287,215 @@ fn t215(c: &C<'_>, o: &mut String) { a::poe(c, "filme.subtitle_delay", o); o.pus
 fn t216(c: &C<'_>, o: &mut String) { a::poe(c, "fonts", o); }
 fn v216(c: &C<'_>) -> Option<V> { a::lida(c, "fonts") }
 fn b216(c: &C<'_>) -> bool { a::lida(c, "fonts").is_some_and(|v| v.verdadeiro()) }
-fn t217(c: &C<'_>, o: &mut String) { o.push_str(&(if (a::ler(c, "menu_ajustes")).verdadeiro() { a::txt("") } else { a::chama(c, "t", &[a::txt("glacier.player.settings")], &[]) }).texto()); }
-fn v217(c: &C<'_>) -> Option<V> { Some(if (a::ler(c, "menu_ajustes")).verdadeiro() { a::txt("") } else { a::chama(c, "t", &[a::txt("glacier.player.settings")], &[]) }) }
-fn b217(c: &C<'_>) -> bool { (if (a::ler(c, "menu_ajustes")).verdadeiro() { a::txt("") } else { a::chama(c, "t", &[a::txt("glacier.player.settings")], &[]) }).verdadeiro() }
-fn t218(c: &C<'_>, o: &mut String) { o.push_str(&(if (a::ler(c, "menu_audio")).verdadeiro() { a::txt("") } else { a::chama(c, "t", &[a::txt("glacier.player.audio")], &[]) }).texto()); }
-fn v218(c: &C<'_>) -> Option<V> { Some(if (a::ler(c, "menu_audio")).verdadeiro() { a::txt("") } else { a::chama(c, "t", &[a::txt("glacier.player.audio")], &[]) }) }
-fn b218(c: &C<'_>) -> bool { (if (a::ler(c, "menu_audio")).verdadeiro() { a::txt("") } else { a::chama(c, "t", &[a::txt("glacier.player.audio")], &[]) }).verdadeiro() }
-fn t219(c: &C<'_>, o: &mut String) { o.push_str(&(if (a::ler(c, "menu_legenda")).verdadeiro() { a::txt("") } else { a::chama(c, "t", &[a::txt("glacier.player.subtitles")], &[]) }).texto()); }
-fn v219(c: &C<'_>) -> Option<V> { Some(if (a::ler(c, "menu_legenda")).verdadeiro() { a::txt("") } else { a::chama(c, "t", &[a::txt("glacier.player.subtitles")], &[]) }) }
-fn b219(c: &C<'_>) -> bool { (if (a::ler(c, "menu_legenda")).verdadeiro() { a::txt("") } else { a::chama(c, "t", &[a::txt("glacier.player.subtitles")], &[]) }).verdadeiro() }
-fn t220(c: &C<'_>, o: &mut String) { o.push_str(&(if (a::ler(c, "menu_velocidade")).verdadeiro() { a::txt("") } else { a::chama(c, "t", &[a::txt("glacier.player.speed")], &[]) }).texto()); }
-fn v220(c: &C<'_>) -> Option<V> { Some(if (a::ler(c, "menu_velocidade")).verdadeiro() { a::txt("") } else { a::chama(c, "t", &[a::txt("glacier.player.speed")], &[]) }) }
-fn b220(c: &C<'_>) -> bool { (if (a::ler(c, "menu_velocidade")).verdadeiro() { a::txt("") } else { a::chama(c, "t", &[a::txt("glacier.player.speed")], &[]) }).verdadeiro() }
-fn t221(c: &C<'_>, o: &mut String) { o.push_str(&(if (a::ler(c, "parado")).verdadeiro() { V::Num(0.0f64) } else { a::ler(c, "subtitle_inset") }).texto()); }
-fn v221(c: &C<'_>) -> Option<V> { Some(if (a::ler(c, "parado")).verdadeiro() { V::Num(0.0f64) } else { a::ler(c, "subtitle_inset") }) }
-fn b221(c: &C<'_>) -> bool { (if (a::ler(c, "parado")).verdadeiro() { V::Num(0.0f64) } else { a::ler(c, "subtitle_inset") }).verdadeiro() }
-fn t222(c: &C<'_>, o: &mut String) { o.push_str(&(if a::cmp(Op::Igual, &(a::ler(c, "sample")), &(V::Bool(true))) { a::chama(c, "t", &[a::txt("glacier.player.style.sample")], &[]) } else { a::ler(c, "sample") }).texto()); }
-fn v222(c: &C<'_>) -> Option<V> { Some(if a::cmp(Op::Igual, &(a::ler(c, "sample")), &(V::Bool(true))) { a::chama(c, "t", &[a::txt("glacier.player.style.sample")], &[]) } else { a::ler(c, "sample") }) }
-fn b222(c: &C<'_>) -> bool { (if a::cmp(Op::Igual, &(a::ler(c, "sample")), &(V::Bool(true))) { a::chama(c, "t", &[a::txt("glacier.player.style.sample")], &[]) } else { a::ler(c, "sample") }).verdadeiro() }
-fn t223(c: &C<'_>, o: &mut String) { a::poe(c, "sample", o); }
-fn v223(c: &C<'_>) -> Option<V> { a::lida(c, "sample") }
-fn b223(c: &C<'_>) -> bool { a::lida(c, "sample").is_some_and(|v| v.verdadeiro()) }
-fn t224(c: &C<'_>, o: &mut String) { a::poe(c, "shortcuts", o); }
-fn v224(c: &C<'_>) -> Option<V> { a::lida(c, "shortcuts") }
-fn b224(c: &C<'_>) -> bool { a::lida(c, "shortcuts").is_some_and(|v| v.verdadeiro()) }
-fn t225(c: &C<'_>, o: &mut String) { a::poe(c, "slot_controls", o); }
-fn v225(c: &C<'_>) -> Option<V> { a::lida(c, "slot_controls") }
-fn b225(c: &C<'_>) -> bool { a::lida(c, "slot_controls").is_some_and(|v| v.verdadeiro()) }
-fn t226(c: &C<'_>, o: &mut String) { a::poe(c, "soltando", o); }
-fn v226(c: &C<'_>) -> Option<V> { a::lida(c, "soltando") }
-fn b226(c: &C<'_>) -> bool { a::lida(c, "soltando").is_some_and(|v| v.verdadeiro()) }
-fn t227(c: &C<'_>, o: &mut String) { a::poe_ou(c, "__dialog.decimals", "0", o); }
-fn v227(c: &C<'_>) -> Option<V> { a::lida_ou(c, "__dialog.decimals", "0") }
-fn b227(c: &C<'_>) -> bool { a::lida_ou(c, "__dialog.decimals", "0").is_some_and(|v| v.verdadeiro()) }
-fn t228(c: &C<'_>, o: &mut String) { a::poe_ou(c, "__dialog.indeterminado", "Trabalhando…", o); }
-fn v228(c: &C<'_>) -> Option<V> { a::lida_ou(c, "__dialog.indeterminado", "Trabalhando…") }
-fn b228(c: &C<'_>) -> bool { a::lida_ou(c, "__dialog.indeterminado", "Trabalhando…").is_some_and(|v| v.verdadeiro()) }
-fn t229(c: &C<'_>, o: &mut String) { a::poe(c, "__dialog.kind", o); }
-fn v229(c: &C<'_>) -> Option<V> { a::lida(c, "__dialog.kind") }
-fn b229(c: &C<'_>) -> bool { a::lida(c, "__dialog.kind").is_some_and(|v| v.verdadeiro()) }
-fn t230(c: &C<'_>, o: &mut String) { a::poe(c, "__dialog.label", o); }
-fn v230(c: &C<'_>) -> Option<V> { a::lida(c, "__dialog.label") }
-fn b230(c: &C<'_>) -> bool { a::lida(c, "__dialog.label").is_some_and(|v| v.verdadeiro()) }
-fn t231(c: &C<'_>, o: &mut String) { a::poe_ou(c, "__dialog.max", "100", o); }
-fn v231(c: &C<'_>) -> Option<V> { a::lida_ou(c, "__dialog.max", "100") }
-fn b231(c: &C<'_>) -> bool { a::lida_ou(c, "__dialog.max", "100").is_some_and(|v| v.verdadeiro()) }
-fn t232(c: &C<'_>, o: &mut String) { a::poe_ou(c, "__dialog.min", "0", o); }
-fn v232(c: &C<'_>) -> Option<V> { a::lida_ou(c, "__dialog.min", "0") }
-fn b232(c: &C<'_>) -> bool { a::lida_ou(c, "__dialog.min", "0").is_some_and(|v| v.verdadeiro()) }
-fn t233(c: &C<'_>, o: &mut String) { a::poe(c, "__dialog.pct", o); }
-fn v233(c: &C<'_>) -> Option<V> { a::lida(c, "__dialog.pct") }
-fn b233(c: &C<'_>) -> bool { a::lida(c, "__dialog.pct").is_some_and(|v| v.verdadeiro()) }
-fn t234(c: &C<'_>, o: &mut String) { a::poe(c, "__dialog.placeholder", o); }
-fn v234(c: &C<'_>) -> Option<V> { a::lida(c, "__dialog.placeholder") }
-fn b234(c: &C<'_>) -> bool { a::lida(c, "__dialog.placeholder").is_some_and(|v| v.verdadeiro()) }
-fn t235(c: &C<'_>, o: &mut String) { a::poe_ou(c, "__dialog.size", "16", o); }
-fn v235(c: &C<'_>) -> Option<V> { a::lida_ou(c, "__dialog.size", "16") }
-fn b235(c: &C<'_>) -> bool { a::lida_ou(c, "__dialog.size", "16").is_some_and(|v| v.verdadeiro()) }
-fn t236(c: &C<'_>, o: &mut String) { a::poe_ou(c, "__dialog.size", "220", o); }
-fn v236(c: &C<'_>) -> Option<V> { a::lida_ou(c, "__dialog.size", "220") }
-fn b236(c: &C<'_>) -> bool { a::lida_ou(c, "__dialog.size", "220").is_some_and(|v| v.verdadeiro()) }
-fn t237(c: &C<'_>, o: &mut String) { a::poe_ou(c, "__dialog.step", "1", o); }
-fn v237(c: &C<'_>) -> Option<V> { a::lida_ou(c, "__dialog.step", "1") }
-fn b237(c: &C<'_>) -> bool { a::lida_ou(c, "__dialog.step", "1").is_some_and(|v| v.verdadeiro()) }
-fn t238(c: &C<'_>, o: &mut String) { a::poe(c, "__dialog.value", o); }
-fn v238(c: &C<'_>) -> Option<V> { a::lida(c, "__dialog.value") }
-fn b238(c: &C<'_>) -> bool { a::lida(c, "__dialog.value").is_some_and(|v| v.verdadeiro()) }
-fn t239(c: &C<'_>, o: &mut String) { a::poe(c, "accept", o); }
-fn v239(c: &C<'_>) -> Option<V> { a::lida(c, "accept") }
-fn b239(c: &C<'_>) -> bool { a::lida(c, "accept").is_some_and(|v| v.verdadeiro()) }
-fn t240(c: &C<'_>, o: &mut String) { a::poe(c, "action_class", o); }
-fn v240(c: &C<'_>) -> Option<V> { a::lida(c, "action_class") }
-fn b240(c: &C<'_>) -> bool { a::lida(c, "action_class").is_some_and(|v| v.verdadeiro()) }
-fn t241(c: &C<'_>, o: &mut String) { a::poe(c, "actions_class", o); }
-fn v241(c: &C<'_>) -> Option<V> { a::lida(c, "actions_class") }
-fn b241(c: &C<'_>) -> bool { a::lida(c, "actions_class").is_some_and(|v| v.verdadeiro()) }
-fn t242(c: &C<'_>, o: &mut String) { a::poe_ou(c, "action", "", o); }
-fn v242(c: &C<'_>) -> Option<V> { a::lida_ou(c, "action", "") }
-fn b242(c: &C<'_>) -> bool { a::lida_ou(c, "action", "").is_some_and(|v| v.verdadeiro()) }
-fn t243(c: &C<'_>, o: &mut String) { a::poe(c, "action", o); }
-fn v243(c: &C<'_>) -> Option<V> { a::lida(c, "action") }
-fn b243(c: &C<'_>) -> bool { a::lida(c, "action").is_some_and(|v| v.verdadeiro()) }
-fn t244(c: &C<'_>, o: &mut String) { a::poe_ou(c, "active_bold", "true", o); }
-fn v244(c: &C<'_>) -> Option<V> { a::lida_ou(c, "active_bold", "true") }
-fn b244(c: &C<'_>) -> bool { a::lida_ou(c, "active_bold", "true").is_some_and(|v| v.verdadeiro()) }
-fn t245(c: &C<'_>, o: &mut String) { a::poe(c, "active", o); }
-fn v245(c: &C<'_>) -> Option<V> { a::lida(c, "active") }
-fn b245(c: &C<'_>) -> bool { a::lida(c, "active").is_some_and(|v| v.verdadeiro()) }
-fn t246(c: &C<'_>, o: &mut String) { a::poe_ou(c, "align_y", "center", o); }
-fn v246(c: &C<'_>) -> Option<V> { a::lida_ou(c, "align_y", "center") }
-fn b246(c: &C<'_>) -> bool { a::lida_ou(c, "align_y", "center").is_some_and(|v| v.verdadeiro()) }
-fn t247(c: &C<'_>, o: &mut String) { a::poe_ou(c, "anchor", "top-right", o); }
-fn v247(c: &C<'_>) -> Option<V> { a::lida_ou(c, "anchor", "top-right") }
-fn b247(c: &C<'_>) -> bool { a::lida_ou(c, "anchor", "top-right").is_some_and(|v| v.verdadeiro()) }
-fn t248(c: &C<'_>, o: &mut String) { a::poe(c, "audio_lang", o); }
-fn v248(c: &C<'_>) -> Option<V> { a::lida(c, "audio_lang") }
-fn b248(c: &C<'_>) -> bool { a::lida(c, "audio_lang").is_some_and(|v| v.verdadeiro()) }
-fn t249(c: &C<'_>, o: &mut String) { a::poe(c, "autoplay", o); }
-fn v249(c: &C<'_>) -> Option<V> { a::lida(c, "autoplay") }
-fn b249(c: &C<'_>) -> bool { a::lida(c, "autoplay").is_some_and(|v| v.verdadeiro()) }
-fn t250(c: &C<'_>, o: &mut String) { a::poe(c, "back_label", o); }
-fn v250(c: &C<'_>) -> Option<V> { a::lida(c, "back_label") }
-fn b250(c: &C<'_>) -> bool { a::lida(c, "back_label").is_some_and(|v| v.verdadeiro()) }
-fn t251(c: &C<'_>, o: &mut String) { a::poe(c, "background", o); }
-fn v251(c: &C<'_>) -> Option<V> { a::lida(c, "background") }
-fn b251(c: &C<'_>) -> bool { a::lida(c, "background").is_some_and(|v| v.verdadeiro()) }
-fn t252(c: &C<'_>, o: &mut String) { a::poe(c, "badge_bg", o); }
-fn v252(c: &C<'_>) -> Option<V> { a::lida(c, "badge_bg") }
-fn b252(c: &C<'_>) -> bool { a::lida(c, "badge_bg").is_some_and(|v| v.verdadeiro()) }
-fn t253(c: &C<'_>, o: &mut String) { a::poe(c, "badge_fg", o); }
-fn v253(c: &C<'_>) -> Option<V> { a::lida(c, "badge_fg") }
-fn b253(c: &C<'_>) -> bool { a::lida(c, "badge_fg").is_some_and(|v| v.verdadeiro()) }
-fn t254(c: &C<'_>, o: &mut String) { a::poe_ou(c, "badge_size", "13", o); }
-fn v254(c: &C<'_>) -> Option<V> { a::lida_ou(c, "badge_size", "13") }
-fn b254(c: &C<'_>) -> bool { a::lida_ou(c, "badge_size", "13").is_some_and(|v| v.verdadeiro()) }
-fn t255(c: &C<'_>, o: &mut String) { a::poe_ou(c, "badge_text", "Badge", o); }
-fn v255(c: &C<'_>) -> Option<V> { a::lida_ou(c, "badge_text", "Badge") }
-fn b255(c: &C<'_>) -> bool { a::lida_ou(c, "badge_text", "Badge").is_some_and(|v| v.verdadeiro()) }
-fn t256(c: &C<'_>, o: &mut String) { a::poe(c, "bg", o); }
-fn v256(c: &C<'_>) -> Option<V> { a::lida(c, "bg") }
-fn b256(c: &C<'_>) -> bool { a::lida(c, "bg").is_some_and(|v| v.verdadeiro()) }
-fn t257(c: &C<'_>, o: &mut String) { a::poe(c, "body_class", o); }
-fn v257(c: &C<'_>) -> Option<V> { a::lida(c, "body_class") }
-fn b257(c: &C<'_>) -> bool { a::lida(c, "body_class").is_some_and(|v| v.verdadeiro()) }
-fn t258(c: &C<'_>, o: &mut String) { a::poe(c, "button_class", o); }
-fn v258(c: &C<'_>) -> Option<V> { a::lida(c, "button_class") }
-fn b258(c: &C<'_>) -> bool { a::lida(c, "button_class").is_some_and(|v| v.verdadeiro()) }
-fn t259(c: &C<'_>, o: &mut String) { a::poe(c, "cancel_label", o); }
-fn v259(c: &C<'_>) -> Option<V> { a::lida(c, "cancel_label") }
-fn b259(c: &C<'_>) -> bool { a::lida(c, "cancel_label").is_some_and(|v| v.verdadeiro()) }
-fn t260(c: &C<'_>, o: &mut String) { a::poe(c, "class", o); }
-fn v260(c: &C<'_>) -> Option<V> { a::lida(c, "class") }
-fn b260(c: &C<'_>) -> bool { a::lida(c, "class").is_some_and(|v| v.verdadeiro()) }
-fn t261(c: &C<'_>, o: &mut String) { a::poe_ou(c, "cmd.hint", "", o); }
-fn v261(c: &C<'_>) -> Option<V> { a::lida_ou(c, "cmd.hint", "") }
-fn b261(c: &C<'_>) -> bool { a::lida_ou(c, "cmd.hint", "").is_some_and(|v| v.verdadeiro()) }
-fn t262(c: &C<'_>, o: &mut String) { a::poe(c, "cmd.hint", o); }
-fn v262(c: &C<'_>) -> Option<V> { a::lida(c, "cmd.hint") }
-fn b262(c: &C<'_>) -> bool { a::lida(c, "cmd.hint").is_some_and(|v| v.verdadeiro()) }
-fn t263(c: &C<'_>, o: &mut String) { a::poe(c, "cmd.label", o); }
-fn v263(c: &C<'_>) -> Option<V> { a::lida(c, "cmd.label") }
-fn b263(c: &C<'_>) -> bool { a::lida(c, "cmd.label").is_some_and(|v| v.verdadeiro()) }
-fn t264(c: &C<'_>, o: &mut String) { a::poe(c, "cmd.label", o); o.push_str(" "); a::poe_ou(c, "cmd.hint", "", o); o.push_str(" "); a::poe_ou(c, "cmd.keywords", "", o);  }
-fn t265(c: &C<'_>, o: &mut String) { a::poe_ou(c, "cmd.shortcut", "", o); }
-fn v265(c: &C<'_>) -> Option<V> { a::lida_ou(c, "cmd.shortcut", "") }
-fn b265(c: &C<'_>) -> bool { a::lida_ou(c, "cmd.shortcut", "").is_some_and(|v| v.verdadeiro()) }
-fn t266(c: &C<'_>, o: &mut String) { a::poe(c, "cmd.shortcut", o); }
-fn v266(c: &C<'_>) -> Option<V> { a::lida(c, "cmd.shortcut") }
-fn b266(c: &C<'_>) -> bool { a::lida(c, "cmd.shortcut").is_some_and(|v| v.verdadeiro()) }
-fn t267(c: &C<'_>, o: &mut String) { a::poe_ou(c, "color", "#45475A", o); }
-fn v267(c: &C<'_>) -> Option<V> { a::lida_ou(c, "color", "#45475A") }
-fn b267(c: &C<'_>) -> bool { a::lida_ou(c, "color", "#45475A").is_some_and(|v| v.verdadeiro()) }
-fn t268(c: &C<'_>, o: &mut String) { a::poe(c, "content_class", o); }
-fn v268(c: &C<'_>) -> Option<V> { a::lida(c, "content_class") }
-fn b268(c: &C<'_>) -> bool { a::lida(c, "content_class").is_some_and(|v| v.verdadeiro()) }
-fn t269(c: &C<'_>, o: &mut String) { a::poe_ou(c, "corner", "se", o); }
-fn v269(c: &C<'_>) -> Option<V> { a::lida_ou(c, "corner", "se") }
-fn b269(c: &C<'_>) -> bool { a::lida_ou(c, "corner", "se").is_some_and(|v| v.verdadeiro()) }
-fn t270(c: &C<'_>, o: &mut String) { a::poe_ou(c, "dec_text", "−", o); }
-fn v270(c: &C<'_>) -> Option<V> { a::lida_ou(c, "dec_text", "−") }
-fn b270(c: &C<'_>) -> bool { a::lida_ou(c, "dec_text", "−").is_some_and(|v| v.verdadeiro()) }
-fn t271(c: &C<'_>, o: &mut String) { a::poe_ou(c, "dec_text", "▾", o); }
-fn v271(c: &C<'_>) -> Option<V> { a::lida_ou(c, "dec_text", "▾") }
-fn b271(c: &C<'_>) -> bool { a::lida_ou(c, "dec_text", "▾").is_some_and(|v| v.verdadeiro()) }
-fn t272(c: &C<'_>, o: &mut String) { a::poe_ou(c, "description", "", o); }
-fn v272(c: &C<'_>) -> Option<V> { a::lida_ou(c, "description", "") }
-fn b272(c: &C<'_>) -> bool { a::lida_ou(c, "description", "").is_some_and(|v| v.verdadeiro()) }
-fn t273(c: &C<'_>, o: &mut String) { a::poe(c, "description", o); }
-fn v273(c: &C<'_>) -> Option<V> { a::lida(c, "description") }
-fn b273(c: &C<'_>) -> bool { a::lida(c, "description").is_some_and(|v| v.verdadeiro()) }
-fn t274(c: &C<'_>, o: &mut String) { a::poe(c, "destructive", o); }
-fn v274(c: &C<'_>) -> Option<V> { a::lida(c, "destructive") }
-fn b274(c: &C<'_>) -> bool { a::lida(c, "destructive").is_some_and(|v| v.verdadeiro()) }
-fn t275(c: &C<'_>, o: &mut String) { a::poe_ou(c, "disabled", "false", o); }
-fn v275(c: &C<'_>) -> Option<V> { a::lida_ou(c, "disabled", "false") }
-fn b275(c: &C<'_>) -> bool { a::lida_ou(c, "disabled", "false").is_some_and(|v| v.verdadeiro()) }
-fn t276(c: &C<'_>, o: &mut String) { a::poe_ou(c, "divider", "true", o); }
-fn v276(c: &C<'_>) -> Option<V> { a::lida_ou(c, "divider", "true") }
-fn b276(c: &C<'_>) -> bool { a::lida_ou(c, "divider", "true").is_some_and(|v| v.verdadeiro()) }
-fn t277(c: &C<'_>, o: &mut String) { o.push_str(&(a::chama(c, "duration", &[a::ler(c, "filme.position")], &[])).texto()); }
-fn v277(c: &C<'_>) -> Option<V> { Some(a::chama(c, "duration", &[a::ler(c, "filme.position")], &[])) }
-fn b277(c: &C<'_>) -> bool { (a::chama(c, "duration", &[a::ler(c, "filme.position")], &[])).verdadeiro() }
-fn t278(c: &C<'_>, o: &mut String) { o.push_str(&(a::chama(c, "duration", &[a::ler(c, "filme.position")], &[])).texto()); o.push_str(" / "); o.push_str(&(a::chama(c, "duration", &[a::ler(c, "filme.duration")], &[])).texto());  }
-fn t279(c: &C<'_>, o: &mut String) { o.push_str(&(a::chama(c, "duration", &[a::ler(c, "sob")], &[])).texto()); }
-fn v279(c: &C<'_>) -> Option<V> { Some(a::chama(c, "duration", &[a::ler(c, "sob")], &[])) }
-fn b279(c: &C<'_>) -> bool { (a::chama(c, "duration", &[a::ler(c, "sob")], &[])).verdadeiro() }
-fn t280(c: &C<'_>, o: &mut String) { a::poe_ou(c, "duration", "180", o); }
-fn v280(c: &C<'_>) -> Option<V> { a::lida_ou(c, "duration", "180") }
-fn b280(c: &C<'_>) -> bool { a::lida_ou(c, "duration", "180").is_some_and(|v| v.verdadeiro()) }
-fn t281(c: &C<'_>, o: &mut String) { a::poe_ou(c, "error", "", o); }
-fn v281(c: &C<'_>) -> Option<V> { a::lida_ou(c, "error", "") }
-fn b281(c: &C<'_>) -> bool { a::lida_ou(c, "error", "").is_some_and(|v| v.verdadeiro()) }
-fn t282(c: &C<'_>, o: &mut String) { a::poe(c, "error", o); }
-fn v282(c: &C<'_>) -> Option<V> { a::lida(c, "error") }
-fn b282(c: &C<'_>) -> bool { a::lida(c, "error").is_some_and(|v| v.verdadeiro()) }
-fn t283(c: &C<'_>, o: &mut String) { a::poe(c, "f.forced", o); }
-fn v283(c: &C<'_>) -> Option<V> { a::lida(c, "f.forced") }
-fn b283(c: &C<'_>) -> bool { a::lida(c, "f.forced").is_some_and(|v| v.verdadeiro()) }
-fn t284(c: &C<'_>, o: &mut String) { a::poe(c, "fam", o); }
-fn v284(c: &C<'_>) -> Option<V> { a::lida(c, "fam") }
-fn b284(c: &C<'_>) -> bool { a::lida(c, "fam").is_some_and(|v| v.verdadeiro()) }
-fn t285(c: &C<'_>, o: &mut String) { a::poe(c, "fg", o); }
-fn v285(c: &C<'_>) -> Option<V> { a::lida(c, "fg") }
-fn b285(c: &C<'_>) -> bool { a::lida(c, "fg").is_some_and(|v| v.verdadeiro()) }
-fn t286(c: &C<'_>, o: &mut String) { a::poe(c, "field_class", o); }
-fn v286(c: &C<'_>) -> Option<V> { a::lida(c, "field_class") }
-fn b286(c: &C<'_>) -> bool { a::lida(c, "field_class").is_some_and(|v| v.verdadeiro()) }
-fn t287(c: &C<'_>, o: &mut String) { a::poe(c, "filme.buffered", o); }
-fn v287(c: &C<'_>) -> Option<V> { a::lida(c, "filme.buffered") }
-fn b287(c: &C<'_>) -> bool { a::lida(c, "filme.buffered").is_some_and(|v| v.verdadeiro()) }
+fn t217(c: &C<'_>, o: &mut String) { o.push_str(&(V::Bool(((((((a::ler(c, "hold")).verdadeiro() || a::cmp(Op::Diferente, &(a::ler(c, "filme.status")), &(a::txt("playing")))) || (a::ler(c, "menu_velocidade")).verdadeiro()) || (a::ler(c, "menu_audio")).verdadeiro()) || (a::ler(c, "menu_legenda")).verdadeiro()) || (a::ler(c, "menu_ajustes")).verdadeiro()))).texto()); }
+fn v217(c: &C<'_>) -> Option<V> { Some(V::Bool(((((((a::ler(c, "hold")).verdadeiro() || a::cmp(Op::Diferente, &(a::ler(c, "filme.status")), &(a::txt("playing")))) || (a::ler(c, "menu_velocidade")).verdadeiro()) || (a::ler(c, "menu_audio")).verdadeiro()) || (a::ler(c, "menu_legenda")).verdadeiro()) || (a::ler(c, "menu_ajustes")).verdadeiro()))) }
+fn b217(c: &C<'_>) -> bool { ((((((a::ler(c, "hold")).verdadeiro() || a::cmp(Op::Diferente, &(a::ler(c, "filme.status")), &(a::txt("playing")))) || (a::ler(c, "menu_velocidade")).verdadeiro()) || (a::ler(c, "menu_audio")).verdadeiro()) || (a::ler(c, "menu_legenda")).verdadeiro()) || (a::ler(c, "menu_ajustes")).verdadeiro()) }
+fn t218(c: &C<'_>, o: &mut String) { o.push_str(&(if (a::ler(c, "menu_ajustes")).verdadeiro() { a::txt("") } else { a::chama(c, "t", &[a::txt("glacier.player.settings")], &[]) }).texto()); }
+fn v218(c: &C<'_>) -> Option<V> { Some(if (a::ler(c, "menu_ajustes")).verdadeiro() { a::txt("") } else { a::chama(c, "t", &[a::txt("glacier.player.settings")], &[]) }) }
+fn b218(c: &C<'_>) -> bool { (if (a::ler(c, "menu_ajustes")).verdadeiro() { a::txt("") } else { a::chama(c, "t", &[a::txt("glacier.player.settings")], &[]) }).verdadeiro() }
+fn t219(c: &C<'_>, o: &mut String) { o.push_str(&(if (a::ler(c, "menu_audio")).verdadeiro() { a::txt("") } else { a::chama(c, "t", &[a::txt("glacier.player.audio")], &[]) }).texto()); }
+fn v219(c: &C<'_>) -> Option<V> { Some(if (a::ler(c, "menu_audio")).verdadeiro() { a::txt("") } else { a::chama(c, "t", &[a::txt("glacier.player.audio")], &[]) }) }
+fn b219(c: &C<'_>) -> bool { (if (a::ler(c, "menu_audio")).verdadeiro() { a::txt("") } else { a::chama(c, "t", &[a::txt("glacier.player.audio")], &[]) }).verdadeiro() }
+fn t220(c: &C<'_>, o: &mut String) { o.push_str(&(if (a::ler(c, "menu_legenda")).verdadeiro() { a::txt("") } else { a::chama(c, "t", &[a::txt("glacier.player.subtitles")], &[]) }).texto()); }
+fn v220(c: &C<'_>) -> Option<V> { Some(if (a::ler(c, "menu_legenda")).verdadeiro() { a::txt("") } else { a::chama(c, "t", &[a::txt("glacier.player.subtitles")], &[]) }) }
+fn b220(c: &C<'_>) -> bool { (if (a::ler(c, "menu_legenda")).verdadeiro() { a::txt("") } else { a::chama(c, "t", &[a::txt("glacier.player.subtitles")], &[]) }).verdadeiro() }
+fn t221(c: &C<'_>, o: &mut String) { o.push_str(&(if (a::ler(c, "menu_velocidade")).verdadeiro() { a::txt("") } else { a::chama(c, "t", &[a::txt("glacier.player.speed")], &[]) }).texto()); }
+fn v221(c: &C<'_>) -> Option<V> { Some(if (a::ler(c, "menu_velocidade")).verdadeiro() { a::txt("") } else { a::chama(c, "t", &[a::txt("glacier.player.speed")], &[]) }) }
+fn b221(c: &C<'_>) -> bool { (if (a::ler(c, "menu_velocidade")).verdadeiro() { a::txt("") } else { a::chama(c, "t", &[a::txt("glacier.player.speed")], &[]) }).verdadeiro() }
+fn t222(c: &C<'_>, o: &mut String) { o.push_str(&(if (a::ler(c, "parado")).verdadeiro() { V::Num(0.0f64) } else { a::ler(c, "subtitle_inset") }).texto()); }
+fn v222(c: &C<'_>) -> Option<V> { Some(if (a::ler(c, "parado")).verdadeiro() { V::Num(0.0f64) } else { a::ler(c, "subtitle_inset") }) }
+fn b222(c: &C<'_>) -> bool { (if (a::ler(c, "parado")).verdadeiro() { V::Num(0.0f64) } else { a::ler(c, "subtitle_inset") }).verdadeiro() }
+fn t223(c: &C<'_>, o: &mut String) { o.push_str(&(if a::cmp(Op::Igual, &(a::ler(c, "sample")), &(V::Bool(true))) { a::chama(c, "t", &[a::txt("glacier.player.style.sample")], &[]) } else { a::ler(c, "sample") }).texto()); }
+fn v223(c: &C<'_>) -> Option<V> { Some(if a::cmp(Op::Igual, &(a::ler(c, "sample")), &(V::Bool(true))) { a::chama(c, "t", &[a::txt("glacier.player.style.sample")], &[]) } else { a::ler(c, "sample") }) }
+fn b223(c: &C<'_>) -> bool { (if a::cmp(Op::Igual, &(a::ler(c, "sample")), &(V::Bool(true))) { a::chama(c, "t", &[a::txt("glacier.player.style.sample")], &[]) } else { a::ler(c, "sample") }).verdadeiro() }
+fn t224(c: &C<'_>, o: &mut String) { a::poe(c, "sample", o); }
+fn v224(c: &C<'_>) -> Option<V> { a::lida(c, "sample") }
+fn b224(c: &C<'_>) -> bool { a::lida(c, "sample").is_some_and(|v| v.verdadeiro()) }
+fn t225(c: &C<'_>, o: &mut String) { a::poe(c, "shortcuts", o); }
+fn v225(c: &C<'_>) -> Option<V> { a::lida(c, "shortcuts") }
+fn b225(c: &C<'_>) -> bool { a::lida(c, "shortcuts").is_some_and(|v| v.verdadeiro()) }
+fn t226(c: &C<'_>, o: &mut String) { a::poe(c, "slot_controls", o); }
+fn v226(c: &C<'_>) -> Option<V> { a::lida(c, "slot_controls") }
+fn b226(c: &C<'_>) -> bool { a::lida(c, "slot_controls").is_some_and(|v| v.verdadeiro()) }
+fn t227(c: &C<'_>, o: &mut String) { a::poe(c, "soltando", o); }
+fn v227(c: &C<'_>) -> Option<V> { a::lida(c, "soltando") }
+fn b227(c: &C<'_>) -> bool { a::lida(c, "soltando").is_some_and(|v| v.verdadeiro()) }
+fn t228(c: &C<'_>, o: &mut String) { a::poe_ou(c, "__dialog.decimals", "0", o); }
+fn v228(c: &C<'_>) -> Option<V> { a::lida_ou(c, "__dialog.decimals", "0") }
+fn b228(c: &C<'_>) -> bool { a::lida_ou(c, "__dialog.decimals", "0").is_some_and(|v| v.verdadeiro()) }
+fn t229(c: &C<'_>, o: &mut String) { a::poe_ou(c, "__dialog.indeterminado", "Trabalhando…", o); }
+fn v229(c: &C<'_>) -> Option<V> { a::lida_ou(c, "__dialog.indeterminado", "Trabalhando…") }
+fn b229(c: &C<'_>) -> bool { a::lida_ou(c, "__dialog.indeterminado", "Trabalhando…").is_some_and(|v| v.verdadeiro()) }
+fn t230(c: &C<'_>, o: &mut String) { a::poe(c, "__dialog.kind", o); }
+fn v230(c: &C<'_>) -> Option<V> { a::lida(c, "__dialog.kind") }
+fn b230(c: &C<'_>) -> bool { a::lida(c, "__dialog.kind").is_some_and(|v| v.verdadeiro()) }
+fn t231(c: &C<'_>, o: &mut String) { a::poe(c, "__dialog.label", o); }
+fn v231(c: &C<'_>) -> Option<V> { a::lida(c, "__dialog.label") }
+fn b231(c: &C<'_>) -> bool { a::lida(c, "__dialog.label").is_some_and(|v| v.verdadeiro()) }
+fn t232(c: &C<'_>, o: &mut String) { a::poe_ou(c, "__dialog.max", "100", o); }
+fn v232(c: &C<'_>) -> Option<V> { a::lida_ou(c, "__dialog.max", "100") }
+fn b232(c: &C<'_>) -> bool { a::lida_ou(c, "__dialog.max", "100").is_some_and(|v| v.verdadeiro()) }
+fn t233(c: &C<'_>, o: &mut String) { a::poe_ou(c, "__dialog.min", "0", o); }
+fn v233(c: &C<'_>) -> Option<V> { a::lida_ou(c, "__dialog.min", "0") }
+fn b233(c: &C<'_>) -> bool { a::lida_ou(c, "__dialog.min", "0").is_some_and(|v| v.verdadeiro()) }
+fn t234(c: &C<'_>, o: &mut String) { a::poe(c, "__dialog.pct", o); }
+fn v234(c: &C<'_>) -> Option<V> { a::lida(c, "__dialog.pct") }
+fn b234(c: &C<'_>) -> bool { a::lida(c, "__dialog.pct").is_some_and(|v| v.verdadeiro()) }
+fn t235(c: &C<'_>, o: &mut String) { a::poe(c, "__dialog.placeholder", o); }
+fn v235(c: &C<'_>) -> Option<V> { a::lida(c, "__dialog.placeholder") }
+fn b235(c: &C<'_>) -> bool { a::lida(c, "__dialog.placeholder").is_some_and(|v| v.verdadeiro()) }
+fn t236(c: &C<'_>, o: &mut String) { a::poe_ou(c, "__dialog.size", "16", o); }
+fn v236(c: &C<'_>) -> Option<V> { a::lida_ou(c, "__dialog.size", "16") }
+fn b236(c: &C<'_>) -> bool { a::lida_ou(c, "__dialog.size", "16").is_some_and(|v| v.verdadeiro()) }
+fn t237(c: &C<'_>, o: &mut String) { a::poe_ou(c, "__dialog.size", "220", o); }
+fn v237(c: &C<'_>) -> Option<V> { a::lida_ou(c, "__dialog.size", "220") }
+fn b237(c: &C<'_>) -> bool { a::lida_ou(c, "__dialog.size", "220").is_some_and(|v| v.verdadeiro()) }
+fn t238(c: &C<'_>, o: &mut String) { a::poe_ou(c, "__dialog.step", "1", o); }
+fn v238(c: &C<'_>) -> Option<V> { a::lida_ou(c, "__dialog.step", "1") }
+fn b238(c: &C<'_>) -> bool { a::lida_ou(c, "__dialog.step", "1").is_some_and(|v| v.verdadeiro()) }
+fn t239(c: &C<'_>, o: &mut String) { a::poe(c, "__dialog.value", o); }
+fn v239(c: &C<'_>) -> Option<V> { a::lida(c, "__dialog.value") }
+fn b239(c: &C<'_>) -> bool { a::lida(c, "__dialog.value").is_some_and(|v| v.verdadeiro()) }
+fn t240(c: &C<'_>, o: &mut String) { a::poe(c, "accept", o); }
+fn v240(c: &C<'_>) -> Option<V> { a::lida(c, "accept") }
+fn b240(c: &C<'_>) -> bool { a::lida(c, "accept").is_some_and(|v| v.verdadeiro()) }
+fn t241(c: &C<'_>, o: &mut String) { a::poe(c, "action_class", o); }
+fn v241(c: &C<'_>) -> Option<V> { a::lida(c, "action_class") }
+fn b241(c: &C<'_>) -> bool { a::lida(c, "action_class").is_some_and(|v| v.verdadeiro()) }
+fn t242(c: &C<'_>, o: &mut String) { a::poe(c, "actions_class", o); }
+fn v242(c: &C<'_>) -> Option<V> { a::lida(c, "actions_class") }
+fn b242(c: &C<'_>) -> bool { a::lida(c, "actions_class").is_some_and(|v| v.verdadeiro()) }
+fn t243(c: &C<'_>, o: &mut String) { a::poe_ou(c, "action", "", o); }
+fn v243(c: &C<'_>) -> Option<V> { a::lida_ou(c, "action", "") }
+fn b243(c: &C<'_>) -> bool { a::lida_ou(c, "action", "").is_some_and(|v| v.verdadeiro()) }
+fn t244(c: &C<'_>, o: &mut String) { a::poe(c, "action", o); }
+fn v244(c: &C<'_>) -> Option<V> { a::lida(c, "action") }
+fn b244(c: &C<'_>) -> bool { a::lida(c, "action").is_some_and(|v| v.verdadeiro()) }
+fn t245(c: &C<'_>, o: &mut String) { a::poe_ou(c, "active_bold", "true", o); }
+fn v245(c: &C<'_>) -> Option<V> { a::lida_ou(c, "active_bold", "true") }
+fn b245(c: &C<'_>) -> bool { a::lida_ou(c, "active_bold", "true").is_some_and(|v| v.verdadeiro()) }
+fn t246(c: &C<'_>, o: &mut String) { a::poe(c, "active", o); }
+fn v246(c: &C<'_>) -> Option<V> { a::lida(c, "active") }
+fn b246(c: &C<'_>) -> bool { a::lida(c, "active").is_some_and(|v| v.verdadeiro()) }
+fn t247(c: &C<'_>, o: &mut String) { a::poe_ou(c, "align_y", "center", o); }
+fn v247(c: &C<'_>) -> Option<V> { a::lida_ou(c, "align_y", "center") }
+fn b247(c: &C<'_>) -> bool { a::lida_ou(c, "align_y", "center").is_some_and(|v| v.verdadeiro()) }
+fn t248(c: &C<'_>, o: &mut String) { a::poe_ou(c, "anchor", "top-right", o); }
+fn v248(c: &C<'_>) -> Option<V> { a::lida_ou(c, "anchor", "top-right") }
+fn b248(c: &C<'_>) -> bool { a::lida_ou(c, "anchor", "top-right").is_some_and(|v| v.verdadeiro()) }
+fn t249(c: &C<'_>, o: &mut String) { a::poe(c, "audio_lang", o); }
+fn v249(c: &C<'_>) -> Option<V> { a::lida(c, "audio_lang") }
+fn b249(c: &C<'_>) -> bool { a::lida(c, "audio_lang").is_some_and(|v| v.verdadeiro()) }
+fn t250(c: &C<'_>, o: &mut String) { a::poe(c, "autoplay", o); }
+fn v250(c: &C<'_>) -> Option<V> { a::lida(c, "autoplay") }
+fn b250(c: &C<'_>) -> bool { a::lida(c, "autoplay").is_some_and(|v| v.verdadeiro()) }
+fn t251(c: &C<'_>, o: &mut String) { a::poe(c, "back_label", o); }
+fn v251(c: &C<'_>) -> Option<V> { a::lida(c, "back_label") }
+fn b251(c: &C<'_>) -> bool { a::lida(c, "back_label").is_some_and(|v| v.verdadeiro()) }
+fn t252(c: &C<'_>, o: &mut String) { a::poe(c, "background", o); }
+fn v252(c: &C<'_>) -> Option<V> { a::lida(c, "background") }
+fn b252(c: &C<'_>) -> bool { a::lida(c, "background").is_some_and(|v| v.verdadeiro()) }
+fn t253(c: &C<'_>, o: &mut String) { a::poe(c, "badge_bg", o); }
+fn v253(c: &C<'_>) -> Option<V> { a::lida(c, "badge_bg") }
+fn b253(c: &C<'_>) -> bool { a::lida(c, "badge_bg").is_some_and(|v| v.verdadeiro()) }
+fn t254(c: &C<'_>, o: &mut String) { a::poe(c, "badge_fg", o); }
+fn v254(c: &C<'_>) -> Option<V> { a::lida(c, "badge_fg") }
+fn b254(c: &C<'_>) -> bool { a::lida(c, "badge_fg").is_some_and(|v| v.verdadeiro()) }
+fn t255(c: &C<'_>, o: &mut String) { a::poe_ou(c, "badge_size", "13", o); }
+fn v255(c: &C<'_>) -> Option<V> { a::lida_ou(c, "badge_size", "13") }
+fn b255(c: &C<'_>) -> bool { a::lida_ou(c, "badge_size", "13").is_some_and(|v| v.verdadeiro()) }
+fn t256(c: &C<'_>, o: &mut String) { a::poe_ou(c, "badge_text", "Badge", o); }
+fn v256(c: &C<'_>) -> Option<V> { a::lida_ou(c, "badge_text", "Badge") }
+fn b256(c: &C<'_>) -> bool { a::lida_ou(c, "badge_text", "Badge").is_some_and(|v| v.verdadeiro()) }
+fn t257(c: &C<'_>, o: &mut String) { a::poe(c, "bg", o); }
+fn v257(c: &C<'_>) -> Option<V> { a::lida(c, "bg") }
+fn b257(c: &C<'_>) -> bool { a::lida(c, "bg").is_some_and(|v| v.verdadeiro()) }
+fn t258(c: &C<'_>, o: &mut String) { a::poe(c, "body_class", o); }
+fn v258(c: &C<'_>) -> Option<V> { a::lida(c, "body_class") }
+fn b258(c: &C<'_>) -> bool { a::lida(c, "body_class").is_some_and(|v| v.verdadeiro()) }
+fn t259(c: &C<'_>, o: &mut String) { a::poe(c, "button_class", o); }
+fn v259(c: &C<'_>) -> Option<V> { a::lida(c, "button_class") }
+fn b259(c: &C<'_>) -> bool { a::lida(c, "button_class").is_some_and(|v| v.verdadeiro()) }
+fn t260(c: &C<'_>, o: &mut String) { a::poe(c, "cancel_label", o); }
+fn v260(c: &C<'_>) -> Option<V> { a::lida(c, "cancel_label") }
+fn b260(c: &C<'_>) -> bool { a::lida(c, "cancel_label").is_some_and(|v| v.verdadeiro()) }
+fn t261(c: &C<'_>, o: &mut String) { a::poe(c, "class", o); }
+fn v261(c: &C<'_>) -> Option<V> { a::lida(c, "class") }
+fn b261(c: &C<'_>) -> bool { a::lida(c, "class").is_some_and(|v| v.verdadeiro()) }
+fn t262(c: &C<'_>, o: &mut String) { a::poe_ou(c, "cmd.hint", "", o); }
+fn v262(c: &C<'_>) -> Option<V> { a::lida_ou(c, "cmd.hint", "") }
+fn b262(c: &C<'_>) -> bool { a::lida_ou(c, "cmd.hint", "").is_some_and(|v| v.verdadeiro()) }
+fn t263(c: &C<'_>, o: &mut String) { a::poe(c, "cmd.hint", o); }
+fn v263(c: &C<'_>) -> Option<V> { a::lida(c, "cmd.hint") }
+fn b263(c: &C<'_>) -> bool { a::lida(c, "cmd.hint").is_some_and(|v| v.verdadeiro()) }
+fn t264(c: &C<'_>, o: &mut String) { a::poe(c, "cmd.label", o); }
+fn v264(c: &C<'_>) -> Option<V> { a::lida(c, "cmd.label") }
+fn b264(c: &C<'_>) -> bool { a::lida(c, "cmd.label").is_some_and(|v| v.verdadeiro()) }
+fn t265(c: &C<'_>, o: &mut String) { a::poe(c, "cmd.label", o); o.push_str(" "); a::poe_ou(c, "cmd.hint", "", o); o.push_str(" "); a::poe_ou(c, "cmd.keywords", "", o);  }
+fn t266(c: &C<'_>, o: &mut String) { a::poe_ou(c, "cmd.shortcut", "", o); }
+fn v266(c: &C<'_>) -> Option<V> { a::lida_ou(c, "cmd.shortcut", "") }
+fn b266(c: &C<'_>) -> bool { a::lida_ou(c, "cmd.shortcut", "").is_some_and(|v| v.verdadeiro()) }
+fn t267(c: &C<'_>, o: &mut String) { a::poe(c, "cmd.shortcut", o); }
+fn v267(c: &C<'_>) -> Option<V> { a::lida(c, "cmd.shortcut") }
+fn b267(c: &C<'_>) -> bool { a::lida(c, "cmd.shortcut").is_some_and(|v| v.verdadeiro()) }
+fn t268(c: &C<'_>, o: &mut String) { a::poe_ou(c, "color", "#45475A", o); }
+fn v268(c: &C<'_>) -> Option<V> { a::lida_ou(c, "color", "#45475A") }
+fn b268(c: &C<'_>) -> bool { a::lida_ou(c, "color", "#45475A").is_some_and(|v| v.verdadeiro()) }
+fn t269(c: &C<'_>, o: &mut String) { a::poe(c, "content_class", o); }
+fn v269(c: &C<'_>) -> Option<V> { a::lida(c, "content_class") }
+fn b269(c: &C<'_>) -> bool { a::lida(c, "content_class").is_some_and(|v| v.verdadeiro()) }
+fn t270(c: &C<'_>, o: &mut String) { a::poe_ou(c, "corner", "se", o); }
+fn v270(c: &C<'_>) -> Option<V> { a::lida_ou(c, "corner", "se") }
+fn b270(c: &C<'_>) -> bool { a::lida_ou(c, "corner", "se").is_some_and(|v| v.verdadeiro()) }
+fn t271(c: &C<'_>, o: &mut String) { a::poe_ou(c, "dec_text", "−", o); }
+fn v271(c: &C<'_>) -> Option<V> { a::lida_ou(c, "dec_text", "−") }
+fn b271(c: &C<'_>) -> bool { a::lida_ou(c, "dec_text", "−").is_some_and(|v| v.verdadeiro()) }
+fn t272(c: &C<'_>, o: &mut String) { a::poe_ou(c, "dec_text", "▾", o); }
+fn v272(c: &C<'_>) -> Option<V> { a::lida_ou(c, "dec_text", "▾") }
+fn b272(c: &C<'_>) -> bool { a::lida_ou(c, "dec_text", "▾").is_some_and(|v| v.verdadeiro()) }
+fn t273(c: &C<'_>, o: &mut String) { a::poe_ou(c, "description", "", o); }
+fn v273(c: &C<'_>) -> Option<V> { a::lida_ou(c, "description", "") }
+fn b273(c: &C<'_>) -> bool { a::lida_ou(c, "description", "").is_some_and(|v| v.verdadeiro()) }
+fn t274(c: &C<'_>, o: &mut String) { a::poe(c, "description", o); }
+fn v274(c: &C<'_>) -> Option<V> { a::lida(c, "description") }
+fn b274(c: &C<'_>) -> bool { a::lida(c, "description").is_some_and(|v| v.verdadeiro()) }
+fn t275(c: &C<'_>, o: &mut String) { a::poe(c, "destructive", o); }
+fn v275(c: &C<'_>) -> Option<V> { a::lida(c, "destructive") }
+fn b275(c: &C<'_>) -> bool { a::lida(c, "destructive").is_some_and(|v| v.verdadeiro()) }
+fn t276(c: &C<'_>, o: &mut String) { a::poe_ou(c, "disabled", "false", o); }
+fn v276(c: &C<'_>) -> Option<V> { a::lida_ou(c, "disabled", "false") }
+fn b276(c: &C<'_>) -> bool { a::lida_ou(c, "disabled", "false").is_some_and(|v| v.verdadeiro()) }
+fn t277(c: &C<'_>, o: &mut String) { a::poe_ou(c, "divider", "true", o); }
+fn v277(c: &C<'_>) -> Option<V> { a::lida_ou(c, "divider", "true") }
+fn b277(c: &C<'_>) -> bool { a::lida_ou(c, "divider", "true").is_some_and(|v| v.verdadeiro()) }
+fn t278(c: &C<'_>, o: &mut String) { o.push_str(&(a::chama(c, "duration", &[a::ler(c, "filme.position")], &[])).texto()); }
+fn v278(c: &C<'_>) -> Option<V> { Some(a::chama(c, "duration", &[a::ler(c, "filme.position")], &[])) }
+fn b278(c: &C<'_>) -> bool { (a::chama(c, "duration", &[a::ler(c, "filme.position")], &[])).verdadeiro() }
+fn t279(c: &C<'_>, o: &mut String) { o.push_str(&(a::chama(c, "duration", &[a::ler(c, "filme.position")], &[])).texto()); o.push_str(" / "); o.push_str(&(a::chama(c, "duration", &[a::ler(c, "filme.duration")], &[])).texto());  }
+fn t280(c: &C<'_>, o: &mut String) { o.push_str(&(a::chama(c, "duration", &[a::ler(c, "sob")], &[])).texto()); }
+fn v280(c: &C<'_>) -> Option<V> { Some(a::chama(c, "duration", &[a::ler(c, "sob")], &[])) }
+fn b280(c: &C<'_>) -> bool { (a::chama(c, "duration", &[a::ler(c, "sob")], &[])).verdadeiro() }
+fn t281(c: &C<'_>, o: &mut String) { a::poe_ou(c, "duration", "180", o); }
+fn v281(c: &C<'_>) -> Option<V> { a::lida_ou(c, "duration", "180") }
+fn b281(c: &C<'_>) -> bool { a::lida_ou(c, "duration", "180").is_some_and(|v| v.verdadeiro()) }
+fn t282(c: &C<'_>, o: &mut String) { a::poe_ou(c, "error", "", o); }
+fn v282(c: &C<'_>) -> Option<V> { a::lida_ou(c, "error", "") }
+fn b282(c: &C<'_>) -> bool { a::lida_ou(c, "error", "").is_some_and(|v| v.verdadeiro()) }
+fn t283(c: &C<'_>, o: &mut String) { a::poe(c, "error", o); }
+fn v283(c: &C<'_>) -> Option<V> { a::lida(c, "error") }
+fn b283(c: &C<'_>) -> bool { a::lida(c, "error").is_some_and(|v| v.verdadeiro()) }
+fn t284(c: &C<'_>, o: &mut String) { a::poe(c, "f.forced", o); }
+fn v284(c: &C<'_>) -> Option<V> { a::lida(c, "f.forced") }
+fn b284(c: &C<'_>) -> bool { a::lida(c, "f.forced").is_some_and(|v| v.verdadeiro()) }
+fn t285(c: &C<'_>, o: &mut String) { a::poe(c, "fam", o); }
+fn v285(c: &C<'_>) -> Option<V> { a::lida(c, "fam") }
+fn b285(c: &C<'_>) -> bool { a::lida(c, "fam").is_some_and(|v| v.verdadeiro()) }
+fn t286(c: &C<'_>, o: &mut String) { a::poe(c, "fg", o); }
+fn v286(c: &C<'_>) -> Option<V> { a::lida(c, "fg") }
+fn b286(c: &C<'_>) -> bool { a::lida(c, "fg").is_some_and(|v| v.verdadeiro()) }
+fn t287(c: &C<'_>, o: &mut String) { a::poe(c, "field_class", o); }
+fn v287(c: &C<'_>) -> Option<V> { a::lida(c, "field_class") }
+fn b287(c: &C<'_>) -> bool { a::lida(c, "field_class").is_some_and(|v| v.verdadeiro()) }
 fn t288(c: &C<'_>, o: &mut String) { a::poe(c, "filme.duration", o); }
 fn v288(c: &C<'_>) -> Option<V> { a::lida(c, "filme.duration") }
 fn b288(c: &C<'_>) -> bool { a::lida(c, "filme.duration").is_some_and(|v| v.verdadeiro()) }
@@ -1363,17 +1363,17 @@ a::Texto { fonte: "{\"volume\" in @features}", texto: t190, valor: Some(v190), v
 a::Texto { fonte: "{@app.glacier_window_fullscreen ? \"glacier:exit-fullscreen\" : \"glacier:fullscreen\"}", texto: t191, valor: Some(v191), verdade: Some(b191) },
 a::Texto { fonte: "{@app.glacier_window_fullscreen ? t(\"glacier.player.exit_fullscreen\") : t(\"glacier.player.fullscreen\")}", texto: t192, valor: Some(v192), verdade: Some(b192) },
 a::Texto { fonte: "{@app.glacier_window_fullscreen}", texto: t193, valor: Some(v193), verdade: Some(b193) },
-a::Texto { fonte: "{@f.selected && @f.encoding}", texto: t194, valor: Some(v194), verdade: Some(b194) },
-a::Texto { fonte: "{@f.title ? \"@f.title @f.lang\" : (@f.lang ? @f.lang : t(\"glacier.player.track\", n = @f.id))}", texto: t195, valor: Some(v195), verdade: Some(b195) },
-a::Texto { fonte: "{@filme.duration > 0}", texto: t196, valor: Some(v196), verdade: Some(b196) },
-a::Texto { fonte: "{@filme.muted ? 0 : @filme.volume}", texto: t197, valor: Some(v197), verdade: Some(b197) },
-a::Texto { fonte: "{@filme.muted ? t(\"glacier.player.muted\") : percent(@filme.volume)}", texto: t198, valor: Some(v198), verdade: Some(b198) },
-a::Texto { fonte: "{@filme.muted ? t(\"glacier.player.unmute\") : t(\"glacier.player.mute\")}", texto: t199, valor: Some(v199), verdade: Some(b199) },
-a::Texto { fonte: "{@filme.muted || @filme.volume == 0 ? \"glacier:muted\" : \"glacier:volume\"}", texto: t200, valor: Some(v200), verdade: Some(b200) },
-a::Texto { fonte: "{@filme.notice}", texto: t201, valor: Some(v201), verdade: Some(b201) },
-a::Texto { fonte: "{@filme.notice} ", texto: t202, valor: None, verdade: None },
-a::Texto { fonte: "{@filme.speed}×", texto: t203, valor: None, verdade: None },
-a::Texto { fonte: "{@filme.status != \"playing\" || @menu_velocidade || @menu_audio || @menu_legenda || @menu_ajustes}", texto: t204, valor: Some(v204), verdade: Some(b204) },
+a::Texto { fonte: "{@buffered is not empty ? @buffered : @filme.buffered}", texto: t194, valor: Some(v194), verdade: Some(b194) },
+a::Texto { fonte: "{@f.selected && @f.encoding}", texto: t195, valor: Some(v195), verdade: Some(b195) },
+a::Texto { fonte: "{@f.title ? \"@f.title @f.lang\" : (@f.lang ? @f.lang : t(\"glacier.player.track\", n = @f.id))}", texto: t196, valor: Some(v196), verdade: Some(b196) },
+a::Texto { fonte: "{@filme.duration > 0}", texto: t197, valor: Some(v197), verdade: Some(b197) },
+a::Texto { fonte: "{@filme.muted ? 0 : @filme.volume}", texto: t198, valor: Some(v198), verdade: Some(b198) },
+a::Texto { fonte: "{@filme.muted ? t(\"glacier.player.muted\") : percent(@filme.volume)}", texto: t199, valor: Some(v199), verdade: Some(b199) },
+a::Texto { fonte: "{@filme.muted ? t(\"glacier.player.unmute\") : t(\"glacier.player.mute\")}", texto: t200, valor: Some(v200), verdade: Some(b200) },
+a::Texto { fonte: "{@filme.muted || @filme.volume == 0 ? \"glacier:muted\" : \"glacier:volume\"}", texto: t201, valor: Some(v201), verdade: Some(b201) },
+a::Texto { fonte: "{@filme.notice}", texto: t202, valor: Some(v202), verdade: Some(b202) },
+a::Texto { fonte: "{@filme.notice} ", texto: t203, valor: None, verdade: None },
+a::Texto { fonte: "{@filme.speed}×", texto: t204, valor: None, verdade: None },
 a::Texto { fonte: "{@filme.status == \"ended\"}", texto: t205, valor: Some(v205), verdade: Some(b205) },
 a::Texto { fonte: "{@filme.status == \"error\"}", texto: t206, valor: Some(v206), verdade: Some(b206) },
 a::Texto { fonte: "{@filme.status == \"loading\" || @filme.status == \"buffering\"}", texto: t207, valor: Some(v207), verdade: Some(b207) },
@@ -1386,77 +1386,77 @@ a::Texto { fonte: "{@filme.status in [\"playing\", \"paused\"] ? @filme.subtitle
 a::Texto { fonte: "{@filme.subtitle_delay != 0 || @faixas.subtitles is not empty}", texto: t214, valor: Some(v214), verdade: Some(b214) },
 a::Texto { fonte: "{@filme.subtitle_delay} s", texto: t215, valor: None, verdade: None },
 a::Texto { fonte: "{@fonts}", texto: t216, valor: Some(v216), verdade: Some(b216) },
-a::Texto { fonte: "{@menu_ajustes ? \"\" : t(\"glacier.player.settings\")}", texto: t217, valor: Some(v217), verdade: Some(b217) },
-a::Texto { fonte: "{@menu_audio ? \"\" : t(\"glacier.player.audio\")}", texto: t218, valor: Some(v218), verdade: Some(b218) },
-a::Texto { fonte: "{@menu_legenda ? \"\" : t(\"glacier.player.subtitles\")}", texto: t219, valor: Some(v219), verdade: Some(b219) },
-a::Texto { fonte: "{@menu_velocidade ? \"\" : t(\"glacier.player.speed\")}", texto: t220, valor: Some(v220), verdade: Some(b220) },
-a::Texto { fonte: "{@parado ? 0 : @subtitle_inset}", texto: t221, valor: Some(v221), verdade: Some(b221) },
-a::Texto { fonte: "{@sample == true ? t(\"glacier.player.style.sample\") : @sample}", texto: t222, valor: Some(v222), verdade: Some(b222) },
-a::Texto { fonte: "{@sample}", texto: t223, valor: Some(v223), verdade: Some(b223) },
-a::Texto { fonte: "{@shortcuts}", texto: t224, valor: Some(v224), verdade: Some(b224) },
-a::Texto { fonte: "{@slot_controls}", texto: t225, valor: Some(v225), verdade: Some(b225) },
-a::Texto { fonte: "{@soltando}", texto: t226, valor: Some(v226), verdade: Some(b226) },
-a::Texto { fonte: "{__dialog.decimals|0}", texto: t227, valor: Some(v227), verdade: Some(b227) },
-a::Texto { fonte: "{__dialog.indeterminado|Trabalhando…}", texto: t228, valor: Some(v228), verdade: Some(b228) },
-a::Texto { fonte: "{__dialog.kind}", texto: t229, valor: Some(v229), verdade: Some(b229) },
-a::Texto { fonte: "{__dialog.label}", texto: t230, valor: Some(v230), verdade: Some(b230) },
-a::Texto { fonte: "{__dialog.max|100}", texto: t231, valor: Some(v231), verdade: Some(b231) },
-a::Texto { fonte: "{__dialog.min|0}", texto: t232, valor: Some(v232), verdade: Some(b232) },
-a::Texto { fonte: "{__dialog.pct}", texto: t233, valor: Some(v233), verdade: Some(b233) },
-a::Texto { fonte: "{__dialog.placeholder}", texto: t234, valor: Some(v234), verdade: Some(b234) },
-a::Texto { fonte: "{__dialog.size|16}", texto: t235, valor: Some(v235), verdade: Some(b235) },
-a::Texto { fonte: "{__dialog.size|220}", texto: t236, valor: Some(v236), verdade: Some(b236) },
-a::Texto { fonte: "{__dialog.step|1}", texto: t237, valor: Some(v237), verdade: Some(b237) },
-a::Texto { fonte: "{__dialog.value}", texto: t238, valor: Some(v238), verdade: Some(b238) },
-a::Texto { fonte: "{accept}", texto: t239, valor: Some(v239), verdade: Some(b239) },
-a::Texto { fonte: "{action_class}", texto: t240, valor: Some(v240), verdade: Some(b240) },
-a::Texto { fonte: "{actions_class}", texto: t241, valor: Some(v241), verdade: Some(b241) },
-a::Texto { fonte: "{action|}", texto: t242, valor: Some(v242), verdade: Some(b242) },
-a::Texto { fonte: "{action}", texto: t243, valor: Some(v243), verdade: Some(b243) },
-a::Texto { fonte: "{active_bold|true}", texto: t244, valor: Some(v244), verdade: Some(b244) },
-a::Texto { fonte: "{active}", texto: t245, valor: Some(v245), verdade: Some(b245) },
-a::Texto { fonte: "{align_y|center}", texto: t246, valor: Some(v246), verdade: Some(b246) },
-a::Texto { fonte: "{anchor|top-right}", texto: t247, valor: Some(v247), verdade: Some(b247) },
-a::Texto { fonte: "{audio_lang}", texto: t248, valor: Some(v248), verdade: Some(b248) },
-a::Texto { fonte: "{autoplay}", texto: t249, valor: Some(v249), verdade: Some(b249) },
-a::Texto { fonte: "{back_label}", texto: t250, valor: Some(v250), verdade: Some(b250) },
-a::Texto { fonte: "{background}", texto: t251, valor: Some(v251), verdade: Some(b251) },
-a::Texto { fonte: "{badge_bg}", texto: t252, valor: Some(v252), verdade: Some(b252) },
-a::Texto { fonte: "{badge_fg}", texto: t253, valor: Some(v253), verdade: Some(b253) },
-a::Texto { fonte: "{badge_size|13}", texto: t254, valor: Some(v254), verdade: Some(b254) },
-a::Texto { fonte: "{badge_text|Badge}", texto: t255, valor: Some(v255), verdade: Some(b255) },
-a::Texto { fonte: "{bg}", texto: t256, valor: Some(v256), verdade: Some(b256) },
-a::Texto { fonte: "{body_class}", texto: t257, valor: Some(v257), verdade: Some(b257) },
-a::Texto { fonte: "{button_class}", texto: t258, valor: Some(v258), verdade: Some(b258) },
-a::Texto { fonte: "{cancel_label}", texto: t259, valor: Some(v259), verdade: Some(b259) },
-a::Texto { fonte: "{class}", texto: t260, valor: Some(v260), verdade: Some(b260) },
-a::Texto { fonte: "{cmd.hint|}", texto: t261, valor: Some(v261), verdade: Some(b261) },
-a::Texto { fonte: "{cmd.hint}", texto: t262, valor: Some(v262), verdade: Some(b262) },
-a::Texto { fonte: "{cmd.label}", texto: t263, valor: Some(v263), verdade: Some(b263) },
-a::Texto { fonte: "{cmd.label} {cmd.hint|} {cmd.keywords|}", texto: t264, valor: None, verdade: None },
-a::Texto { fonte: "{cmd.shortcut|}", texto: t265, valor: Some(v265), verdade: Some(b265) },
-a::Texto { fonte: "{cmd.shortcut}", texto: t266, valor: Some(v266), verdade: Some(b266) },
-a::Texto { fonte: "{color|#45475A}", texto: t267, valor: Some(v267), verdade: Some(b267) },
-a::Texto { fonte: "{content_class}", texto: t268, valor: Some(v268), verdade: Some(b268) },
-a::Texto { fonte: "{corner|se}", texto: t269, valor: Some(v269), verdade: Some(b269) },
-a::Texto { fonte: "{dec_text|−}", texto: t270, valor: Some(v270), verdade: Some(b270) },
-a::Texto { fonte: "{dec_text|▾}", texto: t271, valor: Some(v271), verdade: Some(b271) },
-a::Texto { fonte: "{description|}", texto: t272, valor: Some(v272), verdade: Some(b272) },
-a::Texto { fonte: "{description}", texto: t273, valor: Some(v273), verdade: Some(b273) },
-a::Texto { fonte: "{destructive}", texto: t274, valor: Some(v274), verdade: Some(b274) },
-a::Texto { fonte: "{disabled|false}", texto: t275, valor: Some(v275), verdade: Some(b275) },
-a::Texto { fonte: "{divider|true}", texto: t276, valor: Some(v276), verdade: Some(b276) },
-a::Texto { fonte: "{duration(@filme.position)}", texto: t277, valor: Some(v277), verdade: Some(b277) },
-a::Texto { fonte: "{duration(@filme.position)} / {duration(@filme.duration)}", texto: t278, valor: None, verdade: None },
-a::Texto { fonte: "{duration(@sob)}", texto: t279, valor: Some(v279), verdade: Some(b279) },
-a::Texto { fonte: "{duration|180}", texto: t280, valor: Some(v280), verdade: Some(b280) },
-a::Texto { fonte: "{error|}", texto: t281, valor: Some(v281), verdade: Some(b281) },
-a::Texto { fonte: "{error}", texto: t282, valor: Some(v282), verdade: Some(b282) },
-a::Texto { fonte: "{f.forced}", texto: t283, valor: Some(v283), verdade: Some(b283) },
-a::Texto { fonte: "{fam}", texto: t284, valor: Some(v284), verdade: Some(b284) },
-a::Texto { fonte: "{fg}", texto: t285, valor: Some(v285), verdade: Some(b285) },
-a::Texto { fonte: "{field_class}", texto: t286, valor: Some(v286), verdade: Some(b286) },
-a::Texto { fonte: "{filme.buffered}", texto: t287, valor: Some(v287), verdade: Some(b287) },
+a::Texto { fonte: "{@hold || @filme.status != \"playing\" || @menu_velocidade || @menu_audio || @menu_legenda || @menu_ajustes}", texto: t217, valor: Some(v217), verdade: Some(b217) },
+a::Texto { fonte: "{@menu_ajustes ? \"\" : t(\"glacier.player.settings\")}", texto: t218, valor: Some(v218), verdade: Some(b218) },
+a::Texto { fonte: "{@menu_audio ? \"\" : t(\"glacier.player.audio\")}", texto: t219, valor: Some(v219), verdade: Some(b219) },
+a::Texto { fonte: "{@menu_legenda ? \"\" : t(\"glacier.player.subtitles\")}", texto: t220, valor: Some(v220), verdade: Some(b220) },
+a::Texto { fonte: "{@menu_velocidade ? \"\" : t(\"glacier.player.speed\")}", texto: t221, valor: Some(v221), verdade: Some(b221) },
+a::Texto { fonte: "{@parado ? 0 : @subtitle_inset}", texto: t222, valor: Some(v222), verdade: Some(b222) },
+a::Texto { fonte: "{@sample == true ? t(\"glacier.player.style.sample\") : @sample}", texto: t223, valor: Some(v223), verdade: Some(b223) },
+a::Texto { fonte: "{@sample}", texto: t224, valor: Some(v224), verdade: Some(b224) },
+a::Texto { fonte: "{@shortcuts}", texto: t225, valor: Some(v225), verdade: Some(b225) },
+a::Texto { fonte: "{@slot_controls}", texto: t226, valor: Some(v226), verdade: Some(b226) },
+a::Texto { fonte: "{@soltando}", texto: t227, valor: Some(v227), verdade: Some(b227) },
+a::Texto { fonte: "{__dialog.decimals|0}", texto: t228, valor: Some(v228), verdade: Some(b228) },
+a::Texto { fonte: "{__dialog.indeterminado|Trabalhando…}", texto: t229, valor: Some(v229), verdade: Some(b229) },
+a::Texto { fonte: "{__dialog.kind}", texto: t230, valor: Some(v230), verdade: Some(b230) },
+a::Texto { fonte: "{__dialog.label}", texto: t231, valor: Some(v231), verdade: Some(b231) },
+a::Texto { fonte: "{__dialog.max|100}", texto: t232, valor: Some(v232), verdade: Some(b232) },
+a::Texto { fonte: "{__dialog.min|0}", texto: t233, valor: Some(v233), verdade: Some(b233) },
+a::Texto { fonte: "{__dialog.pct}", texto: t234, valor: Some(v234), verdade: Some(b234) },
+a::Texto { fonte: "{__dialog.placeholder}", texto: t235, valor: Some(v235), verdade: Some(b235) },
+a::Texto { fonte: "{__dialog.size|16}", texto: t236, valor: Some(v236), verdade: Some(b236) },
+a::Texto { fonte: "{__dialog.size|220}", texto: t237, valor: Some(v237), verdade: Some(b237) },
+a::Texto { fonte: "{__dialog.step|1}", texto: t238, valor: Some(v238), verdade: Some(b238) },
+a::Texto { fonte: "{__dialog.value}", texto: t239, valor: Some(v239), verdade: Some(b239) },
+a::Texto { fonte: "{accept}", texto: t240, valor: Some(v240), verdade: Some(b240) },
+a::Texto { fonte: "{action_class}", texto: t241, valor: Some(v241), verdade: Some(b241) },
+a::Texto { fonte: "{actions_class}", texto: t242, valor: Some(v242), verdade: Some(b242) },
+a::Texto { fonte: "{action|}", texto: t243, valor: Some(v243), verdade: Some(b243) },
+a::Texto { fonte: "{action}", texto: t244, valor: Some(v244), verdade: Some(b244) },
+a::Texto { fonte: "{active_bold|true}", texto: t245, valor: Some(v245), verdade: Some(b245) },
+a::Texto { fonte: "{active}", texto: t246, valor: Some(v246), verdade: Some(b246) },
+a::Texto { fonte: "{align_y|center}", texto: t247, valor: Some(v247), verdade: Some(b247) },
+a::Texto { fonte: "{anchor|top-right}", texto: t248, valor: Some(v248), verdade: Some(b248) },
+a::Texto { fonte: "{audio_lang}", texto: t249, valor: Some(v249), verdade: Some(b249) },
+a::Texto { fonte: "{autoplay}", texto: t250, valor: Some(v250), verdade: Some(b250) },
+a::Texto { fonte: "{back_label}", texto: t251, valor: Some(v251), verdade: Some(b251) },
+a::Texto { fonte: "{background}", texto: t252, valor: Some(v252), verdade: Some(b252) },
+a::Texto { fonte: "{badge_bg}", texto: t253, valor: Some(v253), verdade: Some(b253) },
+a::Texto { fonte: "{badge_fg}", texto: t254, valor: Some(v254), verdade: Some(b254) },
+a::Texto { fonte: "{badge_size|13}", texto: t255, valor: Some(v255), verdade: Some(b255) },
+a::Texto { fonte: "{badge_text|Badge}", texto: t256, valor: Some(v256), verdade: Some(b256) },
+a::Texto { fonte: "{bg}", texto: t257, valor: Some(v257), verdade: Some(b257) },
+a::Texto { fonte: "{body_class}", texto: t258, valor: Some(v258), verdade: Some(b258) },
+a::Texto { fonte: "{button_class}", texto: t259, valor: Some(v259), verdade: Some(b259) },
+a::Texto { fonte: "{cancel_label}", texto: t260, valor: Some(v260), verdade: Some(b260) },
+a::Texto { fonte: "{class}", texto: t261, valor: Some(v261), verdade: Some(b261) },
+a::Texto { fonte: "{cmd.hint|}", texto: t262, valor: Some(v262), verdade: Some(b262) },
+a::Texto { fonte: "{cmd.hint}", texto: t263, valor: Some(v263), verdade: Some(b263) },
+a::Texto { fonte: "{cmd.label}", texto: t264, valor: Some(v264), verdade: Some(b264) },
+a::Texto { fonte: "{cmd.label} {cmd.hint|} {cmd.keywords|}", texto: t265, valor: None, verdade: None },
+a::Texto { fonte: "{cmd.shortcut|}", texto: t266, valor: Some(v266), verdade: Some(b266) },
+a::Texto { fonte: "{cmd.shortcut}", texto: t267, valor: Some(v267), verdade: Some(b267) },
+a::Texto { fonte: "{color|#45475A}", texto: t268, valor: Some(v268), verdade: Some(b268) },
+a::Texto { fonte: "{content_class}", texto: t269, valor: Some(v269), verdade: Some(b269) },
+a::Texto { fonte: "{corner|se}", texto: t270, valor: Some(v270), verdade: Some(b270) },
+a::Texto { fonte: "{dec_text|−}", texto: t271, valor: Some(v271), verdade: Some(b271) },
+a::Texto { fonte: "{dec_text|▾}", texto: t272, valor: Some(v272), verdade: Some(b272) },
+a::Texto { fonte: "{description|}", texto: t273, valor: Some(v273), verdade: Some(b273) },
+a::Texto { fonte: "{description}", texto: t274, valor: Some(v274), verdade: Some(b274) },
+a::Texto { fonte: "{destructive}", texto: t275, valor: Some(v275), verdade: Some(b275) },
+a::Texto { fonte: "{disabled|false}", texto: t276, valor: Some(v276), verdade: Some(b276) },
+a::Texto { fonte: "{divider|true}", texto: t277, valor: Some(v277), verdade: Some(b277) },
+a::Texto { fonte: "{duration(@filme.position)}", texto: t278, valor: Some(v278), verdade: Some(b278) },
+a::Texto { fonte: "{duration(@filme.position)} / {duration(@filme.duration)}", texto: t279, valor: None, verdade: None },
+a::Texto { fonte: "{duration(@sob)}", texto: t280, valor: Some(v280), verdade: Some(b280) },
+a::Texto { fonte: "{duration|180}", texto: t281, valor: Some(v281), verdade: Some(b281) },
+a::Texto { fonte: "{error|}", texto: t282, valor: Some(v282), verdade: Some(b282) },
+a::Texto { fonte: "{error}", texto: t283, valor: Some(v283), verdade: Some(b283) },
+a::Texto { fonte: "{f.forced}", texto: t284, valor: Some(v284), verdade: Some(b284) },
+a::Texto { fonte: "{fam}", texto: t285, valor: Some(v285), verdade: Some(b285) },
+a::Texto { fonte: "{fg}", texto: t286, valor: Some(v286), verdade: Some(b286) },
+a::Texto { fonte: "{field_class}", texto: t287, valor: Some(v287), verdade: Some(b287) },
 a::Texto { fonte: "{filme.duration}", texto: t288, valor: Some(v288), verdade: Some(b288) },
 a::Texto { fonte: "{filme.notice}", texto: t289, valor: Some(v289), verdade: Some(b289) },
 a::Texto { fonte: "{filme.position}", texto: t290, valor: Some(v290), verdade: Some(b290) },

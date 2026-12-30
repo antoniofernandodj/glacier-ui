@@ -7366,7 +7366,7 @@ pub fn render_node<'a>(
             .into()
         }
         NodeType::Seekbar(s) => {
-            use crate::blocos::{numero, seekbar};
+            use crate::blocos::{numero, seekbar, trechos};
             let partes = node
                 .children
                 .iter()
@@ -7379,7 +7379,7 @@ pub fn render_node<'a>(
             seekbar::Seekbar {
                 posicao: numero(&s.position),
                 duracao: numero(&s.duration),
-                baixado: numero(&s.buffered),
+                baixado: trechos(&s.buffered),
                 sob_o_ponteiro: s.hover.clone(),
                 ao_pular: s.on_seek.clone(),
                 ao_vivo: s.live == "true",

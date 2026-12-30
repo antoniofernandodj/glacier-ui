@@ -190,6 +190,32 @@ fn a_seekbar_poe_cada_parte_no_lugar_dela() {
     assert_ne!(b.pinta_em(50, 53), [255, 0, 0, 255]);
 }
 
+/// Um torrent baixa fora de ordem: a mesma parte aparece em cada trecho.
+#[test]
+fn a_seekbar_mostra_varios_trechos() {
+    let varios = BARRA.replace("buffered = 80", "buffered = @trechos");
+    let mut b = Banco::novo("trechos", &varios).com("pos", "0");
+    b.motor.define_value(
+        "trechos",
+        serde_json::json!([[75, 100], [10, 25], [40, 40]]),
+    );
+    b.motor.reevaluate_all().unwrap();
+    let (azul, verde) = ([0, 0, 255, 255], [0, 255, 0, 255]);
+    for (x, cor) in [
+        (20, azul),
+        (60, verde),
+        (160, azul),
+        (320, verde),
+        (390, verde),
+    ] {
+        assert_eq!(b.pinta_em(x, 58), cor, "{x}");
+    }
+    // Nada baixado ainda: a barra segue inteira.
+    b.motor.define_value("trechos", serde_json::json!([]));
+    b.motor.reevaluate_all().unwrap();
+    assert_eq!(b.pinta_em(60, 58), azul);
+}
+
 #[test]
 fn a_seekbar_so_pula_ao_soltar() {
     let mut b = Banco::novo("pular", BARRA).com("pos", "25");
@@ -656,6 +682,22 @@ fn os_controles_do_videoplayer_somem_e_voltam() {
         );
         b.passa(9000);
         assert!(tem(&mut b));
+        // Com um menu do app aberto, também; e a barra mostra os trechos que ele diz.
+        let mut b = player(
+            "segura",
+            r#"videoplayer(name = f, src = "a.mkv", hold = @menu, buffered = @trechos)"#,
+            "{}",
+        );
+        b.motor.define_value("menu", serde_json::json!(true));
+        b.motor
+            .define_value("trechos", serde_json::json!([[5, 10], [20, 30]]));
+        b.motor.reevaluate_all().unwrap();
+        b.passa(9000);
+        let trechos = b.nos().into_iter().find_map(|n| match &n.kind {
+            NodeType::Seekbar(s) => Some(crate::blocos::trechos(&s.buffered)),
+            _ => None,
+        });
+        assert_eq!(trechos, Some(vec![(5.0, 10.0), (20.0, 30.0)]));
     });
 }
 

@@ -29,7 +29,7 @@ use crate::widget::{EngineMessage, InputKind};
 pub(crate) enum Parte {
     /// A largura toda.
     Trilho,
-    /// Até onde já baixou.
+    /// O que já baixou: a parte se repete, uma vez por trecho.
     Baixado,
     /// Até onde já tocou.
     Tocado,
@@ -49,12 +49,20 @@ impl Parte {
             _ => Self::Trilho,
         }
     }
+
+    /// Onde o filho aparece: uma vez, ou nenhuma, uma ou várias se é o que já baixou.
+    fn lugares(self, l: Layout<'_>) -> impl Iterator<Item = Layout<'_>> {
+        let varios = self == Self::Baixado;
+        let um = (!varios).then_some(l);
+        um.into_iter().chain(l.children().filter(move |_| varios))
+    }
 }
 
 pub(crate) struct Seekbar<'a> {
     pub posicao: f64,
     pub duracao: f64,
-    pub baixado: f64,
+    /// Os trechos, em ordem.
+    pub baixado: Vec<(f64, f64)>,
     /// A chave do tempo sob o ponteiro.
     pub sob_o_ponteiro: String,
     pub ao_pular: String,
@@ -197,7 +205,11 @@ impl Widget<EngineMessage, iced::Theme, iced::Renderer> for Seekbar<'_> {
     ) -> layout::Node {
         let s = tree.state.downcast_ref::<State>();
         let mostrada = self.fracao(self.mostrada(s));
-        let baixado = self.fracao(self.baixado.max(self.posicao));
+        let baixado: Vec<(f32, f32)> = self
+            .baixado
+            .iter()
+            .map(|(de, ate)| (self.fracao(*de), self.fracao(*ate)))
+            .collect();
         let ponteiro = s.ponteiro.unwrap_or(0.0);
 
         let largura = limites
@@ -206,12 +218,28 @@ impl Widget<EngineMessage, iced::Theme, iced::Renderer> for Seekbar<'_> {
         let teto = limites.max().height;
         let mut nos: Vec<layout::Node> = Vec::with_capacity(self.partes.len());
         for ((parte, filho), t) in self.partes.iter_mut().zip(&mut tree.children) {
+            if *parte == Parte::Baixado {
+                let feitos: Vec<_> = baixado
+                    .iter()
+                    .map(|(de, ate)| {
+                        let l = largura * (ate - de);
+                        let l = layout::Limits::new(Size::new(l, 0.0), Size::new(l, teto));
+                        let no = filho.as_widget_mut().layout(t, renderer, &l);
+                        no.move_to(Point::new(largura * de, 0.0))
+                    })
+                    .collect();
+                let altura = feitos.iter().map(|n| n.size().height).fold(0.0, f32::max);
+                nos.push(layout::Node::with_children(
+                    Size::new(largura, altura),
+                    feitos,
+                ));
+                continue;
+            }
             // As faixas têm a largura imposta; o pino e a dica, a deles.
             let faixa = match parte {
                 Parte::Trilho => Some(largura),
-                Parte::Baixado => Some(largura * baixado),
                 Parte::Tocado => Some(largura * mostrada),
-                Parte::Pino | Parte::Dica => None,
+                Parte::Baixado | Parte::Pino | Parte::Dica => None,
             };
             let l = match faixa {
                 Some(l) => layout::Limits::new(Size::new(l, 0.0), Size::new(l, teto)),
@@ -261,12 +289,15 @@ impl Widget<EngineMessage, iced::Theme, iced::Renderer> for Seekbar<'_> {
         operacao: &mut dyn Operation,
     ) {
         operacao.traverse(&mut |operacao| {
-            for (((_, f), t), l) in self
+            for (((p, f), t), l) in self
                 .partes
                 .iter_mut()
                 .zip(&mut tree.children)
                 .zip(layout.children())
             {
+                let Some(l) = p.lugares(l).next() else {
+                    continue;
+                };
                 f.as_widget_mut().operate(t, l, renderer, operacao);
             }
         });
@@ -284,12 +315,15 @@ impl Widget<EngineMessage, iced::Theme, iced::Renderer> for Seekbar<'_> {
         viewport: &Rectangle,
     ) {
         // Os filhos são só aparência: o ponteiro é da barra.
-        for (((_, f), t), l) in self
+        for (((p, f), t), l) in self
             .partes
             .iter_mut()
             .zip(&mut tree.children)
             .zip(layout.children())
         {
+            let Some(l) = p.lugares(l).next() else {
+                continue;
+            };
             f.as_widget_mut().update(
                 t,
                 evento,
@@ -420,13 +454,12 @@ impl Widget<EngineMessage, iced::Theme, iced::Renderer> for Seekbar<'_> {
             .zip(&tree.children)
             .zip(layout.children())
         {
-            // Uma faixa de largura zero ainda desenharia a borda e os cantos.
-            if l.bounds().width < 0.5 {
-                continue;
-            }
             if *parte != Parte::Dica {
-                f.as_widget()
-                    .draw(t, renderer, tema, estilo, l, cursor, viewport);
+                // Uma faixa de largura zero ainda desenharia a borda e os cantos.
+                for l in parte.lugares(l).filter(|l| l.bounds().width >= 0.5) {
+                    f.as_widget()
+                        .draw(t, renderer, tema, estilo, l, cursor, viewport);
+                }
             } else if s.ponteiro.is_some() && self.pulavel() {
                 renderer.with_layer(*viewport, |renderer| {
                     f.as_widget()
@@ -463,16 +496,16 @@ impl Seekbar<'_> {
         let trilho = self
             .fundo
             .unwrap_or(Background::Color(Color::from_rgba8(128, 128, 128, 0.35)));
-        let mut faixa = |fracao: f32, fundo: Background| {
-            if fracao <= 0.0 {
+        let mut faixa = |de: f32, ate: f32, fundo: Background| {
+            if ate <= de {
                 return;
             }
             renderer.fill_quad(
                 renderer::Quad {
                     bounds: Rectangle {
-                        x: area.x,
+                        x: area.x + area.width * de,
                         y: area.center_y() - grossura / 2.0,
-                        width: area.width * fracao,
+                        width: area.width * (ate - de),
                         height: grossura,
                     },
                     border: iced::border::rounded(grossura / 2.0),
@@ -482,12 +515,12 @@ impl Seekbar<'_> {
             );
         };
         let ate = self.fracao(self.mostrada(s));
-        faixa(1.0, trilho);
-        faixa(
-            self.fracao(self.baixado),
-            Color::from_rgba8(160, 160, 160, 0.45).into(),
-        );
-        faixa(ate, cor.into());
+        faixa(0.0, 1.0, trilho);
+        for (de, ate) in &self.baixado {
+            let cinza = Color::from_rgba8(160, 160, 160, 0.45);
+            faixa(self.fracao(*de), self.fracao(*ate), cinza.into());
+        }
+        faixa(0.0, ate, cor.into());
         if viva {
             let r = Pixels(6.0).0;
             renderer.fill_quad(

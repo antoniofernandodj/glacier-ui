@@ -190,7 +190,7 @@ a cor de cada uma são as da classe dela. Sem filhos, ela se desenha sozinha, co
 
 | Atributo | |
 |---|---|
-| `position`, `duration`, `buffered` | os números, na mesma unidade |
+| `position`, `duration`, `buffered` | os números, na mesma unidade. O `buffered` pode ser também uma lista de trechos, `[[0, 30], [50, 80]]`: a parte `buffered` aparece em cada um |
 | `on_seek` | recebe o valor, **ao soltar**. Até o filme chegar lá, a barra fica onde a pessoa deixou |
 | `live = true` | recebe também durante o arrasto: é o que um volume pede |
 | `::hover` | o valor sob o ponteiro |
@@ -249,6 +249,8 @@ Aceita os atributos do `video` (`src`, `start`, `subtitle_lang`, `network`, `on_
 | `features` | os controles que aparecem. O padrão é `[play, volume, time, speed, audio, subtitles, settings, fullscreen]`; o áudio só aparece se o filme tiver o que escolher. `settings` é a aparência da legenda |
 | `shortcuts` | `false` tira todas as teclas |
 | `hide_after` | os milissegundos até os controles sumirem; padrão `2500` |
+| `hold` | enquanto for verdade, eles não somem: um menu seu aberto |
+| `buffered` | os trechos já baixados, em segundos (`[[0, 30], [50, 80]]`), quando é o app que sabe: um torrent. Sem ele, a barra mostra o que o player leu adiante |
 | `::subtitle_style`, `on_subtitle_style` | onde fica a aparência da legenda, e o aviso de que ela mudou |
 
 **Teclas:** Espaço ou `P` tocam e pausam; `←` `→` andam 5 s (com Shift, 1 min; com Ctrl, 10 min); `↑` `↓` são o
