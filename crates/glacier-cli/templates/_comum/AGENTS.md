@@ -11,6 +11,7 @@ glacier docs                  # os tópicos
 glacier docs button           # a entrada de um widget ou função (tableview, fetch, confirm…)
 glacier docs scripts          # um tópico inteiro
 glacier docs buscar padding   # onde um termo aparece
+glacier docs cli              # os comandos e o que cada aviso do `check` quer dizer
 ```
 
 | antes de… | leia |
@@ -19,7 +20,9 @@ glacier docs buscar padding   # onde um termo aparece
 | usar uma tag que ainda não usou | `glacier docs <tag>` (`catalogo` para os atributos comuns) |
 | montar um layout | `layout` |
 | escrever `.gss` ou trocar cores | `gss`, `tema` |
+| decidir onde um dado mora | `conceitos`, `viewmodel` e `glacier docs app_store` |
 | escrever Luau | `scripts`, `viewmodel`, e `glacier docs <função>` |
+| ler ou gravar num servidor | `rede`, e as `queries` em `viewmodel` |
 | usar componentes prontos (`@nome/…`, `glacier add`) | `bibliotecas` |
 | testar | `testes` |
 | investigar algo que não aparece | `armadilhas` |
@@ -28,23 +31,40 @@ glacier docs buscar padding   # onde um termo aparece
 
 ```sh
 glacier fmt                  # reindenta
-glacier check --strict       # .gv/.gss: classe órfã, ação sem handler, botão sem nome
-                             # (`--json`: com a correção pronta, quando ela é mecânica)
+make telas                   # glacier check --strict --sem-ctx: classe órfã, ação sem comando,
+                             # leitura sem dono, tipo errado (`--json`: com a correção pronta)
+make tipos                   # regenera o ctx.d.luau: o tipo do `vm` de cada ViewModel
+make luau                    # type-check dos scripts e dos viewmodels escritos nos .gv
 glacier test --layout        # testes Luau e a geometria: acusa nó com área zero
 glacier test --aot           # os mesmos testes sobre as telas compiladas, como no release
 glacier tree views/x.gv      # o que a tela oferece, em texto: papel, nome, ação, o que sumiu
 glacier preview views/x.gv   # um PNG da tela ou do componente (`glacier docs previa`)
 ```
 
-Só diga que uma tela está pronta depois dos três, e de abrir o app (`make run`).
+Só diga que uma tela está pronta depois de `make telas`, dos testes e de abrir o app (`make run`).
 
-## O modelo, em quatro linhas
+## O modelo: MVVM, sem `ctx`
 
-- **`.gv` diz o que existe, `.gss` como aparece, `.luau` o que acontece.** Não misture.
-- O que a tela mostra vem de chaves (`@chave`); o script escreve, o motor redesenha a tela.
-- Estado de tela mora num `viewmodel` no `component`; dados e regras em
-  `views/scripts/models/`. O `ctx` global é só para o que é do app inteiro.
-- `views/` é lido em tempo de execução. `.gv` e `.gss` recarregam sozinhos; `.luau` pede reinício.
+**O `ctx` global não se usa**, nem para ler nem para gravar. Cada dado tem um dono:
+
+| o dado é… | mora em |
+|---|---|
+| de um pedaço da tela | `state` do `viewmodel` daquele `component` |
+| lido por mais de uma parte do app | um `app_store`, em `views/scripts/stores.luau` |
+| calculado de outros | `computed` do ViewModel |
+| uma leitura do servidor | `queries` do ViewModel: `match @x.status`, `x.reload()` |
+| regra ou acesso a dados, sem tela | um módulo em `views/scripts/models/` |
+
+- **View** (`.gv`): lê `@campo` e chama comandos. **ViewModel**: `state`, `store`, `computed`,
+  `queries`, `validate`, `commands` e `init`. **Model**: não conhece `vm` nem tela.
+- Um `app_store` se lê direto (`Stores.sessao.usuario`) e só se grava por
+  `.set("usuario", u)`, `.set({ … })` ou `.reset()`. `store = Stores.sessao` no ViewModel dá
+  `@usuario` à tela. Uma lista se troca inteira: copie, mude a cópia e `.set`.
+- Função global no script da tela só para o que o MOTOR chama pelo nome: `init`, `on_back`,
+  `on_broadcast`, `on_focus`… O que um botão faz é um comando.
+- `component(scope = parent)` é um pedaço sem estado que chama os comandos de quem o usa.
+- `views/` é lido em tempo de execução no debug: `.gv` e `.gss` recarregam sozinhos; `.luau` pede
+  reinício. No release as telas são compiladas (`build.rs`): daí o `glacier test --aot`.
 
 ## Como se escreve
 
@@ -57,14 +77,13 @@ Só diga que uma tela está pronta depois dos três, e de abrir o app (`make run
 - Ação é sempre chamada: `on_click = salvar()`.
 - Botão só com ícone ou símbolo leva `aria_label = "Fechar"`; campo de texto, `placeholder`,
   `aria_label` ou um `field(label = …)` em volta.
-- Dê tipo às props e ao estado: `props { itens: {Item} }`, `state { sel: Item? = null }`, com
-  `type Item from "models/itens.luau"` (o `export type` do módulo). O `check` passa a acusar
-  `@item.nmoe`, prop de outro tipo e `match` que esquece um caso.
+- **Telas tipadas.** `props { itens: {Item} }`, com `type Item from "scripts/models/itens.luau"`
+  (o `export type` do módulo); no comando, `function(vm: ComponentsListaVm)`, o tipo que o
+  `make tipos` gera do `state`. O `check` passa a acusar `@item.nmoe`, prop de outro tipo e
+  `match` que esquece um caso.
 - Um componente que muda conforme o espaço que tem, e não conforme a janela, usa
   `container: true` no pai e `@container (max-width: …) { … }` no `.gss`. O pai precisa
   de `width: fill` ou de um número.
-- Leitura do servidor vai em `queries` do ViewModel (`glacier docs viewmodel`), com
-  `match @x.status` e `on_click = x.reload()`: a resposta velha já é descartada.
 - Condição é expressão: `if @n > 0 && !@ocupado`, `@lista is empty`.
 - Indentação de dois espaços.
 
@@ -76,7 +95,8 @@ Só diga que uma tela está pronta depois dos três, e de abrir o app (`make run
 - Uma classe de biblioteca (`@ui-kit/…`) não existe no app: ajuste-a pelos `--tokens` do `:root`.
 - Atributo de estilo inline vence a classe: a mudança no `.gss` parece não fazer nada.
 - Uma chave que ninguém escreve renderiza vazio. JSON inválido num widget de coleção também.
-- Texto só é falso quando vazio: `ctx.x = "false"` **liga** o `if`. Grave o booleano.
+- Texto só é falso quando vazio: `vm.x = "false"` **liga** o `if`. Grave o booleano.
+- `table.insert` numa lista de `app_store` ou de `state` muda a tabela e a tela não fica sabendo.
 - Componente com nome de tag do motor nunca é alcançado.
 - `background` numa caixa que enche a janela custa caro e não muda nada: a cor vem do
   `theme.json`.
@@ -86,9 +106,10 @@ Só diga que uma tela está pronta depois dos três, e de abrir o app (`make run
 - Templates são `.gv`; folhas, `.gss`. Scripts são Luau `--!strict`, em `views/scripts/`.
 - Os tipos do que o motor injeta estão em `views/scripts/glacier.d.luau`. Não acrescente nomes
   a `globals` no `.luaurc`: eles viram `any` e perdem o type-check.
-- `glacier check --tipos` atualiza o `ctx.d.luau` depois de gravar uma chave nova.
+- O `ctx.d.luau` é gerado (`make tipos`): rode depois de mexer num `state` ou num store.
 - `.glacier/libs/` é cópia de terceiros: não edite; `glacier add` a troca inteira. Commite a pasta
   e o `glacier.lock`.
-- Handler novo pede teste novo em `tests/`.
+- Comando novo pede teste novo em `tests/`: `new()` abre a tela, `tela:click("salvar")`,
+  `tela:has("erro")`, `tela:store("sessao"):get("usuario")`, `tela:vm("Lista"):call(…)`.
 
 <!-- Regras do seu app vão daqui para baixo. -->

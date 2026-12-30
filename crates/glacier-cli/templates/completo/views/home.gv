@@ -7,12 +7,9 @@ component {
 
   column(class = conteudo) {
     column(class = cabecalho) {
-      text(class = titulo, content = "Início")
-
+      text("Início", class = titulo)
       text(
-        """
-          tudo nesta tela vem de views/home.gv, home.vm.luau e scripts/models/
-        """,
+        "tudo nesta tela vem de views/home.gv, home.vm.luau e scripts/models/",
         class = subtitulo,
       )
     }
@@ -24,29 +21,43 @@ component {
     }
 
     row(class = barra) {
-      // `busy_buttons = true` no `app`: enquanto o `fetch` não volta, o botão fica
-      // desabilitado e um segundo clique não roda o handler de novo. O spinner
-      // lê o mesmo estado, que o motor publica como bool.
+      // `busy_buttons = true` no `app`: enquanto o `fetch` não volta, o botão
+      // fica desabilitado e um segundo clique não roda o comando de novo. O
+      // spinner lê o mesmo estado, que o motor publica como bool.
       button("Buscar meu IP", class = btn_primario, on_click = buscar_ip())
       spinner(if = @busy.buscar_ip)
-
-      button(
-        "Alternar o primeiro",
-        class = btn_ghost, on_click = alternar_primeiro()
-      )
-
-      text(class = apagado, content = "@status")
+      text(@status, class = apagado)
     }
 
-    column(class = lista) {
-      row(class = item, each = @itens as i) {
-        text(class = item_nome, content = "@i.nome")
-        // `ativo` é bool no JSON: `if = @i.ativo` basta.
-        text(class = tag_ok, if = @i.ativo, content = "ativo")
-        text(class = tag_off, else, content = "parado")
+    // Vínculo de duas vias: digitar grava em `busca`, e a consulta é refeita.
+    textinput(::value = @busca, placeholder = "filtrar serviços…")
+
+    // Os três casos da consulta. Sem `else`: esquecer um é achado do `check`.
+    match @servicos.status {
+      "loading" {
+        spinner
+      }
+      "error" {
+        text("Não deu: {@servicos.error}", class = apagado)
+        button(
+          "Tentar de novo",
+          class = btn_ghost, on_click = servicos.reload()
+        )
+      }
+      "ready" {
+        text("nenhum serviço", if = @servicos.data is empty, class = apagado)
+        column(class = lista) {
+          each @servicos.data as s (key = id) {
+            row(class = item) {
+              text(@s.nome, class = item_nome)
+              // `ativo` é bool: `if = @s.ativo` basta.
+              text("ativo", if = @s.ativo, class = tag_ok)
+              text("parado", else, class = tag_off)
+              button("Alternar", class = btn_ghost, on_click = alternar(@s.id))
+            }
+          }
+        }
       }
     }
-
-    text(class = apagado, if = @itens is empty, content = "nenhum item")
   }
 }

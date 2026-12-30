@@ -1,0 +1,59 @@
+component {
+  props {
+    titulo: string
+  }
+
+  viewmodel {
+    --!strict
+    local Stores = require("../scripts/stores")
+
+    return {
+      -- Cada campo do store vira um valor da tela: `@recebidos`, `@ultimo`.
+      store = Stores.recados,
+
+      commands = {
+        -- `data` semeia a janela nova antes de ela montar. `store.<nome>.<campo>`
+        -- é onde o campo de um store mora: a filha já abre com ele.
+        abrir_detalhe = function(_vm: ComponentsPainelVm)
+          open_window("detalhe", {
+            size = "380 300",
+            data = { ["store.abertura.origem"] = "painel" },
+          })
+        end,
+
+        avisar = function(vm: ComponentsPainelVm)
+          notify({ title = vm.props.titulo, body = "Uma notificação do sistema." })
+        end,
+      },
+    }
+  }
+
+  column(class = tela) {
+    column(class = cabecalho) {
+      text(@titulo, class = titulo)
+      text("janela principal", class = subtitulo)
+    }
+
+    column(class = painel) {
+      text("RECEBIDO DAS FILHAS", class = rotulo_cap)
+      text(@recebidos, class = numero)
+      text(@ultimo, class = apagado)
+    }
+
+    column(class = acoes) {
+      button(
+        "Abrir uma janela filha",
+        class = btn_primario, on_click = abrir_detalhe()
+      )
+      button(
+        "Notificação do sistema",
+        class = btn_ghost, on_click = avisar()
+      )
+    }
+
+    text(
+      "feche esta janela: o app continua vivo na bandeja",
+      class = apagado,
+    )
+  }
+}

@@ -58,6 +58,8 @@ Mais três famílias de seletor (0.169):
 | `:is(.a, .b) > text` | qualquer um dos argumentos — o atalho da vírgula no meio do seletor |
 | `:first-child`, `:last-child`, `:only-child`, `:nth-child(an+b)` | a posição do nó entre os irmãos |
 
+No `:nth-child` valem `odd`, `even`, um número (`3`) e `an+b` (`2n+1`, `-n+3`).
+
 E **aninhamento** com `&`, como no CSS moderno — o `&` é o seletor do bloco de
 fora:
 
@@ -339,7 +341,8 @@ sem abrir janela.
   do tamanho da janela a cada quadro, por cima do que o tema já pintou. (Desde
   0.169 o motor **não repinta** um fundo opaco igual ao do ancestral sem borda,
   raio nem sombra — a redundância mais comum já não custa; o `glacier check`
-  avisa.)
+  avisa. Se for de propósito, uma caixa recuada dentro de um cartão de outra cor,
+  escreva `/* glacier: fundo-proposital */` na regra.)
 - **Não herda.** Um `color` numa `column` não desce para os `text` dentro
   dela; a classe vai no `text`.
 - **Não tem margem.** O espaço entre irmãos é o `spacing` do pai; a margem

@@ -4,40 +4,68 @@ O motor não importa o seu script nem instancia nada dele: ele carrega o arquivo
 e depois **procura funções globais pelo nome**. Isso decide quase tudo sobre
 como um script é escrito.
 
-### A forma de um handler
+### Onde vai cada código
+
+| o código é… | mora em |
+|---|---|
+| a reação a um clique, a um campo, a uma escolha | um **comando** do ViewModel do componente |
+| dados e regras (rede, contas, arquivos) | um módulo em `views/scripts/models/` |
+| o que várias telas leem | um `app_store`, em `views/scripts/stores.luau` |
+| um gancho do motor (`init`, `on_enter`, `on_back`, `on_broadcast`, `on_error`, `on_theme_change`) | o `script` da tela, como função global |
+
+O ViewModel está em `glacier docs viewmodel`. O script da tela existe pelos ganchos, e num app em MVVM
+costuma ter só eles:
 
 ```lua
 --!strict
 --!nolint FunctionUnused
--- (sem isto, o lsp acusa todo handler como código morto)
+-- (sem isto, o lsp acusa todo gancho como código morto)
+local Stores = require("stores")
+local Servicos = require("models/servicos")
 
--- HANDLER: global, porque é o motor que chama, pelo nome da ação.
-function salvar(): ()
-    ctx.status = "salvo"
+-- GANCHO: global, porque é o motor que chama, pelo nome.
+function init(): ()
+    Stores.servicos.set("lista", Servicos.listar())
 end
 
--- AUXILIAR: local, porque só este arquivo usa.
-local function normalizar(t: string): string
+function on_back(): boolean
+    if Stores.navegacao.painel == "" then
+        return false            -- nada a fechar: o motor sai do app
+    end
+    Stores.navegacao.set("painel", "")
+    return true
+end
+```
+
+O `--!nolint FunctionUnused` existe porque o luau-lsp não enxerga a chamada
+vinda do motor. Ele precisa ficar **sozinho na linha**: um comentário depois dele
+(`--!nolint FunctionUnused -- porque…`) é lido como parte do nome da regra, a
+diretiva deixa de valer e os avisos voltam.
+
+### Quem atende uma ação
+
+`on_click = salvar()` procura o comando `salvar` do ViewModel do componente e,
+se não houver, uma **função global** `salvar` no script da tela. Essa segunda
+forma, o *handler global*, ainda vale, e é a que uma `screen` sem componente usa:
+
+```lua
+function salvar(): ()                       -- HANDLER: global, chamado pelo motor
+    toast("salvo")
+end
+
+local function normalizar(t: string): string   -- AUXILIAR: local
     local sem_espaco = string.gsub(t, "^%s+", "")   -- gsub devolve DOIS valores
     return string.lower(sem_espaco)
 end
 ```
 
 **O erro mais comum, e ele é silencioso:** escrever `local function salvar()`.
-O motor não acha a função, cai no passo 5 do ciclo de ações e grava
-`ctx.salvar = …` (ou nada, se a ação não trouxer valor). O botão não faz nada,
-e não há erro nenhum. Handler é `function nome()`; auxiliar é
-`local function nome()`.
-
-O `--!nolint FunctionUnused` existe porque o luau-lsp não enxerga a chamada
-vinda do motor e reportaria todos os handlers como não usados — é o único aviso
-falso que um projeto novo produz. Ele precisa ficar **sozinho na linha**: um
-comentário depois dele (`--!nolint FunctionUnused -- porque…`) é lido como parte
-do nome da regra, a diretiva deixa de valer e os avisos voltam.
+O motor não acha a função e o botão não faz nada, sem erro nenhum (se a ação
+trouxer um valor, ele é gravado numa chave `salvar`).
 
 **Ação com argumentos.** `on_click = nome(args)` entrega os argumentos ao
-handler, separados e tipados: o literal chega com o tipo (`true` é booleano,
-`3` é número), o que vem de uma chave chega como texto:
+comando ou ao handler, separados e tipados: o literal chega com o tipo (`true` é
+booleano, `3` é número), o que vem de uma chave chega como texto:
 
 ```gv
 button("Exportar", on_click = exportar(@item.key, true))
@@ -46,9 +74,11 @@ button("↔", on_click = window.resize("nw"))   // embutido na forma de chamada
 ```
 
 ```lua
-function exportar(chave: string, incluir_logs: boolean): ()
+commands = {
+  exportar = function(vm: ItensVm, chave: string, incluir_logs: boolean)
     -- chave é o valor de item.key (texto); incluir_logs é true (booleano)
-end
+  end,
+}
 ```
 
 A forma antiga `on_click = exportar:@id` (um argumento texto depois do `:`)
@@ -60,12 +90,12 @@ estão.
 
 ```lua
 function init(): ()
-    ctx.view = "home"
-    publicar()
+    Stores.navegacao.set("view", "home")
 end
 ```
 
-`init` roda quando o componente é **registrado**, uma vez. Quando isso acontece
+O `init(vm)` de um **ViewModel** é outro: roda uma vez por instância, depois de ela
+aparecer. O global, do script da tela, roda quando a tela é **registrada**, uma vez. Quando isso acontece
 depende de quem registra:
 
 - **Telas de um `app`** são registradas sob demanda: a `initial` no start, as
@@ -77,40 +107,36 @@ depende de quem registra:
   precisa acontecer toda vez que a tela aparece vai em `on_enter` (ver "Ciclo
   de vida"), não no `init`.
 
-Semear no `init` toda chave que o markup lê é o hábito que evita telas com
-buracos: um `{total}` que ninguém escreveu renderiza vazio, sem aviso.
+O valor inicial de cada campo mora na declaração (o `state` do ViewModel, o padrão
+do store), não no `init`: uma chave que ninguém escreveu renderiza vazio, sem aviso.
 
 `fetch`, `after` e `every` chamados no `init` **rodam**, mas só começam quando a janela
 abre (o `init` roda ao registrar, antes de haver um loop de tarefas). O `fetch`
-suspende o `init` até a resposta chegar; o que foi escrito no `ctx` antes dele já está
-na tela. Carregar um arquivo de texto serve igual a uma API: `fetch("file://caminho")`
+suspende o `init` até a resposta chegar; o que foi gravado antes dele já está na
+tela. Carregar um arquivo de texto serve igual a uma API: `fetch("file://caminho")`
 devolve o conteúdo no `res.body`.
 
-### Ler e escrever o contexto
+### Tipos, listas e `nil`
 
-```lua
--- LER: o tipo que o SCRIPT gravou (number, boolean, tabela); texto se a chave veio
--- do markup, de um widget sem tipo ou de uma string; `nil` se nunca foi escrita.
-local busca = ctx.busca or ""                 -- o `or ""` não é paranoia
-local n     = tonumber(ctx.total) or 0        -- number se você o gravou; `tonumber`
-                                              -- cobre o que veio do markup como texto
+O que o Luau grava volta com o mesmo tipo (número, booleano, tabela); o markup
+mostra o texto. Três coisas que mordem:
 
--- ESCREVER: texto, número, booleano ou tabela (o motor serializa).
-ctx.total  = 12                                -- o markup lê "12"; você lê 12
-ctx.itens  = json.encode(json.array(linhas))   -- a forma que os widgets leem
-ctx.status = nil                               -- REMOVE a chave
-```
+1. **Grave o booleano, não o texto.** `vm.aberto = false` desliga um `if = @aberto`;
+   `"false"` e `"0"` são textos cheios, e **ligam**.
+2. **`json.array(t)` numa lista.** Sem ele, uma lista vazia vira `{}` (objeto) em
+   vez de `[]`, e o widget de coleção não acha itens.
+3. **Uma lista se altera e se grava de novo**: `vm.itens = lista`, `Stores.x.set("itens", lista)`.
 
-Três coisas que mordem:
+Um campo não declarado no `state` ou no store é erro na hora, com o nome mais
+próximo na mensagem.
 
-1. **Chave nunca escrita é `nil`, não `""`.** `string.lower(ctx.busca)` estoura
-   se ninguém escreveu `busca`. Use `ctx.busca or ""`, ou semeie no `init`.
-2. **Gravar `nil` apaga a chave** — e é assim que se desliga uma flag. Combina
-   com o teste de verdade do markup: chave ausente, `""`, o bool `false` e o
-   número `0` são falsos para um `if=` sem comparador — o **texto** `"false"` ou
-   `"0"` não é.
-3. **`json.array(t)` antes de encodar lista.** Sem ele, uma lista vazia vira
-   `{}` (objeto) em vez de `[]`, e o widget de coleção não acha itens.
+**O `ctx`.** Por baixo, tudo mora num dicionário por janela, e o script o alcança
+como `ctx`: `ctx.busca = "x"` grava, `ctx.busca` lê (`nil` se ninguém gravou),
+`ctx.busca = nil` apaga. É a forma de antes dos stores, e continua valendo para um
+app que já a usa. Num app novo ela perde o que a declaração dá (dono, tipo, valor
+inicial, erro no nome trocado), e o `glacier check --sem-ctx` a acusa. O que ainda
+se lê de lá são as chaves do próprio motor, e do markup: `@__data_dir`, `@__locale`,
+`@__route.id`. Passe-as ao comando como argumento.
 
 ### Os dois ganchos opcionais
 
@@ -120,7 +146,7 @@ opcionais:
 ```lua
 -- Chamado quando QUALQUER script deste componente estoura.
 function on_error(msg: string): ()
-    ctx.status = "erro interno"
+    toast { message = "Algo deu errado", kind = "error" }
 end
 
 -- Chamado quando outra janela fez `broadcast("evento", carga)`.
@@ -148,12 +174,15 @@ motor pausa a corrotina do script e a retoma quando a resposta chega. O código
 parece síncrono e a janela continua respondendo:
 
 ```lua
-function buscar(): ()
-    ctx.status = "buscando…"        -- pinta ANTES de suspender: a tela atualiza
+buscar = function(vm: BuscaVm)
+    vm.status = "buscando…"         -- pinta ANTES de suspender: a tela atualiza
     local res = fetch(url)          -- a janela continua viva aqui
-    ctx.status = if res.ok then "" else `falhou: {res.error}`
-end
+    vm.status = if res.ok then "" else `falhou: {res.error}`
+end,
 ```
+
+Uma leitura que só depende de campos não precisa disso: é uma `queries` do
+ViewModel, que já traz `status`, erro e o cancelamento da resposta velha.
 
 Duas regras práticas:
 
@@ -162,7 +191,7 @@ Duas regras práticas:
 - **Proteja contra a segunda chamada**, porque ela pode acontecer: um clique
   duplo no botão dispara dois `fetch`. Com `app(busy_buttons = true)` o motor
   faz isso por você (abaixo); sem ele, uma flag no módulo resolve —
-  `if State.carregando then return end`.
+  `if vm.carregando then return end`.
 
 Já `progress{}` **não** suspende: ele acompanha um trabalho que continua. Você
 abre, vai chamando `progress_set(n)` e fecha com `progress_close()`.
@@ -196,6 +225,7 @@ form(on_submit = criar()) {
 - O botão volta ao normal quando o handler termina, com sucesso ou erro — ou
   antes: no primeiro `toast` da ação com `busy_release = toast`, ou quando o
   handler chama `busy.release()` (a resposta chegou; o resto é releitura).
+- Num ViewModel a trava é por instância e comando: `@busy.salvar`.
 - Não escreva `disabled = @busy_x` à mão: `glacier fmt --migrate` o tira.
 
 ### Módulos, e onde o estado tipado mora
@@ -204,22 +234,18 @@ form(on_submit = criar()) {
 
 ```lua
 local Itens = require("models/itens")    -- views/scripts/models/itens.luau
-local Nav = require("handlers/nav")      -- views/scripts/handlers/nav.luau
+local Stores = require("stores")         -- views/scripts/stores.luau
 local Fmt = require("@ui-kit/formato")   -- de uma biblioteca (`glacier add`)
 ```
 
-Um módulo devolve uma tabela (`return Dados`), e é onde ficam o estado tipado e
-as funções que você chama de outros arquivos. Os **handlers continuam globais**,
-mesmo dentro de um módulo — a tabela é para o seu código, os globais são para o
-motor:
+Um módulo devolve uma tabela (`return Itens`), e é onde ficam os dados tipados e
+as funções chamadas de outros arquivos. Um model não escreve na tela, não abre
+toast nem diálogo: devolve o resultado, e o comando decide o que mostrar.
 
 ```lua
-local Dados = {}
-
-function Dados.publicar(): ()  …  end   -- chamada por outros arquivos
-function alternar_item(id: string): () … end  -- chamada pelo MOTOR (on_click)
-
-return Dados
+local Itens = {}
+function Itens.salvar(item: Item): (boolean, string?) … end
+return Itens
 ```
 
 ### Hot-reload não cobre `.luau`

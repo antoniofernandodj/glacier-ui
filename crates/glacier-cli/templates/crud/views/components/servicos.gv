@@ -3,28 +3,38 @@ component {
 
   column(class = tela) {
     row(class = topo) {
-      text(class = titulo, content = "Serviços")
+      text("Serviços", class = titulo)
       space
-      text(class = apagado, content = "@total no total · selecionado: @selecionado")
+      text("{total} no total · selecionado: {selecionado}", class = apagado)
     }
 
     row(class = barra) {
-      textinput(
-        class = busca, ::value = @busca, on_change = filtrar(),
-        placeholder = "filtrar…",
-      )
+      // Digitar grava em `busca`, e a consulta `servicos` é refeita sozinha.
+      textinput(::value = @busca, class = busca, placeholder = "filtrar…")
 
       space
-      button(class = btn_prim, text = Novo, on_click = novo())
+      button("Novo", class = btn_prim, on_click = novo())
       button("Editar", class = btn, on_click = editar())
       button("Excluir", class = btn_danger, on_click = excluir())
     }
 
-    tableview(
-      ::items = @linhas, ::columns = @colunas, ::value = @selecionado,
-      ::sort = @ordem,
-      ::widths = @larguras,
-      height = fill, width = fill,
-    )
+    // Os três casos da consulta. Sem `else`: esquecer um é achado do `check`.
+    match @servicos.status {
+      "loading" {
+        spinner
+      }
+      "error" {
+        text("Não deu: {@servicos.error}", class = apagado)
+        button("Tentar de novo", class = btn, on_click = servicos.reload())
+      }
+      "ready" {
+        tableview(
+          ::items = @servicos.data, ::columns = @colunas, ::value = @selecionado,
+          ::sort = @ordem,
+          ::widths = @larguras,
+          height = fill, width = fill,
+        )
+      }
+    }
   }
 }

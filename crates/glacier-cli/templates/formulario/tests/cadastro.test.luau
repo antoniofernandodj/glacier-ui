@@ -1,11 +1,12 @@
 --!strict
+--!nolint FunctionUnused
 -- Testa o ViewModel do cadastro sem abrir janela: `glacier test`.
 --
 -- Cada função `test_*` é um teste; o `---` acima dela é a documentação
 -- (`glacier test -vv`, e sempre numa falha).
 
 local function nova()
-    return component("views/app.gv"):vm("Cadastro")
+    return new():vm("Cadastro")
 end
 
 local function preenchido()

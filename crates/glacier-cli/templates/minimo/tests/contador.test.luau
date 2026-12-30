@@ -1,4 +1,5 @@
 --!strict
+--!nolint FunctionUnused
 -- Testa o ViewModel do contador sem abrir janela: `glacier test`.
 -- `viewmodel_test` testa a lógica sozinha; o último teste monta a tela e confere
 -- que ela está ligada ao ViewModel.
@@ -35,7 +36,7 @@ end
 
 --- A tela monta o componente, e o ViewModel dele é o que ela mostra.
 function test_a_tela_usa_o_view_model()
-    local tela = component("views/app.gv")
+    local tela = new()
     local vm = tela:vm("Contador")
     vm:call("somar")
     assert_eq(vm:get("contador"), 1)

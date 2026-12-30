@@ -1,11 +1,37 @@
 component {
+  viewmodel {
+    --!strict
+    local Avisos = require("../scripts/avisos")
+
+    return {
+      state = {
+        plano = "mensal",
+        plano2 = "pro",
+        planos = json.array({
+          { id = "free", label = "Grátis" },
+          { id = "pro", label = "Pro" },
+          { id = "ent", label = "Enterprise" },
+        }),
+        cb_cache = true,
+        cb_tri = "mixed",
+        tg_escuro = false,
+      },
+
+      commands = {
+        dizer = function(_vm: any, mensagem: string)
+          Avisos.dizer(mensagem)
+        end,
+      },
+    }
+  }
+
   column(class = secao) {
     text(class = titulo_cat, content = "Botões e ações")
 
     text(
       """
-        Copie qualquer bloco abaixo para o seu `.gv`. Cada widget grava numa chave
-        de contexto — o nome dela está no `value`/`checked`/`group`.
+        Copie qualquer bloco abaixo para o seu `.gv`. Cada widget grava num campo
+        do `state` do ViewModel desta tela — o `::` é o vínculo nos dois sentidos.
       """,
       class = intro,
     )
@@ -70,7 +96,7 @@ component {
       column(class = demo) {
         text(
           """
-            radio(:group = plano) · radiogroup
+            radio, ligados pelo `::group` · radiogroup
           """,
           class = rotulo,
         )

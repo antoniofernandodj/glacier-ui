@@ -6,7 +6,7 @@ volta com a resposta:
 ```lua
 if confirm({ title = "Apagar?", message = "Não dá para desfazer." }) then … end
 local nome = prompt({ title = "Nome do serviço" })
-local cor  = pick_color({ value = ctx.cor })
+local cor  = pick_color({ value = vm.cor })
 local arq  = open_file({ filters = { { name = "Imagens", extensions = { "png", "jpg" } } } })
 toast({ kind = "success", message = "Salvo" })
 progress({ label = "Enviando…" })  progress_set(40)  progress_close()
@@ -20,37 +20,44 @@ seção o cobre inteiro.
 
 Um `dialog(name = X)` é uma **declaração**, não um widget: nada desenha onde a
 tag está escrita. Ela registra um template sob o nome `X` (o corpo da tag) e
-uma moldura ao lado. O que faz o modal aparecer é a ação **`dialog:X`** de
-qualquer botão/menuitem. Ele fecha sozinho quando um botão dele é clicado.
+uma moldura ao lado. Um comando o abre com `open_dialog("X", dados)`, para ali, e
+continua com o que o usuário escolheu e preencheu. Ele fecha sozinho quando um
+botão dele é clicado.
 
 ```gv
-screen {
+component {
   resources {
-    dialog(name = editar_servico, title = "Editar serviço", icon = none, dismissible = true) {
+    dialog(name = editar_servico, title = "Editar serviço") {
       column(class = form) {
         text("Nome", class = rotulo)
-        textinput(:value = "__dialog.nome", on_change = "__dialog.nome", placeholder = api-gateway, class = preenche)
-        spinbox(:value = "__dialog.replicas", min = 1, max = 32, width = 110)
-        checkbox(label = Reiniciar, :checked = "__dialog.restart", on_toggle = "__dialog.restart")
+        textinput(::value = @__dialog.nome, placeholder = api-gateway)
+        spinbox(::value = @__dialog.replicas, min = 1, max = 32, width = 110)
       }
       actions {
         button("Cancelar")
-        button("Salvar", on_click = salvar_servico())
+        choice("Salvar", value = salvar)
       }
     }
   }
-  button("Editar", on_click = "dialog:editar_servico")
+  viewmodel {
+    return {
+      state = { ultimo = "" },
+      commands = {
+        editar = function(vm)
+          local escolha, campos = open_dialog("editar_servico", { nome = "api", replicas = 1 })
+          if escolha == "salvar" then
+            vm.ultimo = `{campos.nome} · {campos.replicas}`
+          end
+        end,
+      },
+    }
+  }
+  button("Editar", on_click = editar())
 }
 ```
-```lua
-function salvar_servico()
-  -- No aceite, o rascunho AINDA está no contexto. Leia aqui.
-  local nome     = ctx["__dialog.nome"]     or ""
-  local replicas = tonumber(ctx["__dialog.replicas"]) or 1
-  local restart  = ctx["__dialog.restart"] == true
-  ctx.ultimo = nome .. " · " .. replicas .. (restart and " · restart" or "")
-end
-```
+
+Os campos do corpo moram em `@__dialog.<campo>`: são do diálogo, não do ViewModel, e somem quando
+ele fecha. O 2º retorno do `open_dialog` é a tabela deles, com o tipo.
 
 #### Atributos
 
@@ -117,16 +124,11 @@ Dentro do `actions` há **dois** tipos de filho, e cada botão é **um** dos doi
 `choice` com `on_click`, `choice` sem `value` e `button` com `value` são **erros
 de carga** (linha e coluna). `choice` aceita `role` como o `button`.
 
-#### Os dois fluxos do `dialog` — escolha UM por diálogo
+#### `open_dialog`: o fluxo linear
 
-**Fluxo A — formulário que salva (`button` + `on_click`).** O diálogo edita
-algo; o resultado do clique é "gravar". Abre com `on_click = "dialog:X"` (ou
-`open_dialog("X", dados)`), e o handler da ação lê o rascunho `__dialog.*`.
-
-**Fluxo B — decisão que volta como valor (`choice` + `open_dialog`).** O handler
-faz um trabalho, mostra opções e precisa da escolha **para continuar**.
-`open_dialog` **suspende** o handler (como `confirm`/`prompt`) e devolve o
-`value` do `choice` clicado — sempre `string?`:
+`open_dialog(nome, dados?)` **suspende** o comando (como `confirm`/`prompt`) e devolve
+`escolha, campos`: o `value` do `choice` clicado (`string?`) e o que ficou nos campos. O alvo é uma
+variável local, e não é preciso guardar "o que se estava editando" em lugar nenhum:
 
 ```gv
 dialog(name = deploy, :title = t("deploy.titulo"), icon = question) {
@@ -139,8 +141,8 @@ dialog(name = deploy, :title = t("deploy.titulo"), icon = question) {
 }
 ```
 ```lua
-function iniciar_deploy(): ()
-  local alvo = ctx.selecionado                 -- variáveis LOCAIS: o fluxo é linear
+publicar = function(vm)
+  local alvo = vm.selecionado                  -- variável LOCAL: o fluxo é linear
   -- 2º argumento = os dados do diálogo: viram __dialog.plano, que o corpo lê como {__dialog.plano}.
   local escolha = open_dialog("deploy", { plano = calcular_plano(alvo) })  -- ⏸ espera o clique
   if escolha == "aceitar" then
@@ -148,7 +150,7 @@ function iniciar_deploy(): ()
   elseif escolha == "so" then
     deploy_simples(alvo)
   end                                          -- nil: rejeitou, clicou fora ou o nome não existe
-end
+end,
 ```
 
 | o usuário… | `open_dialog` devolve |
@@ -160,25 +162,18 @@ end
 
 Regras:
 
-- **Não misture os fluxos no mesmo diálogo.** Aberto por `open_dialog`, um
-  `button(on_click = …)` **não dispara a ação**: fecha e devolve `nil`. Aberto por
-  `dialog:X`, um `choice` **só fecha** (ninguém espera o valor).
+- **A forma antiga, `button("Salvar", on_click = salvar())`**, aberta por
+  `on_click = "dialog:X"`, chama a função **global** `salvar` da tela, que lê
+  `ctx["__dialog.nome"]`: não alcança o comando de um ViewModel. Não misture as duas no mesmo
+  diálogo: aberto por `open_dialog`, um `button(on_click = …)` fecha e devolve `nil`; aberto por
+  `dialog:X`, um `choice` só fecha.
 - **O retorno é `string?`, nunca `boolean`.** Para um sim/não simples use
   `confirm{}` (devolve `boolean`); para mais de duas respostas, `choice`.
-- **Por que B em vez de A para decisões:** com `on_click` a resposta chega a *outro*
-  handler, que não sabe de qual serviço/linha se trata — você teria de guardar o
-  alvo no contexto e dividir o fluxo em funções. Com `choice`, o alvo é uma variável
-  local do mesmo handler.
-- **O handler lê o rascunho depois do retorno.** Se o corpo tem campos
-  (`__dialog.*`), eles ainda estão no contexto quando `open_dialog` volta; o motor
-  só os apaga depois que o handler termina (a menos que ele abra outro diálogo).
 - **Os dados do diálogo:** o 2º argumento do `open_dialog` é uma tabela
-  `{ chave = valor }`; cada par vira `__dialog.<chave>` (valores como em
-  `ctx.x = …`: texto, número, booleano, tabela → JSON). O corpo, o `title`, o
+  `{ chave = valor }`; cada par vira `@__dialog.<chave>` (texto, número,
+  booleano, tabela). O corpo, o `title`, o
   `message` e os rótulos leem `{__dialog.<chave>}`. Serve também para abrir **já
-  preenchido** um formulário (`open_dialog("editar", { nome = item.nome })`). De um
-  `on_click = "dialog:X"`, que não passa pelo `open_dialog`, escreva as chaves
-  `ctx["__dialog.chave"] = …` **antes** de abrir.
+  preenchido** um formulário (`open_dialog("editar", { nome = item.nome })`).
 
 #### `buttons=` — a lista compacta (forma antiga)
 
@@ -222,7 +217,7 @@ instância**: o que o usuário digita mora numa chave comum, como em qualquer
 | `on_click="dialog:X"` | qualquer `button`/`menuitem`, e um botão de outro diálogo |
 | `dialog:close` / `dialog:fechar` | fecha o que estiver aberto |
 | um botão com ação `dialog:Y` no `actions` | fecha este e abre o `Y` (wizard em modal) |
-| `open_dialog("X")` | do Luau, de um handler — abre o `dialog(name = X)` e **suspende** até o clique; devolve o `value` do `choice` (`string?`) |
+| `open_dialog("X")` | do Luau, de um handler — abre o `dialog(name = X)` e **suspende** até o clique; devolve o `value` do `choice` (`string?`) e os campos |
 | `ctx.show_dialog(DialogSpec::…)` | do Rust — recebe o **nome** de um template já registrado em `with_body` |
 | `confirm{}` / `prompt{}` / `pick_color{}` / `progress{}` | do Luau — os suspensivos, que **não** são markup |
 
@@ -288,6 +283,26 @@ normal. Um componente no corpo que tenha `script` próprio segue namespaceando
 as ações dele como sempre.
 
 Exemplo completo das duas direções: `examples/onda8b_luau`.
+
+#### Pintar os diálogos do motor pelo `.gss`
+
+`confirm`, `prompt` e `open_dialog` leem classes reservadas. Sem elas, valem as cores do tema.
+
+| classe | o que pinta |
+|---|---|
+| `.dialog` | o cartão: `background` ou `gradient`, borda, `border_radius`, `padding`, `width`, `spacing` |
+| `.dialog__backdrop` | o fundo atrás dele: `background`, `padding`, e `align_y: start` para o cartão ficar no alto |
+| `.dialog__icon` | o glifo; `hidden: true` o tira |
+| `.dialog__title`, `.dialog__message`, `.dialog__detail` | os textos |
+| `.dialog__button` | os botões, com `:hover`; por papel, `--accept`, `--neutral` e `--destructive` |
+
+```gss
+.dialog { background: var(--superficie); border_radius: 10; width: 420; }
+.dialog__button--destructive { background: var(--perigo); &:hover { background: var(--perigo-forte); } }
+```
+
+O `glacier check` conta essas classes como usadas. `Esc` aciona o botão neutro, ou o clique fora
+quando o diálogo é dispensável.
 
 #### Largura dos campos — a armadilha de sempre
 

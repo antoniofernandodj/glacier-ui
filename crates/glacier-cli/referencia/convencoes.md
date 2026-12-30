@@ -9,7 +9,7 @@ por instância. `value="{volume}"` manda o widget procurar uma chave chamada
 escreve, o outro é o valor que o markup lê para destacar. Ver acima.
 
 **3. `on_change` vazio = o widget grava sozinho.** O motor cai em
-`ctx[ação] = valor` quando não existe função global com aquele nome. Preencha só
+`chave = valor` quando não existe comando nem função global com aquele nome. Preencha só
 para interceptar.
 
 **4. `{prop|default}` dentro de um componente** usa o default quando a prop não
@@ -34,7 +34,10 @@ carregou é uma moldura, não um pânico — e é por isso que semear as chaves 
 **8. Acessibilidade: `role`, `aria_label`, `aria_hidden`.** Três atributos universais, em
 qualquer tag. `aria_label="Fechar janela"` é o nome que o leitor de tela lê no lugar do texto
 do nó — indispensável num botão só com ícone (`text = "✕"`); `role="button"` dá o papel
-quando o padrão da tag não serve (um `container(on_click)` que é, na prática, um botão);
+quando o padrão da tag não serve (um `container(on_click)` que é, na prática, um botão). Os aceitos
+são os do ARIA, em minúsculas (`button`, `link`, `heading`, `list`, `listitem`, `navigation`, `main`,
+`region`, `tab`, `tablist`, `tabpanel`, `switch`, `searchbox`, `spinbutton`, `tree`, `treeitem`, `none`…);
+um desconhecido é ignorado com aviso;
 `aria_hidden="true"` tira um nó decorativo da árvore. Com a feature **`a11y`** (só Linux) o
 motor publica a árvore da tela no AT-SPI. **Teclado:** o `button` entra na ordem de
 **Tab / Shift+Tab**, mostra um anel de foco e **Enter/Espaço** disparam o `on_click`; um

@@ -3,58 +3,55 @@ component {
 
   column(class = tela) {
     row(class = topo) {
-      text(class = titulo, content = "Operação")
+      text("Operação", class = titulo)
       space
-      text(class = apagado, content = "atualiza a cada 1s · @relogio")
+      text("atualiza a cada 1s · {relogio}", class = apagado)
     }
 
     row(class = kpis) {
       card(title = "Requisições / min", class = kpi) {
-        text(class = numero, content = "@kpi_total")
+        text(@kpi_total, class = numero)
       }
 
       card(title = "Taxa de erro", class = kpi) {
-        text(class = numero, content = "@kpi_taxa%")
+        text("{kpi_taxa}%", class = numero)
       }
 
       card(title = "Latência p95", class = kpi) {
-        text(class = numero, content = "@kpi_lat ms")
+        text("{kpi_lat} ms", class = numero)
       }
     }
 
     row(class = graficos) {
       column(class = painel) {
-        text(
-          class = rotulo,
-          content = "Requisições por serviço (série múltipla)",
-        )
+        text("Requisições por serviço (série múltipla)", class = rotulo)
         linechart(::series = @serie_req, min = 0, grid = true, class = grafico)
       }
 
       column(class = painel) {
-        text(class = rotulo, content = "Chamadas por rota")
+        text("Chamadas por rota", class = rotulo)
         barchart(::items = @barras, colorful = true, class = grafico)
       }
     }
 
     row(class = graficos) {
       column(class = painel) {
-        text(class = rotulo, content = "Distribuição de respostas")
+        text("Distribuição de respostas", class = rotulo)
         donut(::items = @fatias, size = 180, percentages = true)
       }
 
       column(class = painel) {
-        text(class = rotulo, content = "Saturação")
+        text("Saturação", class = rotulo)
 
         row(class = linha) {
           gauge(
-            ::value = @g_cpu, max = 100, unit = %, label = CPU, bands = faixas,
+            ::value = @g_cpu, max = 100, unit = %, label = CPU, ::bands = @faixas,
             needle = true,
           )
 
           gauge(
             ::value = @g_disco, max = 100, unit = %, label = disco,
-            bands = faixas,
+            ::bands = @faixas,
             needle = true,
           )
         }
@@ -62,10 +59,10 @@ component {
     }
 
     row(class = rodape) {
-      text(class = rotulo, content = "CPU")
-      sparkline(items = spark_cpu, class = mini)
-      text(class = rotulo, content = "memória")
-      sparkline(items = spark_mem, class = mini, color = #F9E2AF)
+      text("CPU", class = rotulo)
+      sparkline(::items = @spark_cpu, class = mini)
+      text("memória", class = rotulo)
+      sparkline(::items = @spark_mem, class = mini, color = #F9E2AF)
     }
   }
 }

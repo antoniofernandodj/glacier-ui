@@ -28,11 +28,7 @@ export type StreamOptions = {
 
 export type Viewport = { width: number, height: number }
 
--- O markup lê TEXTO, mas o script lê o tipo que gravou: `boolean`, `number`
--- ou `table` (uma lista/objeto de dados, com a marca de `json.array`/`json.object`);
--- o que veio do markup, de um widget ou de uma string escrita à mão volta
--- texto. Daí `any`: o tipo depende de quem escreveu a chave.
-declare ctx: { [string]: any }
+-- O `ctx` está no `ctx.d.luau`, com os tipos dos ViewModels (`glacier check --tipos`).
 -- O valor do evento: `boolean` de um checkbox/toggle, `number` de um
 -- slider/rating/spinbox/pagination, `string` do resto.
 declare value: any
@@ -318,7 +314,8 @@ declare function pick_font(opts: any): string?
 declare function progress(opts: any): ()
 declare function progress_set(value: (number | string)?, label: string?): ()
 declare function progress_close(): ()
-declare function open_dialog(name: string, data: { [string]: any }?): string?
+-- O `value` do `choice` clicado (nil: desistiu) e os campos do diálogo como ficaram.
+declare function open_dialog(name: string, data: { [string]: any }?): (string?, { [string]: any })
 
 declare function navigate(tela: string): ()
 declare function navigate_back(): ()
@@ -452,9 +449,10 @@ export type ViewModelDecl = {
     state: { [string]: any }?,
     -- Props que, mudando, devolvem o estado ao padrão e rodam o `init`.
     reset_on: { string }?,
-    init: ((vm: ViewModel) -> ())?,
-    computed: { [string]: (vm: ViewModel) -> any }?,
-    validate: { [string]: (vm: ViewModel) -> string? }?,
+    -- `any`: cada função anota o `vm` com o tipo gerado do seu ViewModel.
+    init: ((vm: any) -> ())?,
+    computed: { [string]: (vm: any) -> any }?,
+    validate: { [string]: (vm: any) -> string? }?,
     -- Uma função, ou `{ run, can, validate }`.
     commands: { [string]: any }?,
     -- Leituras assíncronas: `@nome.status` ("loading" | "error" | "ready"), `@nome.data`,
@@ -493,7 +491,11 @@ declare function unload_component(alias: string): ()
 -- ── Testes (`glacier test`): só existem em arquivos *.test.luau ──────────────
 -- Um teste é uma função global `test_*`; o `---` acima dela é a documentação.
 export type TestComponent = {
-    call: (self: TestComponent, action: string, value: string?) -> (),
+    -- Uma função global da tela. Um texto só é o valor de um evento; com vários
+    -- argumentos, cada um chega com o seu tipo.
+    call: (self: TestComponent, action: string, ...any) -> (),
+    -- O que o clique no nó achado faz (`on_click` ou `on_press`).
+    click: (self: TestComponent, query: TestQuery) -> (),
     get: (self: TestComponent, key: string) -> string?,
     -- Como `ctx.chave = valor` num script: texto, número e booleano viram texto; uma tabela vira
     -- JSON (use `json.array({})` para a lista vazia); `nil` remove a chave.
@@ -510,18 +512,36 @@ export type TestComponent = {
     toasts: (self: TestComponent) -> { { kind: string, message: string } },
     -- Chaves que o markup LÊ e o ctx não tem (ordenadas). Ver `glacier docs testes`.
     missing: (self: TestComponent) -> { string },
+    -- Um `app_store` da tela.
+    store: (self: TestComponent, name: string) -> TestStore,
+    -- Roda um trecho na VM da tela (os mesmos stores e módulos dela) e devolve o
+    -- `return`, com o tipo.
+    eval: (self: TestComponent, code: string) -> any,
+    -- Responde o diálogo em que um handler suspendeu (`confirm`, `prompt`…).
+    -- `fields`: o que o usuário preencheu num `dialog` com formulário.
+    answer: (self: TestComponent, value: any, fields: { [string]: any }?) -> (),
     -- A árvore avaliada (ver `glacier docs testes`).
     render: (self: TestComponent) -> RenderNode,
     texts: (self: TestComponent) -> { string },
     buttons: (self: TestComponent) -> { string },
-    find: (self: TestComponent, query: RenderQuery) -> RenderNode?,
-    find_all: (self: TestComponent, query: RenderQuery) -> { RenderNode },
+    -- Uma consulta é uma tabela ou, no caso comum, só a classe (`"aba"`) ou o id (`"#raiz"`).
+    has: (self: TestComponent, query: TestQuery) -> boolean,
+    count: (self: TestComponent, query: TestQuery) -> number,
+    find: (self: TestComponent, query: TestQuery) -> RenderNode?,
+    find_all: (self: TestComponent, query: TestQuery) -> { RenderNode },
     set_viewport: (self: TestComponent, width: number, height: number) -> (),
     style: (self: TestComponent, node_or_id: RenderNode | string) -> { [string]: any },
     -- A instância montada de um componente com ViewModel (a 1ª, ou a de número `index`).
     vm: (self: TestComponent, component: string, index: number?) -> TestViewModel,
 }
+export type TestStore = {
+    get: (self: TestStore, field: string) -> any,
+    -- `:set("campo", valor)` ou `:set({ a = 1, b = 2 })`, como no app.
+    set: (self: TestStore, field_or_values: string | { [string]: any }, value: any?) -> (),
+    reset: (self: TestStore, field: string?) -> (),
+}
 export type TestViewModel = {
+    store: (self: TestViewModel, name: string) -> TestStore,
     get: (self: TestViewModel, name: string) -> any,
     set: (self: TestViewModel, name: string, value: any) -> (),
     -- Só no `viewmodel_test`: numa tela a prop vem de quem usa o componente.
@@ -533,7 +553,7 @@ export type TestViewModel = {
     resolve: (self: TestViewModel, query: string, data: any) -> (),
     reject: (self: TestViewModel, query: string, message: string) -> (),
     reload: (self: TestViewModel, query: string) -> (),
-    answer: (self: TestViewModel, value: any) -> (),
+    answer: (self: TestViewModel, value: any, fields: { [string]: any }?) -> (),
     toasts: (self: TestViewModel) -> { { kind: string, message: string } },
 }
 export type RenderNode = {
@@ -555,6 +575,20 @@ export type RenderQuery = {
     role: string?,
     name: string?,
 }
+export type TestQuery = RenderQuery | string
+export type NewOptions = {
+    -- O tamanho da janela: `{ 390, 844 }`.
+    viewport: { number }?,
+    -- Chaves que a tela já encontra, como o `data` do `open_window`.
+    data: { [string]: any }?,
+    -- Campos de `app_store`, gravados antes do `init`: `{ sessao = { usuario = "ana" } }`.
+    stores: { [string]: { [string]: any } }?,
+    -- `false`: o teste chama o `init` do script quando quiser.
+    init: boolean?,
+}
+-- A tela como o app a abre: carrega (`views/app.gv`, se o caminho faltar) e roda o
+-- `init` do script dela, se houver um. `component` só carrega.
+declare function new(path: (string | NewOptions)?, options: NewOptions?): TestComponent
 declare function assert_eq(got: any, expected: any): ()
 declare function assert_ne(got: any, unexpected: any): ()
 declare function assert_nil(value: any): ()

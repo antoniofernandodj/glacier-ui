@@ -1,10 +1,8 @@
 --!strict
 -- GERADO POR `glacier check --tipos` — não edite à mão: a próxima geração apaga.
 --
--- O `ctx` é injetado pelo motor; este arquivo é o que o editor sabe sobre ele.
--- Ponto de partida do projeto novo: nenhuma chave declarada ainda, e a reserva
--- `[string]: any` deixa tudo passar. Rode `glacier check --tipos` depois de
--- gravar a primeira chave — ela reescreve este arquivo com o tipo de cada uma.
+-- O tipo do `vm` de cada ViewModel sai aqui, para o comando anotar
+-- (`function(vm: ComponentsListaVm)`). O `ctx` global não se usa, e sem a reserva
+-- `[string]: any` o luau-lsp acusa quem gravar uma chave nele.
 declare ctx: {
-    [string]: any,
 }

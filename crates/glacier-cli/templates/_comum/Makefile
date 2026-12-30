@@ -43,8 +43,23 @@ fmt: ## Formata o código com rustfmt
 clippy: ## Roda o clippy com warnings como erro
 	cargo clippy --all-targets -- -D warnings
 
+# Os `viewmodel { … }` escritos num `.gv`, extraídos para o luau-lsp os conferir.
+VM_INLINE := target/vm-inline
+# O app não usa o `ctx` global, e o `check` acusa quem o ler. A exceção é a tela cujo estado mora
+# no Rust: as chaves de um `impl Component` chegam por ele.
+SEM_CTX := $(if $(shell grep -rl 'impl Component for' src 2>/dev/null),,--sem-ctx)
+
+.PHONY: telas
+telas: ## Confere os .gv/.gss: classe órfã, comando que não existe, tipo errado, uso do ctx
+	@rm -rf $(VM_INLINE) && mkdir -p $(VM_INLINE)
+	glacier check --strict $(SEM_CTX) --vm-inline $(VM_INLINE)
+
+.PHONY: tipos
+tipos: ## Regenera o ctx.d.luau: o tipo do `vm` de cada ViewModel
+	glacier check --tipos
+
 .PHONY: luau
-luau: ## Type-check dos scripts Luau com luau-lsp
+luau: telas ## Type-check dos scripts Luau com luau-lsp
 	@command -v luau-lsp >/dev/null 2>&1 || \
 		(echo "$(RED)luau-lsp não encontrado$(RESET) — https://github.com/JohnnyMorganz/luau-lsp" && exit 1)
 	@n=$$(find $(VIEWS) $(wildcard tests) -name '*.luau' ! -name '*.d.luau' | wc -l); \
@@ -54,11 +69,15 @@ luau: ## Type-check dos scripts Luau com luau-lsp
 		luau-lsp analyze --platform=standard \
 			--definitions=@glacier=$(VIEWS)/scripts/glacier.d.luau \
 			--definitions=@ctx=$(VIEWS)/scripts/ctx.d.luau \
-			$$(find $(VIEWS) $(wildcard tests) -name '*.luau' ! -name '*.d.luau'); \
+			$$(find $(VIEWS) $(VM_INLINE) $(wildcard tests) -name '*.luau' ! -name '*.d.luau'); \
 	fi
 
+.PHONY: test
+test: ## Testes Luau, com a geometria das telas
+	glacier test --layout
+
 .PHONY: lint
-lint: clippy luau ## Tudo que precisa passar antes de commitar
+lint: clippy luau test ## Tudo que precisa passar antes de commitar
 
 # ── Windows (cross-compile a partir do Linux) ─────────────────────────────────
 #

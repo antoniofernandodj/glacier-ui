@@ -20,11 +20,12 @@ pub static PRESETS: &[Preset] = &[
     Preset {
         id: "completo",
         titulo: "App completo",
-        descricao: "Janela sem decoração com titlebar própria, tema + .gss, componentes, navegação, fetch e toasts.",
+        descricao: "Janela sem decoração com titlebar própria, MVVM com stores, telas tipadas, navegação, consulta à rede e toasts.",
         destaques: &[
             "views/app.gv com screen, resources e titlebar custom",
             "views/components/ — componentes com props",
-            "views/scripts/handlers/ — comportamento em Luau, um módulo por domínio",
+            "views/scripts/stores.luau — o estado que mais de uma parte do app usa (app_store), sem ctx global",
+            "views/home.vm.luau — um ViewModel com queries, computed e comandos tipados",
             "views/styles/ — theme.json (var()) + app.gss com pseudo-estados e @media",
         ],
     },
@@ -86,8 +87,8 @@ pub static PRESETS: &[Preset] = &[
         descricao: "Uma sidebar de categorias; cada tela mostra dezenas de widgets do motor com um exemplo mínimo e vivo, feito para copiar.",
         destaques: &[
             "views/categorias/ — uma tela por seção da tabela de widgets (§2 do PLANO)",
-            "views/app.gv — sidebar + roteador por {view}, sem escada de se/senao",
-            "views/scripts/app.luau — init() semeia toda chave que os demos leem",
+            "views/janela.gv — sidebar + roteador, uma linha por tela",
+            "cada demo guarda o seu estado no viewmodel { … } da própria categoria",
         ],
     },
     Preset {

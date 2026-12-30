@@ -71,7 +71,7 @@ Três consequências que mudam como se escreve:
      handler que não mexe numa lista grande não paga nada por ela.
 3. **Qualquer escrita reavalia a tela inteira.** Não existe atualização parcial —
    e não precisa existir: montar a árvore custa 0,07 ms (ver a primeira seção).
-   Escreva no `ctx` e esqueça; o motor redesenha o que mudou.
+   Escreva no estado e esqueça; o motor redesenha o que mudou.
 
 ### Onde mora o estado: MVVM (o padrão)
 
@@ -80,7 +80,17 @@ Três consequências que mudam como se escreve:
 - **ViewModel** (`viewmodel { return { state, computed, validate, commands } }` no nível do
   `component`, ou `viewmodel(src = "x.vm.luau")` se for grande): o que é da tela.
 - **View** (o markup do `component`): lê `@nome`, liga com `::value = @nome`, chama `comando()`.
-- A `screen`/`app` é a janela: navegação, o que chega por `on_broadcast`, bandeja.
+- **Stores** (`app_store`, em `views/scripts/stores.luau`): o que mais de uma tela lê ou grava.
+- A `screen`/`app` é a janela: os ganchos do motor (`init`, `on_back`, `on_broadcast`), a bandeja. O
+  conteúdo é um componente raiz, porque só um `component` tem ViewModel.
+
+| o dado é… | mora em |
+|---|---|
+| de uma tela, ou de cada instância de um componente | `state` do ViewModel |
+| calculado de outros | `computed` do ViewModel |
+| uma leitura do servidor que depende de campos | `queries` do ViewModel |
+| de mais de uma tela | um `app_store` |
+| do pai para o filho | `props` tipadas |
 
 ```lua
 -- views/scripts/models/itens.luau
@@ -108,7 +118,9 @@ component {
 **O markup não calcula** o que for mais que uma expressão simples: derive no `computed` (valores) ou
 no `state` (listas). `json.array(t)` marca a tabela como **array**: sem ele, uma lista vazia vira `{}`.
 
-O `ctx` global e o `script` de tela continuam valendo para o que é do app inteiro.
+O `ctx` descrito acima é onde o motor guarda tudo isso, e um script ainda o lê e grava direto
+(`ctx.busca = "x"`). Num app novo, não o faça: a chave não tem dono, tipo nem padrão, e um nome errado
+vira um buraco na tela. `glacier check --sem-ctx` cobra. Ver `glacier docs viewmodel`.
 
 ### O ciclo de uma ação, passo a passo
 
@@ -118,12 +130,13 @@ button("Salvar", on_click = salvar())
 
 1. O clique vira a ação `"salvar"`.
 2. O motor consome sozinho se o nome tiver um **prefixo reservado** (abaixo).
-3. Senão procura uma função global Luau chamada `salvar` e a chama.
+3. Senão procura o comando `salvar` do ViewModel do componente e, sem ele, uma
+   função global Luau de mesmo nome no script da tela.
 4. Se não houver script, procura o braço `"salvar"` no `update` do `Component`
    Rust.
 5. Se não houver nenhum dos dois **e a ação trouxer um valor** (um `on_change`,
-   por exemplo), o motor grava `ctx["salvar"] = valor` e pronto.
-6. O que o passo 3/4 escreveu no `ctx` reavalia a tela.
+   por exemplo), o motor grava a chave `salvar` e pronto.
+6. O que o passo 3/4 gravou reavalia a tela.
 
 O passo 5 é o atalho que faz `textinput(:value = nome, on_change = nome)`
 funcionar sem uma linha de script: a ação tem o nome da chave, e o motor grava.
@@ -206,8 +219,8 @@ Um app de tela única diz que não havia nada devolvendo `false`:
 
 ```lua
 function on_back()
-    if ctx.painel ~= "" then
-        ctx.painel = ""
+    if Stores.navegacao.painel ~= "" then
+        Stores.navegacao.set("painel", "")
         return true
     end
     return false
@@ -216,8 +229,9 @@ end
 
 `minimize_window()` também leva o app ao segundo plano.
 
-Muitos apps de uma janela só nem navegam: guardam a tela numa chave e trocam o
-ramo com um condicional — é o que o preset `completo` faz:
+Muitos apps de uma janela só nem navegam: guardam a tela num campo (do `state` do
+componente raiz, ou de um store se outra parte também o lê) e trocam o ramo com um
+condicional — é o que o preset `completo` faz:
 
 ```gv
 Home(if = @view == "home")
@@ -257,8 +271,8 @@ app(id = meu_app) {
   primeira tela, e navegar entre telas **não** o roda de novo — é por isso que ele
   é o lugar de semear o que o app inteiro lê. Uma janela filha (`open_window`) é
   isolada: ela roda o script do app de novo, no contexto dela.
-- **O `ctx` é o mesmo.** O que o app escreve, toda tela lê (e vice-versa); não há
-  tabela separada.
+- **O contexto é o mesmo**, e os `app_store` também: o que o `init` do app grava num
+  store, o ViewModel de qualquer tela lê.
 - **Chamar uma função do app: `app::nome`** (a convenção `dono::ação`). `on_click =
   "app::registrar_visita"` roda `function registrar_visita()` do script do app, mesmo
   com outra tela ativa. Uma ação **sem** prefixo continua indo para a tela ativa. Uma
@@ -345,7 +359,7 @@ text("{@total > 0 ? 'com itens' : 'vazio'}")
 **Verdade vem do tipo:** falso é o bool `false`, o número `0`, `null`/ausente, a
 lista ou o objeto vazio e o texto `""`. **Todo outro texto é verdadeiro**, inclusive
 `"0"`, `"false"` e `"não"`. `if @mensagem` testa "tem mensagem"; uma flag se grava
-como bool (`ctx.aberto = false`, nunca `"false"`). No markup, um literal (`ativo =
+como bool (`vm.aberto = false`, nunca `"false"`). No markup, um literal (`ativo =
 false`, `{x|0}`) é bool/número; num `prop(type = string)` é texto. No Rust:
 `ctx.set_bool`, `ctx.set_value`, `motor.define_value`.
 

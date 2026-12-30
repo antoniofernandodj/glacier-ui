@@ -13,6 +13,34 @@ component {
     }
   }
 
+  viewmodel {
+    --!strict
+    local Avisos = require("../scripts/avisos")
+
+    return {
+      state = {
+        di_tags = json.array({ "web", "api", "urgente" }),
+        di_qr = "https://glacier-ui.dev",
+      },
+
+      commands = {
+        dizer = function(_vm: any, mensagem: string)
+          Avisos.dizer(mensagem)
+        end,
+
+        tirar_tag = function(vm: CategoriasDisplaysVm, tag: string)
+          local restantes: { string } = {}
+          for _, t in vm.di_tags do
+            if t ~= tag then
+              table.insert(restantes, t)
+            end
+          end
+          vm.di_tags = json.array(restantes)
+        end,
+      },
+    }
+  }
+
   column(class = secao) {
     text(class = titulo_cat, content = "Displays e indicadores")
 
@@ -57,7 +85,7 @@ component {
 
           chip(
             each = @di_tags as tag, label = @tag, class = chip,
-            on_remove = di_tirar_tag(@tag),
+            on_remove = tirar_tag(@tag),
           )
 
           avatar(initials = AF, size = 40)

@@ -15,7 +15,7 @@ devolve `false`.
 
 ```lua
 local nome = prompt({ title = "Renomear", label = "Novo nome", value = atual })
-if nome then ctx.servico = nome end        -- nil = desistiu
+if nome then vm.servico = nome end        -- nil = desistiu
 ```
 
 `kind` escolhe o campo — as quatro variantes do `QInputDialog`:
@@ -35,8 +35,8 @@ sabe o que o valor significa. E `nil` (desistiu) é diferente de `""`
 #### `pick_color(opts?) -> string?` — **suspende**
 
 ```lua
-local cor = pick_color({ title = "Cor do tema", value = ctx.cor })
-if cor then ctx.cor = cor end              -- "#rrggbb"
+local cor = pick_color({ title = "Cor do tema", value = vm.cor })
+if cor then vm.cor = cor end              -- "#rrggbb"
 ```
 
 #### `pick_font(opts?) -> string?` — **suspende**
@@ -45,8 +45,8 @@ O `QFontDialog`. Devolve a **família** escolhida (ou `nil` se cancelou). O
 campo de tamanho e a amostra são pré-visualização — o retorno é só o nome.
 
 ```lua
-local f = pick_font({ title = "Fonte do editor", value = ctx.fonte, size = 15 })
-if f then ctx.fonte = f end
+local f = pick_font({ title = "Fonte do editor", value = vm.fonte, size = 15 })
+if f then vm.fonte = f end
 ```
 
 #### `open_file / open_files / save_file / pick_folder(opts?)` — **suspendem**
@@ -72,7 +72,7 @@ SO**, não desenhados pelo motor.
 progress({ title = "Baixando", label = "conectando…", max = #pacotes,
            on_cancel = "cancelar_download" })
 for i, p in pacotes do
-    if ctx.cancelado == "true" then break end
+    if vm.cancelado then break end
     progress_set(i, `baixando {p.nome}`)
     baixar(p)
 end

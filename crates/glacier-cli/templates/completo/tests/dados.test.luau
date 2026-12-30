@@ -1,42 +1,57 @@
 --!strict
--- Testa o ViewModel da Início e a navegação sem abrir janela: `glacier test`.
+--!nolint FunctionUnused
+-- Testa os ViewModels e a navegação sem abrir janela: `glacier test`.
 -- `buscar_ip` não entra: ele chama `fetch`, que suspende o comando.
 --
 -- Cada função `test_*` é um teste; o `---` acima dela é a documentação
 -- (`glacier test -vv`, e sempre numa falha). `grupo__caso` agrupa por prefixo.
+--
+-- `new()` abre `views/app.gv` como o app a abre. `glacier docs testes`.
 
-local function nova()
-    local tela = component("views/app.gv")
-    tela:call("init")
-    return tela
+--- A Início conta os três serviços semeados, dois deles ativos, e a barra lateral
+--- mostra a mesma contagem.
+function test_dados__a_contagem_chega_ao_store()
+    local tela = new()
+    assert_eq(tela:vm("Home"):get("total"), 3)
+    assert_eq(tela:store("servicos"):get("ativos"), 2)
+    assert_has_text(tela, "2 de 3 ativos")
 end
 
---- A Início publica os três serviços semeados, dois deles ativos.
-function test_dados__o_init_publica_os_servicos_semeados()
-    local vm = nova():vm("Home")
-    assert_eq(vm:get("total"), 3)
-    assert_eq(vm:get("ativos"), 2)
-    assert_eq(vm:get("itens")[1].ativo, true)
-    assert_eq(vm:get("itens")[3].ativo, false)
-end
-
---- Alternar o primeiro serviço muda a contagem de ativos, e cada alternância
---- mostra um toast.
-function test_dados__alternar_o_primeiro_muda_a_contagem_de_ativos()
-    local vm = nova():vm("Home")
-    vm:call("alternar_primeiro")
+--- Alternar um serviço muda a contagem de ativos, e cada vez mostra um toast.
+function test_dados__alternar_muda_a_contagem()
+    local vm = new():vm("Home")
+    vm:call("alternar", "1")
     assert_eq(vm:get("ativos"), 1)
-    vm:call("alternar_primeiro")
+    vm:call("alternar", "1")
     assert_eq(vm:get("ativos"), 2)
     assert_eq(#vm:toasts(), 2)
 end
 
---- A tela começa em home e vai e volta de sobre.
+--- A consulta tem três estados, e a tela mostra um de cada vez. `resolve` e
+--- `reject` fazem o papel da resposta.
+function test_dados__a_consulta_mostra_a_lista_ou_o_erro()
+    local tela = new()
+    local vm = tela:vm("Home")
+    vm:resolve("servicos", { { id = "9", nome = "cache", ativo = true } })
+    assert_has_text(tela, "cache")
+    vm:reload("servicos")
+    vm:reject("servicos", "HTTP 500")
+    assert_has_text(tela, "Não deu: HTTP 500")
+end
+
+--- O filtro do Model ignora maiúsculas.
+function test_dados__o_model_filtra_pelo_nome()
+    local Servicos = require("models/servicos")
+    assert_eq(#Servicos.buscar(""), 3)
+    assert_eq(Servicos.buscar("FILA")[1].id, "2")
+end
+
+--- A tela começa em home, vai a sobre, e o "voltar" a traz de volta.
 function test_navegacao__vai_e_volta_de_sobre()
-    local tela = nova()
-    assert_eq(tela:get("view"), "home")
-    tela:call("ir_sobre")
-    assert_eq(tela:get("view"), "sobre")
-    tela:call("ir_home")
-    assert_eq(tela:get("view"), "home")
+    local tela = new()
+    assert_true(tela:has("linha_cards"))
+    tela:click({ text = "Sobre" })
+    assert_has_text(tela, "o mapa deste projeto")
+    tela:call("on_back")
+    assert_eq(tela:store("navegacao"):get("view"), "home")
 end

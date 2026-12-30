@@ -1,13 +1,14 @@
 --!strict
--- O MODEL: a lista de serviços e a consulta do IP. Não conhece a tela.
+-- O MODEL: a lista de serviços e a consulta do IP. Não conhece a tela, os stores
+-- nem os toasts: devolve o resultado, e o ViewModel decide o que mostrar.
 
-export type Item = {
+export type Servico = {
     id: string,
     nome: string,
     ativo: boolean,
 }
 
-local itens: { Item } = {
+local servicos: { Servico } = {
     { id = "1", nome = "servidor de borda", ativo = true },
     { id = "2", nome = "fila de trabalhos", ativo = true },
     { id = "3", nome = "réplica fria", ativo = false },
@@ -15,31 +16,42 @@ local itens: { Item } = {
 
 local Servicos = {}
 
-function Servicos.listar(): { Item }
-    local copia = {}
-    for _, item in itens do
-        table.insert(copia, table.clone(item))
+--- Os serviços cujo nome contém `termo`. Aqui a lista está na memória; num app de
+--- verdade é esta função que chama a API, e a `queries` da tela não muda.
+function Servicos.buscar(termo: string): { Servico }
+    local trecho = string.lower(termo)
+    local achados = json.array({}) :: { Servico }
+    for _, servico in servicos do
+        if string.find(string.lower(servico.nome), trecho, 1, true) then
+            table.insert(achados, table.clone(servico))
+        end
     end
-    return json.array(copia)
+    return achados
+end
+
+function Servicos.total(): number
+    return #servicos
 end
 
 function Servicos.ativos(): number
     local n = 0
-    for _, item in itens do
-        if item.ativo then
+    for _, servico in servicos do
+        if servico.ativo then
             n += 1
         end
     end
     return n
 end
 
---- Liga ou desliga o primeiro e o devolve (nil quando a lista está vazia).
-function Servicos.alternar_primeiro(): Item?
-    local primeiro = itens[1]
-    if primeiro then
-        primeiro.ativo = not primeiro.ativo
+--- Liga ou desliga o serviço e o devolve (nil quando o id não existe).
+function Servicos.alternar(id: string): Servico?
+    for _, servico in servicos do
+        if servico.id == id then
+            servico.ativo = not servico.ativo
+            return servico
+        end
     end
-    return primeiro
+    return nil
 end
 
 --- O IP público desta máquina: `(ip, status)` ou `(nil, motivo)`.

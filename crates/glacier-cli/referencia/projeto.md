@@ -9,16 +9,17 @@ meu-app/
 ├── Makefile              # make run | lint | linux-dist | windows | deb
 ├── src/main.rs           # registra as telas e abre a janela
 ├── .glacier/             # só com `glacier add`: libs/ (as cópias) e glacier.lock; commite
-├── services/             # módulos Luau puros (sem ctx), achados pelo `require` dos testes
+├── services/             # módulos Luau puros, achados pelo `require` dos testes
 ├── tests/                # *.test.luau — rodam com `glacier test`
 └── views/                # LIDO EM RUNTIME — ver o aviso abaixo
     ├── app.gv           # a tela raiz
     ├── components/       # os .gv/.gv reutilizáveis
     ├── scripts/
-    │   ├── app.luau      # o que é do app (rota, janela), se houver
+    │   ├── app.luau      # os ganchos do motor (init, on_back…)
+    │   ├── stores.luau   # os `app_store`: o que várias telas leem
     │   ├── models/       # os Models: dados e regras, por assunto
     │   ├── glacier.d.luau# os tipos dos globais (só o luau-lsp lê)
-    │   └── ctx.d.luau    # os tipos das chaves do `ctx` — gerado pelo `check --tipos`
+    │   └── ctx.d.luau    # os tipos de props, state e de cada ViewModel — gerado pelo `check --tipos`
     └── styles/
         ├── app.gss
         └── theme.json    # as cores base do tema
@@ -33,7 +34,8 @@ Os comandos que importam:
 
 ```sh
 make run       # roda em debug
-make lint      # clippy + type-check dos .luau (é o que precisa passar)
+make lint      # clippy + telas + type-check dos .luau (é o que precisa passar)
+make telas     # glacier check --strict --sem-ctx: .gv, .gss e o uso do `ctx`
 make luau      # só o type-check dos scripts (views/ e tests/)
 glacier test   # roda os tests/*.test.luau, sem abrir janela
 ```

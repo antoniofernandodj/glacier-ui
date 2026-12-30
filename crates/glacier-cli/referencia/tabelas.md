@@ -7,10 +7,10 @@ ordenação por clique, seleção e colunas arrastáveis.
 qual campo lê.
 
 ```lua
-ctx.linhas = json.encode(json.array({
+vm.linhas = json.array({
     { id = "1", servico = "api",   estado = "ok",    latencia = 42 },
     { id = "2", servico = "cache", estado = "alerta", latencia = 310 },
-}))
+})
 ```
 
 `columns` aceita as **duas** formas:
@@ -18,11 +18,11 @@ ctx.linhas = json.encode(json.array({
 1. o nome de uma chave com um array JSON de colunas, que é a forma completa:
 
 ```lua
-ctx.colunas = json.encode(json.array({
+vm.colunas = json.array({
     { key = "servico",  label = "Serviço" },
     { key = "estado",   label = "Estado",   width = "120" },
     { key = "latencia", label = "ms",       width = "80", align = "right" },
-}))
+})
 ```
 
 | campo da coluna | apelidos | default |
@@ -44,6 +44,7 @@ quando os cabeçalhos não importam.
 | `row_height` | `0` (automático). A altura de **toda** linha do corpo; com `height`, só as visíveis são montadas (abaixo) |
 | `virtualize` | o mesmo que `row_height` |
 | `on_select` | — |
+| `on_sort` | — a ação do clique no cabeçalho, com a ordenação nova como valor, **no lugar** de gravá-la em `sort`: para ordenar no servidor, ou em segundo plano. Quem grava a chave do `sort` passa a ser o seu código |
 | `var` | `row` — o nome da linha no corpo de um `tablecolumn` (abaixo) |
 | `row_key` | o campo que identifica a linha para `value`/`on_select`. Vazio = `id`, ou a primeira coluna, ou o índice |
 | `header_class` / `row_class` | classes da faixa do cabeçalho e de cada linha (abaixo) |
@@ -115,7 +116,7 @@ A identidade de um nó é o **caminho** — os `id` dos ancestrais unidos por `/
 É isso que `open` guarda, como um conjunto:
 
 ```lua
-ctx.abertos = "raiz,raiz/src,raiz/src/widgets"
+vm.abertos = "raiz,raiz/src,raiz/src/widgets"
 ```
 
 Aceita vírgula, ponto e vírgula ou espaço como separador na leitura. `value`

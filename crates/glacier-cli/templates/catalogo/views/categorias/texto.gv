@@ -3,14 +3,62 @@ component {
     link(rel = stylesheet, href = "views/styles/app.gss")
   }
 
+  viewmodel {
+    --!strict
+    local Avisos = require("../scripts/avisos")
+
+    return {
+      state = {
+        ti_nome = "",
+        ti_senha = "",
+        ta_notas = "",
+        mi_cpf = "",
+        mi_tel = "",
+        si_atalho = "",
+        ce_host = "https://api.exemplo.com",
+        ce_hosts = json.array({
+          "https://api.exemplo.com",
+          "https://api.staging.exemplo.com",
+        }),
+        ac_cidade = "",
+        ac_cidades = json.array({
+          "São Paulo", "Rio de Janeiro", "Belo Horizonte", "Salvador", "Recife",
+          "Belém",
+        }),
+        -- O form: o motor valida ao enviar e publica `erro_<campo>`.
+        fm_nome = "",
+        fm_cpf = "",
+        fm_idade = 18,
+        erro_fm_nome = "",
+        erro_fm_cpf = "",
+        erro_fm_idade = "",
+      },
+
+      commands = {
+        fm_enviar = function(vm: CategoriasTextoVm)
+          Avisos.sucesso(`formulário válido — enviado: {vm.fm_nome}`)
+        end,
+
+        fm_erro = function(_vm: CategoriasTextoVm, falhas: string)
+          Avisos.erro(`{#json.decode(falhas)} campo(s) a corrigir`)
+        end,
+
+        -- `type = reset` já apaga os `erro_*`; aqui só os valores voltam ao início.
+        fm_limpar = function(vm: CategoriasTextoVm)
+          vm.fm_nome, vm.fm_cpf, vm.fm_idade = "", "", 18
+        end,
+      },
+    }
+  }
+
   column(class = secao) {
     text(class = titulo_cat, content = "Entradas de texto")
 
     text(
       """
-        `value` é o NOME da chave, nunca `@interpolação`. O `on_change` é
-        opcional: sem uma função Luau de mesmo nome, o motor grava `ctx[nome] =
-        valor` sozinho.
+        `::value` liga o widget ao `state` nos dois sentidos: o que se
+        digita já está no `vm`, sem `on_change`. Um comando só entra quando a
+        digitação precisa fazer mais alguma coisa.
       """,
       class = intro,
     )

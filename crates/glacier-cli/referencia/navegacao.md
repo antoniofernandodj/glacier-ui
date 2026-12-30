@@ -4,10 +4,10 @@ Os itens de `tabbar` e `tabs` são `{ id, label }`; o `id` é o que a chave
 recebe e o que o `template(slot = "…")` casa.
 
 ```lua
-ctx.abas = json.encode(json.array({
+vm.abas = json.array({
     { id = "geral", label = "Geral" },
     { id = "rede",  label = "Rede" },
-}))
+})
 ```
 
 **`TabBar(:items = abas, :value = aba, active = @aba)`** — só a barra. Props de

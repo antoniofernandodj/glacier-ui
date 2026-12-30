@@ -1,103 +1,162 @@
 ## Um app inteiro, comentado
 
 Uma lista com filtro, contador e uma ação por linha — o esqueleto de nove em
-cada dez telas. São três arquivos.
+cada dez telas. A janela, o componente com o ViewModel, o model, a folha e o
+teste.
 
 ```gv
-// views/servicos.gv
-screen(title = Serviços, size = [720, 520], min_size = [480, 360]) {
+// views/app.gv
+screen(title = "Serviços", size = [720, 520], min_size = [480, 360]) {
   resources {
     link(rel = theme, href = "views/styles/theme.json")
     link(rel = stylesheet, href = "views/styles/app.gss")
-    script(src = "scripts/servicos.luau")
+    link(rel = import, href = "components/servicos.gv", as = Servicos)
+    // O ViewModel roda na VM do script da tela: o arquivo existe mesmo vazio.
+    script(src = "scripts/app.luau")
   }
+
+  Servicos
+}
+```
+
+```gv
+// views/components/servicos.gv
+component {
+  viewmodel {
+    --!strict
+    local Servicos = require("../scripts/models/servicos")
+
+    return {
+      -- O estado é desta instância, e cada campo nasce com um valor.
+      state = {
+        busca = "",
+        servicos = json.array({}) :: { Servicos.Servico },
+      },
+      init = function(vm: ComponentsServicosVm)
+        vm.servicos = Servicos.listar()
+      end,
+      computed = {
+        total = function(vm: ComponentsServicosVm): number
+          return #vm.servicos
+        end,
+        ativos = function(vm: ComponentsServicosVm): number
+          return Servicos.ativos(vm.servicos)
+        end,
+        -- Uma lista derivada sai como texto JSON: uma tabela seria "outra" a
+        -- cada passada, e o motor recalcularia para sempre.
+        visiveis = function(vm: ComponentsServicosVm): string
+          return json.encode(Servicos.filtrar(vm.servicos, vm.busca))
+        end,
+      },
+      commands = {
+        alternar = function(vm: ComponentsServicosVm, id: string)
+          vm.servicos = Servicos.alternar(vm.servicos, id)
+          toast("Estado alterado")
+        end,
+      },
+    }
+  }
+
   column(class = tela) {
     row(class = topo) {
       text("Serviços", class = titulo)
-      space
-      // empurra o resto
+      space  // empurra o resto
       text("{ativos} de {total} ativos", class = contador)
     }
-    /* `value` é o NOME da chave; `on_change` com o mesmo nome faz o motor
-         gravar sozinho (passo 5 do ciclo de uma ação). */
-    textinput(::value = @busca, on_change = filtrar(), placeholder = "filtrar…")
-    /* Vazio e cheio são dois ramos do mesmo condicional. `is empty` cobre
-         chave ausente, "" e array JSON sem elementos. */
-    text("nenhum serviço encontrado", if = @visiveis is empty, class = vazio)
+    // Vínculo de duas vias: digitar grava no `state` e o `computed` refaz a lista.
+    textinput(::value = @busca, placeholder = "filtrar…")
+    text("nenhum serviço encontrado", if = @visiveis == "[]", class = vazio)
     scrollable(height = fill) {
       column(class = lista) {
-        row(each = @visiveis as s, class = linha) {
-          text("{s.nome}", class = nome)
-          space
-          badge(badge_text = @s.estado)
-          button("alternar", class = btn, on_click = alternar(@s.id))
+        each @visiveis as s (key = id) {
+          row(class = linha) {
+            text(@s.nome, class = nome)
+            space
+            badge(:badge_text = @s.ativo ? "ativo" : "parado")
+            button("alternar", class = btn, on_click = alternar(@s.id))
+          }
         }
       }
     }
   }
 }
 ```
+O tipo `ComponentsServicosVm` sai do `glacier check --tipos`, e o nome dele vem do
+caminho do arquivo.
 
 ```lua
--- views/scripts/servicos.luau
+-- views/scripts/models/servicos.luau
+--!strict
+-- MODEL: os dados e as regras. Não conhece a tela.
+export type Servico = { id: string, nome: string, ativo: boolean }
+
+local Servicos = {}
+
+function Servicos.listar(): { Servico }
+    return json.array({
+        { id = "api", nome = "api de borda", ativo = true },
+        { id = "fila", nome = "fila de trabalhos", ativo = true },
+        { id = "frio", nome = "réplica fria", ativo = false },
+    })
+end
+
+function Servicos.ativos(lista: { Servico }): number
+    local n = 0
+    for _, s in lista do
+        if s.ativo then
+            n += 1
+        end
+    end
+    return n
+end
+
+function Servicos.filtrar(lista: { Servico }, busca: string): { Servico }
+    local termo = string.lower(busca)
+    local achados = json.array({}) :: { Servico }
+    for _, s in lista do
+        if string.find(string.lower(s.nome), termo, 1, true) then
+            table.insert(achados, s)
+        end
+    end
+    return achados
+end
+
+-- Devolve uma lista nova, com o item trocado.
+function Servicos.alternar(lista: { Servico }, id: string): { Servico }
+    local nova = json.array({}) :: { Servico }
+    for _, s in lista do
+        local ativo = if s.id == id then not s.ativo else s.ativo
+        table.insert(nova, { id = s.id, nome = s.nome, ativo = ativo })
+    end
+    return nova
+end
+
+return Servicos
+```
+
+```lua
+-- tests/servicos.test.luau
 --!strict
 --!nolint FunctionUnused
--- (o motor chama estas funções pelo nome; o lsp não vê a chamada)
+local VM = "views/components/servicos.gv"
 
-type Servico = { id: string, nome: string, ativo: boolean }
-
--- O DEPÓSITO: tipado, com a forma real do dado.
-local servicos: { Servico } = {
-    { id = "api",   nome = "api de borda",     ativo = true },
-    { id = "fila",  nome = "fila de trabalhos", ativo = true },
-    { id = "frio",  nome = "réplica fria",      ativo = false },
-}
-
--- A VITRINE: projeta o depósito no ctx, já filtrado e com os derivados prontos.
-local function publicar(): ()
-    local busca = string.lower(ctx.busca or "")
-    local visiveis, ativos = {}, 0
-
-    for _, s in servicos do
-        if s.ativo then ativos += 1 end
-        if busca == "" or string.find(string.lower(s.nome), busca, 1, true) then
-            table.insert(visiveis, {
-                id = s.id,
-                nome = s.nome,
-                estado = if s.ativo then "ativo" else "parado",
-            })
-        end
-    end
-
-    ctx.visiveis = json.encode(json.array(visiveis))  -- json.array: lista vazia = []
-    ctx.total    = #servicos
-    ctx.ativos   = ativos
+function test_filtra_e_alterna(): ()
+    local vm = viewmodel_test(VM)
+    assert_eq(vm:get("ativos"), 2)
+    vm:set("busca", "fria")
+    assert_eq(#json.decode(vm:get("visiveis")), 1)
+    vm:call("alternar", "frio")
+    assert_eq(vm:get("ativos"), 3)
 end
 
--- Chamado uma vez, quando a tela monta.
-function init(): ()
-    ctx.busca = ""
-    publicar()
-end
-
--- `on_change="filtrar"` — o texto novo chega como argumento.
-function filtrar(texto: string): ()
-    ctx.busca = texto
-    publicar()
-end
-
--- `on_click = alternar(@s.id)` — o id chega como argumento.
-function alternar(id: string): ()
-    for _, s in servicos do
-        if s.id == id then
-            s.ativo = not s.ativo
-            toast({ message = `{s.nome}: {if s.ativo then "ativo" else "parado"}`, kind = "info" })
-            break
-        end
-    end
-    publicar()
+function test_nada_achado(): ()
+    local tela = new()
+    tela:vm("Servicos"):set("busca", "zzz")
+    assert_has_text(tela, "nenhum serviço encontrado")
 end
 ```
+Quando uma segunda tela precisar da mesma lista, ela sai do `state` e vai para um
+`app_store` (`glacier docs app_store`).
 
 ```gss
 /* views/styles/app.gss — só aparência */
@@ -162,7 +221,7 @@ Dentro de um `.main(|motor| …)`:
 | `register_component("detalhe", "views/detalhe.gv")` | `link(rel = import, href = "views/detalhe.gv")` (`as="detalhe"` troca o nome) |
 | `load_stylesheet("views/app.gss")` | `link(rel = stylesheet, href = "views/app.gss")` |
 | `define_data("paises", json)` | `link(rel = data, as = paises, href = "views/paises.json")` |
-| `define_data("qtd", "1")` | `script` com `function init() ctx.qtd = "1" end` |
+| `define_data("qtd", "1")` | o padrão de um campo num `app_store` ou no `state` |
 | `register(Box::new(MeuComponente))` | **só em Rust** — é o motivo legítimo de ter um `.main` |
 
 Duas regras valem para todas as linhas: **o `screen` vence o builder** (apague
@@ -170,7 +229,7 @@ Duas regras valem para todas as linhas: **o `screen` vence o builder** (apague
 do template principal**, e só quando ele vem do padrão ou de `.main_template(…)` —
 um `.main(|motor| …)` escrito à mão não diz qual é, então o `app` e a `tray`
 dele são ignorados. Um app com bandeja não precisa de `.main`: a lógica no `script` Luau (`notify`,
-`toast`, `ctx`) mantém o `main_template` e a `tray` lida. Uma tela **sem** lógica em Rust (a lógica no `script` Luau)
+`toast`) mantém o `main_template` e a `tray` lida. Uma tela **sem** lógica em Rust (a lógica no `script` Luau)
 é só `GlacierDaemon::new().main_template("…").run()`; uma com `impl Component`
 precisa do `.main`, e só dele:
 

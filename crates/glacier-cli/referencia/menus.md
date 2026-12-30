@@ -14,11 +14,11 @@
 o motor mescla ao menu estático:
 
 ```lua
-ctx.acoes = json.encode(json.array({
+vm.acoes = json.array({
     { label = "Abrir",   action = "abrir" },
     { separator = true },
     { label = "Recentes", items = { { label = "app.gv", action = "abrir_recente" } } },
-}))
+})
 ```
 
 | campo | apelidos |

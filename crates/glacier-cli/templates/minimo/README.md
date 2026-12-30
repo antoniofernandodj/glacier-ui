@@ -2,7 +2,7 @@
 
 Interface declarativa com [glacier-ui](https://crates.io/crates/glacier-ui): o
 layout mora em blocos (`.gv`), o estilo num `.gss` CSS-like e o comportamento num
-`script` Luau interpretado em runtime.
+ViewModel em Luau, interpretado em runtime.
 
 ```
 cargo run
@@ -27,12 +27,14 @@ cargo run
   estado e os comandos de cada instância. É Luau comum, entre chaves.
 - **Model** — quando houver dados ou regras que não são da tela, um módulo em
   `views/scripts/models/` que o ViewModel usa por `require`. Um contador não precisa.
+- **Store** — quando mais de uma parte do app ler o mesmo dado, um `app_store` em
+  `views/scripts/stores.luau` (`glacier docs app_store`). O `ctx` global não se usa.
 
 O `viewmodel` é de um `component`; a `screen` é a janela. Um ViewModel grande vai para um
 arquivo ao lado, ligado por `viewmodel(src = "x.vm.luau")`.
 
 `tests/contador.test.luau` testa o ViewModel sem tela (`viewmodel_test`) e a tela montada
-(`component(…):vm("Contador")`): rode `glacier test`.
+(`new():vm("Contador")`): rode `glacier test`.
 
 ## Estilo
 

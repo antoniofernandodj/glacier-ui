@@ -3,17 +3,19 @@
 -- diálogos e os comandos. Os dados moram no Model (`scripts/models/servicos`).
 -- Grande o bastante para ter arquivo próprio; um ViewModel pequeno fica dentro do
 -- `.gv`, num `viewmodel { … }`.
+--
+-- O tipo `ComponentsServicosVm` é gerado: `glacier check --tipos`.
 
 local Servicos = require("../scripts/models/servicos")
 
--- Relê o Model com o filtro corrente. Lista é `state` (e não `computed`): ela só
--- muda quando um comando manda.
-local function recarregar(vm: any)
-    vm.linhas = json.array(Servicos.listar(vm.busca))
+-- Depois de gravar: conta de novo e refaz a consulta, com a lista anterior ainda
+-- na tela até a nova chegar.
+local function recarregar(vm: ComponentsServicosVm)
     vm.total = Servicos.total()
+    vm:reload("servicos")
 end
 
-local function selecionado(vm: any): Servicos.Servico?
+local function selecionado(vm: ComponentsServicosVm): Servicos.Servico?
     local s = Servicos.achar(vm.selecionado)
     if s == nil then
         toast({ message = "Selecione uma linha primeiro", kind = "warning" })
@@ -28,7 +30,6 @@ return viewmodel {
         ordem = "",
         larguras = "",
         total = 0,
-        linhas = json.array({}),
         colunas = json.array({
             { key = "nome", label = "Serviço" },
             { key = "ambiente", label = "Ambiente", width = "140" },
@@ -36,16 +37,26 @@ return viewmodel {
         }),
     },
 
-    init = recarregar,
+    init = function(vm: ComponentsServicosVm)
+        vm.total = Servicos.total()
+    end,
+
+    -- A lista é uma consulta: o motor a faz quando a tela aparece, a refaz 150 ms
+    -- depois de `busca` mudar e descarta a resposta que chega tarde. Quando o Model
+    -- passar a chamar uma API, só ele muda.
+    queries = {
+        servicos = {
+            keys = { "busca" },
+            debounce = 150,
+            run = function(vm: ComponentsServicosVm): { Servicos.Servico }
+                return Servicos.listar(vm.busca)
+            end,
+        },
+    },
 
     commands = {
-        -- `on_change` do filtro: o `::value` já gravou o texto em `busca`.
-        filtrar = function(vm)
-            recarregar(vm)
-        end,
-
         -- Três `prompt{}` em sequência; cada um suspende e volta com a resposta.
-        novo = function(vm)
+        novo = function(vm: ComponentsServicosVm)
             local nome = prompt({ title = "Novo serviço", label = "Nome" })
             if nome == nil or nome == "" then
                 return
@@ -72,7 +83,7 @@ return viewmodel {
             toast({ message = `"{nome}" criado`, kind = "success" })
         end,
 
-        editar = function(vm)
+        editar = function(vm: ComponentsServicosVm)
             local s = selecionado(vm)
             if s == nil then
                 return
@@ -94,7 +105,7 @@ return viewmodel {
             toast({ message = "Alterações salvas", kind = "success" })
         end,
 
-        excluir = function(vm)
+        excluir = function(vm: ComponentsServicosVm)
             local s = selecionado(vm)
             if s == nil then
                 return

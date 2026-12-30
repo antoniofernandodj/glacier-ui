@@ -3,6 +3,45 @@ component {
     link(rel = stylesheet, href = "views/styles/app.gss")
   }
 
+  viewmodel {
+    --!strict
+    local Avisos = require("../scripts/avisos")
+
+    return {
+      state = {
+        ct_proxy = false,
+        ct_split = "240 fill",
+        -- `accordion`: VÁRIAS abertas, o conjunto de ids separado por vírgula.
+        ct_abertas = "rede,disco",
+        -- `toolbox`: só UMA, o campo guarda um id.
+        ct_ferramenta = "medidas",
+        ct_revela = false,
+        ct_ed_x = 12,
+        ct_ed_y = 12,
+        ct_ed_w = 220,
+        ct_ed_h = 120,
+        ct_co_x = 150,
+        ct_co_y = 70,
+        ct_co_w = 200,
+        ct_co_h = 110,
+        ct_mode = "left",
+        ct_size = 180,
+        ct_fx = 40,
+        ct_fy = 40,
+      },
+
+      commands = {
+        dizer = function(_vm: any, mensagem: string)
+          Avisos.dizer(mensagem)
+        end,
+
+        revelar = function(vm: CategoriasContainersVm)
+          vm.ct_revela = not vm.ct_revela
+        end,
+      },
+    }
+  }
+
   column(class = secao) {
     text(class = titulo_cat, content = "Containers e agrupadores")
 
@@ -77,7 +116,7 @@ component {
       column(class = demo) {
         text(
           """
-            splitter(:sizes = ct_split) — alça arrastável (chave "260 fill")
+            splitter — alça arrastável (`::sizes` guarda "260 fill")
           """,
           class = rotulo,
         )
@@ -104,7 +143,7 @@ component {
 
         accordion {
           accordionitem(
-            title = Rede, sub = "host e porta", value = ct_abertas,
+            title = Rede, sub = "host e porta", ::value = @ct_abertas,
             open = @ct_abertas,
             id = rede,
           ) {
@@ -118,14 +157,14 @@ component {
           }
 
           accordionitem(
-            title = Disco, sub = cotas, value = ct_abertas, open = @ct_abertas,
+            title = Disco, sub = cotas, ::value = @ct_abertas, open = @ct_abertas,
             id = disco,
           ) {
             text(class = nota, content = "conteúdo de Disco")
           }
 
           accordionitem(
-            title = "Rede avançada", sub = "MTU, rotas", value = ct_abertas,
+            title = "Rede avançada", sub = "MTU, rotas", ::value = @ct_abertas,
             open = @ct_abertas, id = avancado,
           ) {
             text(class = nota, content = "conteúdo avançado")
@@ -146,14 +185,14 @@ component {
 
         toolbox {
           toolboxitem(
-            title = Medidas, value = ct_ferramenta, open = @ct_ferramenta,
+            title = Medidas, ::value = @ct_ferramenta, open = @ct_ferramenta,
             id = medidas,
           ) {
             text(class = nota, content = "Régua, transferidor, área.")
           }
 
           toolboxitem(
-            title = Formas, value = ct_ferramenta, open = @ct_ferramenta,
+            title = Formas, ::value = @ct_ferramenta, open = @ct_ferramenta,
             id = formas,
           ) {
             text(class = nota, content = "Retângulo, elipse, polígono.")
@@ -173,7 +212,7 @@ component {
         button(
           "mostrar/esconder detalhes",
           class = btn,
-          on_click = ct_revelar()
+          on_click = revelar()
         )
 
         reveal(open = @ct_revela) {
@@ -205,8 +244,8 @@ component {
 
         mdiarea(class = area) {
           mdisubwindow(
-            title = Editor, x_var = ct_ed_x, y_var = ct_ed_y, w_var = ct_ed_w,
-            h_var = ct_ed_h,
+            title = Editor, ::x = @ct_ed_x, ::y = @ct_ed_y, ::w = @ct_ed_w,
+            ::h = @ct_ed_h,
           ) {
             text(
               class = nota,
@@ -215,8 +254,8 @@ component {
           }
 
           mdisubwindow(
-            title = Console, x_var = ct_co_x, y_var = ct_co_y, w_var = ct_co_w,
-            h_var = ct_co_h, default_w = 220, default_h = 120,
+            title = Console, ::x = @ct_co_x, ::y = @ct_co_y, ::w = @ct_co_w,
+            ::h = @ct_co_h, default_w = 220, default_h = 120,
           ) {
             text(class = nota, content = "segunda janela")
           }
