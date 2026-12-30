@@ -1873,6 +1873,13 @@ dependencies = [
 ]
 
 [[package]]
+name = "glacier-media"
+version = "0.1.0"
+dependencies = [
+ "libloading 0.8.9",
+]
+
+[[package]]
 name = "glacier-ui"
 version = "0.200.0"
 dependencies = [

@@ -50,7 +50,7 @@ não muda o markup, o Luau nem o player pronto.
 As funções usadas são umas vinte, declaradas à mão. O crate `libmpv2` não serve porque linka.
 
 Ordem da busca: `GLACIER_LIBMPV`, o caminho dado pelo app, a pasta do executável, o sistema (`libmpv.so.2`,
-`libmpv-2.dll`, `libmpv.2.dylib`). A `libmpv.so.1` do Ubuntu 22.04 é um caso **a verificar** na F1.
+`libmpv-2.dll`, `libmpv.2.dylib`). A `libmpv.so.1` do Ubuntu 22.04 também serve.
 
 ### 1.3 O quadro: memória primeiro, GPU depois
 
@@ -111,13 +111,19 @@ Cada camada só conhece a de baixo, e cada uma pode ser usada sem a de cima.
 Sem `iced`, `mlua` nem `glacier-ui` nas dependências. O contrato, em esboço:
 
 ```rust
+/// Comandos e eventos.
 pub trait Motor: Send {
     fn abrir(&mut self, midia: &Midia) -> Result<(), Erro>;
-    fn comando(&mut self, c: Comando) -> Result<(), Erro>;
+    fn comando(&mut self, comando: &Comando) -> Result<(), Erro>;
     fn eventos(&mut self, para: &mut Vec<Evento>);
-    /// O quadro novo no tamanho pedido, ou `None` se nada mudou.
-    fn quadro(&mut self, tamanho: Tamanho, destino: &mut Quadro) -> Option<Instante>;
     fn recursos(&self) -> Recursos;
+}
+
+/// O quadro, em outra thread.
+pub trait Pintor: Send {
+    fn tem_novo(&mut self) -> bool;
+    fn pintar(&mut self, tamanho: Tamanho, passo: usize, destino: &mut [u8]) -> Result<(), Erro>;
+    fn pular(&mut self);
 }
 
 /// Um arquivo que o app entrega por leitura, e não por caminho: um torrent, um zip, um asset.
@@ -126,20 +132,24 @@ pub trait Fonte: Send {
     fn ler(&mut self, destino: &mut [u8]) -> io::Result<usize>;
     fn ir_para(&mut self, posicao: u64) -> io::Result<()>;
     /// Desbloqueia uma leitura parada à espera de dados.
-    fn cancelar(&self);
+    fn cancelador(&self) -> Option<Cancelador>;
 }
 ```
 
-- **`Comando` e `Evento` são `enum`s nossos.** Nome de propriedade da mpv não sai do módulo `mpv.rs`.
-- **`Recursos`** diz o que o motor aceita (equalizador, segunda legenda, gravação…). O player esconde o botão
-  do que não há, em vez de mostrar um que não funciona.
+- **O motor tem duas metades** porque a libmpv proíbe chamar a API comum na thread que desenha.
+- **O cancelamento fica fora da `Fonte`**: enquanto ela está presa em `ler`, ninguém mais pode chamá-la.
+- **`Comando` e `Evento` são `enum`s nossos.** Nome de propriedade da mpv não sai do módulo `mpv`.
+- **`Recursos`** diz o que o motor aceita. O player esconde o botão do que não há, em vez de mostrar um que
+  não funciona. Cresce com as fases; hoje tem o atraso da segunda legenda e a gravação.
 - **`Fonte`** é o que mais serve a outros apps: tocar de qualquer origem sem subir um servidor HTTP. Na
   libmpv é o `mpv_stream_cb_add_ro`.
-- **Várias sessões**, por nome. Só uma tem o som, salvo pedido em contrário.
+- **Várias sessões**, por nome (`Sessoes`). Só a última que abriu ou tocou tem o som, salvo pedido em
+  contrário.
 
-**Threads.** Uma por sessão para comandos e eventos, outra para o quadro: a libmpv proíbe chamar a API comum
-na thread que desenha. A interface nunca espera por nenhuma. O quadro pronto fica em três buffers trocados
-por ponteiro, sem alocar a cada quadro.
+**Threads.** Uma por sessão para comandos e eventos, outra para o quadro. A interface nunca espera por
+nenhuma. O quadro pronto fica em três buffers trocados por ponteiro, sem alocar a cada quadro. Parado, a
+sessão avisa quando há um quadro novo; tocando, quem mostra olha no ritmo do vídeo. Sem ninguém olhando
+(`tamanho(None)`), nenhum quadro é pintado, e o som segue.
 
 ### 2.2 A primitiva `video`
 
@@ -419,7 +429,7 @@ Cada uma deixa algo que funciona. As de F0 a F4 já substituem o player externo.
   Está no popcorn-time-rs, em `examples/prova_video`: é ele que tem o `wgpu-hal` corrigido, e sem a correção
   a HD 2500 desenha na CPU e o `iced` ignora o shader.
 - [x] Rodar na HD 2500, em janela e em tela cheia.
-- [ ] Conferir de ouvido a sincronia do som (`--ver`).
+- [x] Conferir de ouvido a sincronia do som (`--ver`): sincronizado e fluido, segundo o dono.
 - [ ] Decodificar pela placa: falta um H.264. A HD 2500 não decodifica H.265.
 
 **Medido na HD 2500 em 2026-12-30**, com um filme em 1080p H.265 de 10 bits a 23,976 quadros por segundo,
@@ -440,14 +450,24 @@ por fim, antecipar a F8. Nada mais começa antes disto.
 
 ### F1: `glacier-media`
 
-- [ ] `Motor`, `Fonte`, `Comando`, `Evento`, `Recursos`, sessões e threads.
-- [ ] A libmpv por `dlopen`, com mensagem que diz como instalar em cada sistema.
-- [ ] Configuração segura de partida (§8).
-- [ ] O motor falso, com relógio controlado pelo teste.
-- [ ] A matriz de formatos: arquivos de 2 s gerados pelo `ffmpeg` na CI, nenhum guardado no repositório.
+- [x] `Motor`, `Pintor`, `Fonte`, `Comando`, `Evento`, `Recursos`, sessões e threads.
+- [x] A libmpv por `dlopen`, com mensagem que diz como instalar em cada sistema.
+- [x] Configuração segura de partida (§8).
+- [x] O motor falso, com relógio controlado pelo teste.
+- [x] A matriz de formatos: 15 arquivos de 2 s gerados pelo `ffmpeg` na hora, nenhum guardado no repositório.
 
 **Pronto quando** um programa de terminal, sem `iced`, abre cada formato, avança, troca de faixa e fecha sem
 vazar thread nem memória em 200 aberturas seguidas.
+
+**Medido na nuvem em 2026-12-30** (`cargo run -p glacier-media --example media -- --repetir 200 arquivo`): da
+50ª à 200ª abertura, as threads ficaram em 1 e a memória foi de 139,9 para 140,4 MB. Os testes passam com a
+mpv 0.37 (`libmpv.so.2`) e com a 0.34 do Ubuntu 22.04 (`libmpv.so.1`), que fica como o mínimo. Windows, macOS
+e Android só foram compilados.
+
+**A segurança, provada retirando cada proteção:** sem `access-references=no`, um EDL chamado `filme.mkv` abre
+outro arquivo do disco; sem a lista de protocolos vazia, um `ffconcat` faz o mesmo. O gancho `on_load` é uma
+segunda camada contra playlists. **Fica um limite:** um servidor em `127.0.0.1` que redirecione para fora é
+seguido, porque o FFmpeg não separa os dois casos.
 
 ### F2: a primitiva `video` e a tela cheia
 
@@ -490,7 +510,7 @@ vazar thread nem memória em 200 aberturas seguidas.
 
 - [ ] `glacier-build` copia a libmpv para o lado do executável no Windows, de uma versão fixada por hash.
 - [ ] Os presets da CLI declaram a dependência no `.deb`; a doc cobre Fedora, Arch e Flatpak.
-- [ ] A libmpv 0.35 ou mais nova como mínimo **a confirmar** com a matriz da F1.
+- [x] O mínimo é a mpv 0.34, conferida na F1.
 - [ ] Os textos de licença vão no pacote.
 
 ### F8: o quadro pela GPU (opcional, com portão)
@@ -570,7 +590,8 @@ decodificador roda com as permissões do app. Num cliente de torrent, o arquivo 
 ## 10. Os testes
 
 - **`glacier-media`, com o motor falso:** estado, fila, sessões, cancelamento. Rápidos e sem biblioteca.
-- **`glacier-media`, com a libmpv:** a matriz de formatos e as legendas, só na CI, com saída nula de som.
+- **`glacier-media`, com a libmpv:** a matriz de formatos, os controles e a segurança, com saída nula de som. Sem
+  a libmpv ou o `ffmpeg` eles avisam e passam; na CI, falham.
 - **A árvore avaliada:** o `video` está lá, com o nome da chave e não o valor; o menu de legendas mostra o que
   o motor falso anuncia; um recurso ausente some da barra.
 - **`glacier test` dos apps:** o motor falso é o padrão, com `tela:video("filme"):advance(60)` e

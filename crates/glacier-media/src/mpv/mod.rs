@@ -1,0 +1,664 @@
+//! O motor de verdade: a libmpv, carregada em execução.
+
+mod ffi;
+mod fluxo;
+
+use std::ffi::{CStr, CString, c_int, c_void};
+use std::path::{Path, PathBuf};
+use std::ptr::null_mut;
+use std::sync::Arc;
+
+use ffi::{Alca, Api, Param, evento, formato, param};
+
+use crate::endereco::{self, Destino};
+use crate::motor::{
+    Capitulo, Comando, Evento, Fabrica, Faixa, Faixas, Metades, Motor, Pintor, Recursos, Sinais,
+    TipoDeFaixa,
+};
+use crate::quadro::trancar;
+use crate::{Erro, Midia, Origem, Tamanho, TipoDeErro};
+
+type Acordar = Arc<dyn Fn() + Send + Sync>;
+
+#[derive(Debug, Clone)]
+pub struct Opcoes {
+    /// Decodifica pela placa quando ela sabe. Senão, ou se falhar, vai pela CPU.
+    pub placa: bool,
+    /// Sem saída de som, o relógio é o do sistema: para testes.
+    pub som: bool,
+}
+
+impl Default for Opcoes {
+    fn default() -> Self {
+        Self {
+            placa: true,
+            som: true,
+        }
+    }
+}
+
+/// A fábrica para [`Sessao::nova`](crate::Sessao::nova), com as opções padrão.
+pub fn motor() -> Fabrica {
+    motor_com(Opcoes::default())
+}
+
+pub fn motor_com(opcoes: Opcoes) -> Fabrica {
+    Arc::new(move |sinais| criar(&opcoes, sinais))
+}
+
+/// `Err` diz o que falta, e como instalar.
+pub fn disponivel() -> Result<(), Erro> {
+    ffi::carregar().map(|_| ())
+}
+
+/// Sem estas a biblioteca não serve: uma protege, e a outra liga o quadro.
+const EXIGIDAS: [(&CStr, &CStr); 4] = [
+    (c"vo", c"libmpv"),
+    (c"config", c"no"),
+    (c"access-references", c"no"),
+    (c"load-unsafe-playlists", c"no"),
+];
+
+/// Uma versão sem alguma destas não tem o recurso que ela desliga.
+const DESEJADAS: [(&CStr, &CStr); 22] = [
+    (c"load-scripts", c"no"),
+    (c"ytdl", c"no"),
+    (c"osc", c"no"),
+    (c"load-stats-overlay", c"no"),
+    (c"load-osd-console", c"no"),
+    (c"load-console", c"no"),
+    (c"load-commands", c"no"),
+    (c"load-select", c"no"),
+    (c"load-positioning", c"no"),
+    (c"load-auto-profiles", c"no"),
+    (c"osd-level", c"0"),
+    (c"terminal", c"no"),
+    (c"input-default-bindings", c"no"),
+    (c"input-vo-keyboard", c"no"),
+    (c"resume-playback", c"no"),
+    // Quem procura legenda ao lado do vídeo é o app.
+    (c"autoload-files", c"no"),
+    // No fim, segue aberta: dá para recuar.
+    (c"keep-open", c"always"),
+    (c"keep-open-pause", c"no"),
+    (c"volume-max", c"200"),
+    // Quem espera a hora do quadro é a própria mpv, antes de avisar.
+    (c"video-timing-offset", c"0"),
+    // O teto da memória com vídeo já lido, para a frente e para trás.
+    (c"demuxer-max-bytes", c"100MiB"),
+    (c"demuxer-max-back-bytes", c"32MiB"),
+];
+
+#[derive(Clone, Copy)]
+enum Observada {
+    Posicao,
+    Duracao,
+    Carregado,
+    PodeAvancar,
+    Pausada,
+    Esperando,
+    Fim,
+    Faixas,
+}
+
+const OBSERVADAS: [(&CStr, c_int, Observada); 9] = [
+    (c"time-pos", formato::REAL, Observada::Posicao),
+    (c"duration", formato::REAL, Observada::Duracao),
+    (c"demuxer-cache-time", formato::REAL, Observada::Carregado),
+    (c"seekable", formato::LOGICO, Observada::PodeAvancar),
+    (c"pause", formato::LOGICO, Observada::Pausada),
+    (c"paused-for-cache", formato::LOGICO, Observada::Esperando),
+    (c"eof-reached", formato::LOGICO, Observada::Fim),
+    // Sem valor: só avisa, e a lista é lida campo a campo.
+    (c"track-list", formato::NENHUM, Observada::Faixas),
+    (c"chapter-list", formato::NENHUM, Observada::Faixas),
+];
+
+/// A instância. Morre quando o motor e o pintor a largam, e só então a libmpv é destruída.
+struct Nucleo {
+    api: Api,
+    m: Alca,
+    /// Os dois são ponteiros na mão da libmpv enquanto ela vive.
+    acordar: Box<Acordar>,
+    balcao: Box<fluxo::Balcao>,
+}
+
+// SAFETY: a libmpv aceita chamadas de qualquer thread numa mesma alça.
+unsafe impl Send for Nucleo {}
+unsafe impl Sync for Nucleo {}
+
+impl Drop for Nucleo {
+    fn drop(&mut self) {
+        // SAFETY: é a última referência. Depois disto nenhum callback roda, e os campos podem ir.
+        unsafe { (self.api.destruir)(self.m) }
+    }
+}
+
+/// Chama a [`Acordar`] do outro lado do ponteiro.
+unsafe extern "C" fn acordar(dado: *mut c_void) {
+    unsafe { (*(dado as *const Acordar))() }
+}
+
+fn texto(s: impl Into<Vec<u8>>) -> Result<CString, Erro> {
+    CString::new(s).map_err(|_| Erro::new(TipoDeErro::Comando, "o texto tem um byte nulo"))
+}
+
+fn caminho(p: &Path) -> Result<CString, Erro> {
+    #[cfg(unix)]
+    return texto(std::os::unix::ffi::OsStrExt::as_bytes(p.as_os_str()));
+    #[cfg(not(unix))]
+    texto(p.to_string_lossy().into_owned())
+}
+
+impl Nucleo {
+    fn conferir(&self, o_que: &CStr, codigo: c_int) -> Result<(), Erro> {
+        if codigo >= 0 {
+            return Ok(());
+        }
+        let motivo = self.api.texto_do_erro(codigo);
+        Err(Erro::new(
+            TipoDeErro::Comando,
+            format!("{}: {motivo}", o_que.to_string_lossy()),
+        ))
+    }
+
+    fn opcao(&self, nome: &CStr, valor: &CStr) -> Result<(), Erro> {
+        self.conferir(nome, unsafe {
+            (self.api.opcao)(self.m, nome.as_ptr(), valor.as_ptr())
+        })
+    }
+
+    fn mudar(&self, nome: &CStr, valor: &str) -> Result<(), Erro> {
+        let valor = texto(valor)?;
+        self.conferir(nome, unsafe {
+            (self.api.mudar)(self.m, nome.as_ptr(), valor.as_ptr())
+        })
+    }
+
+    fn comando(&self, partes: &[&CStr]) -> Result<(), Erro> {
+        let mut ponteiros: Vec<_> = partes.iter().map(|p| p.as_ptr()).collect();
+        ponteiros.push(std::ptr::null());
+        self.conferir(partes[0], unsafe {
+            (self.api.comando)(self.m, ponteiros.as_ptr())
+        })
+    }
+
+    /// `None` quando a propriedade não existe, ou não tem valor agora.
+    fn ler(&self, nome: &str) -> Option<String> {
+        let nome = texto(nome).ok()?;
+        // SAFETY: o texto é nosso até o `soltar`.
+        unsafe {
+            let valor = (self.api.ler)(self.m, nome.as_ptr());
+            if valor.is_null() {
+                return None;
+            }
+            let copia = CStr::from_ptr(valor).to_string_lossy().into_owned();
+            (self.api.soltar)(valor.cast());
+            Some(copia).filter(|c| !c.is_empty())
+        }
+    }
+
+    fn numero<T: std::str::FromStr>(&self, nome: &str) -> Option<T> {
+        self.ler(nome)?.parse().ok()
+    }
+
+    fn faixas(&self) -> Faixas {
+        let total = self.numero("track-list/count").unwrap_or(0);
+        let faixas = (0..total).filter_map(|i: usize| self.faixa(i)).collect();
+        let total = self.numero("chapter-list/count").unwrap_or(0);
+        let capitulos = (0..total)
+            .filter_map(|i: usize| {
+                Some(Capitulo {
+                    inicio: self.numero(&format!("chapter-list/{i}/time"))?,
+                    titulo: self.ler(&format!("chapter-list/{i}/title")),
+                })
+            })
+            .collect();
+        Faixas { faixas, capitulos }
+    }
+
+    fn faixa(&self, i: usize) -> Option<Faixa> {
+        let ler = |campo: &str| self.ler(&format!("track-list/{i}/{campo}"));
+        let sim = |campo: &str| ler(campo).as_deref() == Some("yes");
+        let tipo = match ler("type")?.as_str() {
+            "video" => TipoDeFaixa::Video,
+            "audio" => TipoDeFaixa::Audio,
+            "sub" => TipoDeFaixa::Legenda,
+            _ => return None,
+        };
+        let numero = |campo: &str| ler(campo)?.parse::<u32>().ok();
+        Some(Faixa {
+            titulo: ler("title"),
+            idioma: ler("lang"),
+            codec: ler("codec"),
+            selecionada: sim("selected"),
+            padrao: sim("default"),
+            forcada: sim("forced"),
+            externa: sim("external"),
+            capa: sim("albumart"),
+            tamanho: numero("demux-w").zip(numero("demux-h")),
+            quadros_por_segundo: ler("demux-fps").and_then(|f| f.parse().ok()),
+            ..Faixa::new(tipo, ler("id")?.parse().ok()?)
+        })
+    }
+}
+
+fn criar(opcoes: &Opcoes, sinais: Sinais) -> Result<Metades, Erro> {
+    let api = ffi::carregar()?;
+    let ruim = |m: String| Erro::new(TipoDeErro::Biblioteca, m);
+    // SAFETY: a alça passa a ser do `Nucleo`, que a destrói uma vez.
+    let m = unsafe { (api.criar)() };
+    if m.is_null() {
+        // Quem muda isso é, em geral, o GTK, com um `setlocale(LC_ALL, "")`.
+        return Err(ruim(
+            "a libmpv não iniciou: ela exige `LC_NUMERIC=C` no processo".into(),
+        ));
+    }
+    let nucleo = Arc::new(Nucleo {
+        api,
+        m,
+        acordar: Box::new(sinais.eventos),
+        balcao: Box::default(),
+    });
+    for (nome, valor) in EXIGIDAS {
+        nucleo.opcao(nome, valor).map_err(|e| ruim(e.mensagem))?;
+    }
+    for (nome, valor) in DESEJADAS {
+        let _ = nucleo.opcao(nome, valor);
+    }
+    if opcoes.placa {
+        // A forma `copy` traz o quadro para a memória, que é onde ele é preciso.
+        let _ = nucleo.opcao(c"hwdec", c"auto-copy-safe");
+    }
+    if !opcoes.som {
+        nucleo.opcao(c"ao", c"null").map_err(|e| ruim(e.mensagem))?;
+    }
+    unsafe {
+        let codigo = (api.iniciar)(m);
+        nucleo
+            .conferir(c"mpv_initialize", codigo)
+            .map_err(|e| ruim(e.mensagem))?;
+        let codigo = (api.fluxo)(
+            m,
+            c"glacier".as_ptr(),
+            ponteiro(&*nucleo.balcao),
+            fluxo::abrir,
+        );
+        nucleo
+            .conferir(c"mpv_stream_cb_add_ro", codigo)
+            .map_err(|e| ruim(e.mensagem))?;
+        let codigo = (api.gancho)(m, 0, c"on_load".as_ptr(), 0);
+        nucleo
+            .conferir(c"mpv_hook_add", codigo)
+            .map_err(|e| ruim(e.mensagem))?;
+    }
+    for (i, (nome, formato, _)) in OBSERVADAS.iter().enumerate() {
+        let codigo = unsafe { (api.observar)(m, i as u64, nome.as_ptr(), *formato) };
+        nucleo
+            .conferir(nome, codigo)
+            .map_err(|e| ruim(e.mensagem))?;
+    }
+
+    let mut render = null_mut();
+    let mut params = [Param::new(param::API, c"sw".as_ptr()), Param::FIM];
+    let codigo = unsafe { (api.render_criar)(&mut render, m, params.as_mut_ptr()) };
+    nucleo
+        .conferir(c"mpv_render_context_create", codigo)
+        .map_err(|e| ruim(e.mensagem))?;
+    let pintor = PintorMpv {
+        render,
+        nucleo: nucleo.clone(),
+        acordar: Box::new(sinais.quadro),
+    };
+    unsafe {
+        (api.render_ao_mudar)(render, acordar, ponteiro(&*pintor.acordar));
+        (api.ao_acordar)(m, acordar, ponteiro(&*nucleo.acordar));
+    }
+    let motor = MotorMpv {
+        nucleo,
+        carga: None,
+        atual: false,
+        legendas: vec![],
+        numero_da_fonte: 0,
+    };
+    Ok((Box::new(motor), Box::new(pintor)))
+}
+
+fn ponteiro<T>(dado: &T) -> *mut c_void {
+    std::ptr::from_ref(dado).cast_mut().cast()
+}
+
+struct MotorMpv {
+    nucleo: Arc<Nucleo>,
+    /// O endereço que acabou de ser pedido. Só ele pode abrir, e uma vez.
+    carga: Option<CString>,
+    /// O arquivo aberto é o pedido, e não um anterior com eventos ainda na fila.
+    atual: bool,
+    legendas: Vec<PathBuf>,
+    numero_da_fonte: u64,
+}
+
+impl MotorMpv {
+    /// O `on_load` para a libmpv antes de abrir qualquer coisa. Uma playlist, com qualquer extensão, faz
+    /// ela pedir outro arquivo: é aqui que isso é barrado.
+    fn conferir_carga(&mut self) -> Result<(), Erro> {
+        let pedido = self.nucleo.ler("path");
+        let esperado = self.carga.take().map(|c| c.to_string_lossy().into_owned());
+        if pedido.is_some() && pedido == esperado {
+            self.atual = true;
+            return Ok(());
+        }
+        // Um arquivo anterior, ainda na fila quando o novo foi pedido.
+        if !self.atual {
+            self.carga = esperado.and_then(|e| texto(e).ok());
+            let _ = self.nucleo.mudar(c"stream-open-filename", "");
+            return Ok(());
+        }
+        self.atual = false;
+        // Sem isto a libmpv abre o endereço antes de atender ao `stop`.
+        let _ = self.nucleo.mudar(c"stream-open-filename", "");
+        let _ = self.nucleo.comando(&[c"stop"]);
+        Err(Erro::new(
+            TipoDeErro::Recusado,
+            "é uma lista de reprodução, e não um vídeo",
+        ))
+    }
+
+    fn abriu(&mut self, para: &mut Vec<Evento>) {
+        for (i, legenda) in std::mem::take(&mut self.legendas).into_iter().enumerate() {
+            // Uma legenda ruim não impede o vídeo.
+            let _ = self.legenda(&legenda, None, None, i == 0);
+        }
+        para.push(Evento::Faixas(self.nucleo.faixas()));
+        para.push(Evento::Abriu);
+    }
+
+    fn legenda(
+        &self,
+        arquivo: &Path,
+        titulo: Option<&str>,
+        idioma: Option<&str>,
+        selecionar: bool,
+    ) -> Result<(), Erro> {
+        let modo = if selecionar { c"select" } else { c"auto" };
+        let (titulo, idioma) = (texto(titulo.unwrap_or(""))?, texto(idioma.unwrap_or(""))?);
+        self.nucleo
+            .comando(&[c"sub-add", &caminho(arquivo)?, modo, &titulo, &idioma])
+    }
+
+    fn propriedade(
+        &self,
+        qual: Observada,
+        p: &ffi::Propriedade,
+        vistas: &mut bool,
+        para: &mut Vec<Evento>,
+    ) {
+        // SAFETY: o `formato` diz o que há em `dado`; sem valor, ele vem como `NENHUM`.
+        let (real, logico) = unsafe {
+            match p.formato {
+                formato::REAL => (Some(*(p.dado as *const f64)), None),
+                formato::LOGICO => (None, Some(*(p.dado as *const c_int) != 0)),
+                _ => (None, None),
+            }
+        };
+        para.extend(match qual {
+            Observada::Posicao => real.map(|p| Evento::Posicao(p.max(0.0))),
+            Observada::Duracao => Some(Evento::Duracao(real)),
+            Observada::Carregado => real.map(Evento::Carregado),
+            Observada::PodeAvancar => logico.map(Evento::PodeAvancar),
+            Observada::Pausada => logico.map(Evento::Pausada),
+            Observada::Esperando => logico.map(Evento::Esperando),
+            Observada::Fim => Some(Evento::Fim(logico.unwrap_or(false))),
+            // As duas listas mudam juntas, e são lidas uma vez.
+            Observada::Faixas => {
+                *vistas = true;
+                None
+            }
+        });
+    }
+}
+
+/// `chave=%n%valor`: o formato em que a mpv não interpreta nada do valor.
+fn protocolos(lista: &str) -> String {
+    format!("protocol_whitelist=%{}%{lista}", lista.len())
+}
+
+fn sim_ou_nao(b: bool) -> &'static str {
+    if b { "yes" } else { "no" }
+}
+
+impl Motor for MotorMpv {
+    fn abrir(&mut self, midia: &Midia) -> Result<(), Erro> {
+        let destino = match &midia.origem {
+            Origem::Arquivo(a) => Some(endereco::arquivo(a, midia.rede)?),
+            Origem::Endereco(e) => Some(endereco::conferir(e, midia.rede)?),
+            Origem::Fonte(_) => None,
+        };
+        let mut legendas = vec![];
+        for l in &midia.legendas {
+            legendas.push(endereco::legenda(l, midia.rede)?);
+        }
+        let n = self.nucleo.clone();
+        // O que o FFmpeg pode abrir por conta própria, a partir do que está no arquivo. A própria mpv lê
+        // o arquivo local e a `Fonte`, então ali não sobra nada.
+        let (alvo, permitidos, prazo, lista) = match destino {
+            Some(Destino::Arquivo(a)) => (caminho(&a)?, "", 30, false),
+            Some(Destino::Http { url, local: true }) => (texto(url)?, "http,tcp", 300, false),
+            Some(Destino::Http { url, local: false }) => {
+                let fim = url.find(['?', '#']).unwrap_or(url.len());
+                let nome = url[..fim].to_ascii_lowercase();
+                let lista = nome.ends_with(".m3u8") || nome.ends_with(".mpd");
+                (texto(url)?, "http,https,tcp,tls,crypto,data", 30, lista)
+            }
+            None => {
+                self.numero_da_fonte += 1;
+                let endereco = format!("glacier://{}", self.numero_da_fonte);
+                *trancar(&n.balcao) = Some((endereco.clone(), midia.origem.clone()));
+                (texto(endereco)?, "", 30, false)
+            }
+        };
+        n.mudar(c"stream-lavf-o", &protocolos(permitidos))?;
+        n.mudar(c"demuxer-lavf-o", &protocolos(permitidos))?;
+        // HLS e DASH são listas de endereços por natureza. Só o FFmpeg as lê, com os protocolos acima: um
+        // `edl` ou um `cue` com o mesmo nome não chega aos leitores da mpv.
+        n.mudar(c"access-references", sim_ou_nao(lista))?;
+        n.mudar(c"demuxer", if lista { "lavf" } else { "" })?;
+        let _ = n.mudar(c"network-timeout", &prazo.to_string());
+
+        for (nome, valor) in [
+            (c"vid", "auto"),
+            (c"aid", "auto"),
+            (c"sid", "auto"),
+            (c"sub-delay", "0"),
+        ] {
+            n.mudar(nome, valor)?;
+        }
+        n.mudar(c"alang", &midia.idiomas_de_audio.join(","))?;
+        n.mudar(c"slang", &midia.idiomas_de_legenda.join(","))?;
+        n.mudar(c"start", &midia.inicio.to_string())?;
+        n.mudar(c"pause", sim_ou_nao(midia.pausada))?;
+        self.comando(&Comando::Repetir(midia.repetir))?;
+        self.comando(&Comando::Velocidade(midia.velocidade))?;
+        self.comando(&Comando::Volume(midia.volume))?;
+        self.comando(&Comando::Mudo(midia.mudo))?;
+
+        self.legendas = legendas;
+        self.carga = Some(alvo.clone());
+        self.atual = false;
+        n.comando(&[c"loadfile", &alvo, c"replace"])
+    }
+
+    fn comando(&mut self, comando: &Comando) -> Result<(), Erro> {
+        let n = &self.nucleo;
+        match comando {
+            Comando::Tocar => n.mudar(c"pause", "no"),
+            Comando::Pausar => n.mudar(c"pause", "yes"),
+            Comando::Alternar => n.comando(&[c"cycle", c"pause"]),
+            Comando::Parar => {
+                self.carga = None;
+                n.comando(&[c"stop"])
+            }
+            Comando::IrPara(p) => n.comando(&[c"seek", &texto(p.to_string())?, c"absolute"]),
+            Comando::Avancar(s) => n.comando(&[c"seek", &texto(s.to_string())?, c"relative"]),
+            Comando::Velocidade(v) => n.mudar(c"speed", &v.to_string()),
+            Comando::Volume(v) => n.mudar(c"volume", &(v * 100.0).to_string()),
+            Comando::Mudo(m) => n.mudar(c"mute", sim_ou_nao(*m)),
+            Comando::Repetir(r) => n.mudar(c"loop-file", if *r { "inf" } else { "no" }),
+            Comando::Selecionar(tipo, id) => {
+                let nome = match tipo {
+                    TipoDeFaixa::Video => c"vid",
+                    TipoDeFaixa::Audio => c"aid",
+                    TipoDeFaixa::Legenda => c"sid",
+                };
+                // A mpv aceita um número que não existe e desliga a faixa.
+                if let Some(id) = id
+                    && !n.faixas().de(*tipo).any(|f| f.id == *id)
+                {
+                    return Err(Erro::new(TipoDeErro::Comando, format!("não há faixa {id}")));
+                }
+                n.mudar(nome, &id.map_or("no".into(), |i| i.to_string()))
+            }
+            Comando::AdicionarLegenda {
+                arquivo,
+                titulo,
+                idioma,
+                selecionar,
+            } => {
+                let arquivo = endereco::legenda(arquivo, false)?;
+                self.legenda(&arquivo, titulo.as_deref(), idioma.as_deref(), *selecionar)
+            }
+            Comando::AtrasoDaLegenda(s) => n.mudar(c"sub-delay", &s.to_string()),
+        }
+    }
+
+    fn eventos(&mut self, para: &mut Vec<Evento>) {
+        let nucleo = self.nucleo.clone();
+        let mut mudaram_as_faixas = false;
+        loop {
+            // SAFETY: o evento vale até a próxima chamada, e só esta thread chama. O tipo de `dado` é o do
+            // evento.
+            let e = unsafe { &*(nucleo.api.evento)(nucleo.m, 0.0) };
+            match e.id {
+                evento::NADA => break,
+                evento::GANCHO => {
+                    let id = unsafe { (*(e.dado as *const ffi::Gancho)).id };
+                    if let Err(erro) = self.conferir_carga() {
+                        para.push(Evento::Falhou(erro));
+                    }
+                    unsafe { (nucleo.api.seguir)(nucleo.m, id) };
+                }
+                evento::ABRIU if self.atual => self.abriu(para),
+                // O `start` valeu. Se ficasse, a repetição voltaria para ele, e não para o começo.
+                evento::RECOMECOU => drop(nucleo.mudar(c"start", "none")),
+                evento::FIM_DO_ARQUIVO if self.atual => {
+                    let fim = unsafe { &*(e.dado as *const ffi::FimDoArquivo) };
+                    // Uma playlist termina e a próxima carga vem por aí: quem conta é o gancho.
+                    if fim.motivo == REDIRECIONOU {
+                        continue;
+                    }
+                    self.atual = false;
+                    para.push(if fim.motivo == ffi::MOTIVO_ERRO {
+                        Evento::Falhou(self.falha(fim.erro))
+                    } else {
+                        Evento::Fechou
+                    });
+                }
+                evento::PROPRIEDADE => {
+                    let p = unsafe { &*(e.dado as *const ffi::Propriedade) };
+                    if let Some((_, _, qual)) = OBSERVADAS.get(e.dono as usize) {
+                        self.propriedade(*qual, p, &mut mudaram_as_faixas, para);
+                    }
+                }
+                _ => {}
+            }
+        }
+        if mudaram_as_faixas && self.atual {
+            para.push(Evento::Faixas(nucleo.faixas()));
+        }
+    }
+
+    fn recursos(&self) -> Recursos {
+        let tem = |opcao: &str| {
+            self.nucleo
+                .ler(&format!("option-info/{opcao}/name"))
+                .is_some()
+        };
+        Recursos {
+            atraso_da_segunda_legenda: tem("secondary-sub-delay"),
+            gravar: tem("stream-record"),
+        }
+    }
+}
+
+const REDIRECIONOU: c_int = 5;
+
+impl MotorMpv {
+    fn falha(&self, codigo: c_int) -> Erro {
+        let (tipo, texto) = match codigo {
+            ffi::erro::LEITURA => (TipoDeErro::Leitura, "não consegui ler o arquivo".into()),
+            ffi::erro::FORMATO => (TipoDeErro::Formato, "não conheço este formato".into()),
+            ffi::erro::NADA_A_TOCAR => (
+                TipoDeErro::Formato,
+                "não há vídeo nem áudio que eu saiba tocar".into(),
+            ),
+            c => (TipoDeErro::Formato, self.nucleo.api.texto_do_erro(c)),
+        };
+        Erro::new(tipo, texto)
+    }
+}
+
+struct PintorMpv {
+    render: Alca,
+    nucleo: Arc<Nucleo>,
+    /// Na mão da libmpv, como o do [`Nucleo`].
+    acordar: Box<Acordar>,
+}
+
+// SAFETY: o contexto em software não é preso a uma thread; só não pode ser usado por duas.
+unsafe impl Send for PintorMpv {}
+
+impl PintorMpv {
+    fn desenhar(&self, params: &mut [Param]) -> Result<(), Erro> {
+        let codigo = unsafe { (self.nucleo.api.render_desenhar)(self.render, params.as_mut_ptr()) };
+        self.nucleo.conferir(c"mpv_render_context_render", codigo)
+    }
+}
+
+impl Pintor for PintorMpv {
+    fn tem_novo(&mut self) -> bool {
+        unsafe { (self.nucleo.api.render_novidade)(self.render) & 1 != 0 }
+    }
+
+    fn pintar(&mut self, tamanho: Tamanho, passo: usize, destino: &mut [u8]) -> Result<(), Erro> {
+        // A libmpv escreve por este ponteiro: a conta é a única proteção.
+        assert!(passo >= tamanho.largura as usize * 4);
+        assert!(destino.len() >= passo * tamanho.altura as usize);
+        let lados = [tamanho.largura as c_int, tamanho.altura as c_int];
+        self.desenhar(&mut [
+            Param::new(param::TAMANHO, lados.as_ptr()),
+            Param::new(param::FORMATO, c"rgb0".as_ptr()),
+            Param::new(param::PASSO, &raw const passo),
+            Param::new(param::DESTINO, destino.as_mut_ptr()),
+            Param::new(param::ESPERAR_A_HORA, &raw const NAO),
+            Param::FIM,
+        ])
+    }
+
+    fn pular(&mut self) {
+        let _ = self.desenhar(&mut [
+            Param::new(param::SO_PULAR, &raw const SIM),
+            Param::new(param::ESPERAR_A_HORA, &raw const NAO),
+            Param::FIM,
+        ]);
+    }
+}
+
+static SIM: c_int = 1;
+static NAO: c_int = 0;
+
+impl Drop for PintorMpv {
+    fn drop(&mut self) {
+        // SAFETY: antes da instância, que o `Arc` ainda segura. Depois disto o callback não roda mais.
+        unsafe { (self.nucleo.api.render_largar)(self.render) }
+    }
+}

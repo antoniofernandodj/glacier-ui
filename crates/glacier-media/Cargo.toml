@@ -1,0 +1,14 @@
+[package]
+name = "glacier-media"
+version = "0.1.0"
+edition = "2024"
+description = "Sessões de vídeo e áudio sobre a libmpv, carregada em execução: comandos, estado, faixas, legendas e o quadro em memória. Sem interface."
+license = "MIT OR Apache-2.0"
+repository = "https://github.com/antoniofernandodj/glacier-ui"
+readme = "README.md"
+keywords = ["video", "player", "mpv", "media", "glacier"]
+categories = ["multimedia::video", "multimedia::audio"]
+
+# Nem `iced`, nem `mlua`, nem o glacier-ui: serve a qualquer interface.
+[dependencies]
+libloading = "0.8"

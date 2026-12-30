@@ -6,6 +6,14 @@ O crate está em **0.x**: pela convenção do Cargo, um bump de *minor* (`0.40` 
 `0.41`) **pode quebrar API**, e é o que este projeto usa para mudanças
 incompatíveis. Toda quebra vem listada em **Quebras** com o que fazer para migrar.
 
+## glacier-media 0.1.0 — não publicado
+
+### Adicionado
+- **`glacier-media`**, um crate sem interface que toca vídeo e áudio pela libmpv, carregada em execução:
+  sessões, comandos, estado, faixas, legenda externa e o quadro em memória. Uma `Fonte` toca do que o app
+  souber ler, e o motor falso deixa testar sem vídeo. É a F1 do `docs/PLANO_PLAYER_VIDEO.md`; o glacier-ui
+  ainda não o usa.
+
 ## glacier-ui 0.200.0, glacier-cli 0.48.0, glacier-markup 0.1.1 — 2026-12-29
 
 ### Quebras
