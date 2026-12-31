@@ -7547,7 +7547,10 @@ pub fn render_node<'a>(
                 }
                 col = col.push(
                     k,
-                    render_node(child, context, editors, combos, assets, view),
+                    crate::chaveado::chaveado(
+                        k,
+                        render_node(child, context, editors, combos, assets, view),
+                    ),
                 );
             }
             if let Some((p, _)) = fatia {
@@ -7646,9 +7649,12 @@ pub fn render_node<'a>(
             r = r.padding(parse_padding(&node.padding));
 
             for child in node.children.iter().filter(|c| c.hidden != Some(true)) {
-                r = r.push(filho_do_pai(
-                    child, true, context, editors, combos, assets, view,
-                ));
+                let el = filho_do_pai(child, true, context, editors, combos, assets, view);
+                r = r.push(if child.item_key().is_some() {
+                    crate::chaveado::chaveado(chave_de_item(child, 0), el)
+                } else {
+                    el
+                });
             }
 
             // A mesma regra do `Column` acima: sem `width`, vale o que os filhos

@@ -82,6 +82,7 @@ pub mod canvas;
 #[cfg(not(target_arch = "wasm32"))]
 pub mod captura;
 pub mod charts;
+mod chaveado;
 pub mod color_picker;
 pub mod component;
 pub mod container;
