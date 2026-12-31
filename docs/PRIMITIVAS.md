@@ -248,7 +248,7 @@ a do iced. Ele resolve dois custos de uma grade longa:
   que já tinham passado. O motor decodifica com mais threads, e o pedido vale enquanto a imagem está
   na tela: o mais recente vai primeiro, e o que saiu é descartado.
 
-As decodificadas ficam em até 128 MB. Até 64×64 a imagem é decodificada na hora, para um ícone não
+As decodificadas ficam em até 70 MB. Até 64×64 a imagem é decodificada na hora, para um ícone não
 aparecer um quadro depois do resto. Uma captura (`screenshot`) também decodifica na hora, porque não
 tem um segundo quadro. No navegador, sem threads, quem decodifica continua sendo o iced.
 

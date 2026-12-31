@@ -46,6 +46,9 @@ incompatíveis. Toda quebra vem listada em **Quebras** com o que fazer para migr
 - O `glacier check` conhece `VideoState`, `VideoTracks`, `VideoTrack` e `VideoChapter` sem `type`. Um `type` do
   app com o mesmo nome vence.
 
+### Alterado
+- As imagens decodificadas ficam em até **70 MB** de memória, em vez de 128 MB.
+
 ### Corrigido
 - **`glacier fmt --migrate` estragava um comentário escrito entre os atributos de uma tag**: o `//` virava parte do
   atributo seguinte (`:// …`), e o que ele dizia era reescrito. Um comentário agora sai como entrou.

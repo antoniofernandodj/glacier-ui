@@ -182,7 +182,7 @@ pub(crate) mod oficina {
     use std::sync::{Condvar, Mutex, MutexGuard, OnceLock};
 
     /// Quanto as imagens decodificadas podem ocupar depois de sair da tela.
-    const TETO: usize = 128 * 1024 * 1024;
+    const TETO: usize = 70 * 1024 * 1024;
 
     /// Um pedido que não se repete por este tempo é de uma imagem que saiu da tela.
     const VALIDADE: Duration = Duration::from_millis(250);
