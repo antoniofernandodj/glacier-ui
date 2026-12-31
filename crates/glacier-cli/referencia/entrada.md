@@ -39,6 +39,9 @@ insere no fim sem recriar o buffer, preservando o scroll. `font="JetBrains Mono"
 (uma família registrada, ver "O que vale em qualquer tag") é o `QPlainTextEdit`:
 texto simples, mono declarável.
 
+`on_submit = enviar()` faz do **Enter** o envio, e do **Shift+Enter** a quebra de linha: o campo de uma
+conversa. `autofocus = true` dá o foco ao aparecer.
+
 **`inputgroup(prefix = "R$", suffix = ",00") { input(…) }`** — o campo com
 acessórios colados, numa **moldura só**: o grupo desenha a borda e tira a do
 campo de dentro.

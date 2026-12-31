@@ -1922,6 +1922,11 @@ pub enum NodeType {
         readonly: bool,
         /// Ver [`NodeType::TextInput::menu_class`].
         menu_class: Option<String>,
+        /// Ação do Enter (vazia = o Enter quebra a linha). Com ela, quem quebra a linha é o
+        /// Shift+Enter: é o campo de uma conversa.
+        on_submit: String,
+        /// Ver [`NodeType::TextInput::autofocus`].
+        autofocus: bool,
         /// `Some` quando este nó é um **texto estático selecionável**
         /// (`text(selectable)` / `prose(selectable)`): um `TextArea` somente
         /// leitura cujo buffer vem deste texto — e não de uma chave do contexto —,
@@ -1956,6 +1961,9 @@ pub enum NodeType {
         /// Se ainda há o que carregar. `None` (não declarado) vale `true`; falso cala o
         /// `on_end`, e voltar a verdadeiro o arma de novo.
         has_more: Option<String>,
+        /// Se a rolagem acompanha o fim enquanto o conteúdo cresce, até o usuário se afastar
+        /// dele. `None` (não declarado) vale `false`.
+        follow_end: Option<String>,
     },
     /// A checkbox bound to a context key. `checked_var` holds the truthy state;
     /// toggling emits `on_toggle` as an `UiInputChanged` carrying `"true"`/`"false"`.
@@ -5202,6 +5210,8 @@ impl UiNode {
             on_change: String::new(),
             readonly: true,
             menu_class: None,
+            on_submit: String::new(),
+            autofocus: false,
             fixo: Some(fixo),
         }
     }
@@ -5615,6 +5625,8 @@ impl UiNode {
                     on_change,
                     readonly,
                     menu_class,
+                    on_submit: Self::get_attr(&node, &["on_submit"]).unwrap_or_default(),
+                    autofocus: Self::get_attr_bool(&node, &["autofocus"]),
                     fixo: None,
                 }
             }
@@ -5668,6 +5680,7 @@ impl UiNode {
                         .and_then(|v| v.trim().parse::<f32>().ok())
                         .unwrap_or(crate::smooth_scroll::MARGEM_DO_FIM),
                     has_more: Self::get_attr(&node, &["has_more"]),
+                    follow_end: Self::get_attr(&node, &["follow_end"]),
                 }
             }
             "checkbox" | "check" => {

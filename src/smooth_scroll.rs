@@ -114,6 +114,39 @@ pub struct SmoothScroll<'a, Message> {
     fim: Option<Fim<Message>>,
     /// Em que eixos (x, y) o dedo rola.
     eixos: (bool, bool),
+    /// O `follow_end`: enquanto a rolagem está no fim, ela acompanha o conteúdo que cresce.
+    segue: bool,
+}
+
+/// A menos disto do fim (px), a rolagem conta como no fim. É menor que um passo da roda, para um
+/// clique para cima já soltar.
+const COLADO: f32 = 8.0;
+
+/// Leva o `scrollable` de dentro ao fim, sem descer aos aninhados.
+struct IrAoFim {
+    horizontal: bool,
+    feito: bool,
+}
+
+impl Operation for IrAoFim {
+    fn traverse(&mut self, _: &mut dyn FnMut(&mut dyn Operation)) {}
+
+    fn scrollable(
+        &mut self,
+        _id: Option<&iced::advanced::widget::Id>,
+        _area: Rectangle,
+        _conteudo: Rectangle,
+        _rolado: Vector,
+        state: &mut dyn iced::advanced::widget::operation::Scrollable,
+    ) {
+        if !self.feito {
+            self.feito = true;
+            state.snap_to(scrollable::RelativeOffset {
+                x: self.horizontal.then_some(1.0),
+                y: (!self.horizontal).then_some(1.0),
+            });
+        }
+    }
 }
 
 impl<Message> SmoothScroll<'_, Message> {
@@ -124,6 +157,17 @@ impl<Message> SmoothScroll<'_, Message> {
             scrollable::Direction::Both { .. } => (true, true),
         };
         self
+    }
+
+    /// Ver [`SmoothScroll::segue`]. Chame depois de [`Self::no_sentido`].
+    pub(crate) fn segue_o_fim(mut self, segue: bool) -> Self {
+        self.segue = segue;
+        self
+    }
+
+    /// O eixo que o `follow_end` olha: o vertical, a não ser que só o horizontal role.
+    fn horizontal(&self) -> bool {
+        self.eixos == (true, false)
     }
 
     pub(crate) fn ao_fim(mut self, fim: Option<Fim<Message>>) -> Self {
@@ -140,6 +184,7 @@ pub fn smooth_scroll<'a, Message>(
         content: content.into(),
         fim: None,
         eixos: (false, true),
+        segue: false,
     }
 }
 
@@ -223,6 +268,8 @@ struct State {
     shift: bool,
     /// O tamanho do conteúdo quando o [`Fim`] avisou; `None` é armado.
     avisado: Option<f32>,
+    /// O usuário se afastou do fim: o `follow_end` espera ele voltar.
+    solto: bool,
 }
 
 impl State {
@@ -514,6 +561,9 @@ impl<Message: Clone> Widget<Message, iced::Theme, iced::Renderer> for SmoothScro
         if self.fim.is_none() {
             tree.state.downcast_mut::<State>().avisado = None;
         }
+        if !self.segue {
+            tree.state.downcast_mut::<State>().solto = false;
+        }
     }
 
     fn size(&self) -> Size<Length> {
@@ -530,6 +580,19 @@ impl<Message: Clone> Widget<Message, iced::Theme, iced::Renderer> for SmoothScro
             .content
             .as_widget_mut()
             .layout(&mut tree.children[0], renderer, limits);
+        // No layout, e não no quadro seguinte: o texto novo já é desenhado no lugar.
+        if self.segue && !tree.state.downcast_ref::<State>().solto {
+            let mut ir = IrAoFim {
+                horizontal: self.horizontal(),
+                feito: false,
+            };
+            self.content.as_widget_mut().operate(
+                &mut tree.children[0],
+                Layout::new(&child),
+                renderer,
+                &mut ir,
+            );
+        }
         layout::Node::with_children(child.size(), vec![child])
     }
 
@@ -695,6 +758,23 @@ impl<Message: Clone> Widget<Message, iced::Theme, iced::Renderer> for SmoothScro
             shell,
             viewport,
         );
+
+        // Depois do filho: o que este evento rolou já conta.
+        if self.segue {
+            let mut medir = Medir {
+                horizontal: self.horizontal(),
+                lido: None,
+            };
+            self.content.as_widget_mut().operate(
+                &mut tree.children[0],
+                filho,
+                renderer,
+                &mut medir,
+            );
+            if let Some((falta, _)) = medir.lido {
+                tree.state.downcast_mut::<State>().solto = falta > COLADO;
+            }
+        }
 
         // Depois do filho, e só no quadro: a rolagem deste evento já valeu.
         if let (Some(fim), Event::Window(window::Event::RedrawRequested(_))) = (&self.fim, event) {
@@ -940,6 +1020,55 @@ mod testes {
         assert_eq!(m, ["mais"], "cresceu e ainda não basta");
         let (_, m) = quadro(c, 1000.0, true, 0.0);
         assert!(m.is_empty(), "agora sobra lista");
+    }
+
+    /// O `follow_end`: acompanha o que cresce, solta quando o usuário sobe e volta a acompanhar
+    /// quando ele desce de novo.
+    #[test]
+    fn o_follow_end_acompanha_ate_o_usuario_subir() {
+        // Um quadro: devolve quanto falta para o fim depois de rolar `roda` px.
+        fn passo(cache: Cache, altura: f32, roda: f32) -> (Cache, f32) {
+            let mut renderer = iced::Renderer::Secondary(iced_tiny_skia::Renderer::new(
+                iced::Font::DEFAULT,
+                iced::Pixels(16.0),
+            ));
+            let lista =
+                smooth_scroll(scrollable(bloco(altura)).height(Length::Fill)).segue_o_fim(true);
+            let mut ui = UserInterface::build(
+                Element::new(lista),
+                Size::new(200.0, 200.0),
+                cache,
+                &mut renderer,
+            );
+            let mut mensagens = Vec::new();
+            let _ = ui.update(
+                &[Event::Mouse(mouse::Event::WheelScrolled {
+                    delta: mouse::ScrollDelta::Pixels { x: 0.0, y: -roda },
+                })],
+                mouse::Cursor::Available(Point::new(50.0, 100.0)),
+                &mut renderer,
+                &mut iced::advanced::clipboard::Null,
+                &mut mensagens,
+            );
+            let mut medir = Medir {
+                horizontal: false,
+                lido: None,
+            };
+            ui.operate(&renderer, &mut medir);
+            (ui.into_cache(), medir.lido.unwrap().0)
+        }
+        let (c, falta) = passo(Cache::default(), 1000.0, 0.0);
+        assert_eq!(falta, 0.0, "abre no fim");
+        let (c, falta) = passo(c, 1400.0, 0.0);
+        assert_eq!(falta, 0.0, "cresceu e acompanhou");
+        let (c, falta) = passo(c, 1400.0, -300.0);
+        assert_eq!(falta, 300.0, "o usuário subiu");
+        let (c, falta) = passo(c, 1600.0, 0.0);
+        assert_eq!(falta, 500.0, "cresceu sem mexer em quem lê acima");
+        let (c, falta) = passo(c, 1600.0, 500.0);
+        assert_eq!(falta, 0.0, "voltou ao fim");
+        let (_, falta) = passo(c, 2000.0, 0.0);
+        assert_eq!(falta, 0.0, "e volta a acompanhar");
     }
 
     /// A página nova pode ocupar exatamente o lugar dos esqueletos: o tamanho não muda, e quem

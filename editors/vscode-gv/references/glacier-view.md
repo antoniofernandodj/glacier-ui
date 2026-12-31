@@ -364,7 +364,8 @@ envia como o Enter). O sair vem **antes** do clique que o causou; `Esc` e um Ent
 enviou não contam como sair. Os dois não valem num campo `secure`.
 
 ### `textarea` (`editor`)
-Editor multilinha. Atributos: `value`, `placeholder`, `on_change`, `readonly`. Desenha a
+Editor multilinha. Atributos: `value`, `placeholder`, `on_change`, `readonly`, `autofocus` e
+`on_submit` (o Enter envia, e o Shift+Enter quebra a linha). Desenha a
 PRÓPRIA barra de rolagem à direita (arraste o thumb, clique na trilha para rolar
 uma página; a roda e o teclado seguem valendo); só aparece quando o texto não
 cabe. O `textinput` de uma linha não tem barra.
@@ -378,7 +379,8 @@ Imagem. Atributos: `source`/`src`, `clip="Circle"`.
 ### `scrollable` (`scroll`)
 Área rolável. Atributos: `direction` (`vertical`/`horizontal`), `on_end` (ação disparada perto do
 fim, para carregar mais), `end_margin` (a quantos pixels do fim; 600) e `has_more` (falso cala o
-`on_end`: use `:has_more = @tem_mais && !@carregando && @erro == ""`).
+`on_end`: use `:has_more = @tem_mais && !@carregando && @erro == ""`). `follow_end = true` acompanha o
+fim enquanto o conteúdo cresce, até o usuário rolar para longe dele.
 
 ### `checkbox` (`check`)
 Caixa de seleção. Atributos: `label`, `checked`, `on_toggle`, `form_control`,

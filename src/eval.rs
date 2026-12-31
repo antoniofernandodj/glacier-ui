@@ -4997,6 +4997,8 @@ fn eval_no(
                 on_change: String::new(),
                 readonly: true,
                 menu_class: menu_class.clone(),
+                on_submit: String::new(),
+                autofocus: false,
                 fixo: Some(crate::parser::TextoFixo {
                     content,
                     size: num_template(NumAttr::Size).or(f.size).or(style.size),
@@ -5016,6 +5018,8 @@ fn eval_no(
             on_change,
             readonly,
             menu_class,
+            on_submit,
+            autofocus,
             fixo: None,
         } => NodeType::TextArea {
             placeholder: process_tpl(placeholder, context),
@@ -5023,6 +5027,8 @@ fn eval_no(
             on_change: namespace_action(process_tpl(on_change, context), owner),
             readonly: *readonly,
             menu_class: menu_class.clone(),
+            on_submit: namespace_action(process_tpl(on_submit, context), owner),
+            autofocus: *autofocus,
             fixo: None,
         },
         NodeType::Image {
@@ -5078,11 +5084,13 @@ fn eval_no(
             on_end,
             end_margin,
             has_more,
+            follow_end,
         } => NodeType::Scrollable {
             direction: direction.clone(),
             on_end: namespace_action(process_tpl(on_end, context), owner),
             end_margin: *end_margin,
             has_more: has_more.as_ref().map(|v| process_tpl(v, context)),
+            follow_end: follow_end.as_ref().map(|v| process_tpl(v, context)),
         },
         NodeType::Checkbox {
             label,

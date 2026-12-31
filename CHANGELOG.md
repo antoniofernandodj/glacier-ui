@@ -6,6 +6,15 @@ O crate está em **0.x**: pela convenção do Cargo, um bump de *minor* (`0.40` 
 `0.41`) **pode quebrar API**, e é o que este projeto usa para mudanças
 incompatíveis. Toda quebra vem listada em **Quebras** com o que fazer para migrar.
 
+## Não lançado
+
+### Adicionado
+- **`scrollable(follow_end = true)`**: abre no fim e o acompanha enquanto o conteúdo cresce, até o usuário rolar para
+  longe dele. É a conversa e o log ao vivo.
+- **`textarea(on_submit = enviar())`**: o Enter envia e o Shift+Enter quebra a linha. O `textarea` ganhou também o
+  `autofocus`.
+- Em Rust, `NodeType::Scrollable` ganhou o campo `follow_end`, e `NodeType::TextArea`, `on_submit` e `autofocus`.
+
 ## glacier-ui 0.201.1, glacier-media 0.2.0 — 2026-12-30
 
 ### Quebras

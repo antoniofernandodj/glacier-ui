@@ -75,6 +75,14 @@ where
     on_blur: Option<OnBlur<'a, Message>>,
 }
 
+/// O Enter de um campo que envia (`on_submit`): sem Shift, publica `envia` no lugar da quebra de
+/// linha. `None` deixa a tecla seguir o caminho comum.
+pub fn enter_envia<Message: Clone>(tecla: &KeyPress, envia: &Message) -> Option<Binding<Message>> {
+    let enter = matches!(tecla.key, keyboard::Key::Named(keyboard::key::Named::Enter));
+    (enter && !tecla.modifiers.shift() && matches!(tecla.status, Status::Focused { .. }))
+        .then(|| Binding::Custom(envia.clone()))
+}
+
 /// O que o campo publica ao perder o foco (ver [`TextArea::on_blur`]).
 struct OnBlur<'a, Message> {
     publica: Box<dyn Fn() -> Message + 'a>,

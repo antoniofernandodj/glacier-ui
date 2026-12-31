@@ -5392,6 +5392,8 @@ pub fn render_node<'a>(
             on_change,
             readonly,
             menu_class,
+            on_submit,
+            autofocus,
             fixo,
         } => {
             // The engine keeps the `Content` for this binding (created by
@@ -5416,9 +5418,18 @@ pub fn render_node<'a>(
                             readonly,
                             single_line: false,
                         })
+                        .autofocus(*autofocus)
                         .padding(parse_padding(&node.padding));
                     if let Some(f) = font_for(node.font()) {
                         ed = ed.font(f);
+                    }
+                    if !on_submit.is_empty() {
+                        let envia = EngineMessage::UiClick(on_submit.clone());
+                        ed = ed.key_binding(move |tecla| {
+                            crate::textarea::enter_envia(&tecla, &envia).or_else(|| {
+                                iced::widget::text_editor::Binding::from_key_press(tecla)
+                            })
+                        });
                     }
                     // Texto estático selecionável: aparência de `text` — sem
                     // borda, sem fundo, sem barra de rolagem —, não de campo.
@@ -5627,6 +5638,7 @@ pub fn render_node<'a>(
             on_end,
             end_margin,
             has_more,
+            follow_end,
         } => {
             // A janela deste scrollable, para quem estiver abaixo virtualizar.
             // A altura é a da janela do app: quem sabe a altura real deste
@@ -5687,6 +5699,11 @@ pub fn render_node<'a>(
             )
             .no_sentido(dir)
             .ao_fim(fim)
+            .segue_o_fim(
+                follow_end
+                    .as_deref()
+                    .is_some_and(|v| !matches!(v.trim(), "" | "false" | "0")),
+            )
             .into()
         }
         NodeType::Checkbox {
