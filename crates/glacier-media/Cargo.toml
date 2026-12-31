@@ -1,6 +1,6 @@
 [package]
 name = "glacier-media"
-version = "0.1.0"
+version = "0.2.0"
 edition = "2024"
 description = "Sessões de vídeo e áudio sobre a libmpv, carregada em execução: comandos, estado, faixas, legendas e o quadro em memória. Sem interface."
 license = "MIT OR Apache-2.0"

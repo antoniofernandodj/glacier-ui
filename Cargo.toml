@@ -1,6 +1,6 @@
 [package]
 name = "glacier-ui"
-version = "0.201.0"
+version = "0.201.1"
 edition = "2024"
 description = "Declarative UI engine for Rust: render UI from XML to iced, with hot-reload, data binding, components and .gss stylesheets."
 license = "MIT OR Apache-2.0"
@@ -327,7 +327,7 @@ iced = { version = "0.14", default-features = false, features = ["wgpu", "thread
 # achar o nó que ficou com largura ou altura zero. Já vinham pelo `iced`.
 iced_tiny_skia = "0.14"
 iced_runtime = "0.14"
-glacier-media = { version = "0.1.0", path = "crates/glacier-media", optional = true }
+glacier-media = { version = "0.2.0", path = "crates/glacier-media", optional = true }
 mlua = { version = "0.11.6", features = ["luau", "vendored", "serialize"] }
 hyper = { version = "1.10.1", features = ["client", "http1"] }
 hyper-util = { version = "0.1.20", features = ["client", "client-legacy", "http1", "tokio"] }

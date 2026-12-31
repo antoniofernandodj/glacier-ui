@@ -8,7 +8,6 @@ use crate::motor::{Comando, Evento, Fabrica, Faixas, Motor, Pintor, Recursos, Si
 use crate::quadro::{Estudio, Tamanho, Tela, trancar};
 use crate::{Erro, Midia, TipoDeErro};
 
-/// A posição muda a cada quadro, e vira aviso no máximo quatro vezes por segundo.
 static MEDIR: AtomicBool = AtomicBool::new(false);
 
 /// Liga [`Sessao::tecnicos`] em todas as sessões. Cada leitura interrompe a mpv por um instante.
@@ -16,6 +15,7 @@ pub fn medir(sim: bool) {
     MEDIR.store(sim, Relaxed);
 }
 
+/// A posição muda a cada quadro, e vira aviso no máximo quatro vezes por segundo.
 const ENTRE_POSICOES: Duration = Duration::from_millis(250);
 
 #[derive(Debug, Clone, Copy, PartialEq, Eq, Default)]

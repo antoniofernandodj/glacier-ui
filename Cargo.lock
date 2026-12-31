@@ -1885,7 +1885,7 @@ dependencies = [
 
 [[package]]
 name = "glacier-media"
-version = "0.1.0"
+version = "0.2.0"
 dependencies = [
  "chardetng",
  "encoding_rs",
@@ -1896,7 +1896,7 @@ dependencies = [
 
 [[package]]
 name = "glacier-ui"
-version = "0.201.0"
+version = "0.201.1"
 dependencies = [
  "accesskit",
  "accesskit_unix",
