@@ -2,6 +2,8 @@
 
 mod ffi;
 mod fluxo;
+#[cfg(target_os = "linux")]
+mod placa;
 
 use std::ffi::{CStr, CString, c_int, c_void};
 use std::path::{Path, PathBuf};
@@ -26,14 +28,28 @@ type Acordar = Arc<dyn Fn() + Send + Sync>;
 pub struct Opcoes {
     /// Decodifica pela placa quando ela sabe. Senão, ou se falhar, vai pela CPU.
     pub placa: bool,
+    pub pintura: Pintura,
     /// Sem saída de som, o relógio é o do sistema: para testes.
     pub som: bool,
+}
+
+/// Quem converte as cores do quadro e o leva ao tamanho pedido.
+#[derive(Debug, Clone, Copy, Default, PartialEq, Eq)]
+pub enum Pintura {
+    /// A placa, se houver uma; senão, a CPU. `GLACIER_VIDEO_PINTURA`, com `placa` ou `cpu`, decide
+    /// no lugar dela.
+    #[default]
+    Automatica,
+    /// A placa, mesmo que por trás dela esteja a CPU. Só no Linux.
+    Placa,
+    Cpu,
 }
 
 impl Default for Opcoes {
     fn default() -> Self {
         Self {
             placa: true,
+            pintura: Pintura::default(),
             som: true,
         }
     }
@@ -62,7 +78,7 @@ const EXIGIDAS: [(&CStr, &CStr); 4] = [
 ];
 
 /// Uma versão sem alguma destas não tem o recurso que ela desliga.
-const DESEJADAS: [(&CStr, &CStr); 22] = [
+const DESEJADAS: [(&CStr, &CStr); 25] = [
     (c"load-scripts", c"no"),
     (c"ytdl", c"no"),
     (c"osc", c"no"),
@@ -84,8 +100,13 @@ const DESEJADAS: [(&CStr, &CStr); 22] = [
     (c"keep-open", c"always"),
     (c"keep-open-pause", c"no"),
     (c"volume-max", c"200"),
-    // Quem espera a hora do quadro é a própria mpv, antes de avisar.
-    (c"video-timing-offset", c"0"),
+    // O quadro vem este tanto antes da hora: um caro de decodificar ou de pintar não atrasa.
+    (c"video-timing-offset", c"0.05"),
+    // Decodifica adiantado, em outra thread: num arquivo de muitos bits por segundo, um quadro caro
+    // não segura os outros. O teto é de memória, porque um quadro em 4K tem 24 MB.
+    (c"vd-queue-enable", c"yes"),
+    (c"vd-queue-max-bytes", c"96MiB"),
+    (c"vd-queue-max-secs", c"0.5"),
     // O teto da memória com vídeo já lido, para a frente e para trás.
     (c"demuxer-max-bytes", c"100MiB"),
     (c"demuxer-max-back-bytes", c"32MiB"),
@@ -125,6 +146,8 @@ struct Nucleo {
     /// Os dois são ponteiros na mão da libmpv enquanto ela vive.
     acordar: Box<Acordar>,
     balcao: Box<fluxo::Balcao>,
+    /// Quem pinta: o nome da placa, ou a CPU.
+    pintura: std::sync::Mutex<String>,
 }
 
 // SAFETY: a libmpv aceita chamadas de qualquer thread numa mesma alça.
@@ -285,6 +308,7 @@ fn criar(opcoes: &Opcoes, sinais: Sinais) -> Result<Metades, Erro> {
         m,
         acordar: Box::new(sinais.eventos),
         balcao: Box::default(),
+        pintura: std::sync::Mutex::new("CPU".into()),
     });
     for (nome, valor) in EXIGIDAS {
         nucleo.opcao(nome, valor).map_err(|e| ruim(e.mensagem))?;
@@ -327,19 +351,9 @@ fn criar(opcoes: &Opcoes, sinais: Sinais) -> Result<Metades, Erro> {
             .map_err(|e| ruim(e.mensagem))?;
     }
 
-    let mut render = null_mut();
-    let mut params = [Param::new(param::API, c"sw".as_ptr()), Param::FIM];
-    let codigo = unsafe { (api.render_criar)(&mut render, m, params.as_mut_ptr()) };
-    nucleo
-        .conferir(c"mpv_render_context_create", codigo)
-        .map_err(|e| ruim(e.mensagem))?;
-    let pintor = PintorMpv {
-        render,
-        nucleo: nucleo.clone(),
-        acordar: Box::new(sinais.quadro),
-    };
+    let pintor = PintorMpv::novo(&nucleo, opcoes, Box::new(sinais.quadro))?;
     unsafe {
-        (api.render_ao_mudar)(render, acordar, ponteiro(&*pintor.acordar));
+        (api.render_ao_mudar)(pintor.render, acordar, ponteiro(&*pintor.acordar));
         (api.ao_acordar)(m, acordar, ponteiro(&*nucleo.acordar));
     }
     let motor = MotorMpv {
@@ -1128,6 +1142,22 @@ impl Motor for MotorMpv {
             gravar: tem("stream-record"),
         }
     }
+
+    fn tecnicos(&self) -> String {
+        let ler = |nome: &str| self.nucleo.ler(nome).unwrap_or_else(|| "?".into());
+        format!(
+            "{} {}x{} {} | placa: {} | pintura: {} | bits/s {} | perdidos: mpv {}, decodificador {}",
+            ler("video-format"),
+            ler("video-params/w"),
+            ler("video-params/h"),
+            ler("video-params/pixelformat"),
+            ler("hwdec-current"),
+            trancar(&self.nucleo.pintura),
+            ler("video-bitrate"),
+            ler("frame-drop-count"),
+            ler("decoder-frame-drop-count"),
+        )
+    }
 }
 
 const REDIRECIONOU: c_int = 5;
@@ -1147,17 +1177,130 @@ impl MotorMpv {
     }
 }
 
+/// Quanto falta para `hora`, no relógio em microssegundos da mpv. A 0.37 e as seguintes dizem a
+/// hora em nanossegundos, contra a própria documentação: vale a leitura que cai perto de agora.
+fn falta_para(hora: i64, relogio: i64) -> Option<Duration> {
+    if hora == 0 {
+        return None;
+    }
+    [hora, hora / 1000]
+        .into_iter()
+        .map(|h| h - relogio)
+        .find(|f| f.abs() < 1_000_000)
+        .map(|f| Duration::from_micros(f.max(0) as u64))
+}
+
 struct PintorMpv {
     render: Alca,
+    /// Quem converte e reduz o quadro. `None` é a CPU.
+    #[cfg(target_os = "linux")]
+    placa: Option<Box<placa::Placa>>,
+    /// Se a placa já está em uso na thread que pinta.
+    #[cfg(target_os = "linux")]
+    presa: bool,
     nucleo: Arc<Nucleo>,
     /// Na mão da libmpv, como o do [`Nucleo`].
     acordar: Box<Acordar>,
 }
 
-// SAFETY: o contexto em software não é preso a uma thread; só não pode ser usado por duas.
+// SAFETY: só uma thread o usa por vez. O contexto da placa é solto por quem o criou, e a que pinta o
+// prende antes de usar.
 unsafe impl Send for PintorMpv {}
 
+/// O mais simples que a placa faz, e o que um player comum faz: cabe na mais fraca.
+#[cfg(target_os = "linux")]
+const NA_PLACA: [(&CStr, &CStr); 9] = [
+    (c"scale", c"bilinear"),
+    (c"cscale", c"bilinear"),
+    (c"dscale", c"bilinear"),
+    (c"dither-depth", c"no"),
+    (c"correct-downscaling", c"no"),
+    (c"linear-downscaling", c"no"),
+    (c"sigmoid-upscaling", c"no"),
+    (c"hdr-compute-peak", c"no"),
+    (c"deband", c"no"),
+];
+
 impl PintorMpv {
+    fn novo(nucleo: &Arc<Nucleo>, opcoes: &Opcoes, acordar: Box<Acordar>) -> Result<Self, Erro> {
+        #[cfg(target_os = "linux")]
+        match Self::na_placa(nucleo, opcoes, acordar.clone()) {
+            Ok(Some(p)) => return Ok(p),
+            Ok(None) => {}
+            Err(e) => *trancar(&nucleo.pintura) = format!("CPU: {e}"),
+        }
+        #[cfg(not(target_os = "linux"))]
+        let _ = opcoes;
+        let mut params = [Param::new(param::API, c"sw".as_ptr()), Param::FIM];
+        Ok(Self {
+            render: Self::criar(nucleo, &mut params)?,
+            #[cfg(target_os = "linux")]
+            placa: None,
+            #[cfg(target_os = "linux")]
+            presa: false,
+            nucleo: nucleo.clone(),
+            acordar,
+        })
+    }
+
+    fn criar(nucleo: &Nucleo, params: &mut [Param]) -> Result<Alca, Erro> {
+        let mut render = null_mut();
+        let codigo =
+            unsafe { (nucleo.api.render_criar)(&mut render, nucleo.m, params.as_mut_ptr()) };
+        nucleo
+            .conferir(c"mpv_render_context_create", codigo)
+            .map_err(|e| Erro::new(TipoDeErro::Biblioteca, e.mensagem))?;
+        Ok(render)
+    }
+
+    /// `None` quando a pessoa, ou o app, pediu a CPU.
+    #[cfg(target_os = "linux")]
+    fn na_placa(
+        nucleo: &Arc<Nucleo>,
+        opcoes: &Opcoes,
+        acordar: Box<Acordar>,
+    ) -> Result<Option<Self>, Erro> {
+        let pedido = match (opcoes.pintura, std::env::var("GLACIER_VIDEO_PINTURA")) {
+            (Pintura::Automatica, Ok(p)) if p == "placa" => Pintura::Placa,
+            (Pintura::Automatica, Ok(p)) if p == "cpu" => Pintura::Cpu,
+            (p, _) => p,
+        };
+        if pedido == Pintura::Cpu {
+            return Ok(None);
+        }
+        let placa = Box::new(placa::Placa::nova(pedido == Pintura::Placa)?);
+        for (nome, valor) in NA_PLACA {
+            let _ = nucleo.opcao(nome, valor);
+        }
+        let inicio = placa.inicio();
+        let mut params = [
+            Param::new(param::API, c"opengl".as_ptr()),
+            Param::new(param::GL_INICIO, &raw const inicio),
+            Param::FIM,
+        ];
+        let render = Self::criar(nucleo, &mut params);
+        placa.em_uso(false);
+        *trancar(&nucleo.pintura) = placa.nome.clone();
+        Ok(Some(Self {
+            render: render?,
+            placa: Some(placa),
+            presa: false,
+            nucleo: nucleo.clone(),
+            acordar,
+        }))
+    }
+
+    /// Prende a placa à thread que chama, na primeira vez.
+    #[cfg(target_os = "linux")]
+    fn prender(&mut self) {
+        if let Some(p) = &self.placa
+            && !self.presa
+        {
+            p.em_uso(true);
+            self.presa = true;
+        }
+    }
+
     fn desenhar(&self, params: &mut [Param]) -> Result<(), Erro> {
         let codigo = unsafe { (self.nucleo.api.render_desenhar)(self.render, params.as_mut_ptr()) };
         self.nucleo.conferir(c"mpv_render_context_render", codigo)
@@ -1166,10 +1309,43 @@ impl PintorMpv {
 
 impl Pintor for PintorMpv {
     fn tem_novo(&mut self) -> bool {
+        #[cfg(target_os = "linux")]
+        self.prender();
         unsafe { (self.nucleo.api.render_novidade)(self.render) & 1 != 0 }
     }
 
+    fn hora(&mut self) -> Option<Instant> {
+        let mut proximo = ffi::Proximo::default();
+        let api = &self.nucleo.api;
+        let (codigo, relogio) = unsafe {
+            let p = Param::new(param::PROXIMO, &raw mut proximo);
+            (
+                (api.render_saber)(self.render, p),
+                (api.relogio)(self.nucleo.m),
+            )
+        };
+        if codigo < 0 {
+            return None;
+        }
+        falta_para(proximo.hora, relogio).map(|f| Instant::now() + f)
+    }
+
     fn pintar(&mut self, tamanho: Tamanho, passo: usize, destino: &mut [u8]) -> Result<(), Erro> {
+        #[cfg(target_os = "linux")]
+        if let Some(mut placa) = self.placa.take() {
+            let feito = placa.quadro(tamanho).and_then(|quadro| {
+                self.desenhar(&mut [
+                    Param::new(param::GL_QUADRO, &raw const quadro),
+                    Param::new(param::ESPERAR_A_HORA, &raw const NAO),
+                    Param::FIM,
+                ])
+            });
+            if feito.is_ok() {
+                placa.ler(passo, destino);
+            }
+            self.placa = Some(placa);
+            return feito;
+        }
         // A libmpv escreve por este ponteiro: a conta é a única proteção.
         assert!(passo >= tamanho.largura as usize * 4);
         assert!(destino.len() >= passo * tamanho.altura as usize);
@@ -1198,6 +1374,10 @@ static NAO: c_int = 0;
 
 impl Drop for PintorMpv {
     fn drop(&mut self) {
+        #[cfg(target_os = "linux")]
+        if let Some(p) = &self.placa {
+            p.em_uso(true);
+        }
         // SAFETY: antes da instância, que o `Arc` ainda segura. Depois disto o callback não roda mais.
         unsafe { (self.nucleo.api.render_largar)(self.render) }
     }
@@ -1206,6 +1386,17 @@ impl Drop for PintorMpv {
 #[cfg(test)]
 mod tests {
     use super::*;
+
+    #[test]
+    fn a_hora_vem_em_micro_ou_em_nanossegundos() {
+        let agora = 20_000_000_000;
+        let em = |ms: i64| Some(Duration::from_millis(ms as u64));
+        assert_eq!(falta_para(agora + 40_000, agora), em(40));
+        assert_eq!(falta_para((agora + 40_000) * 1000, agora), em(40));
+        assert_eq!(falta_para((agora - 5_000) * 1000, agora), em(0));
+        assert_eq!(falta_para(0, agora), None);
+        assert_eq!(falta_para(agora + 9_000_000, agora), None);
+    }
 
     #[test]
     fn le_os_trechos_na_memoria() {

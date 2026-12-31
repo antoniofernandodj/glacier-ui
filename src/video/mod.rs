@@ -27,6 +27,10 @@ pub(crate) mod amostra;
 pub(crate) mod estilo;
 #[cfg(all(feature = "video", not(target_arch = "wasm32")))]
 mod placa;
+#[cfg(all(feature = "video", not(target_arch = "wasm32")))]
+mod quadros;
+#[cfg(all(feature = "video", not(target_arch = "wasm32")))]
+mod ritmo;
 #[cfg_attr(
     all(feature = "video", not(target_arch = "wasm32")),
     path = "sessao.rs"
@@ -347,8 +351,6 @@ pub enum Acontecimento {
     Faixas,
     Terminou,
     Falhou,
-    /// Um quadro novo com o vídeo parado: só falta redesenhar.
-    Quadro,
     /// O último `video` desse nome saiu da tela.
     Fechou,
 }

@@ -15,6 +15,8 @@ use super::{
     trancar,
 };
 
+pub(crate) use super::quadros::no_ritmo;
+
 /// Sem ninguém desenhando por este tempo, o vídeo não é mais pintado (o som segue).
 const SEM_OLHAR: Duration = Duration::from_secs(1);
 
@@ -44,18 +46,22 @@ struct Servico {
 fn servico() -> MutexGuard<'static, Servico> {
     static S: OnceLock<Mutex<Servico>> = OnceLock::new();
     trancar(S.get_or_init(|| {
+        glacier_media::medir(crate::perf::ligado());
         let fabrica: Fabrica = Arc::new(|sinais| {
             let f = trancar(motor_escolhido()).clone();
             f.unwrap_or_else(glacier_media::mpv::motor)(sinais)
         });
         Mutex::new(Servico {
             sessoes: Sessoes::nova(fabrica, |nome, aviso| {
+                if aviso == Aviso::Quadro {
+                    return super::quadros::redesenhar();
+                }
                 let a = match aviso {
                     Aviso::Estado => Acontecimento::Estado,
+                    Aviso::Posicao => return super::quadros::adiar_posicao(nome),
                     Aviso::Faixas => Acontecimento::Faixas,
                     Aviso::Terminou => Acontecimento::Terminou,
                     Aviso::Falhou(_) => Acontecimento::Falhou,
-                    Aviso::Quadro => Acontecimento::Quadro,
                     Aviso::ComandoRecusado(e) => {
                         eprintln!("[glacier-ui] video `{nome}`: {e}");
                         trancar(&RECUSAS).insert(nome.to_string(), e.to_string());
@@ -402,6 +408,19 @@ pub(super) struct Vista {
     pub tocando: bool,
     pub periodo: Duration,
     pub erro: Option<String>,
+}
+
+/// Quanto dura um quadro, na velocidade em que toca.
+pub(super) fn periodo(nome: &str) -> Option<Duration> {
+    vista(nome).map(|v| v.periodo)
+}
+
+pub(super) fn tecnicos(nome: &str) -> String {
+    let s = servico();
+    s.sessoes
+        .obter(nome)
+        .map(|s| s.tecnicos())
+        .unwrap_or_default()
 }
 
 pub(super) fn vista(nome: &str) -> Option<Vista> {

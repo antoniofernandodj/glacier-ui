@@ -5738,6 +5738,7 @@ impl GlacierUI {
         let tarefas: Vec<_> = video::montar(m)
             .iter()
             .map(|a| self.video_avisou(&m.nome, a))
+            .chain([video::no_ritmo()])
             .collect();
         iced::Task::batch(tarefas)
     }
@@ -5754,9 +5755,6 @@ impl GlacierUI {
             return iced::Task::none();
         };
         let m = ligado.montagem.clone();
-        if *aviso == A::Quadro {
-            return iced::Task::none();
-        }
         if *aviso == A::Fechou {
             self.videos.remove(nome);
         } else {

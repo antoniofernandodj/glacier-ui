@@ -169,9 +169,12 @@ impl Primitive for Imagem {
         };
         t.usada = Instant::now();
         if t.enviado == q.numero {
+            super::ritmo::repetiu(&self.nome);
             return;
         }
+        super::ritmo::mostrou(&self.nome, q, t.enviado);
         t.enviado = q.numero;
+        super::quadros::soltar_posicao(&self.nome);
         fila.write_texture(
             t.textura.as_image_copy(),
             &q.pixels,

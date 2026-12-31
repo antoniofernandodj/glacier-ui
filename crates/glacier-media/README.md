@@ -5,7 +5,7 @@ Toca vídeo e áudio pela libmpv, sem interface nenhuma: quem desenha é quem us
 - **Sessões**: abrir, tocar, pausar, avançar, escolher faixa, somar legenda. Nenhuma chamada espera.
 - **Legendas**: a de dentro, a de um arquivo (texto em qualquer codificação, PGS, VobSub, `.zip`, `.gz`) e a que está ao
   lado do vídeo; estilo, atraso e posição.
-- **Quadro em memória**, em RGBX, no tamanho pedido e com a legenda já desenhada.
+- **Quadro em memória**, em RGBX, no tamanho pedido e com a legenda já desenhada. No Linux, a placa o converte e reduz.
 - **`Fonte`**: toca de qualquer origem que saiba ler e pular (um torrent, um zip), sem servidor HTTP.
 - **Motor falso**, com o relógio na mão do teste.
 

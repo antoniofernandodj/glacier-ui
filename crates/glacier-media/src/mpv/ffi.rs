@@ -84,8 +84,40 @@ pub mod formato {
     pub const REAL: i32 = 5;
 }
 
+/// `mpv_render_frame_info`.
+#[repr(C)]
+#[derive(Default)]
+pub struct Proximo {
+    pub sinais: u64,
+    /// No relógio de `mpv_get_time_us`. Zero é "sem hora".
+    pub hora: i64,
+}
+
+/// `mpv_opengl_init_params`. O último campo saiu na API 2.0, e antes dela era obrigatório.
+#[repr(C)]
+#[cfg_attr(not(target_os = "linux"), allow(dead_code))]
+pub struct InicioDoGl {
+    pub achar: unsafe extern "C" fn(*mut c_void, *const c_char) -> *mut c_void,
+    pub dono: *mut c_void,
+    pub extensoes: *const c_char,
+}
+
+/// `mpv_opengl_fbo`.
+#[repr(C)]
+#[cfg_attr(not(target_os = "linux"), allow(dead_code))]
+pub struct QuadroDoGl {
+    pub alvo: c_int,
+    pub largura: c_int,
+    pub altura: c_int,
+    pub formato: c_int,
+}
+
+#[cfg_attr(not(target_os = "linux"), allow(dead_code))]
 pub mod param {
     pub const API: i32 = 1;
+    pub const GL_INICIO: i32 = 2;
+    pub const GL_QUADRO: i32 = 3;
+    pub const PROXIMO: i32 = 11;
     pub const ESPERAR_A_HORA: i32 = 12;
     pub const SO_PULAR: i32 = 13;
     pub const TAMANHO: i32 = 17;
@@ -142,6 +174,8 @@ api! {
     render_ao_mudar =
         "mpv_render_context_set_update_callback": fn(Alca, unsafe extern "C" fn(*mut c_void), *mut c_void);
     render_novidade = "mpv_render_context_update": fn(Alca) -> u64;
+    render_saber = "mpv_render_context_get_info": fn(Alca, Param) -> c_int;
+    relogio = "mpv_get_time_us": fn(Alca) -> i64;
     render_desenhar = "mpv_render_context_render": fn(Alca, *mut Param) -> c_int;
     render_largar = "mpv_render_context_free": fn(Alca);
 }

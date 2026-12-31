@@ -2,6 +2,7 @@
 
 use std::path::PathBuf;
 use std::sync::Arc;
+use std::time::Instant;
 
 use crate::{Erro, EstiloDaLegenda, Midia, Tamanho};
 
@@ -185,12 +186,20 @@ pub trait Motor: Send {
     fn comando(&mut self, comando: &Comando) -> Result<(), Erro>;
     fn eventos(&mut self, para: &mut Vec<Evento>);
     fn recursos(&self) -> Recursos;
+    /// O decodificador, o vídeo e os quadros perdidos, numa linha, para quem mede.
+    fn tecnicos(&self) -> String {
+        String::new()
+    }
 }
 
 /// A metade que desenha, em outra thread: a libmpv trava se as duas dividirem uma.
 pub trait Pintor: Send {
     /// Há um quadro que ainda não foi pintado nem pulado?
     fn tem_novo(&mut self) -> bool;
+    /// Quando mostrar o quadro novo. Vale antes de pintá-lo; `None` é já.
+    fn hora(&mut self) -> Option<Instant> {
+        None
+    }
     /// Escreve o quadro atual em RGBX. `destino` tem `passo * altura` bytes.
     fn pintar(&mut self, tamanho: Tamanho, passo: usize, destino: &mut [u8]) -> Result<(), Erro>;
     /// Dá o quadro por visto, sem o custo de pintar.

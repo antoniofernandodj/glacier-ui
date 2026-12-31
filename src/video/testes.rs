@@ -483,3 +483,43 @@ fn listas_e_encaixe() {
     assert_eq!(Encaixe::ler("Cover"), Some(Encaixe::Cover));
     assert_eq!(Encaixe::ler("esticado"), None);
 }
+
+#[test]
+fn a_posicao_espera_um_quadro_sair() {
+    let _um = vez();
+    let mut fila = super::avisos();
+    let mut chegou = || {
+        iced::futures::FutureExt::now_or_never(fila.next())
+            .flatten()
+            .is_some_and(|(nome, a)| nome == "p" && a == Acontecimento::Estado)
+    };
+    quadros::soltar_posicao("p");
+    assert!(!chegou(), "um quadro sem posição nova não refaz a tela");
+    quadros::adiar_posicao("p");
+    assert!(!chegou());
+    quadros::soltar_posicao("p");
+    assert!(chegou());
+    // Sem quadro nenhum (é só som), a seguinte solta a anterior.
+    quadros::adiar_posicao("p");
+    quadros::adiar_posicao("p");
+    assert!(chegou());
+    assert!(!chegou());
+}
+
+#[test]
+fn um_quadro_novo_redesenha_sem_mandar_mensagem() {
+    let _um = vez();
+    let mut acoes = iced_runtime::task::into_stream(quadros::no_ritmo::<()>()).unwrap();
+    let mut proxima = || {
+        let mut cx = std::task::Context::from_waker(std::task::Waker::noop());
+        (0..4).find_map(|_| match acoes.poll_next_unpin(&mut cx) {
+            std::task::Poll::Ready(a) => a,
+            _ => None,
+        })
+    };
+    assert!(proxima().is_none());
+    quadros::redesenhar();
+    quadros::redesenhar();
+    use iced_runtime::{Action, window::Action::RedrawAll};
+    assert!(matches!(proxima(), Some(Action::Window(RedrawAll))));
+}
