@@ -520,7 +520,13 @@ impl LuauComponent {
         // Só as chaves que ainda são JSON tipado (e existem) ficam no espelho.
         json.chaves
             .retain(|k, _| ctx.tag_of(k) == Some(Tag::Json) && ctx.data.contains_key(k));
+        json.em_texto.retain(|k| ctx.data.contains_key(k));
         for k in ctx.data.keys() {
+            if json.em_texto.contains(k) {
+                self.ctx_table
+                    .raw_set(k.as_str(), ctx.data.get(k).map_or("", String::as_str))?;
+                continue;
+            }
             // Uma chave JSON não passa pelo texto dela: ver o ramo `Tag::Json`.
             let v = match ctx.tag_of(k) {
                 Some(Tag::Json) => "",
@@ -625,7 +631,10 @@ impl LuauComponent {
                 continue;
             }
             match luau_value_to_ctx(&self.luau, &val) {
-                Some((s, tag)) => {
+                Some((s, mut tag)) => {
+                    if tag.is_none() && self.json.borrow().em_texto.contains(&k) {
+                        tag = Some(Tag::Json);
+                    }
                     // Um número que não mudou mantém o texto que o widget escreveu
                     // (`0.50` de um slider, `5.00` de um spinbox): re-serializar
                     // o `0.5` que o script devolveu mudaria o que o markup exibe.
@@ -1447,8 +1456,18 @@ impl LuauComponent {
             if !chamada.declaracao.derivados.is_empty() {
                 let calcular: Function = self.luau.globals().get("__glacier_derivados")?;
                 let props = self.props_para_luau(&chamada.props)?;
-                let n: i64 = calcular.call((modulo.clone(), chamada.instancia.as_str(), props))?;
+                let (n, em_texto): (i64, Vec<String>) =
+                    calcular.call((modulo.clone(), chamada.instancia.as_str(), props))?;
                 mudou |= n > 0;
+                let marcadas = &mut self.json.borrow_mut().em_texto;
+                for campo in &chamada.declaracao.campos_store {
+                    let chave = format!("{prefixo}{}", campo.nome);
+                    if em_texto.contains(&campo.nome) {
+                        marcadas.insert(chave);
+                    } else {
+                        marcadas.remove(&chave);
+                    }
+                }
             }
             // O status depois dos derivados: um `can` pode apontar para o nome de um
             // computed, e é esta a ordem que faz a passada ler o valor já resolvido em
@@ -3271,6 +3290,9 @@ fn luau_value_to_ctx(lua: &Lua, v: &Value) -> Option<(String, Option<Tag>)> {
 struct JsonState {
     /// `chave → entrada`, uma por chave JSON do contexto.
     chaves: HashMap<String, EntradaJson>,
+    /// As chaves que são lista ou objeto para a tela e texto para o script: os campos de
+    /// `app_store` que um ViewModel publica (`vm.lista` é o JSON em texto).
+    em_texto: std::collections::HashSet<String>,
 }
 
 /// Uma chave JSON do `ctx`: a versão dela, a tabela decodificada (se já houve

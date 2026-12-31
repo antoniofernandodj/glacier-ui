@@ -309,3 +309,85 @@ fn o_init_de_uma_instancia_nao_apaga_a_lista_que_outra_vai_ler() {
         assert_eq!(textos(&mut m, n), ["[1]", "7"].repeat(6));
     }
 }
+
+/// Uma lista ou um objeto de store é o tipo dele para a tela (`is empty`, `if`, `len`), inclusive
+/// passado por prop, e segue sendo o JSON em texto no `vm`, no `computed` e no comando.
+#[test]
+fn a_lista_de_store_tem_tipo_na_tela_e_e_texto_no_vm() {
+    let n = "lista_com_tipo";
+    let d = pasta(n);
+    escreve(
+        &d,
+        "lojas.luau",
+        "return { l = app_store(\"l\", { itens = json.array({}), obj = json.object({}), nome = \"\", lido = \"\" }) }\n",
+    );
+    escreve(
+        &d,
+        "filho.gv",
+        "component {\n  props { prop(name = xs) }\n  viewmodel { return { state = { n = 0 }, computed = { t = function(vm) return type(vm.props.xs) end } } }\n  text(\"filho {t}\", if = @xs is not empty)\n}\n",
+    );
+    escreve(
+        &d,
+        "lista.gv",
+        r#"component {
+  viewmodel {
+    local L = require("./lojas").l
+    return {
+      store = L,
+      computed = { tipo = function(vm) return type(vm.itens) .. vm.itens end },
+      commands = {
+        poe = function(vm) L.set({ itens = { "a" }, obj = { k = 1 }, nome = "[x" }) end,
+        tira = function(vm) L.set({ lido = type(vm.itens) .. vm.itens, itens = json.array({}), nome = "" }) end,
+      },
+    }
+  }
+  resources { link(rel = import, href = "filho.gv", as = Filho) }
+  column {
+    text("vazia", if = @itens is empty)
+    text("cheia", if = @itens is not empty)
+    text("sim", if = @itens)
+    text("obj", if = @obj is not empty)
+    text("nome {nome}", if = @nome is not empty)
+    Filho(xs = @itens)
+    text("{tipo} {lido}")
+    button("+", on_click = poe())
+    button("-", on_click = tira())
+  }
+}
+"#,
+    );
+    escreve(
+        &d,
+        "tela.gv",
+        "component {\n  resources { link(rel = import, href = \"lista.gv\", as = Lista) }\n  Lista()\n}\n",
+    );
+    let mut m = GlacierUI::new();
+    m.register_component(n, d.join("tela.gv").to_str().unwrap())
+        .unwrap();
+    m.navigate_to(n);
+    m.reevaluate_all().unwrap();
+    let vazia = |m: &mut GlacierUI, lido: &str| {
+        assert_eq!(
+            textos(m, n),
+            ["vazia".to_string(), format!("string[] {lido}")]
+        );
+    };
+    vazia(&mut m, "");
+    clica(&mut m, n, "+");
+    assert_eq!(
+        textos(&mut m, n),
+        [
+            "cheia",
+            "sim",
+            "obj",
+            "nome [x",
+            "filho table",
+            "string[\"a\"] "
+        ]
+    );
+    clica(&mut m, n, "-");
+    assert_eq!(
+        textos(&mut m, n),
+        ["vazia", "obj", "string[] string[\"a\"]"]
+    );
+}

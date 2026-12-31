@@ -33,7 +33,7 @@ Todas já custaram diagnósticos errados — algumas ainda são silenciosas:
   fecha. Foi exatamente esse o bug que deixou o `splashscreen` visível para
   sempre.
 - **Uma lista de store chega ao `vm` como texto.** Com `store = Stores.x`, `#vm.lista` conta letras do
-  JSON. No Luau leia `Stores.x.lista`; no markup, `@lista` funciona dos dois jeitos.
+  JSON. No Luau leia `Stores.x.lista`; no markup, `@lista` é a lista (`is empty`, `each`, `len`).
 - **`table.insert` numa lista que ninguém gravou muda o padrão.** `Stores.x.lista` devolve a tabela da
   declaração enquanto não há valor, e depois disso nem o `reset()` a esvazia. Grave uma cópia
   (`table.move`, em `glacier docs app_store`). O `table.clone` recusa uma lista do contexto.

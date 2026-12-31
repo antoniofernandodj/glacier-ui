@@ -1332,10 +1332,19 @@ impl UserData for TestVm {
             let dono = this.dono.borrow::<TestComponent>()?;
             let chave = this.chave(&nome);
             let data = dono.data.borrow();
-            if data.contains_key(&chave) {
+            let chamada = this.chamada.borrow();
+            if let Some(texto) = data.get(&chave) {
+                // Lista e objeto de store: o que o `vm` lê é o texto (ver `JsonState::em_texto`).
+                let de_store = chamada
+                    .declaracao
+                    .campos_store
+                    .iter()
+                    .any(|c| c.nome == nome);
+                if de_store && data.tag(&chave) == Some(Tag::Json) {
+                    return Ok(Value::String(lua.create_string(texto)?));
+                }
                 return valor_tipado(lua, &data, &chave);
             }
-            let chamada = this.chamada.borrow();
             let Some(campo) = chamada.declaracao.estado.iter().find(|c| c.nome == nome) else {
                 return Err(mlua::Error::runtime(format!(
                     "get: '{nome}' não é estado, computed nem consulta"

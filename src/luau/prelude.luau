@@ -1952,6 +1952,8 @@ end
 local __vm_campos = { state = true, reset_on = true, init = true, computed = true, validate = true, commands = true, queries = true, store = true, __chaves = true, __padroes_store = true }
 local __vm_de_tabela = { state = true, reset_on = true, computed = true, validate = true, commands = true, queries = true }
 
+-- Os campos de store que a passada de derivados em curso leu como tabela.
+local __vm_store_em_texto = {}
 -- Os stores do app (ver `app_store`): o proxy → os padrões declarados.
 local __lojas = setmetatable({}, { __mode = "k" })
 -- Pelo nome: é como o `tela:store("sessao")` do `glacier test` chega a um deles.
@@ -1999,6 +2001,7 @@ local function __vm_expande(decl)
                     local valor = loja[campo]
                     -- Texto, não tabela: uma tabela seria "diferente" a cada passada.
                     if type(valor) == "table" then
+                        __vm_store_em_texto[campo] = true
                         return json.encode(valor)
                     end
                     return valor
@@ -2458,7 +2461,8 @@ end
 -- Recalcula os derivados de UMA instância e grava cada resultado na chave
 -- `__estado.<inst>.<nome>` — a mesma em que o estado mora, porque a view lê os dois por
 -- `@nome` e não tem de saber qual é qual. Devolve quantos valores mudaram: é o que diz
--- ao motor se vale a pena reavaliar a árvore.
+-- ao motor se vale a pena reavaliar a árvore. E os campos de store que são tabela: o `vm`
+-- os lê como texto, mas a tela tem de ver a lista (`@x is empty`).
 --
 -- Resolução sob demanda (um derivado lê outro), memorizada por passada, com ciclo
 -- detectado no ponto do ciclo — não no do primeiro leitor, que é onde a mensagem seria
@@ -2468,8 +2472,9 @@ function __glacier_derivados(decl, inst, props)
     __vm_expande(decl)
     local computados = decl.computed
     if computados == nil then
-        return 0
+        return 0, {}
     end
+    __vm_store_em_texto = {}
     local prefixo = "__estado." .. tostring(inst) .. "."
     local nomes = {}
     for nome in pairs(computados) do
@@ -2523,7 +2528,11 @@ function __glacier_derivados(decl, inst, props)
             mudados = mudados + 1
         end
     end
-    return mudados
+    local em_texto = {}
+    for campo in pairs(__vm_store_em_texto) do
+        table.insert(em_texto, campo)
+    end
+    return mudados, em_texto
 end
 
 -- Os campos que algum comando com `validate` já tentou enviar: só eles mostram erro.

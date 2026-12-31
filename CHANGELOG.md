@@ -8,6 +8,10 @@ incompatíveis. Toda quebra vem listada em **Quebras** com o que fazer para migr
 
 ## Não lançado
 
+### Quebras
+- **Lista ou objeto de `app_store` passado por prop** chega ao ViewModel do filho como tabela, como já era com o `state`.
+  Tire o `json.decode(vm.props.lista)`.
+
 ### Adicionado
 - **`scrollable(follow_end = true)`**: abre no fim e o acompanha enquanto o conteúdo cresce, até o usuário rolar para
   longe dele. É a conversa e o log ao vivo.
@@ -19,6 +23,8 @@ incompatíveis. Toda quebra vem listada em **Quebras** com o que fazer para migr
 - **`each` com `key` numa `column`**: o app caía ("Downcast on stateless state") quando um item trocava de widget sob a
   mesma chave, por um `if` ou `match` dentro dele.
 - **`each` com `key` numa `row`**: outro item na mesma posição herdava a rolagem e o foco do anterior.
+- **Lista e objeto de `app_store` na tela** têm tipo: `@lista is not empty` e `if @lista` davam verdadeiro para uma
+  lista vazia. No `vm` eles continuam sendo o JSON em texto.
 
 ## glacier-ui 0.201.1, glacier-media 0.2.0 — 2026-12-30
 

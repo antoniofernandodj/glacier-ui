@@ -182,9 +182,9 @@ mod tests {
         let coluna =
             |filho: El| -> El { keyed::Column::with_children([(1u64, chaveado(1, filho))]).into() };
         let com_chave: El = keyed::Column::with_children([(7u64, El::from(text("a")))]).into();
-        let mut tree = Tree::new(&coluna(text("a").into()));
-        tree.diff(&coluna(com_chave));
-        tree.diff(&coluna(button("b").into()));
+        let mut tree = Tree::new(coluna(text("a").into()));
+        tree.diff(coluna(com_chave));
+        tree.diff(coluna(button("b").into()));
     }
 
     /// Só guarda um número no estado, para o teste ver se ele sobreviveu.
@@ -222,11 +222,11 @@ mod tests {
             tree.children[0].children[0].state.downcast_mut::<u32>()
         }
         let linha = |k: u64| -> El { row![chaveado(k, Element::new(Conta))].into() };
-        let mut tree = Tree::new(&linha(1));
+        let mut tree = Tree::new(linha(1));
         *conta(&mut tree) = 5;
-        tree.diff(&linha(1));
+        tree.diff(linha(1));
         assert_eq!(*conta(&mut tree), 5, "mesma chave, mesmo estado");
-        tree.diff(&linha(2));
+        tree.diff(linha(2));
         assert_eq!(*conta(&mut tree), 0, "outro item, estado novo");
     }
 }
