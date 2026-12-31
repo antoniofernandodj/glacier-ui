@@ -47,6 +47,7 @@ incompatíveis. Toda quebra vem listada em **Quebras** com o que fazer para migr
   app com o mesmo nome vence.
 
 ### Alterado
+- **A árvore avaliada ocupa menos memória**: a lista de filhos de um nó não guarda mais espaço sobrando.
 - As imagens decodificadas ficam em até **70 MB** de memória, em vez de 128 MB.
 
 ### Corrigido

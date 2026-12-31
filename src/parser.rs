@@ -3947,7 +3947,10 @@ impl std::ops::Deref for Children {
 }
 
 impl From<Vec<UiNode>> for Children {
-    fn from(v: Vec<UiNode>) -> Self {
+    fn from(mut v: Vec<UiNode>) -> Self {
+        // Crescendo de um em um, o vetor reserva quatro lugares já no primeiro. Um nó é grande,
+        // e a árvore inteira fica na memória: a sobra pesa numa lista longa.
+        v.shrink_to_fit();
         Self(std::sync::Arc::new(v))
     }
 }
@@ -8740,5 +8743,17 @@ mod component_root_tests {
         let xml = "<component><resources><style>.a { padding: 4; }</style></resources><column /></component>";
         let root = UiNode::parse_xml(xml).expect("parse");
         assert!(matches!(root.kind, NodeType::Column));
+    }
+}
+
+#[cfg(test)]
+mod testes_dos_filhos {
+    use super::*;
+
+    #[test]
+    fn a_lista_pronta_nao_guarda_sobra() {
+        let mut v = Vec::with_capacity(4);
+        v.push(UiNode::parse_xml("<column />").expect("parse"));
+        assert_eq!(Children::from(v).capacity(), 1);
     }
 }
